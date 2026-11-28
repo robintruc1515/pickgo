@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { ZaloFeedPanel } from '@/components/social/zalo-feed-panel';
+import { ZaloChatRoom } from '@/components/social/zalo-chat-room';
 
 interface PostRow {
   id: string;
@@ -297,88 +299,11 @@ export function ClubCommunityPanel({
       </div>
 
       {subTab === 'feed' && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Bảng tin CLB</CardTitle>
-            <CardDescription>Thông báo nội bộ, kết quả giải đấu và chia sẻ cộng đồng.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <form onSubmit={handleCreatePost} className="flex gap-2">
-              <Input
-                placeholder="Chia sẻ tin tức hoặc thông báo với CLB..."
-                value={postContent}
-                onChange={(e) => setPostContent(e.target.value)}
-              />
-              <Button type="submit" disabled={posting}>
-                {posting && <Loader2 className="w-4 h-4 animate-spin" />}
-                Đăng bài
-              </Button>
-            </form>
-            <div className="space-y-2">
-              {posts.length === 0 ? (
-                <p className="text-sm text-gray-500">Chưa có bài viết nào.</p>
-              ) : (
-                posts.map((p) => (
-                  <div key={p.id} className="p-3 rounded-xl border bg-white space-y-1">
-                    <div className="flex items-center gap-2">
-                      <Badge variant="info">{p.post_type}</Badge>
-                      {p.is_pinned && <Badge variant="warning">Ghim</Badge>}
-                    </div>
-                    <p className="text-sm text-gray-900 whitespace-pre-wrap">{p.content}</p>
-                  </div>
-                ))
-              )}
-            </div>
-          </CardContent>
-        </Card>
+        <ZaloFeedPanel clubId={clubId} isStaff={isAdmin} showFullPageLink />
       )}
 
       {subTab === 'chat' && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Chat nhóm theo kênh</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex flex-wrap gap-1.5">
-              {channels.map((ch) => (
-                <button
-                  key={ch.id}
-                  type="button"
-                  onClick={() => setActiveChannelId(ch.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${
-                    activeChannelId === ch.id
-                      ? 'bg-green-600 text-white border-green-600'
-                      : 'bg-gray-50 text-gray-700 border-gray-200'
-                  }`}
-                >
-                  # {ch.name}
-                </button>
-              ))}
-            </div>
-            <div className="h-64 overflow-y-auto border rounded-xl p-3 bg-gray-50 space-y-2">
-              {messages.length === 0 ? (
-                <p className="text-xs text-gray-500">Chưa có tin nhắn trong kênh này.</p>
-              ) : (
-                messages.map((m) => (
-                  <div key={m.id} className="p-2 rounded-lg bg-white border text-sm">
-                    {m.content}
-                  </div>
-                ))
-              )}
-            </div>
-            <form onSubmit={handleSendChat} className="flex gap-2">
-              <Input
-                placeholder="Nhập tin nhắn..."
-                value={chatText}
-                onChange={(e) => setChatText(e.target.value)}
-              />
-              <Button type="submit" disabled={sendingChat || !activeChannelId}>
-                <Send className="w-4 h-4" />
-                Gửi
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+        <ZaloChatRoom clubId={clubId} isStaff={isAdmin} initialChannels={channels} />
       )}
 
       {subTab === 'activities' && (

@@ -12,6 +12,13 @@ export type Database = {
         Row: {
           id: string;
           name: string;
+          display_name: string | null;
+          full_name: string | null;
+          bio: string | null;
+          cover_url: string | null;
+          dominant_hand: 'right' | 'left' | null;
+          play_style: string | null;
+          onboarding_completed_at: string | null;
           gender: Database['public']['Enums']['gender_type'] | null;
           phone: string | null;
           avatar_url: string | null;
@@ -21,6 +28,13 @@ export type Database = {
         Insert: {
           id: string;
           name?: string;
+          display_name?: string | null;
+          full_name?: string | null;
+          bio?: string | null;
+          cover_url?: string | null;
+          dominant_hand?: 'right' | 'left' | null;
+          play_style?: string | null;
+          onboarding_completed_at?: string | null;
           gender?: Database['public']['Enums']['gender_type'] | null;
           phone?: string | null;
           avatar_url?: string | null;
@@ -29,6 +43,13 @@ export type Database = {
         };
         Update: {
           name?: string;
+          display_name?: string | null;
+          full_name?: string | null;
+          bio?: string | null;
+          cover_url?: string | null;
+          dominant_hand?: 'right' | 'left' | null;
+          play_style?: string | null;
+          onboarding_completed_at?: string | null;
           gender?: Database['public']['Enums']['gender_type'] | null;
           phone?: string | null;
           avatar_url?: string | null;
@@ -862,6 +883,9 @@ export type Database = {
           content: string | null;
           media_path: string | null;
           metadata: Json;
+          poll_id: string | null;
+          is_recalled: boolean;
+          recalled_at: string | null;
           created_at: string;
           deleted_at: string | null;
         };
@@ -875,10 +899,15 @@ export type Database = {
           content?: string | null;
           media_path?: string | null;
           metadata?: Json;
+          poll_id?: string | null;
+          is_recalled?: boolean;
+          recalled_at?: string | null;
         };
         Update: {
           content?: string | null;
           deleted_at?: string | null;
+          is_recalled?: boolean;
+          recalled_at?: string | null;
         };
         Relationships: [];
       };
@@ -1001,6 +1030,218 @@ export type Database = {
         };
         Relationships: [];
       };
+      club_badges: {
+        Row: {
+          id: string;
+          club_id: string;
+          code: string;
+          name: string;
+          icon: string;
+          description: string | null;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          code: string;
+          name: string;
+          icon: string;
+          description?: string | null;
+        };
+        Update: {
+          name?: string;
+          icon?: string;
+          description?: string | null;
+        };
+        Relationships: [];
+      };
+      player_badges: {
+        Row: {
+          id: string;
+          club_id: string;
+          player_id: string;
+          badge_id: string;
+          tournament_id: string | null;
+          note: string | null;
+          awarded_by: string | null;
+          awarded_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          player_id: string;
+          badge_id: string;
+          tournament_id?: string | null;
+          note?: string | null;
+          awarded_by?: string | null;
+        };
+        Update: {
+          note?: string | null;
+        };
+        Relationships: [];
+      };
+      club_polls: {
+        Row: {
+          id: string;
+          club_id: string;
+          post_id: string | null;
+          channel_id: string | null;
+          created_by: string;
+          question: string;
+          is_anonymous: boolean;
+          allow_multiple_choices: boolean;
+          allow_add_options: boolean;
+          hide_results_before_vote: boolean;
+          closes_at: string | null;
+          closed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          post_id?: string | null;
+          channel_id?: string | null;
+          created_by: string;
+          question: string;
+          is_anonymous?: boolean;
+          allow_multiple_choices?: boolean;
+          allow_add_options?: boolean;
+          hide_results_before_vote?: boolean;
+          closes_at?: string | null;
+        };
+        Update: {
+          post_id?: string | null;
+          closed_at?: string | null;
+        };
+        Relationships: [];
+      };
+      club_poll_choices: {
+        Row: {
+          id: string;
+          poll_id: string;
+          label: string;
+          created_by: string | null;
+          sort_order: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          poll_id: string;
+          label: string;
+          created_by?: string | null;
+          sort_order?: number;
+        };
+        Update: {
+          label?: string;
+        };
+        Relationships: [];
+      };
+      club_poll_ballots: {
+        Row: {
+          id: string;
+          poll_id: string;
+          choice_id: string;
+          user_id: string;
+          is_active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          poll_id: string;
+          choice_id: string;
+          user_id: string;
+          is_active?: boolean;
+        };
+        Update: {
+          is_active?: boolean;
+        };
+        Relationships: [];
+      };
+      club_chat_message_media: {
+        Row: {
+          id: string;
+          message_id: string;
+          channel_id: string;
+          club_id: string;
+          storage_path: string;
+          sort_order: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          message_id: string;
+          channel_id: string;
+          club_id: string;
+          storage_path: string;
+          sort_order?: number;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      club_chat_message_reactions: {
+        Row: {
+          message_id: string;
+          user_id: string;
+          emoji: string;
+          created_at: string;
+        };
+        Insert: {
+          message_id: string;
+          user_id: string;
+          emoji: string;
+        };
+        Update: {
+          emoji?: string;
+        };
+        Relationships: [];
+      };
+      club_chat_pins: {
+        Row: {
+          id: string;
+          channel_id: string;
+          club_id: string;
+          message_id: string | null;
+          poll_id: string | null;
+          pinned_by: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          channel_id: string;
+          club_id: string;
+          message_id?: string | null;
+          poll_id?: string | null;
+          pinned_by: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      club_mentions: {
+        Row: {
+          id: string;
+          club_id: string;
+          source_type: string;
+          source_id: string;
+          mentioned_user_id: string | null;
+          is_mention_all: boolean;
+          created_by: string;
+          is_read: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          source_type: string;
+          source_id: string;
+          mentioned_user_id?: string | null;
+          is_mention_all?: boolean;
+          created_by: string;
+          is_read?: boolean;
+        };
+        Update: {
+          is_read?: boolean;
+        };
+        Relationships: [];
+      };
       club_payment_channels: {
         Row: {
           id: string;
@@ -1113,6 +1354,23 @@ export type Database = {
         };
         Relationships: [];
       };
+      v_club_member_profiles: {
+        Row: {
+          club_id: string;
+          user_id: string;
+          role: Database['public']['Enums']['club_role'];
+          joined_at: string;
+          display_name: string;
+          full_name: string | null;
+          avatar_url: string | null;
+          cover_url: string | null;
+          bio: string | null;
+          gender: Database['public']['Enums']['gender_type'] | null;
+          dominant_hand: 'right' | 'left' | null;
+          play_style: string | null;
+        };
+        Relationships: [];
+      };
     };
     Enums: {
       gender_type: 'male' | 'female';
@@ -1177,6 +1435,32 @@ export type Database = {
         Args: {
           p_match_id: string;
           p_note: string;
+        };
+        Returns: Json;
+      };
+      claim_ghost_player_profile: {
+        Args: {
+          p_club_id: string;
+          p_player_id: string;
+        };
+        Returns: Json;
+      };
+      get_club_poll_summary: {
+        Args: {
+          p_poll_id: string;
+        };
+        Returns: Json;
+      };
+      cast_club_poll_vote: {
+        Args: {
+          p_poll_id: string;
+          p_choice_ids: string[];
+        };
+        Returns: Json;
+      };
+      recall_club_chat_message: {
+        Args: {
+          p_message_id: string;
         };
         Returns: Json;
       };

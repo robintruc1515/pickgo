@@ -44,6 +44,7 @@ export function Sidebar({ userName, userAvatar, clubs }: SidebarProps) {
 
   const navItems = [
     { href: '/dashboard', label: 'Trang chủ', icon: Home },
+    { href: '/profile', label: 'Hồ sơ cá nhân', icon: Users },
   ];
 
   const isActive = (href: string) =>
@@ -118,20 +119,26 @@ export function Sidebar({ userName, userAvatar, clubs }: SidebarProps) {
       {/* User footer */}
       <div className="border-t border-gray-100 p-3 space-y-2">
         <PwaInstallTriggerButton onClick={() => setPwaSignal((n) => n + 1)} className="w-full" />
-        <div className="flex items-center gap-3 rounded-lg px-3 py-2">
-          <div className="w-8 h-8 rounded-full bg-green-100 text-green-700 flex items-center justify-center text-sm font-semibold">
-            {userAvatar ? (
-              <img src={userAvatar} alt="" className="w-8 h-8 rounded-full" />
-            ) : (
-              userName.charAt(0).toUpperCase()
-            )}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-gray-900 truncate">{userName || 'Người dùng'}</p>
-          </div>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/profile"
+            className="flex-1 min-w-0 flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-gray-50 transition-colors"
+          >
+            <div className="w-8 h-8 rounded-full bg-green-100 text-green-700 flex items-center justify-center text-sm font-semibold overflow-hidden shrink-0">
+              {userAvatar ? (
+                <img src={userAvatar} alt="" className="w-8 h-8 rounded-full object-cover" />
+              ) : (
+                userName.charAt(0).toUpperCase()
+              )}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-gray-900 truncate">{userName || 'Người dùng'}</p>
+              <p className="text-[11px] text-gray-400">Xem hồ sơ</p>
+            </div>
+          </Link>
           <button
             onClick={handleSignOut}
-            className="p-1.5 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+            className="p-1.5 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
             title="Đăng xuất"
           >
             <LogOut className="w-4 h-4" />
