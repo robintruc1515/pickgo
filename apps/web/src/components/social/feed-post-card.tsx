@@ -1,0 +1,707 @@
+'use client';
+
+import { useState, useRef } from 'react';
+import Link from 'next/link';
+import {
+  ThumbsUp,
+  MessageCircle,
+  Share2,
+  Bookmark,
+  MoreHorizontal,
+  Pin,
+  Trash2,
+  Globe,
+  Lock,
+  User,
+  Trophy,
+  Calendar,
+  MapPin,
+  Users,
+  Send,
+  X,
+  Check,
+  Loader2,
+} from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { PollCard } from '@/components/social/poll-card';
+import { renderMentionText, type MentionMember } from '@/components/social/mention-textarea';
+
+const FEED_REACTIONS: Array<{ key: string; icon: string; label: string }> = [
+  { key: 'like', icon: '👍', label: 'Thích' },
+  { key: 'love', icon: '❤️', label: 'Yêu thích' },
+  { key: 'fire', icon: '🔥', label: 'Cháy sân' },
+  { key: 'trophy', icon: '🏆', label: 'Đỉnh cao' },
+  { key: 'haha', icon: '😂', label: 'Haha' },
+  { key: 'wow', icon: '😮', label: 'Wow' },
+];
+
+export interface FeedMediaItem {
+  id: string;
+  storage_path: string;
+  media_type: string;
+  signedUrl?: string;
+  tags: Array<{
+    id: string;
+    tagged_user_id: string | null;
+    display_name: string;
+    pos_x: number;
+    pos_y: number;
+  }>;
+}
+
+export interface FeedCommentItem {
+  id: string;
+  user_id: string;
+  parent_comment_id: string | null;
+  content: string;
+  created_at: string;
+  author_name: string;
+}
+
+export interface FeedPostData {
+  id: string;
+  club_id: string;
+  author_user_id: string;
+  author_name: string;
+  author_avatar: string | null;
+  post_type: string;
+  content: string;
+  is_pinned: boolean;
+  visibility: string;
+  location_label: string | null;
+  feeling_tag: string | null;
+  share_count: number;
+  created_at: string;
+  poll_id: string | null;
+  tournament?: {
+    id: string;
+    name: string;
+    slug: string;
+    status: string;
+    start_date: string;
+    location: string;
+  } | null;
+  media: FeedMediaItem[];
+  reactions: Array<{ user_id: string; emoji: string }>;
+  comments: FeedCommentItem[];
+  isBookmarked: boolean;
+  isMentioned: boolean;
+}
+
+export function FeedPostCard({
+  post,
+  currentUserId,
+  isStaff,
+  members,
+  onReload,
+}: {
+  post: FeedPostData;
+  currentUserId: string | null;
+  isStaff: boolean;
+  members: MentionMember[];
+  onReload: () => void | Promise<void>;
+}) {
+  const supabase = createClient();
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [showTags, setShowTags] = useState(false);
+  const [heartBurst, setHeartBurst] = useState(false);
+  const lastTapRef = useRef(0);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [reactPickerOpen, setReactPickerOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [replyParentId, setReplyParentId] = useState<string | null>(null);
+  const [postingComment, setPostingComment] = useState(false);
+
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [selectedInvitees, setSelectedInvitees] = useState<string[]>([]);
+  const [inviteMessage, setInviteMessage] = useState('Đánh giải này chung cặp không?');
+  const [sendingInvites, setSendingInvites] = useState(false);
+  const [inviteResult, setInviteResult] = useState('');
+  const [shareCopied, setShareCopied] = useState(false);
+
+  const myReaction = post.reactions.find((r) => r.user_id === currentUserId)?.emoji ?? null;
+
+  const reactCounts = new Map<string, number>();
+  for (const r of post.reactions) {
+    reactCounts.set(r.emoji, (reactCounts.get(r.emoji) ?? 0) + 1);
+  }
+  const topReacts = Array.from(reactCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3);
+
+  const handleReact = async (emoji: string) => {
+    if (!currentUserId) return;
+    setReactPickerOpen(false);
+    if (myReaction === emoji) {
+      await supabase
+        .from('club_post_reactions')
+        .delete()
+        .eq('post_id', post.id)
+        .eq('user_id', currentUserId);
+    } else {
+      await supabase.from('club_post_reactions').upsert(
+        { post_id: post.id, user_id: currentUserId, emoji },
+        { onConflict: 'post_id,user_id' },
+      );
+    }
+    void onReload();
+  };
+
+  const handleDoubleTapMedia = () => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 320) {
+      setHeartBurst(true);
+      setTimeout(() => setHeartBurst(false), 750);
+      if (myReaction !== 'love') {
+        void handleReact('love');
+      }
+    }
+    lastTapRef.current = now;
+  };
+
+  const handleToggleBookmark = async () => {
+    if (!currentUserId) return;
+    if (post.isBookmarked) {
+      await supabase
+        .from('club_post_bookmarks')
+        .delete()
+        .eq('post_id', post.id)
+        .eq('user_id', currentUserId);
+    } else {
+      await supabase
+        .from('club_post_bookmarks')
+        .insert({ post_id: post.id, user_id: currentUserId });
+    }
+    void onReload();
+  };
+
+  const handleTogglePin = async () => {
+    setMenuOpen(false);
+    if (!isStaff) return;
+    await supabase.from('club_posts').update({ is_pinned: !post.is_pinned }).eq('id', post.id);
+    void onReload();
+  };
+
+  const handleDeletePost = async () => {
+    setMenuOpen(false);
+    await supabase
+      .from('club_posts')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('id', post.id);
+    void onReload();
+  };
+
+  const handleAddComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!commentText.trim() || !currentUserId) return;
+    setPostingComment(true);
+    try {
+      await supabase.from('club_post_comments').insert({
+        post_id: post.id,
+        user_id: currentUserId,
+        parent_comment_id: replyParentId,
+        content: commentText.trim(),
+      });
+      setCommentText('');
+      setReplyParentId(null);
+      await onReload();
+    } finally {
+      setPostingComment(false);
+    }
+  };
+
+  const handleShare = async () => {
+    const url =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/clubs/${post.club_id}/feed`
+        : '';
+    const text = `🏓 ${post.author_name}: ${post.content}\n👉 Xem trên TournamentOS: ${url}`;
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      await navigator.clipboard.writeText(text);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2000);
+    }
+    await supabase
+      .from('club_posts')
+      .update({ share_count: (post.share_count ?? 0) + 1 })
+      .eq('id', post.id);
+  };
+
+  const handleSendInvites = async () => {
+    if (!post.tournament || selectedInvitees.length === 0) return;
+    setSendingInvites(true);
+    setInviteResult('');
+    try {
+      const { data, error } = await supabase.rpc('send_tournament_invites', {
+        p_club_id: post.club_id,
+        p_tournament_id: post.tournament.id,
+        p_invitee_user_ids: selectedInvitees,
+        p_post_id: post.id,
+        p_message: inviteMessage.trim() || null,
+      });
+      if (error) {
+        setInviteResult(`Lỗi: ${error.message}`);
+      } else {
+        const res = data as { sent_count?: number } | null;
+        setInviteResult(`Đã gửi lời mời tới ${res?.sent_count ?? selectedInvitees.length} đồng đội!`);
+        setSelectedInvitees([]);
+      }
+    } finally {
+      setSendingInvites(false);
+    }
+  };
+
+  return (
+    <article
+      className={`bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden ${
+        post.isMentioned ? 'ring-2 ring-amber-400' : ''
+      }`}
+    >
+      {/* Header Facebook-style */}
+      <div className="p-3.5 flex items-start justify-between gap-2">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <Link
+            href={`/clubs/${post.club_id}/members/${post.author_user_id}`}
+            className="w-10 h-10 rounded-full bg-blue-100 text-[#0068FF] font-bold flex items-center justify-center overflow-hidden shrink-0"
+          >
+            {post.author_avatar ? (
+              <img src={post.author_avatar} alt="" className="w-full h-full object-cover" />
+            ) : (
+              post.author_name.charAt(0).toUpperCase()
+            )}
+          </Link>
+          <div className="min-w-0">
+            <div className="text-sm leading-snug">
+              <Link
+                href={`/clubs/${post.club_id}/members/${post.author_user_id}`}
+                className="font-bold text-gray-900 hover:underline"
+              >
+                {post.author_name}
+              </Link>
+              {post.feeling_tag && (
+                <span className="text-gray-600"> đang cảm thấy <strong>{post.feeling_tag}</strong></span>
+              )}
+              {post.location_label && (
+                <span className="text-gray-600"> tại <strong>{post.location_label}</strong></span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 text-[11px] text-gray-400 mt-0.5">
+              <span>{new Date(post.created_at).toLocaleString('vi-VN')}</span>
+              <span>•</span>
+              {post.visibility === 'public_community' ? (
+                <span className="inline-flex items-center gap-0.5 text-[#0068FF]">
+                  <Globe className="w-3 h-3" /> Cộng đồng
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-0.5">
+                  <Lock className="w-3 h-3" /> Nội bộ CLB
+                </span>
+              )}
+              {post.is_pinned && <Badge variant="warning">Đã ghim</Badge>}
+            </div>
+          </div>
+        </div>
+
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            className="min-w-[40px] min-h-[40px] rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-500"
+          >
+            <MoreHorizontal className="w-5 h-5" />
+          </button>
+          {menuOpen && (
+            <div className="absolute right-0 top-10 z-20 w-44 rounded-xl bg-white border shadow-xl py-1 text-xs font-semibold">
+              {isStaff && (
+                <button
+                  type="button"
+                  onClick={() => void handleTogglePin()}
+                  className="w-full px-3.5 min-h-[40px] flex items-center gap-2 hover:bg-gray-50"
+                >
+                  <Pin className="w-4 h-4 text-amber-600" />
+                  {post.is_pinned ? 'Bỏ ghim bài' : 'Ghim lên đầu'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void handleToggleBookmark();
+                }}
+                className="w-full px-3.5 min-h-[40px] flex items-center gap-2 hover:bg-gray-50"
+              >
+                <Bookmark className="w-4 h-4 text-[#0068FF]" />
+                {post.isBookmarked ? 'Bỏ lưu bài' : 'Lưu bài viết'}
+              </button>
+              {(post.author_user_id === currentUserId || isStaff) && (
+                <button
+                  type="button"
+                  onClick={() => void handleDeletePost()}
+                  className="w-full px-3.5 min-h-[40px] flex items-center gap-2 hover:bg-red-50 text-red-600"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Xóa bài viết
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Text Content */}
+      <div className="px-3.5 pb-2.5 text-sm text-gray-900 whitespace-pre-wrap leading-relaxed">
+        {renderMentionText(post.content)}
+      </div>
+
+      {/* Poll Card */}
+      {post.poll_id && (
+        <div className="px-3.5 pb-3">
+          <PollCard pollId={post.poll_id} currentUserId={currentUserId} isStaff={isStaff} />
+        </div>
+      )}
+
+      {/* Tournament Invite Card */}
+      {post.tournament && (
+        <div className="mx-3.5 mb-3 rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-3.5 space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0068FF] uppercase">
+                <Trophy className="w-3.5 h-3.5" />
+                Thẻ Mời Giải Đấu
+              </span>
+              <h4 className="font-bold text-gray-900 text-base mt-0.5">{post.tournament.name}</h4>
+            </div>
+            <Badge variant="info">{post.tournament.status}</Badge>
+          </div>
+          <div className="flex flex-wrap gap-3 text-xs text-gray-600">
+            <span className="inline-flex items-center gap-1">
+              <Calendar className="w-3.5 h-3.5 text-[#0068FF]" />
+              {new Date(post.tournament.start_date).toLocaleDateString('vi-VN')}
+            </span>
+            {post.tournament.location && (
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="w-3.5 h-3.5 text-green-600" />
+                {post.tournament.location}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Link href={`/register/${post.tournament.slug}`}>
+              <Button className="w-full min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9] text-xs font-semibold">
+                Đăng ký tham gia
+              </Button>
+            </Link>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setInviteOpen(true)}
+              className="w-full min-h-[48px] text-xs font-semibold border-[#0068FF]/40 text-[#0068FF]"
+            >
+              <Users className="w-4 h-4" />
+              Mời đồng đội
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Instagram Carousel Media + Double-Tap Heart + Coordinate Tags */}
+      {post.media.length > 0 && (
+        <div className="relative bg-black">
+          <div
+            className="flex overflow-x-auto snap-x snap-mandatory scroll-smooth"
+            onScroll={(e) => {
+              const w = e.currentTarget.clientWidth || 1;
+              setActiveSlide(Math.round(e.currentTarget.scrollLeft / w));
+            }}
+            onClick={handleDoubleTapMedia}
+          >
+            {post.media.map((m) => (
+              <div
+                key={m.id}
+                className="w-full shrink-0 snap-center relative flex items-center justify-center max-h-[440px]"
+              >
+                {m.media_type === 'video' ? (
+                  <video src={m.signedUrl} controls playsInline className="w-full max-h-[440px] object-contain" />
+                ) : (
+                  <img src={m.signedUrl} alt="" className="w-full max-h-[440px] object-cover" />
+                )}
+
+                {showTags &&
+                  m.tags.map((tg) => (
+                    <Link
+                      key={tg.id}
+                      href={tg.tagged_user_id ? `/clubs/${post.club_id}/members/${tg.tagged_user_id}` : '#'}
+                      style={{ left: `${tg.pos_x}%`, top: `${tg.pos_y}%` }}
+                      className="absolute -translate-x-1/2 -translate-y-1/2 bg-black/80 text-white text-xs px-2.5 py-1 rounded-full font-semibold shadow-lg hover:bg-[#0068FF]"
+                    >
+                      {tg.display_name}
+                    </Link>
+                  ))}
+              </div>
+            ))}
+          </div>
+
+          {post.media.length > 1 && (
+            <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-black/65 text-white text-xs font-semibold">
+              {activeSlide + 1}/{post.media.length}
+            </span>
+          )}
+
+          {post.media.some((m) => m.tags.length > 0) && (
+            <button
+              type="button"
+              onClick={() => setShowTags((v) => !v)}
+              className="absolute bottom-3 left-3 w-8 h-8 rounded-full bg-black/70 text-white flex items-center justify-center"
+              title="Xem người được gắn thẻ"
+            >
+              <User className="w-4 h-4" />
+            </button>
+          )}
+
+          {heartBurst && (
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <span className="text-7xl animate-ping">❤️</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {post.media.length > 1 && (
+        <div className="flex justify-center gap-1.5 py-2">
+          {post.media.map((m, i) => (
+            <span
+              key={m.id}
+              className={`w-1.5 h-1.5 rounded-full ${
+                i === activeSlide ? 'bg-[#0068FF]' : 'bg-gray-300'
+              }`}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Reaction Summary Bar */}
+      {(post.reactions.length > 0 || post.comments.length > 0 || post.share_count > 0) && (
+        <div className="px-3.5 py-2 flex items-center justify-between text-xs text-gray-500 border-t border-gray-100">
+          <div className="flex items-center gap-1">
+            {topReacts.map(([key]) => (
+              <span key={key}>{FEED_REACTIONS.find((r) => r.key === key)?.icon ?? '👍'}</span>
+            ))}
+            {post.reactions.length > 0 && <span className="ml-0.5">{post.reactions.length}</span>}
+          </div>
+          <div className="flex items-center gap-3">
+            {post.comments.length > 0 && <span>{post.comments.length} bình luận</span>}
+            {post.share_count > 0 && <span>{post.share_count} chia sẻ</span>}
+          </div>
+        </div>
+      )}
+
+      {/* 4 Action Buttons (Facebook + Instagram Bookmark) */}
+      <div className="relative px-2 py-1 border-t border-gray-100 flex items-center justify-between">
+        {reactPickerOpen && (
+          <div className="absolute -top-12 left-2 z-20 flex gap-1 bg-white border rounded-full px-2.5 py-1.5 shadow-xl">
+            {FEED_REACTIONS.map((r) => (
+              <button
+                key={r.key}
+                type="button"
+                onClick={() => void handleReact(r.key)}
+                className="text-xl hover:scale-125 transition px-1"
+                title={r.label}
+              >
+                {r.icon}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-center flex-1">
+          <button
+            type="button"
+            onClick={() => void handleReact(myReaction ?? 'like')}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setReactPickerOpen((v) => !v);
+            }}
+            className={`flex-1 min-h-[48px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-gray-50 ${
+              myReaction ? 'text-[#0068FF]' : 'text-gray-600'
+            }`}
+          >
+            {myReaction ? (
+              <span>{FEED_REACTIONS.find((r) => r.key === myReaction)?.icon ?? '👍'}</span>
+            ) : (
+              <ThumbsUp className="w-4 h-4" />
+            )}
+            {myReaction
+              ? FEED_REACTIONS.find((r) => r.key === myReaction)?.label ?? 'Thích'
+              : 'Thích'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setReactPickerOpen((v) => !v)}
+            className="min-h-[48px] px-1.5 text-xs text-gray-400 hover:text-[#0068FF]"
+            title="Chọn cảm xúc"
+          >
+            ▾
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCommentsOpen((v) => !v)}
+            className="flex-1 min-h-[48px] rounded-xl text-xs font-semibold text-gray-600 flex items-center justify-center gap-1.5 hover:bg-gray-50"
+          >
+            <MessageCircle className="w-4 h-4" />
+            Bình luận
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleShare()}
+            className="flex-1 min-h-[48px] rounded-xl text-xs font-semibold text-gray-600 flex items-center justify-center gap-1.5 hover:bg-gray-50"
+          >
+            {shareCopied ? <Check className="w-4 h-4 text-green-600" /> : <Share2 className="w-4 h-4" />}
+            {shareCopied ? 'Đã chép' : 'Chia sẻ'}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void handleToggleBookmark()}
+          className={`min-w-[44px] min-h-[48px] rounded-xl flex items-center justify-center hover:bg-gray-50 ${
+            post.isBookmarked ? 'text-[#0068FF]' : 'text-gray-500'
+          }`}
+          title="Lưu bài viết"
+        >
+          <Bookmark className={`w-4 h-4 ${post.isBookmarked ? 'fill-current' : ''}`} />
+        </button>
+      </div>
+
+      {/* Comments Drawer */}
+      {commentsOpen && (
+        <div className="border-t bg-gray-50 p-3 space-y-2.5">
+          {post.comments.length === 0 ? (
+            <p className="text-xs text-gray-500 text-center py-2">Chưa có bình luận nào.</p>
+          ) : (
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {post.comments.map((c) => (
+                <div
+                  key={c.id}
+                  className={`rounded-xl bg-white border p-2.5 text-xs ${
+                    c.parent_comment_id ? 'ml-6 border-blue-100' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-gray-900">{c.author_name}</span>
+                    <button
+                      type="button"
+                      onClick={() => setReplyParentId(c.id)}
+                      className="text-[11px] text-[#0068FF] font-semibold"
+                    >
+                      Trả lời
+                    </button>
+                  </div>
+                  <p className="text-gray-800 mt-1">{renderMentionText(c.content)}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {replyParentId && (
+            <div className="flex items-center justify-between text-[11px] text-[#0068FF] bg-blue-50 px-2.5 py-1 rounded-lg">
+              <span>Đang trả lời bình luận</span>
+              <button type="button" onClick={() => setReplyParentId(null)}>
+                Hủy
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={handleAddComment} className="flex gap-2">
+            <Input
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              placeholder="Viết bình luận..."
+              className="bg-white"
+            />
+            <Button
+              type="submit"
+              disabled={postingComment || !commentText.trim()}
+              className="min-h-[44px] bg-[#0068FF] hover:bg-[#0057D9]"
+            >
+              {postingComment ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            </Button>
+          </form>
+        </div>
+      )}
+
+      {/* Invite Teammates Modal */}
+      {inviteOpen && post.tournament && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl max-h-[85vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b pb-2">
+              <h3 className="font-bold text-sm text-gray-900">
+                Mời đồng đội tham gia: {post.tournament.name}
+              </h3>
+              <button type="button" onClick={() => setInviteOpen(false)}>
+                <X className="w-5 h-5 text-gray-500" />
+              </button>
+            </div>
+
+            {inviteResult && (
+              <div className="rounded-xl bg-blue-50 border border-blue-200 p-2.5 text-xs font-semibold text-[#0068FF]">
+                {inviteResult}
+              </div>
+            )}
+
+            <Input
+              value={inviteMessage}
+              onChange={(e) => setInviteMessage(e.target.value)}
+              placeholder="Lời nhắn mời đánh chung..."
+            />
+
+            <div className="space-y-1.5 max-h-56 overflow-y-auto border rounded-xl p-2">
+              {members
+                .filter((m) => m.user_id !== currentUserId)
+                .map((m) => {
+                  const checked = selectedInvitees.includes(m.user_id);
+                  return (
+                    <label
+                      key={m.user_id}
+                      className="flex items-center justify-between p-2 rounded-lg hover:bg-gray-50 cursor-pointer"
+                    >
+                      <span className="text-sm font-medium text-gray-800">{m.display_name}</span>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setSelectedInvitees((prev) =>
+                            checked
+                              ? prev.filter((id) => id !== m.user_id)
+                              : [...prev, m.user_id],
+                          )
+                        }
+                        className="w-5 h-5 rounded accent-[#0068FF]"
+                      />
+                    </label>
+                  );
+                })}
+            </div>
+
+            <Button
+              type="button"
+              disabled={sendingInvites || selectedInvitees.length === 0}
+              onClick={() => void handleSendInvites()}
+              className="w-full min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]"
+            >
+              {sendingInvites && <Loader2 className="w-4 h-4 animate-spin" />}
+              Gửi lời mời ({selectedInvitees.length})
+            </Button>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}

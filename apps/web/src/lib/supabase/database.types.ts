@@ -855,6 +855,11 @@ export type Database = {
           metadata: Json;
           is_pinned: boolean;
           is_public: boolean;
+          visibility: string;
+          activity_id: string | null;
+          location_label: string | null;
+          feeling_tag: string | null;
+          share_count: number;
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
@@ -864,17 +869,23 @@ export type Database = {
           club_id: string;
           author_user_id: string;
           tournament_id?: string | null;
+          activity_id?: string | null;
           post_type?: string;
           title?: string | null;
           content: string;
           metadata?: Json;
           is_pinned?: boolean;
           is_public?: boolean;
+          visibility?: string;
+          location_label?: string | null;
+          feeling_tag?: string | null;
         };
         Update: {
           title?: string | null;
           content?: string;
           is_pinned?: boolean;
+          visibility?: string;
+          share_count?: number;
           deleted_at?: string | null;
         };
         Relationships: [];
@@ -1337,16 +1348,24 @@ export type Database = {
         Row: {
           id: string;
           post_id: string;
-          club_id: string;
+          club_id: string | null;
           storage_path: string;
+          media_type: string;
+          thumbnail_path: string | null;
+          duration_sec: number | null;
+          aspect_ratio: number | null;
           sort_order: number;
           created_at: string;
         };
         Insert: {
           id?: string;
           post_id: string;
-          club_id: string;
+          club_id?: string | null;
           storage_path: string;
+          media_type?: string;
+          thumbnail_path?: string | null;
+          duration_sec?: number | null;
+          aspect_ratio?: number | null;
           sort_order?: number;
         };
         Update: {
@@ -1358,14 +1377,12 @@ export type Database = {
         Row: {
           post_id: string;
           user_id: string;
-          club_id: string;
           emoji: string;
           created_at: string;
         };
         Insert: {
           post_id: string;
           user_id: string;
-          club_id: string;
           emoji: string;
         };
         Update: {
@@ -1377,8 +1394,8 @@ export type Database = {
         Row: {
           id: string;
           post_id: string;
-          club_id: string;
-          author_user_id: string;
+          user_id: string;
+          parent_comment_id: string | null;
           content: string;
           created_at: string;
           deleted_at: string | null;
@@ -1386,14 +1403,158 @@ export type Database = {
         Insert: {
           id?: string;
           post_id: string;
-          club_id: string;
-          author_user_id: string;
+          user_id: string;
+          parent_comment_id?: string | null;
           content: string;
         };
         Update: {
           content?: string;
           deleted_at?: string | null;
         };
+        Relationships: [];
+      };
+      club_post_media_tags: {
+        Row: {
+          id: string;
+          media_id: string;
+          club_id: string;
+          tagged_user_id: string | null;
+          tagged_player_id: string | null;
+          pos_x: number;
+          pos_y: number;
+          tagged_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          media_id: string;
+          club_id: string;
+          tagged_user_id?: string | null;
+          tagged_player_id?: string | null;
+          pos_x: number;
+          pos_y: number;
+          tagged_by?: string | null;
+        };
+        Update: {
+          pos_x?: number;
+          pos_y?: number;
+        };
+        Relationships: [];
+      };
+      club_post_bookmarks: {
+        Row: {
+          post_id: string;
+          user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          post_id: string;
+          user_id: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      tournament_invitations: {
+        Row: {
+          id: string;
+          club_id: string;
+          tournament_id: string;
+          post_id: string | null;
+          inviter_user_id: string;
+          invitee_user_id: string;
+          event_name: string | null;
+          message: string | null;
+          status: string;
+          created_at: string;
+          responded_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          tournament_id: string;
+          post_id?: string | null;
+          inviter_user_id: string;
+          invitee_user_id: string;
+          event_name?: string | null;
+          message?: string | null;
+          status?: string;
+        };
+        Update: {
+          status?: string;
+          responded_at?: string | null;
+        };
+        Relationships: [];
+      };
+      club_stories: {
+        Row: {
+          id: string;
+          club_id: string;
+          author_user_id: string;
+          media_path: string;
+          thumbnail_path: string | null;
+          media_type: string;
+          duration_sec: number;
+          caption: string | null;
+          visibility: string;
+          stickers: Json;
+          is_highlight: boolean;
+          highlight_title: string | null;
+          expires_at: string;
+          created_at: string;
+          deleted_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          author_user_id: string;
+          media_path: string;
+          thumbnail_path?: string | null;
+          media_type?: string;
+          duration_sec?: number;
+          caption?: string | null;
+          visibility?: string;
+          stickers?: Json;
+          is_highlight?: boolean;
+          highlight_title?: string | null;
+          expires_at?: string;
+        };
+        Update: {
+          is_highlight?: boolean;
+          highlight_title?: string | null;
+          deleted_at?: string | null;
+        };
+        Relationships: [];
+      };
+      club_story_views: {
+        Row: {
+          story_id: string;
+          viewer_user_id: string;
+          viewed_at: string;
+        };
+        Insert: {
+          story_id: string;
+          viewer_user_id: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      club_story_reactions: {
+        Row: {
+          id: string;
+          story_id: string;
+          user_id: string;
+          emoji: string;
+          reply_text: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          story_id: string;
+          user_id: string;
+          emoji: string;
+          reply_text?: string | null;
+        };
+        Update: Record<string, never>;
         Relationships: [];
       };
       club_payment_channels: {
@@ -1685,6 +1846,16 @@ export type Database = {
           p_description?: string | null;
           p_name?: string | null;
           p_logo_url?: string | null;
+        };
+        Returns: Json;
+      };
+      send_tournament_invites: {
+        Args: {
+          p_club_id: string;
+          p_tournament_id: string;
+          p_invitee_user_ids: string[];
+          p_post_id?: string | null;
+          p_message?: string | null;
         };
         Returns: Json;
       };

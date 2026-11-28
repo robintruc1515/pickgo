@@ -1,0 +1,308 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import {
+  Grid3X3,
+  Tag,
+  Trophy,
+  Award,
+  Star,
+  CheckCircle2,
+  XCircle,
+  X,
+} from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { StoryViewerModal, type StoryItem } from '@/components/social/story-viewer-modal';
+
+export interface ProfilePostGridItem {
+  postId: string;
+  content: string;
+  createdAt: string;
+  imageUrl: string | null;
+}
+
+export interface ProfileInviteItem {
+  id: string;
+  tournamentId: string;
+  tournamentName: string;
+  tournamentSlug: string;
+  inviterName: string;
+  message: string | null;
+  status: string;
+}
+
+export function ProfileInstagramTabs({
+  currentUserId,
+  highlights,
+  postGrid,
+  taggedImages,
+  careerRows,
+  badges,
+  invitations,
+}: {
+  currentUserId: string;
+  highlights: StoryItem[];
+  postGrid: ProfilePostGridItem[];
+  taggedImages: Array<{ id: string; url: string }>;
+  careerRows: Array<{
+    player_id: string;
+    tournaments_played: number;
+    matches_won: number;
+    matches_played: number;
+    win_rate: number;
+    point_diff: number;
+  }>;
+  badges: Array<{ id: string; name: string; icon: string }>;
+  invitations: ProfileInviteItem[];
+}) {
+  const supabase = createClient();
+  const [activeTab, setActiveTab] = useState<'posts' | 'tagged' | 'achievements'>('posts');
+  const [highlightIndex, setHighlightIndex] = useState<number | null>(null);
+  const [selectedPost, setSelectedPost] = useState<ProfilePostGridItem | null>(null);
+  const [inviteList, setInviteList] = useState(invitations);
+
+  const handleDeclineInvite = async (invId: string) => {
+    await supabase
+      .from('tournament_invitations')
+      .update({ status: 'declined', responded_at: new Date().toISOString() })
+      .eq('id', invId);
+    setInviteList((prev) => prev.filter((i) => i.id !== invId));
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Dải Tin nổi bật (Story Highlights) */}
+      {highlights.length > 0 && (
+        <div className="bg-white rounded-2xl border p-3 overflow-x-auto">
+          <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1">
+            <Star className="w-3.5 h-3.5 text-amber-500" />
+            Tin nổi bật
+          </p>
+          <div className="flex gap-3">
+            {highlights.map((hl, idx) => (
+              <button
+                key={hl.id}
+                type="button"
+                onClick={() => setHighlightIndex(idx)}
+                className="flex flex-col items-center gap-1 shrink-0 w-16"
+              >
+                <div className="w-14 h-14 rounded-full p-0.5 border-2 border-amber-400 bg-gray-100 overflow-hidden">
+                  {hl.signedUrl ? (
+                    <img src={hl.signedUrl} alt="" className="w-full h-full rounded-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-amber-600 font-bold">
+                      ★
+                    </div>
+                  )}
+                </div>
+                <span className="text-[11px] text-gray-700 font-medium truncate w-full text-center">
+                  {hl.caption || 'Nổi bật'}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 3 Tab Instagram-style */}
+      <div className="grid grid-cols-3 bg-white rounded-xl border p-1">
+        {[
+          { key: 'posts', label: 'Bài viết', icon: Grid3X3 },
+          { key: 'tagged', label: 'Được gắn thẻ', icon: Tag },
+          {
+            key: 'achievements',
+            label: `Thành tích${inviteList.length > 0 ? ` (${inviteList.length})` : ''}`,
+            icon: Trophy,
+          },
+        ].map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setActiveTab(t.key as typeof activeTab)}
+              className={`min-h-[48px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                activeTab === t.key
+                  ? 'bg-[#E5F1FF] text-[#0068FF]'
+                  : 'text-gray-600 hover:bg-gray-50'
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="truncate">{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab 1: Lưới ảnh 3 cột */}
+      {activeTab === 'posts' && (
+        postGrid.length === 0 ? (
+          <Card>
+            <CardContent className="py-10 text-center text-sm text-gray-500">
+              Bạn chưa đăng khoảnh khắc nào lên Tường nhà CLB.
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-3 gap-1 sm:gap-2">
+            {postGrid.map((item) => (
+              <button
+                key={item.postId}
+                type="button"
+                onClick={() => setSelectedPost(item)}
+                className="aspect-square rounded-lg overflow-hidden bg-gray-100 border relative group"
+              >
+                {item.imageUrl ? (
+                  <img src={item.imageUrl} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full p-2 flex items-center justify-center bg-blue-50 text-[11px] text-gray-700 line-clamp-4 text-left">
+                    {item.content}
+                  </div>
+                )}
+              </button>
+            ))}
+          </div>
+        )
+      )}
+
+      {/* Tab 2: Được gắn thẻ */}
+      {activeTab === 'tagged' && (
+        taggedImages.length === 0 ? (
+          <Card>
+            <CardContent className="py-10 text-center text-sm text-gray-500">
+              Chưa có ảnh nào gắn thẻ bạn.
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-3 gap-1 sm:gap-2">
+            {taggedImages.map((img) => (
+              <div key={img.id} className="aspect-square rounded-lg overflow-hidden bg-gray-100 border">
+                <img src={img.url} alt="" className="w-full h-full object-cover" />
+              </div>
+            ))}
+          </div>
+        )
+      )}
+
+      {/* Tab 3: Thành tích & Lời mời giải */}
+      {activeTab === 'achievements' && (
+        <div className="space-y-4">
+          {inviteList.length > 0 && (
+            <Card className="border-blue-200 bg-blue-50/40">
+              <CardContent className="p-4 space-y-3">
+                <h3 className="text-sm font-bold text-[#0068FF]">
+                  Lời mời tham gia giải đấu ({inviteList.length})
+                </h3>
+                {inviteList.map((inv) => (
+                  <div key={inv.id} className="bg-white rounded-xl border p-3 space-y-2">
+                    <div>
+                      <p className="font-bold text-sm text-gray-900">{inv.tournamentName}</p>
+                      <p className="text-xs text-gray-500">
+                        Từ {inv.inviterName}
+                        {inv.message ? ` • "${inv.message}"` : ''}
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Link href={`/register/${inv.tournamentSlug}`}>
+                        <Button className="w-full min-h-[44px] bg-[#0068FF] hover:bg-[#0057D9] text-xs">
+                          <CheckCircle2 className="w-4 h-4" />
+                          Xem & Đăng ký
+                        </Button>
+                      </Link>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void handleDeclineInvite(inv.id)}
+                        className="w-full min-h-[44px] text-xs text-gray-600"
+                      >
+                        <XCircle className="w-4 h-4" />
+                        Từ chối
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardContent className="p-4 space-y-3">
+              <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+                <Trophy className="w-4 h-4 text-amber-500" />
+                Thống kê Xuyên mùa
+              </h3>
+              {careerRows.length === 0 ? (
+                <p className="text-sm text-gray-500">Chưa có thống kê trận đấu nào.</p>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {careerRows.map((r) => (
+                    <div key={r.player_id} className="p-3 rounded-xl border bg-gray-50">
+                      <p className="text-xs text-gray-500">{r.tournaments_played} giải</p>
+                      <p className="text-base font-bold text-gray-900">
+                        {r.matches_won}/{r.matches_played} trận
+                      </p>
+                      <p className="text-xs font-semibold text-green-700">
+                        Win {r.win_rate}% • {r.point_diff >= 0 ? `+${r.point_diff}` : r.point_diff}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-4 space-y-2">
+              <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+                <Award className="w-4 h-4 text-purple-600" />
+                Huy hiệu thành tích ({badges.length})
+              </h3>
+              {badges.length === 0 ? (
+                <p className="text-sm text-gray-500">Chưa có huy hiệu nào.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {badges.map((b) => (
+                    <Badge key={b.id} variant="purple">
+                      {b.icon} {b.name}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {highlightIndex !== null && highlights.length > 0 && (
+        <StoryViewerModal
+          stories={highlights}
+          initialIndex={highlightIndex}
+          currentUserId={currentUserId}
+          onClose={() => setHighlightIndex(null)}
+        />
+      )}
+
+      {selectedPost && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
+            <div className="p-3 border-b flex items-center justify-between">
+              <span className="text-xs text-gray-500">
+                {new Date(selectedPost.createdAt).toLocaleString('vi-VN')}
+              </span>
+              <button type="button" onClick={() => setSelectedPost(null)}>
+                <X className="w-5 h-5 text-gray-500" />
+              </button>
+            </div>
+            {selectedPost.imageUrl && (
+              <img src={selectedPost.imageUrl} alt="" className="w-full max-h-[60vh] object-contain bg-black" />
+            )}
+            <p className="p-4 text-sm text-gray-900 whitespace-pre-wrap">{selectedPost.content}</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

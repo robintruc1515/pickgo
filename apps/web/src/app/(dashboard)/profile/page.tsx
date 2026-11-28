@@ -1,11 +1,18 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { Edit, Trophy, Award, Hand } from 'lucide-react';
+import { Edit, Hand } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ProfileQuickActions } from '@/components/profile/profile-quick-actions';
+import {
+  ProfileInstagramTabs,
+  type ProfilePostGridItem,
+  type ProfileInviteItem,
+} from '@/components/profile/profile-instagram-tabs';
+import type { StoryItem } from '@/components/social/story-viewer-modal';
+import type { StorySticker } from '@/components/social/story-composer-modal';
 
 export default async function MyProfilePage() {
   const supabase = await createClient();
@@ -15,21 +22,53 @@ export default async function MyProfilePage() {
 
   if (!user) redirect('/login');
 
-  const [{ data: profile }, { data: myPlayers }, { data: memberships }] = await Promise.all([
+  const [
+    { data: profile },
+    { data: myPlayers },
+    { data: memberships },
+    { data: highlightRows },
+    { data: myPosts },
+    { data: mediaTagRows },
+    { data: inviteRows },
+  ] = await Promise.all([
     supabase
       .from('profiles')
-      .select('id, name, display_name, full_name, bio, avatar_url, cover_url, dominant_hand, play_style, onboarding_completed_at')
+      .select('id, name, display_name, full_name, bio, avatar_url, cover_url, dominant_hand, play_style')
       .eq('id', user.id)
       .single(),
-    supabase
-      .from('players')
-      .select('id, club_id')
-      .eq('profile_id', user.id),
+    supabase.from('players').select('id, club_id').eq('profile_id', user.id),
     supabase
       .from('club_members')
       .select('role, clubs(id, name)')
       .eq('user_id', user.id)
+      .eq('status', 'active')
       .order('joined_at', { ascending: true }),
+    supabase
+      .from('club_stories')
+      .select('id, club_id, author_user_id, media_path, media_type, duration_sec, caption, stickers, is_highlight, created_at')
+      .eq('author_user_id', user.id)
+      .eq('is_highlight', true)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(12),
+    supabase
+      .from('club_posts')
+      .select('id, content, created_at, club_post_media(storage_path, sort_order)')
+      .eq('author_user_id', user.id)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(24),
+    supabase
+      .from('club_post_media_tags')
+      .select('id, club_post_media(storage_path)')
+      .eq('tagged_user_id', user.id)
+      .limit(24),
+    supabase
+      .from('tournament_invitations')
+      .select('id, tournament_id, event_name, message, status, tournaments(name, slug), profiles!tournament_invitations_inviter_user_id_fkey(display_name, name)')
+      .eq('invitee_user_id', user.id)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false }),
   ]);
 
   const clubs = (memberships ?? [])
@@ -40,36 +79,124 @@ export default async function MyProfilePage() {
     .filter((c): c is NonNullable<typeof c> => c !== null);
 
   const playerIds = (myPlayers ?? []).map((p) => p.id);
-  const { data: careerRows } =
+  const [{ data: careerRows }, { data: badgeRows }, { data: memoryTags }] = await Promise.all([
     playerIds.length > 0
-      ? await supabase.from('v_player_career_stats').select('*').in('player_id', playerIds)
-      : { data: [] };
-
-  const { data: badges } =
+      ? supabase.from('v_player_career_stats').select('*').in('player_id', playerIds)
+      : Promise.resolve({ data: [] }),
     playerIds.length > 0
-      ? await supabase
-          .from('player_badges')
-          .select('id, note, club_badges(name, icon)')
+      ? supabase.from('player_badges').select('id, club_badges(name, icon)').in('player_id', playerIds)
+      : Promise.resolve({ data: [] }),
+    playerIds.length > 0
+      ? supabase
+          .from('memory_photo_tags')
+          .select('photo_id, memory_photos(storage_path)')
           .in('player_id', playerIds)
-      : { data: [] };
+          .limit(24)
+      : Promise.resolve({ data: [] }),
+  ]);
 
   const displayName = profile?.display_name || profile?.name || 'Thành viên';
 
+  const highlights: StoryItem[] = await Promise.all(
+    (highlightRows ?? []).map(async (h) => {
+      const { data: signed } = await supabase.storage
+        .from('club-media')
+        .createSignedUrl(h.media_path, 3600);
+      return {
+        id: h.id,
+        club_id: h.club_id,
+        author_user_id: h.author_user_id,
+        author_name: displayName,
+        author_avatar: profile?.avatar_url ?? null,
+        media_path: h.media_path,
+        media_type: (h.media_type === 'video' ? 'video' : 'image') as 'image' | 'video',
+        duration_sec: h.duration_sec,
+        caption: h.caption,
+        stickers: Array.isArray(h.stickers) ? (h.stickers as unknown as StorySticker[]) : [],
+        is_highlight: h.is_highlight,
+        created_at: h.created_at,
+        signedUrl: signed?.signedUrl,
+      };
+    }),
+  );
+
+  const postGrid: ProfilePostGridItem[] = await Promise.all(
+    (myPosts ?? []).map(async (p) => {
+      const media = (p.club_post_media as unknown as Array<{ storage_path: string; sort_order: number }>) ?? [];
+      const firstPath = media.sort((a, b) => a.sort_order - b.sort_order)[0]?.storage_path;
+      let imageUrl: string | null = null;
+      if (firstPath) {
+        const { data: signed } = await supabase.storage.from('club-media').createSignedUrl(firstPath, 3600);
+        imageUrl = signed?.signedUrl ?? null;
+      }
+      return {
+        postId: p.id,
+        content: p.content,
+        createdAt: p.created_at,
+        imageUrl,
+      };
+    }),
+  );
+
+  const taggedPaths = [
+    ...(mediaTagRows ?? []).map((t) => ({
+      id: `pm-${t.id}`,
+      path: (t.club_post_media as unknown as { storage_path: string } | null)?.storage_path ?? null,
+    })),
+    ...(memoryTags ?? []).map((t) => ({
+      id: `mem-${t.photo_id}`,
+      path: (t.memory_photos as unknown as { storage_path: string } | null)?.storage_path ?? null,
+    })),
+  ].filter((x): x is { id: string; path: string } => Boolean(x.path));
+
+  const taggedImages = (
+    await Promise.all(
+      taggedPaths.map(async (tp) => {
+        const { data: signed } = await supabase.storage.from('club-media').createSignedUrl(tp.path, 3600);
+        return signed?.signedUrl ? { id: tp.id, url: signed.signedUrl } : null;
+      }),
+    )
+  ).filter((x): x is { id: string; url: string } => x !== null);
+
+  const badges = (badgeRows ?? []).map((b) => {
+    const cb = b.club_badges as unknown as { name: string; icon: string } | null;
+    return { id: b.id, name: cb?.name ?? 'Huy hiệu', icon: cb?.icon ?? '🏅' };
+  });
+
+  const invitations: ProfileInviteItem[] = (inviteRows ?? []).map((inv) => {
+    const t = inv.tournaments as unknown as { name: string; slug: string } | null;
+    const p = inv.profiles as unknown as { display_name: string | null; name: string } | null;
+    return {
+      id: inv.id,
+      tournamentId: inv.tournament_id,
+      tournamentName: t?.name || inv.event_name || 'Giải đấu CLB',
+      tournamentSlug: t?.slug || '',
+      inviterName: p?.display_name || p?.name || 'Đồng đội',
+      message: inv.message,
+      status: inv.status,
+    };
+  });
+
+  const totalTours = (careerRows ?? []).reduce((s, r) => s + (r.tournaments_played ?? 0), 0);
+  const totalMatches = (careerRows ?? []).reduce((s, r) => s + (r.matches_played ?? 0), 0);
+  const totalWins = (careerRows ?? []).reduce((s, r) => s + (r.matches_won ?? 0), 0);
+  const overallWinRate = totalMatches > 0 ? Math.round((totalWins / totalMatches) * 100) : 0;
+
   return (
-    <div className="max-w-3xl mx-auto space-y-6 pb-10">
+    <div className="max-w-3xl mx-auto space-y-4 pb-10">
       <Card className="overflow-hidden">
-        <div className="aspect-[16/6] w-full bg-gradient-to-r from-green-700 to-emerald-500">
+        <div className="aspect-[16/6] w-full bg-gradient-to-r from-[#0068FF] to-[#0091FF]">
           {profile?.cover_url && (
             <img src={profile.cover_url} alt="Ảnh bìa" className="w-full h-full object-cover" />
           )}
         </div>
-        <CardContent className="p-5">
-          <div className="flex flex-wrap items-end justify-between gap-4 -mt-14 mb-4">
-            <div className="w-24 h-24 rounded-full border-4 border-white shadow bg-green-100 overflow-hidden flex items-center justify-center">
+        <CardContent className="p-4 sm:p-5">
+          <div className="flex flex-wrap items-end justify-between gap-4 -mt-12 mb-3">
+            <div className="w-24 h-24 rounded-full border-4 border-white shadow bg-blue-100 overflow-hidden flex items-center justify-center">
               {profile?.avatar_url ? (
                 <img src={profile.avatar_url} alt={displayName} className="w-full h-full object-cover" />
               ) : (
-                <span className="text-3xl font-bold text-green-700">
+                <span className="text-3xl font-bold text-[#0068FF]">
                   {displayName.charAt(0).toUpperCase()}
                 </span>
               )}
@@ -82,11 +209,11 @@ export default async function MyProfilePage() {
             </Link>
           </div>
 
-          <h1 className="text-2xl font-bold text-gray-900">{displayName}</h1>
-          {profile?.full_name && <p className="text-sm text-gray-500">{profile.full_name}</p>}
+          <h1 className="text-xl font-bold text-gray-900">{displayName}</h1>
+          {profile?.full_name && <p className="text-xs text-gray-500">{profile.full_name}</p>}
           {profile?.bio && <p className="text-sm text-gray-700 mt-2">{profile.bio}</p>}
 
-          <div className="flex flex-wrap gap-2 mt-3">
+          <div className="flex flex-wrap gap-2 mt-2.5">
             {profile?.dominant_hand && (
               <Badge variant="info">
                 <Hand className="w-3 h-3 mr-1" />
@@ -95,65 +222,34 @@ export default async function MyProfilePage() {
             )}
             {profile?.play_style && <Badge variant="success">{profile.play_style}</Badge>}
           </div>
+
+          {/* Thanh thống kê nhanh kiểu Instagram + Thể thao */}
+          <div className="grid grid-cols-3 gap-2 mt-4 pt-3 border-t text-center">
+            <div>
+              <p className="text-base font-bold text-gray-900">{totalTours}</p>
+              <p className="text-[11px] text-gray-500">Số giải</p>
+            </div>
+            <div>
+              <p className="text-base font-bold text-gray-900">{totalMatches}</p>
+              <p className="text-[11px] text-gray-500">Số trận</p>
+            </div>
+            <div>
+              <p className="text-base font-bold text-[#0068FF]">{overallWinRate}%</p>
+              <p className="text-[11px] text-gray-500">Tỷ lệ thắng</p>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
-      {/* Career Stats */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-amber-500" />
-            Thống kê Xuyên mùa (từ trận đã confirmed)
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {(careerRows ?? []).length === 0 ? (
-            <p className="text-sm text-gray-500">
-              Chưa có thống kê trận đấu nào. Hãy nhận hồ sơ VĐV CLB trong phần Chỉnh sửa hồ sơ nếu bạn đã từng thi đấu!
-            </p>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {(careerRows ?? []).map((r) => (
-                <div key={r.player_id} className="p-3 rounded-xl border bg-gray-50 space-y-1">
-                  <div className="text-xs text-gray-500">{r.tournaments_played} giải</div>
-                  <div className="text-lg font-bold text-gray-900">
-                    {r.matches_won}/{r.matches_played} trận
-                  </div>
-                  <div className="text-xs font-semibold text-green-700">
-                    Win rate: {r.win_rate}% • {r.point_diff >= 0 ? `+${r.point_diff}` : r.point_diff}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Badges */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Award className="w-4 h-4 text-purple-600" />
-            Huy hiệu thành tích ({(badges ?? []).length})
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {(badges ?? []).length === 0 ? (
-            <p className="text-sm text-gray-500">Chưa có huy hiệu nào.</p>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {(badges ?? []).map((b) => {
-                const cb = b.club_badges as unknown as { name: string; icon: string } | null;
-                return (
-                  <Badge key={b.id} variant="purple">
-                    {cb?.icon} {cb?.name}
-                  </Badge>
-                );
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <ProfileInstagramTabs
+        currentUserId={user.id}
+        highlights={highlights}
+        postGrid={postGrid}
+        taggedImages={taggedImages}
+        careerRows={careerRows ?? []}
+        badges={badges}
+        invitations={invitations}
+      />
 
       <ProfileQuickActions clubs={clubs} />
     </div>

@@ -1,49 +1,38 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Bell,
   BarChart3,
   Loader2,
-  Pin,
-  Send,
+  ImagePlus,
+  Trophy,
   ExternalLink,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { MentionTextarea, renderMentionText } from '@/components/social/mention-textarea';
+import { Card, CardContent } from '@/components/ui/card';
 import { PollCreatorModal } from '@/components/social/poll-creator-modal';
-import { PollCard } from '@/components/social/poll-card';
+import { FeedComposerModal } from '@/components/social/feed-composer-modal';
+import {
+  FeedPostCard,
+  type FeedPostData,
+  type FeedMediaItem,
+  type FeedCommentItem,
+} from '@/components/social/feed-post-card';
+import type { MentionMember } from '@/components/social/mention-textarea';
 
-interface MemberProfile {
-  user_id: string;
-  display_name: string | null;
-  full_name: string | null;
-  avatar_url: string | null;
-  role: string;
-}
-
-interface PostRow {
+interface PendingInvite {
   id: string;
-  author_user_id: string;
-  post_type: string;
-  title: string | null;
-  content: string;
-  is_pinned: boolean;
-  created_at: string;
-  metadata: Record<string, unknown> | null;
-}
-
-interface MentionRow {
-  id: string;
-  source_id: string;
-  is_mention_all: boolean;
-  is_read: boolean;
-  created_at: string;
+  tournament_id: string;
+  tournament_name: string;
+  tournament_slug: string;
+  inviter_name: string;
+  message: string | null;
 }
 
 export function ZaloFeedPanel({
@@ -57,14 +46,15 @@ export function ZaloFeedPanel({
 }) {
   const supabase = createClient();
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [members, setMembers] = useState<MemberProfile[]>([]);
-  const [posts, setPosts] = useState<PostRow[]>([]);
-  const [pollByPostId, setPollByPostId] = useState<Record<string, string>>({});
-  const [unreadMentions, setUnreadMentions] = useState<MentionRow[]>([]);
-  const [postContent, setPostContent] = useState('');
-  const [mentionedIds, setMentionedIds] = useState<string[]>([]);
-  const [mentionAll, setMentionAll] = useState(false);
-  const [posting, setPosting] = useState(false);
+  const [myAvatar, setMyAvatar] = useState<string | null>(null);
+  const [members, setMembers] = useState<MentionMember[]>([]);
+  const [posts, setPosts] = useState<FeedPostData[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
+  const [unreadMentionsCount, setUnreadMentionsCount] = useState(0);
+
+  const [filterTab, setFilterTab] = useState<'club' | 'invites' | 'community'>('club');
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerMode, setComposerMode] = useState<'post' | 'media' | 'invite'>('post');
   const [showPollModal, setShowPollModal] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -72,17 +62,27 @@ export function ZaloFeedPanel({
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (user) setCurrentUserId(user.id);
+    if (user) {
+      setCurrentUserId(user.id);
+      const { data: prof } = await supabase
+        .from('profiles')
+        .select('avatar_url')
+        .eq('id', user.id)
+        .maybeSingle();
+      setMyAvatar(prof?.avatar_url ?? null);
+    }
 
     const [{ data: memberRows }, { data: postRows }, { data: pollRows }] = await Promise.all([
       supabase
         .from('v_club_member_profiles')
-        .select('user_id, display_name, full_name, avatar_url, role')
+        .select('user_id, display_name, avatar_url, role')
         .eq('club_id', clubId),
       supabase
         .from('club_posts')
-        .select('id, author_user_id, post_type, title, content, is_pinned, created_at, metadata')
-        .eq('club_id', clubId)
+        .select(
+          'id, club_id, author_user_id, tournament_id, post_type, content, is_pinned, visibility, location_label, feeling_tag, share_count, created_at, metadata, tournaments(id, name, slug, status, start_date, location)',
+        )
+        .or(`club_id.eq.${clubId},visibility.eq.public_community`)
         .is('deleted_at', null)
         .order('is_pinned', { ascending: false })
         .order('created_at', { ascending: false })
@@ -94,27 +94,178 @@ export function ZaloFeedPanel({
         .not('post_id', 'is', null),
     ]);
 
-    setMembers((memberRows ?? []) as MemberProfile[]);
-    setPosts((postRows ?? []) as PostRow[]);
+    const mappedMembers: MentionMember[] = (memberRows ?? []).map((m) => ({
+      user_id: m.user_id,
+      display_name: m.display_name || 'Thành viên',
+      avatar_url: m.avatar_url,
+      role: m.role,
+    }));
+    setMembers(mappedMembers);
+    const memberMap = new Map(mappedMembers.map((m) => [m.user_id, m]));
 
     const pMap: Record<string, string> = {};
     for (const pr of pollRows ?? []) {
       if (pr.post_id) pMap[pr.post_id] = pr.id;
     }
-    setPollByPostId(pMap);
 
-    if (user) {
-      const { data: mRows } = await supabase
-        .from('club_mentions')
-        .select('id, source_id, is_mention_all, is_read, created_at')
-        .eq('club_id', clubId)
-        .eq('source_type', 'post')
-        .eq('is_read', false)
-        .or(`mentioned_user_id.eq.${user.id},is_mention_all.eq.true`)
-        .order('created_at', { ascending: false });
-      setUnreadMentions((mRows ?? []) as MentionRow[]);
+    const postIds = (postRows ?? []).map((p) => p.id);
+
+    const [
+      { data: mediaRows },
+      { data: reactRows },
+      { data: commentRows },
+      { data: bookmarkRows },
+      { data: mentionRows },
+      { data: inviteRows },
+    ] = await Promise.all([
+      postIds.length > 0
+        ? supabase
+            .from('club_post_media')
+            .select('id, post_id, storage_path, media_type, sort_order, club_post_media_tags(id, tagged_user_id, pos_x, pos_y)')
+            .in('post_id', postIds)
+            .order('sort_order', { ascending: true })
+        : Promise.resolve({ data: [] }),
+      postIds.length > 0
+        ? supabase.from('club_post_reactions').select('post_id, user_id, emoji').in('post_id', postIds)
+        : Promise.resolve({ data: [] }),
+      postIds.length > 0
+        ? supabase
+            .from('club_post_comments')
+            .select('id, post_id, user_id, parent_comment_id, content, created_at')
+            .in('post_id', postIds)
+            .is('deleted_at', null)
+            .order('created_at', { ascending: true })
+        : Promise.resolve({ data: [] }),
+      user && postIds.length > 0
+        ? supabase
+            .from('club_post_bookmarks')
+            .select('post_id')
+            .eq('user_id', user.id)
+            .in('post_id', postIds)
+        : Promise.resolve({ data: [] }),
+      user
+        ? supabase
+            .from('club_mentions')
+            .select('source_id')
+            .eq('club_id', clubId)
+            .eq('source_type', 'post')
+            .eq('is_read', false)
+            .or(`mentioned_user_id.eq.${user.id},is_mention_all.eq.true`)
+        : Promise.resolve({ data: [] }),
+      user
+        ? supabase
+            .from('tournament_invitations')
+            .select('id, tournament_id, event_name, message, tournaments(name, slug), profiles!tournament_invitations_inviter_user_id_fkey(display_name, name)')
+            .eq('invitee_user_id', user.id)
+            .eq('status', 'pending')
+            .order('created_at', { ascending: false })
+        : Promise.resolve({ data: [] }),
+    ]);
+
+    const bookmarkSet = new Set((bookmarkRows ?? []).map((b) => b.post_id));
+    const mentionSet = new Set((mentionRows ?? []).map((m) => m.source_id));
+    setUnreadMentionsCount(mentionSet.size);
+
+    setPendingInvites(
+      (inviteRows ?? []).map((inv) => {
+        const t = inv.tournaments as unknown as { name: string; slug: string } | null;
+        const pr = inv.profiles as unknown as { display_name: string | null; name: string } | null;
+        return {
+          id: inv.id,
+          tournament_id: inv.tournament_id,
+          tournament_name: t?.name || inv.event_name || 'Giải đấu CLB',
+          tournament_slug: t?.slug || '',
+          inviter_name: pr?.display_name || pr?.name || 'Đồng đội',
+          message: inv.message,
+        };
+      }),
+    );
+
+    // Resolve signed URLs for feed media
+    const mediaByPost: Record<string, FeedMediaItem[]> = {};
+    await Promise.all(
+      (mediaRows ?? []).map(async (m) => {
+        const { data: signed } = await supabase.storage
+          .from('club-media')
+          .createSignedUrl(m.storage_path, 3600);
+        const rawTags =
+          (m.club_post_media_tags as unknown as Array<{
+            id: string;
+            tagged_user_id: string | null;
+            pos_x: number;
+            pos_y: number;
+          }>) ?? [];
+        const item: FeedMediaItem = {
+          id: m.id,
+          storage_path: m.storage_path,
+          media_type: m.media_type,
+          signedUrl: signed?.signedUrl,
+          tags: rawTags.map((tg) => ({
+            id: tg.id,
+            tagged_user_id: tg.tagged_user_id,
+            display_name: tg.tagged_user_id
+              ? memberMap.get(tg.tagged_user_id)?.display_name || 'Thành viên'
+              : 'Thành viên',
+            pos_x: Number(tg.pos_x),
+            pos_y: Number(tg.pos_y),
+          })),
+        };
+        if (!mediaByPost[m.post_id]) mediaByPost[m.post_id] = [];
+        mediaByPost[m.post_id].push(item);
+      }),
+    );
+
+    const reactsByPost: Record<string, Array<{ user_id: string; emoji: string }>> = {};
+    for (const r of reactRows ?? []) {
+      if (!reactsByPost[r.post_id]) reactsByPost[r.post_id] = [];
+      reactsByPost[r.post_id].push({ user_id: r.user_id, emoji: r.emoji });
     }
 
+    const commentsByPost: Record<string, FeedCommentItem[]> = {};
+    for (const c of commentRows ?? []) {
+      if (!commentsByPost[c.post_id]) commentsByPost[c.post_id] = [];
+      commentsByPost[c.post_id].push({
+        id: c.id,
+        user_id: c.user_id,
+        parent_comment_id: c.parent_comment_id,
+        content: c.content,
+        created_at: c.created_at,
+        author_name: memberMap.get(c.user_id)?.display_name || 'Thành viên',
+      });
+    }
+
+    const hydratedPosts: FeedPostData[] = (postRows ?? []).map((p) => {
+      const author = memberMap.get(p.author_user_id);
+      const tour = p.tournaments as unknown as FeedPostData['tournament'];
+      const metaPollId =
+        p.metadata && typeof (p.metadata as Record<string, unknown>).poll_id === 'string'
+          ? ((p.metadata as Record<string, unknown>).poll_id as string)
+          : null;
+      return {
+        id: p.id,
+        club_id: p.club_id,
+        author_user_id: p.author_user_id,
+        author_name: author?.display_name || 'Thành viên CLB',
+        author_avatar: author?.avatar_url ?? null,
+        post_type: p.post_type,
+        content: p.content,
+        is_pinned: p.is_pinned,
+        visibility: p.visibility,
+        location_label: p.location_label,
+        feeling_tag: p.feeling_tag,
+        share_count: p.share_count,
+        created_at: p.created_at,
+        poll_id: pMap[p.id] || metaPollId,
+        tournament: tour,
+        media: mediaByPost[p.id] ?? [],
+        reactions: reactsByPost[p.id] ?? [],
+        comments: commentsByPost[p.id] ?? [],
+        isBookmarked: bookmarkSet.has(p.id),
+        isMentioned: mentionSet.has(p.id),
+      };
+    });
+
+    setPosts(hydratedPosts);
     setLoading(false);
   }, [clubId, supabase]);
 
@@ -124,69 +275,25 @@ export function ZaloFeedPanel({
 
   useRealtimeResync(`zalo-feed-${clubId}`, loadFeed, [
     { event: '*', table: 'club_posts', filter: `club_id=eq.${clubId}` },
-    { event: '*', table: 'club_mentions', filter: `club_id=eq.${clubId}` },
+    { event: '*', table: 'club_post_reactions' },
+    { event: '*', table: 'club_post_comments' },
+    { event: '*', table: 'tournament_invitations' },
   ]);
 
-  const memberById = new Map(members.map((m) => [m.user_id, m]));
-
-  const handleCreatePost = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!postContent.trim() || !currentUserId) return;
-    setPosting(true);
-    try {
-      const { data: inserted, error } = await supabase
-        .from('club_posts')
-        .insert({
-          club_id: clubId,
-          author_user_id: currentUserId,
-          post_type: 'announcement',
-          content: postContent.trim(),
-        })
-        .select('id')
-        .single();
-
-      if (!error && inserted) {
-        const mentionInserts: Array<{
-          club_id: string;
-          source_type: string;
-          source_id: string;
-          mentioned_user_id: string | null;
-          is_mention_all: boolean;
-          created_by: string;
-        }> = [];
-        if (mentionAll && isStaff) {
-          mentionInserts.push({
-            club_id: clubId,
-            source_type: 'post',
-            source_id: inserted.id,
-            mentioned_user_id: null,
-            is_mention_all: true,
-            created_by: currentUserId,
-          });
-        }
-        for (const uid of mentionedIds) {
-          mentionInserts.push({
-            club_id: clubId,
-            source_type: 'post',
-            source_id: inserted.id,
-            mentioned_user_id: uid,
-            is_mention_all: false,
-            created_by: currentUserId,
-          });
-        }
-        if (mentionInserts.length > 0) {
-          await supabase.from('club_mentions').insert(mentionInserts);
-        }
-      }
-
-      setPostContent('');
-      setMentionedIds([]);
-      setMentionAll(false);
-      await loadFeed();
-    } finally {
-      setPosting(false);
+  const filteredPosts = useMemo(() => {
+    if (filterTab === 'club') {
+      return posts.filter((p) => p.club_id === clubId);
     }
-  };
+    if (filterTab === 'invites') {
+      return posts.filter(
+        (p) =>
+          p.post_type === 'tournament_invite' ||
+          p.post_type === 'partner_finder' ||
+          Boolean(p.tournament),
+      );
+    }
+    return posts.filter((p) => p.visibility === 'public_community');
+  }, [posts, filterTab, clubId]);
 
   const handlePollCreated = async (pollId: string, question: string) => {
     if (!currentUserId) return;
@@ -208,171 +315,201 @@ export function ZaloFeedPanel({
     await loadFeed();
   };
 
-  const handleTogglePin = async (post: PostRow) => {
-    if (!isStaff) return;
+  const handleDeclineInvite = async (invId: string) => {
     await supabase
-      .from('club_posts')
-      .update({ is_pinned: !post.is_pinned })
-      .eq('id', post.id);
-    await loadFeed();
+      .from('tournament_invitations')
+      .update({ status: 'declined', responded_at: new Date().toISOString() })
+      .eq('id', invId);
+    setPendingInvites((prev) => prev.filter((i) => i.id !== invId));
   };
 
   const handleMarkMentionsRead = async () => {
-    if (unreadMentions.length === 0) return;
-    const ids = unreadMentions.map((m) => m.id);
-    await supabase.from('club_mentions').update({ is_read: true }).in('id', ids);
-    setUnreadMentions([]);
+    if (!currentUserId) return;
+    await supabase
+      .from('club_mentions')
+      .update({ is_read: true })
+      .eq('club_id', clubId)
+      .eq('source_type', 'post')
+      .eq('is_read', false);
+    setUnreadMentionsCount(0);
   };
 
-  const unreadPostIds = new Set(unreadMentions.map((m) => m.source_id));
-
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle className="text-base">Bảng tin CLB</CardTitle>
-            <CardDescription>
-              Thông báo nội bộ, bình chọn ý kiến và nhắc tên thành viên (@).
-            </CardDescription>
-          </div>
-          <div className="flex items-center gap-2">
-            {unreadMentions.length > 0 && (
+    <div className="space-y-3">
+      {/* Thanh lọc Newsfeed */}
+      <div className="bg-white rounded-2xl border border-gray-200 p-1.5 grid grid-cols-3 gap-1 shadow-sm">
+        {[
+          { key: 'club', label: 'Bảng tin CLB' },
+          { key: 'invites', label: `Giải & Rủ kèo${pendingInvites.length > 0 ? ` (${pendingInvites.length})` : ''}` },
+          { key: 'community', label: 'Cộng đồng mở' },
+        ].map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setFilterTab(t.key as typeof filterTab)}
+            className={`min-h-[44px] rounded-xl text-xs font-semibold transition px-2 truncate ${
+              filterTab === t.key
+                ? 'bg-[#E5F1FF] text-[#0068FF]'
+                : 'text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Hộp đăng bài kiểu Facebook */}
+      <Card>
+        <CardContent className="p-3.5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 flex-1 min-w-0">
+              <div className="w-10 h-10 rounded-full bg-blue-100 text-[#0068FF] font-bold flex items-center justify-center overflow-hidden shrink-0">
+                {myAvatar ? (
+                  <img src={myAvatar} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  'T'
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setComposerMode('post');
+                  setComposerOpen(true);
+                }}
+                className="flex-1 min-h-[44px] rounded-full bg-gray-100 hover:bg-gray-200/70 px-4 text-left text-sm text-gray-500 truncate transition"
+              >
+                Bạn đang ở sân nào? Chia sẻ khoảnh khắc...
+              </button>
+            </div>
+            {unreadMentionsCount > 0 && (
               <Button
                 type="button"
-                variant="outline"
                 size="sm"
-                className="min-h-[40px] border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                onClick={handleMarkMentionsRead}
+                variant="outline"
+                onClick={() => void handleMarkMentionsRead()}
+                className="min-h-[40px] border-amber-300 bg-amber-50 text-amber-800 shrink-0"
               >
                 <Bell className="w-4 h-4" />
-                Nhắc đến bạn ({unreadMentions.length})
+                {unreadMentionsCount}
               </Button>
             )}
             {showFullPageLink && (
               <Link href={`/clubs/${clubId}/feed`}>
-                <Button type="button" variant="outline" size="sm" className="min-h-[40px]">
+                <Button type="button" size="sm" variant="outline" className="min-h-[40px]">
                   <ExternalLink className="w-4 h-4" />
-                  Mở toàn màn hình
                 </Button>
               </Link>
             )}
           </div>
-        </div>
-      </CardHeader>
 
-      <CardContent className="space-y-4">
-        <form onSubmit={handleCreatePost} className="space-y-2 rounded-2xl border bg-gray-50/70 p-3">
-          <MentionTextarea
-            value={postContent}
-            onChange={setPostContent}
-            members={members.map((m) => ({
-              user_id: m.user_id,
-              display_name: m.display_name || m.full_name || 'Thành viên',
-              avatar_url: m.avatar_url,
-              role: m.role,
-            }))}
-            isStaff={isStaff}
-            placeholder="Chia sẻ tin tức, lịch giao lưu... Gõ @ để nhắc tên"
-            rows={3}
-            onMentionsChange={(sel) => {
-              setMentionedIds(sel.mentionedUserIds);
-              setMentionAll(sel.isMentionAll);
-            }}
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button
+          <div className="grid grid-cols-3 gap-1.5 pt-2 border-t">
+            <button
               type="button"
-              variant="outline"
-              className="min-h-[48px]"
-              onClick={() => setShowPollModal(true)}
+              onClick={() => {
+                setComposerMode('media');
+                setComposerOpen(true);
+              }}
+              className="min-h-[44px] rounded-xl hover:bg-gray-50 text-xs font-semibold text-gray-700 flex items-center justify-center gap-1.5"
             >
-              <BarChart3 className="w-4 h-4 text-green-600" />
-              Tạo bình chọn
-            </Button>
-            <Button type="submit" disabled={posting || !postContent.trim()} className="min-h-[48px] px-5">
-              {posting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              Đăng bài
-            </Button>
+              <ImagePlus className="w-4 h-4 text-emerald-600" />
+              Ảnh/Video
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setComposerMode('invite');
+                setComposerOpen(true);
+              }}
+              className="min-h-[44px] rounded-xl hover:bg-gray-50 text-xs font-semibold text-gray-700 flex items-center justify-center gap-1.5"
+            >
+              <Trophy className="w-4 h-4 text-amber-600" />
+              Mời giải/Kèo
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPollModal(true)}
+              className="min-h-[44px] rounded-xl hover:bg-gray-50 text-xs font-semibold text-gray-700 flex items-center justify-center gap-1.5"
+            >
+              <BarChart3 className="w-4 h-4 text-[#0068FF]" />
+              Bình chọn
+            </button>
           </div>
-        </form>
+        </CardContent>
+      </Card>
 
-        {loading ? (
-          <div className="flex items-center justify-center py-8 text-gray-500 gap-2 text-sm">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            Đang tải bảng tin...
-          </div>
-        ) : posts.length === 0 ? (
-          <p className="text-sm text-gray-500 text-center py-6">Chưa có bài viết nào.</p>
-        ) : (
-          <div className="space-y-3">
-            {posts.map((p) => {
-              const author = memberById.get(p.author_user_id);
-              const authorName = author?.display_name || author?.full_name || 'Thành viên CLB';
-              const pollId =
-                pollByPostId[p.id] ||
-                (p.metadata && typeof p.metadata.poll_id === 'string' ? p.metadata.poll_id : null);
-              const isMentionedHere = unreadPostIds.has(p.id);
-
-              return (
-                <div
-                  key={p.id}
-                  className={`p-3.5 rounded-2xl border bg-white space-y-2.5 ${
-                    isMentionedHere ? 'ring-2 ring-amber-400 border-amber-300' : ''
-                  }`}
+      {/* Lời mời giải đấu đang chờ */}
+      {pendingInvites.length > 0 && (filterTab === 'invites' || filterTab === 'club') && (
+        <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-3.5 space-y-2.5">
+          <p className="text-xs font-bold text-[#0068FF] uppercase tracking-wide">
+            🏆 Bạn có {pendingInvites.length} lời mời tham gia giải đấu
+          </p>
+          {pendingInvites.map((inv) => (
+            <div key={inv.id} className="bg-white rounded-xl border p-3 space-y-2">
+              <div>
+                <p className="text-sm font-bold text-gray-900">{inv.tournament_name}</p>
+                <p className="text-xs text-gray-500">
+                  Từ <strong>{inv.inviter_name}</strong>
+                  {inv.message ? ` • "${inv.message}"` : ''}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Link href={`/register/${inv.tournament_slug}`}>
+                  <Button className="w-full min-h-[44px] bg-[#0068FF] hover:bg-[#0057D9] text-xs">
+                    <CheckCircle2 className="w-4 h-4" />
+                    Xem giải & Đăng ký
+                  </Button>
+                </Link>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleDeclineInvite(inv.id)}
+                  className="w-full min-h-[44px] text-xs text-gray-600"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Link
-                        href={`/clubs/${clubId}/members/${p.author_user_id}`}
-                        className="w-9 h-9 rounded-full bg-green-100 text-green-700 font-semibold flex items-center justify-center shrink-0 overflow-hidden"
-                      >
-                        {author?.avatar_url ? (
-                          <img src={author.avatar_url} alt="" className="w-9 h-9 object-cover" />
-                        ) : (
-                          authorName.charAt(0).toUpperCase()
-                        )}
-                      </Link>
-                      <div className="min-w-0">
-                        <Link
-                          href={`/clubs/${clubId}/members/${p.author_user_id}`}
-                          className="text-sm font-semibold text-gray-900 hover:underline block truncate"
-                        >
-                          {authorName}
-                        </Link>
-                        <p className="text-[11px] text-gray-400">
-                          {new Date(p.created_at).toLocaleString('vi-VN')}
-                        </p>
-                      </div>
-                    </div>
+                  <XCircle className="w-4 h-4" />
+                  Từ chối
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {isMentionedHere && <Badge variant="warning">Nhắc đến bạn</Badge>}
-                      {p.is_pinned && <Badge variant="warning">Đã ghim</Badge>}
-                      {isStaff && (
-                        <button
-                          type="button"
-                          onClick={() => handleTogglePin(p)}
-                          className="min-h-[36px] min-w-[36px] rounded-lg hover:bg-gray-100 flex items-center justify-center text-gray-500"
-                          title={p.is_pinned ? 'Bỏ ghim' : 'Ghim bài viết'}
-                        >
-                          <Pin className={`w-4 h-4 ${p.is_pinned ? 'text-amber-600' : ''}`} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
+      {/* Feed List */}
+      {loading ? (
+        <div className="py-12 flex justify-center text-gray-500 gap-2 text-sm">
+          <Loader2 className="w-5 h-5 animate-spin" />
+          Đang tải Tường nhà...
+        </div>
+      ) : filteredPosts.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center text-sm text-gray-500">
+            Chưa có bài viết nào trong mục này.
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {filteredPosts.map((post) => (
+            <FeedPostCard
+              key={post.id}
+              post={post}
+              currentUserId={currentUserId}
+              isStaff={isStaff}
+              members={members}
+              onReload={loadFeed}
+            />
+          ))}
+        </div>
+      )}
 
-                  <p className="text-sm text-gray-900 whitespace-pre-wrap leading-relaxed">
-                    {renderMentionText(p.content)}
-                  </p>
-
-                  {pollId && <PollCard pollId={pollId} currentUserId={currentUserId} isStaff={isStaff} />}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </CardContent>
+      <FeedComposerModal
+        open={composerOpen}
+        clubId={clubId}
+        isStaff={isStaff}
+        members={members}
+        initialMode={composerMode}
+        onClose={() => setComposerOpen(false)}
+        onCreated={loadFeed}
+      />
 
       <PollCreatorModal
         open={showPollModal}
@@ -380,6 +517,6 @@ export function ZaloFeedPanel({
         onClose={() => setShowPollModal(false)}
         onCreated={handlePollCreated}
       />
-    </Card>
+    </div>
   );
 }

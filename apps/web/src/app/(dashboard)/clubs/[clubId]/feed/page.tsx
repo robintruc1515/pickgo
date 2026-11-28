@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { ZaloFeedPanel } from '@/components/social/zalo-feed-panel';
+import { StoriesBar } from '@/components/social/stories-bar';
 
 export default async function ClubFeedPage({
   params,
@@ -54,6 +55,7 @@ export default async function ClubFeedPage({
         </div>
       </div>
 
+      <StoriesBar clubId={clubId} />
       <ZaloFeedPanel clubId={clubId} isStaff={isStaff} />
     </div>
   );

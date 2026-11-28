@@ -6,6 +6,8 @@ import {
   canViewPollVoterIdentity,
   isSameClubScope,
   canUserPerformClubAction,
+  canViewClubFeedOrStory,
+  canSendTournamentInvite,
 } from '../../../apps/web/src/lib/zalo-chat-helpers';
 
 describe('zalo-chat-helpers & multi-club/poll security guards', () => {
@@ -75,5 +77,24 @@ describe('zalo-chat-helpers & multi-club/poll security guards', () => {
     expect(canUserPerformClubAction('member', 'active', 'all_members')).toBe(true);
     expect(canUserPerformClubAction('admin', 'active', 'staff_only')).toBe(true);
     expect(canUserPerformClubAction('owner', 'active', 'staff_only')).toBe(true);
+  });
+
+  it('enforces Feed & Story visibility across clubs and blocks pending/blocked users', () => {
+    // Club A member cannot read Club B club_only post/story
+    expect(canViewClubFeedOrStory('club_only', 'club-a', 'club-b', 'active')).toBe(false);
+    // Pending/blocked member cannot read club_only even in same club
+    expect(canViewClubFeedOrStory('club_only', 'club-a', 'club-a', 'pending')).toBe(false);
+    expect(canViewClubFeedOrStory('club_only', 'club-a', 'club-a', 'blocked')).toBe(false);
+    // Active member reads same-club club_only
+    expect(canViewClubFeedOrStory('club_only', 'club-a', 'club-a', 'active')).toBe(true);
+    // Public community post/story is readable across clubs
+    expect(canViewClubFeedOrStory('public_community', 'club-a', 'club-b', 'active')).toBe(true);
+  });
+
+  it('blocks tournament invite spam within 24h and non-active senders', () => {
+    expect(canSendTournamentInvite('pending', false)).toBe(false);
+    expect(canSendTournamentInvite('blocked', false)).toBe(false);
+    expect(canSendTournamentInvite('active', true)).toBe(false);
+    expect(canSendTournamentInvite('active', false)).toBe(true);
   });
 });

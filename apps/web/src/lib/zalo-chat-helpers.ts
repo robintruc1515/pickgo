@@ -67,3 +67,25 @@ export function canUserPerformClubAction(
   if (role === 'owner' || role === 'admin') return true;
   return permValue === 'all_members';
 }
+
+/** Feed & Story visibility guard (mirrors RLS club_posts_select & club_stories_select) */
+export function canViewClubFeedOrStory(
+  visibility: 'club_only' | 'public_community',
+  viewerClubId: string,
+  resourceClubId: string,
+  viewerStatus: 'active' | 'pending' | 'blocked' | 'left' | null,
+): boolean {
+  if (visibility === 'public_community') {
+    return viewerStatus !== 'blocked';
+  }
+  return viewerStatus === 'active' && isSameClubScope(resourceClubId, viewerClubId);
+}
+
+/** Tournament invitation anti-spam & membership guard */
+export function canSendTournamentInvite(
+  senderStatus: 'active' | 'pending' | 'blocked' | 'left' | null,
+  alreadyInvitedWithin24h: boolean,
+): boolean {
+  if (senderStatus !== 'active') return false;
+  return !alreadyInvitedWithin24h;
+}

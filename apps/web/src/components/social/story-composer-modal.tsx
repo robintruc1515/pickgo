@@ -1,0 +1,411 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import {
+  X,
+  Trophy,
+  CalendarDays,
+  Flame,
+  MapPin,
+  Loader2,
+  Upload,
+  Globe,
+  Lock,
+} from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import {
+  extractVideoThumbnailWebP,
+  processImageForFeedOrStory,
+} from '@/lib/media-client';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+
+export interface StorySticker {
+  id: string;
+  type: 'tournament_invite' | 'activity_rsvp' | 'score_badge' | 'location';
+  label: string;
+  sublabel?: string;
+  tournamentId?: string;
+  tournamentSlug?: string;
+  activityId?: string;
+  posX: number;
+  posY: number;
+}
+
+export function StoryComposerModal({
+  open,
+  clubId,
+  onClose,
+  onCreated,
+}: {
+  open: boolean;
+  clubId: string;
+  onClose: () => void;
+  onCreated: () => void | Promise<void>;
+}) {
+  const supabase = createClient();
+  const [file, setFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [isVideo, setIsVideo] = useState(false);
+  const [caption, setCaption] = useState('');
+  const [visibility, setVisibility] = useState<'club_only' | 'public_community'>('club_only');
+  const [stickers, setStickers] = useState<StorySticker[]>([]);
+
+  const [tournaments, setTournaments] = useState<Array<{ id: string; name: string; slug: string }>>([]);
+  const [activities, setActivities] = useState<Array<{ id: string; title: string; venue_name: string | null }>>([]);
+  const [activeTool, setActiveTool] = useState<'none' | 'tour' | 'act' | 'score' | 'loc'>('none');
+  const [scoreText, setScoreText] = useState('11 - 9');
+  const [locText, setLocText] = useState('');
+
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    void Promise.all([
+      supabase
+        .from('tournaments')
+        .select('id, name, slug')
+        .eq('club_id', clubId)
+        .order('created_at', { ascending: false })
+        .limit(10),
+      supabase
+        .from('club_activities')
+        .select('id, title, venue_name')
+        .eq('club_id', clubId)
+        .order('start_at', { ascending: false })
+        .limit(10),
+    ]).then(([tRes, aRes]) => {
+      setTournaments(tRes.data ?? []);
+      setActivities(aRes.data ?? []);
+    });
+  }, [open, clubId, supabase]);
+
+  if (!open) return null;
+
+  const handleFileChange = (f: File) => {
+    setErrorMsg('');
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setFile(f);
+    setIsVideo(f.type.startsWith('video/'));
+    setPreviewUrl(URL.createObjectURL(f));
+  };
+
+  const addSticker = (st: Omit<StorySticker, 'id' | 'posX' | 'posY'>) => {
+    setStickers((prev) => [
+      ...prev,
+      {
+        ...st,
+        id: Math.random().toString(36).slice(2, 9),
+        posX: 50,
+        posY: 35 + ((prev.length * 16) % 40),
+      },
+    ]);
+    setActiveTool('none');
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!file) {
+      setErrorMsg('Vui lòng chọn ảnh hoặc video ngắn (≤ 15 giây).');
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMsg('');
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) throw new Error('Chưa đăng nhập.');
+
+      const ts = Date.now();
+      let mediaPath = '';
+      let thumbnailPath: string | null = null;
+      let durationSec = 5;
+
+      if (isVideo) {
+        const meta = await extractVideoThumbnailWebP(file);
+        durationSec = meta.durationSec;
+        const ext = file.name.split('.').pop() || 'mp4';
+        mediaPath = `${clubId}/stories/${user.id}-${ts}.${ext}`;
+        thumbnailPath = `${clubId}/stories/${user.id}-${ts}-thumb.webp`;
+
+        const [{ error: upVidErr }, { error: upThumbErr }] = await Promise.all([
+          supabase.storage.from('club-media').upload(mediaPath, file, { contentType: file.type }),
+          supabase.storage.from('club-media').upload(thumbnailPath, meta.thumbnailBlob, { contentType: 'image/webp' }),
+        ]);
+        if (upVidErr) throw upVidErr;
+        if (upThumbErr) throw upThumbErr;
+      } else {
+        const { blob } = await processImageForFeedOrStory(file);
+        mediaPath = `${clubId}/stories/${user.id}-${ts}.webp`;
+        const { error: upErr } = await supabase.storage
+          .from('club-media')
+          .upload(mediaPath, blob, { contentType: 'image/webp' });
+        if (upErr) throw upErr;
+      }
+
+      const { error: insErr } = await supabase.from('club_stories').insert({
+        club_id: clubId,
+        author_user_id: user.id,
+        media_path: mediaPath,
+        thumbnail_path: thumbnailPath,
+        media_type: isVideo ? 'video' : 'image',
+        duration_sec: durationSec,
+        caption: caption.trim() || null,
+        visibility,
+        stickers: stickers as unknown as Record<string, never>[],
+      });
+
+      if (insErr) throw insErr;
+
+      setFile(null);
+      setPreviewUrl(null);
+      setCaption('');
+      setStickers([]);
+      await onCreated();
+      onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Lỗi đăng tin.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2 sm:p-4">
+      <div className="bg-white rounded-2xl max-w-md w-full max-h-[94dvh] overflow-y-auto shadow-2xl">
+        <div className="zalo-header-gradient px-4 py-3 text-white flex items-center justify-between">
+          <h3 className="font-bold text-base">Tạo Tin 24h (Story)</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-w-[40px] min-h-[40px] rounded-full hover:bg-white/15 flex items-center justify-center"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-4 space-y-3">
+          {errorMsg && (
+            <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-xs text-red-700 font-medium">
+              {errorMsg}
+            </div>
+          )}
+
+          {/* 9:16 Preview */}
+          <div className="relative aspect-[9/13] max-h-[340px] w-full rounded-2xl overflow-hidden bg-slate-900 flex items-center justify-center">
+            {previewUrl ? (
+              isVideo ? (
+                <video src={previewUrl} controls className="w-full h-full object-cover" />
+              ) : (
+                <img src={previewUrl} alt="Preview" className="w-full h-full object-cover" />
+              )
+            ) : (
+              <label className="cursor-pointer flex flex-col items-center gap-2 text-white/80 hover:text-white p-6 text-center">
+                <Upload className="w-10 h-10" />
+                <span className="text-sm font-semibold">Chọn ảnh hoặc video ≤ 15 giây</span>
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleFileChange(f);
+                  }}
+                />
+              </label>
+            )}
+
+            {/* Render attached Stickers */}
+            {stickers.map((st) => (
+              <div
+                key={st.id}
+                style={{ left: `${st.posX}%`, top: `${st.posY}%` }}
+                className="absolute -translate-x-1/2 -translate-y-1/2 bg-white/95 text-gray-900 px-3 py-1.5 rounded-xl shadow-lg text-xs font-bold flex items-center gap-1.5 max-w-[85%]"
+              >
+                <span className="truncate">{st.label}</span>
+                <button
+                  type="button"
+                  onClick={() => setStickers((prev) => prev.filter((x) => x.id !== st.id))}
+                  className="text-gray-400 hover:text-red-500"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* Pickleball Sticker Toolbar */}
+          <div className="grid grid-cols-4 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTool(activeTool === 'tour' ? 'none' : 'tour')}
+              className="min-h-[44px] rounded-xl border bg-amber-50 text-amber-800 text-[11px] font-semibold flex flex-col items-center justify-center p-1"
+            >
+              <Trophy className="w-4 h-4" />
+              Mời giải
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTool(activeTool === 'act' ? 'none' : 'act')}
+              className="min-h-[44px] rounded-xl border bg-blue-50 text-[#0068FF] text-[11px] font-semibold flex flex-col items-center justify-center p-1"
+            >
+              <CalendarDays className="w-4 h-4" />
+              Rủ kèo
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTool(activeTool === 'score' ? 'none' : 'score')}
+              className="min-h-[44px] rounded-xl border bg-rose-50 text-rose-700 text-[11px] font-semibold flex flex-col items-center justify-center p-1"
+            >
+              <Flame className="w-4 h-4" />
+              Tỷ số
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTool(activeTool === 'loc' ? 'none' : 'loc')}
+              className="min-h-[44px] rounded-xl border bg-emerald-50 text-emerald-700 text-[11px] font-semibold flex flex-col items-center justify-center p-1"
+            >
+              <MapPin className="w-4 h-4" />
+              Sân bóng
+            </button>
+          </div>
+
+          {/* Sub-pickers */}
+          {activeTool === 'tour' && (
+            <div className="rounded-xl border p-2.5 bg-amber-50/40 space-y-1.5 max-h-36 overflow-y-auto">
+              <p className="text-xs font-bold text-gray-700">Chọn giải đấu gắn Sticker:</p>
+              {tournaments.length === 0 ? (
+                <p className="text-xs text-gray-500">Chưa có giải đấu nào.</p>
+              ) : (
+                tournaments.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() =>
+                      addSticker({
+                        type: 'tournament_invite',
+                        label: `🏆 ${t.name}`,
+                        sublabel: 'Đăng ký ngay',
+                        tournamentId: t.id,
+                        tournamentSlug: t.slug,
+                      })
+                    }
+                    className="w-full text-left px-2.5 py-2 rounded-lg bg-white border text-xs font-semibold hover:bg-amber-50"
+                  >
+                    {t.name}
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+
+          {activeTool === 'act' && (
+            <div className="rounded-xl border p-2.5 bg-blue-50/40 space-y-1.5 max-h-36 overflow-y-auto">
+              <p className="text-xs font-bold text-gray-700">Chọn lịch sinh hoạt rủ kèo:</p>
+              {activities.length === 0 ? (
+                <p className="text-xs text-gray-500">Chưa có lịch sinh hoạt nào.</p>
+              ) : (
+                activities.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() =>
+                      addSticker({
+                        type: 'activity_rsvp',
+                        label: `📅 ${a.title}`,
+                        sublabel: a.venue_name || 'Điểm danh 1 chạm',
+                        activityId: a.id,
+                      })
+                    }
+                    className="w-full text-left px-2.5 py-2 rounded-lg bg-white border text-xs font-semibold hover:bg-blue-50"
+                  >
+                    {a.title}
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+
+          {activeTool === 'score' && (
+            <div className="flex gap-2">
+              <Input
+                value={scoreText}
+                onChange={(e) => setScoreText(e.target.value)}
+                placeholder="VD: 11 - 9 Sân 2"
+              />
+              <Button
+                type="button"
+                onClick={() => addSticker({ type: 'score_badge', label: `🔥 ${scoreText}` })}
+                className="min-h-[44px]"
+              >
+                Gắn
+              </Button>
+            </div>
+          )}
+
+          {activeTool === 'loc' && (
+            <div className="flex gap-2">
+              <Input
+                value={locText}
+                onChange={(e) => setLocText(e.target.value)}
+                placeholder="Tên sân bóng..."
+              />
+              <Button
+                type="button"
+                onClick={() =>
+                  locText.trim() && addSticker({ type: 'location', label: `📍 ${locText.trim()}` })
+                }
+                className="min-h-[44px]"
+              >
+                Gắn
+              </Button>
+            </div>
+          )}
+
+          <Input
+            value={caption}
+            onChange={(e) => setCaption(e.target.value)}
+            placeholder="Viết chú thích ngắn cho Story..."
+          />
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setVisibility('club_only')}
+              className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
+                visibility === 'club_only' ? 'border-[#0068FF] bg-blue-50 text-[#0068FF]' : 'text-gray-600'
+              }`}
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Nội bộ CLB
+            </button>
+            <button
+              type="button"
+              onClick={() => setVisibility('public_community')}
+              className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
+                visibility === 'public_community'
+                  ? 'border-[#0068FF] bg-blue-50 text-[#0068FF]'
+                  : 'text-gray-600'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              Cộng đồng mở
+            </button>
+          </div>
+
+          <Button
+            type="submit"
+            disabled={submitting || !file}
+            className="w-full min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9] font-semibold"
+          >
+            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+            Đăng Tin 24h
+          </Button>
+        </form>
+      </div>
+    </div>
+  );
+}
