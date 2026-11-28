@@ -1,6 +1,7 @@
 // ============================================================================
 // Zalo Post Formatters (Zero PII — clean Vietnamese emoji templates)
 // ============================================================================
+import { BRAND_NAME } from '../brand.js';
 
 export interface ZaloRegistrationPostInput {
   eventName: string;
@@ -172,6 +173,8 @@ export function formatZaloRecapAndFeePost(data: ZaloRecapAndFeePostInput): strin
   if (safe(data.paymentUrl)) {
     lines.push('', `💳 Mở QR chuyển khoản / Quỹ CLB:`, safe(data.paymentUrl));
   }
+
+  lines.push('', `— ${BRAND_NAME}`);
 
   return lines.join('\n');
 }

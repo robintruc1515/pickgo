@@ -22,7 +22,7 @@ export async function generateMetadata({
     .maybeSingle();
 
   const title = t?.name ? `Live: ${t.name}` : 'Live Scoreboard Pickleball';
-  const club = (t?.clubs as unknown as { name: string } | null)?.name ?? 'TournamentOS';
+  const club = (t?.clubs as unknown as { name: string } | null)?.name ?? 'PickGo';
   const ogUrl = `/api/og?title=${encodeURIComponent(title)}&club=${encodeURIComponent(club)}&subtitle=${encodeURIComponent(t?.location || 'Tỷ số trực tiếp & BXH')}`;
 
   return {

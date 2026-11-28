@@ -94,15 +94,11 @@ export default function LoginPage() {
       <div className="w-full max-w-sm space-y-6">
         {/* Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-xl bg-green-600 text-white shadow">
-            <svg className="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M16 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
-              <circle cx="8.5" cy="7" r="4" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M20 8v6M23 11h-6" />
-            </svg>
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-xl zalo-header-gradient text-white shadow">
+            <img src="/icon.svg" alt="PickGo" className="w-14 h-14 rounded-xl" />
           </div>
-          <h1 className="text-2xl font-bold text-gray-900">Đăng nhập TournamentOS</h1>
-          <p className="text-sm text-gray-500">Quản lý giải đấu Pickleball</p>
+          <h1 className="text-2xl font-bold text-gray-900">Đăng nhập PickGo</h1>
+          <p className="text-sm text-gray-500">Lên sân, Kết nối & Giải đấu Pickleball</p>
         </div>
 
         {/* Google OAuth */}

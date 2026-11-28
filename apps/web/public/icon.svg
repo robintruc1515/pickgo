@@ -1,6 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#16a34a"/>
-  <path d="M160 128h192v96c0 53-43 96-96 96s-96-43-96-96v-96z" stroke="#ffffff" stroke-width="28" stroke-linejoin="round"/>
-  <path d="M160 160H112c0 48 24 76 48 84M352 160h48c0 48-24 76-48 84" stroke="#ffffff" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M256 320v64M188 384h136" stroke="#ffffff" stroke-width="28" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="pickgoBg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0068FF"/>
+      <stop offset="100%" stop-color="#0091FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#pickgoBg)"/>
+  <!-- Stylized P + forward motion arrow -->
+  <path d="M138 396V132C138 118.745 148.745 108 162 108H286C348.96 108 394 150.2 394 208C394 265.8 348.96 308 286 308H206V396C206 409.255 195.255 420 182 420H162C148.745 420 138 409.255 138 396ZM206 244H280C312 244 330 229 330 208C330 187 312 172 280 172H206V244Z" fill="#FFFFFF"/>
+  <!-- Pickleball ball with perforated holes & lime accent -->
+  <circle cx="348" cy="346" r="76" fill="#A3E635"/>
+  <circle cx="328" cy="326" r="10" fill="#0068FF"/>
+  <circle cx="364" cy="324" r="10" fill="#0068FF"/>
+  <circle cx="348" cy="356" r="10" fill="#0068FF"/>
+  <circle cx="320" cy="360" r="9" fill="#0068FF"/>
+  <circle cx="374" cy="360" r="9" fill="#0068FF"/>
+  <!-- Motion arrow accent -->
+  <path d="M276 346H300M276 346L290 332M276 346L290 360" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

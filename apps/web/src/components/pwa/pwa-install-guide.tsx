@@ -83,7 +83,7 @@ export function PwaInstallGuide({
                 <Smartphone className="w-6 h-6" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-bold text-gray-900 truncate">Cài App TournamentOS</p>
+                <p className="text-sm font-bold text-gray-900 truncate">Cài App PickGo</p>
                 <p className="text-xs text-gray-500">Mở 1 chạm ngoài sân, nhận lịch gọi sân</p>
               </div>
             </div>
@@ -182,7 +182,7 @@ export function PwaInstallGuide({
                   </div>
                   <div>
                     <div className="font-bold">Bước 2: Chọn &ldquo;Cài đặt ứng dụng / Thêm vào MH chính&rdquo;</div>
-                    <div className="text-xs text-gray-500">Xác nhận để thêm biểu tượng TournamentOS.</div>
+                    <div className="text-xs text-gray-500">Xác nhận để thêm biểu tượng PickGo.</div>
                   </div>
                 </div>
               </div>

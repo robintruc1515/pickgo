@@ -84,7 +84,7 @@ export function Sidebar({ userName, userAvatar, clubs, activeClubId }: SidebarPr
         <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-white/20 text-white">
           <Trophy className="w-5 h-5" />
         </div>
-        <span className="text-lg font-bold">TournamentOS</span>
+        <span className="text-lg font-bold">PickGo</span>
         <button
           className="ml-auto lg:hidden"
           onClick={() => setOpen(false)}

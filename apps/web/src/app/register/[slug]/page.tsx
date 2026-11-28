@@ -21,7 +21,7 @@ export async function generateMetadata({
     .maybeSingle();
 
   const title = t?.name ? `Đăng ký: ${t.name}` : 'Đăng ký giải đấu Pickleball';
-  const club = (t?.clubs as unknown as { name: string } | null)?.name ?? 'TournamentOS';
+  const club = (t?.clubs as unknown as { name: string } | null)?.name ?? 'PickGo';
   const ogUrl = `/api/og?title=${encodeURIComponent(title)}&club=${encodeURIComponent(club)}&subtitle=${encodeURIComponent(t?.location || 'Đăng ký thi đấu trực tuyến')}`;
 
   return {

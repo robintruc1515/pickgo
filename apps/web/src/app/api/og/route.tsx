@@ -1,11 +1,12 @@
 import { ImageResponse } from 'next/og';
 import type { NextRequest } from 'next/server';
+import { BRAND_NAME } from '@/lib/brand';
 
 export const runtime = 'edge';
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const title = searchParams.get('title') || 'TournamentOS Pickleball';
+  const title = searchParams.get('title') || `${BRAND_NAME} Pickleball`;
   const club = searchParams.get('club') || 'CLB Pickleball';
   const subtitle = searchParams.get('subtitle') || 'Live Scoreboard & Lịch thi đấu';
 
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest) {
           flexDirection: 'column',
           justifyContent: 'space-between',
           padding: '64px',
-          background: 'linear-gradient(135deg, #064e3b 0%, #047857 55%, #065f46 100%)',
+          background: 'linear-gradient(135deg, #0052CC 0%, #0068FF 55%, #0091FF 100%)',
           color: '#ffffff',
           fontFamily: 'sans-serif',
         }}
@@ -27,8 +28,8 @@ export async function GET(req: NextRequest) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
           <div
             style={{
-              background: '#22c55e',
-              color: '#052e16',
+              background: '#A3E635',
+              color: '#0F172A',
               padding: '10px 22px',
               borderRadius: '999px',
               fontSize: '26px',
@@ -37,8 +38,8 @@ export async function GET(req: NextRequest) {
           >
             {club}
           </div>
-          <div style={{ fontSize: '24px', color: '#a7f3d0', fontWeight: 600 }}>
-            TournamentOS
+          <div style={{ fontSize: '26px', color: '#DBEAFE', fontWeight: 700 }}>
+            {BRAND_NAME}
           </div>
         </div>
 
@@ -46,14 +47,14 @@ export async function GET(req: NextRequest) {
           <div style={{ fontSize: '64px', fontWeight: 800, lineHeight: 1.15 }}>
             {title.slice(0, 60)}
           </div>
-          <div style={{ fontSize: '32px', color: '#d1fae5', fontWeight: 500 }}>
+          <div style={{ fontSize: '32px', color: '#E0F2FE', fontWeight: 500 }}>
             {subtitle}
           </div>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '24px', color: '#6ee7b7' }}>
-          <span>Bốc thăm • Xếp lịch • Tỷ số Real-time • BXH Tự động</span>
-          <span>Pickleball Vietnam</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '24px', color: '#BAE6FD' }}>
+          <span>Chat nhóm • Lịch sân • Bốc thăm • Tỷ số Real-time</span>
+          <span>{BRAND_NAME} Vietnam</span>
         </div>
       </div>
     ),

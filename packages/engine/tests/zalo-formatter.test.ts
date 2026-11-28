@@ -49,6 +49,14 @@ describe('Zalo Post Formatters (Zero PII)', () => {
     expect(text).not.toContain('undefined');
   });
 
+  it('includes PickGo brand signature in recap post', () => {
+    const text = formatZaloRecapAndFeePost({
+      title: 'Giải PickGo Cup',
+      podium: [{ rank: 1, teamName: 'Minh + Hùng' }],
+    });
+    expect(text).toContain('— PickGo');
+  });
+
   it('formats live call post with active courts and up-next queue', () => {
     const text = formatZaloLiveCallPost({
       tournamentName: 'Gáy Sớm × ToLo',

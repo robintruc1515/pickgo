@@ -1,17 +1,52 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import {
+  BRAND_DESCRIPTION,
+  BRAND_NAME,
+  BRAND_PRIMARY_COLOR,
+  BRAND_TAGLINE,
+} from '@/lib/brand';
 
 export const metadata: Metadata = {
-  title: 'TournamentOS – Quản lý Giải Pickleball',
-  description: 'Nền tảng PWA chuyên biệt tổ chức và điều hành giải đấu Pickleball trực tiếp tại sân.',
+  title: {
+    default: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
+    template: `%s | ${BRAND_NAME}`,
+  },
+  description: BRAND_DESCRIPTION,
+  applicationName: BRAND_NAME,
   manifest: '/manifest.json',
+  appleWebApp: {
+    capable: true,
+    title: BRAND_NAME,
+    statusBarStyle: 'default',
+  },
+  icons: {
+    icon: [
+      { url: '/favicon.ico', sizes: '32x32' },
+      { url: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512x512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+  },
+  openGraph: {
+    type: 'website',
+    locale: 'vi_VN',
+    siteName: BRAND_NAME,
+    title: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
+    description: BRAND_DESCRIPTION,
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
+    description: BRAND_DESCRIPTION,
+  },
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
-  themeColor: '#16a34a',
+  themeColor: BRAND_PRIMARY_COLOR,
 };
 
 export default function RootLayout({

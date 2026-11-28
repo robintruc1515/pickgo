@@ -220,7 +220,7 @@ export function FeedPostCard({
       typeof window !== 'undefined'
         ? `${window.location.origin}/clubs/${post.club_id}/feed`
         : '';
-    const text = `🏓 ${post.author_name}: ${post.content}\n👉 Xem trên TournamentOS: ${url}`;
+    const text = `🏓 ${post.author_name}: ${post.content}\n👉 Xem trên PickGo: ${url}`;
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       await navigator.clipboard.writeText(text);
       setShareCopied(true);

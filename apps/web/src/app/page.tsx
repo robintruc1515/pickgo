@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Trophy, Users, Calendar, Wifi, ArrowRight, LogIn } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
+import { BRAND_NAME, BRAND_TAGLINE } from '@/lib/brand';
 
 export default async function HomePage() {
   const supabase = await createClient();
@@ -13,12 +14,12 @@ export default async function HomePage() {
       <div className="max-w-2xl text-center space-y-8">
         {/* Logo & Title */}
         <div className="space-y-4">
-          <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl bg-green-600 text-white shadow-lg">
+          <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl zalo-header-gradient text-white shadow-lg">
             <Trophy className="w-10 h-10" />
           </div>
-          <h1 className="text-4xl font-bold text-gray-900">TournamentOS</h1>
+          <h1 className="text-4xl font-bold text-gray-900">{BRAND_NAME}</h1>
           <p className="text-lg text-gray-600">
-            Nền tảng quản lý giải đấu Pickleball chuyên nghiệp
+            {BRAND_TAGLINE}
           </p>
         </div>
 

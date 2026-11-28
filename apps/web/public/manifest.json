@@ -1,18 +1,30 @@
 {
-  "name": "TournamentOS – Quản lý Giải Pickleball",
-  "short_name": "TournamentOS",
-  "description": "Nền tảng PWA tổ chức và điều hành giải đấu Pickleball trực tiếp tại sân.",
+  "name": "PickGo — Cộng đồng & Giải đấu Pickleball",
+  "short_name": "PickGo",
+  "description": "Ứng dụng sinh hoạt CLB Pickleball: Chat nhóm, Khoảnh khắc, Lịch sân, Quỹ nhóm & Điều hành giải đấu.",
   "start_url": "/dashboard",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#16a34a",
+  "theme_color": "#0068FF",
   "orientation": "portrait-primary",
   "icons": [
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

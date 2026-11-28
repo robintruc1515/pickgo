@@ -19,7 +19,7 @@ export default async function SuperAdminSaasPage() {
         <CardContent className="p-6 space-y-2">
           <h2 className="font-bold text-gray-900">Không có quyền Super Admin</h2>
           <p className="text-sm text-gray-500">
-            Trang này chỉ dành cho Super Admin hệ thống TournamentOS.
+            Trang này chỉ dành cho Super Admin hệ thống PickGo.
           </p>
           <Link href="/dashboard" className="text-sm text-green-600 hover:underline inline-block">
             ← Quay lại Dashboard

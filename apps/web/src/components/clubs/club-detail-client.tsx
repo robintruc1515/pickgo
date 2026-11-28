@@ -293,7 +293,7 @@ export function ClubDetailClient({
                   Thêm thành viên vào CLB
                 </CardTitle>
                 <CardDescription>
-                  Nhập UUID tài khoản của thành viên/quản trị viên đã đăng ký TournamentOS.
+                  Nhập UUID tài khoản của thành viên/quản trị viên đã đăng ký PickGo.
                 </CardDescription>
               </CardHeader>
               <CardContent>

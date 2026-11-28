@@ -633,7 +633,7 @@ export function ZaloChatRoom({
   const handleCopyZaloInvite = async () => {
     setUtilityOpen(false);
     const url = typeof window !== 'undefined' ? window.location.href : '';
-    const msg = `🏓 Mời cả nhà vào nhóm chat CLB trên TournamentOS!\n👉 Bấm xem trực tiếp: ${url}`;
+    const msg = `🏓 Mời cả nhà vào nhóm chat CLB trên PickGo!\n👉 Bấm xem trực tiếp: ${url}`;
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       await navigator.clipboard.writeText(msg);
       setCopiedNotice(true);

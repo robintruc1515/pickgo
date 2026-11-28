@@ -2,8 +2,9 @@
 // @tournament-os/engine – Public API
 // ============================================================================
 
-// Types
+// Types & Brand
 export * from './types.js';
+export * from './brand.js';
 
 // Modules
 export { randomDraw, serpentineDraw } from './draw/index.js';
