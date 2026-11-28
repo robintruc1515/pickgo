@@ -5,6 +5,7 @@ import {
   sortChannelsZaloStyle,
   canViewPollVoterIdentity,
   isSameClubScope,
+  canUserPerformClubAction,
 } from '../../../apps/web/src/lib/zalo-chat-helpers';
 
 describe('zalo-chat-helpers & multi-club/poll security guards', () => {
@@ -65,5 +66,14 @@ describe('zalo-chat-helpers & multi-club/poll security guards', () => {
     expect(isSameClubScope('club-a', 'club-a')).toBe(true);
     expect(isSameClubScope('club-a', 'club-b')).toBe(false);
     expect(isSameClubScope('', 'club-a')).toBe(false);
+  });
+
+  it('enforces granular club permissions and blocks pending/blocked members', () => {
+    expect(canUserPerformClubAction('member', 'blocked', 'all_members')).toBe(false);
+    expect(canUserPerformClubAction('member', 'pending', 'all_members')).toBe(false);
+    expect(canUserPerformClubAction('member', 'active', 'staff_only')).toBe(false);
+    expect(canUserPerformClubAction('member', 'active', 'all_members')).toBe(true);
+    expect(canUserPerformClubAction('admin', 'active', 'staff_only')).toBe(true);
+    expect(canUserPerformClubAction('owner', 'active', 'staff_only')).toBe(true);
   });
 });

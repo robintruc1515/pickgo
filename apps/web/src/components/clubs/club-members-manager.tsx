@@ -1,0 +1,393 @@
+'use client';
+
+import { useState, useMemo } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  ArrowLeft,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  UserX,
+  Ban,
+  Crown,
+  Loader2,
+  Check,
+  X,
+} from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+
+export interface ManagedMember {
+  user_id: string;
+  role: 'owner' | 'admin' | 'member';
+  status: 'active' | 'pending' | 'blocked' | 'left';
+  blocked_reason: string | null;
+  joined_at: string;
+  display_name: string;
+  avatar_url: string | null;
+}
+
+export function ClubMembersManager({
+  clubId,
+  clubName,
+  myUserId,
+  myRole,
+  initialMembers,
+}: {
+  clubId: string;
+  clubName: string;
+  myUserId: string;
+  myRole: 'owner' | 'admin' | 'member';
+  initialMembers: ManagedMember[];
+}) {
+  const supabase = createClient();
+  const router = useRouter();
+  const [members, setMembers] = useState<ManagedMember[]>(initialMembers);
+  const [tab, setTab] = useState<'all' | 'admins' | 'blocked'>('all');
+  const [query, setQuery] = useState('');
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+
+  const isStaff = myRole === 'owner' || myRole === 'admin';
+  const isOwner = myRole === 'owner';
+
+  const pendingList = useMemo(
+    () => members.filter((m) => m.status === 'pending'),
+    [members],
+  );
+  const activeList = useMemo(
+    () => members.filter((m) => m.status === 'active'),
+    [members],
+  );
+  const adminList = useMemo(
+    () => activeList.filter((m) => m.role === 'owner' || m.role === 'admin'),
+    [activeList],
+  );
+  const blockedList = useMemo(
+    () => members.filter((m) => m.status === 'blocked'),
+    [members],
+  );
+
+  const displayedList = useMemo(() => {
+    const base = tab === 'all' ? activeList : tab === 'admins' ? adminList : blockedList;
+    const q = query.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((m) => m.display_name.toLowerCase().includes(q));
+  }, [tab, activeList, adminList, blockedList, query]);
+
+  const reloadMembers = async () => {
+    const { data: rows } = await supabase
+      .from('club_members')
+      .select('user_id, role, status, blocked_reason, joined_at, profiles!club_members_user_id_fkey(display_name, name, avatar_url)')
+      .eq('club_id', clubId)
+      .in('status', ['active', 'pending', 'blocked']);
+
+    if (rows) {
+      const mapped: ManagedMember[] = rows.map((r) => {
+        const p = r.profiles as unknown as {
+          display_name: string | null;
+          name: string;
+          avatar_url: string | null;
+        } | null;
+        return {
+          user_id: r.user_id,
+          role: r.role,
+          status: r.status as ManagedMember['status'],
+          blocked_reason: r.blocked_reason,
+          joined_at: r.joined_at,
+          display_name: p?.display_name || p?.name || 'Thành viên',
+          avatar_url: p?.avatar_url ?? null,
+        };
+      });
+      setMembers(mapped);
+    }
+    router.refresh();
+  };
+
+  const handleApproveReject = async (userId: string, action: 'approve' | 'reject') => {
+    setBusyUserId(userId);
+    setNotice('');
+    try {
+      const { error } = await supabase.rpc('approve_or_reject_member', {
+        p_club_id: clubId,
+        p_user_id: userId,
+        p_action: action,
+      });
+      if (error) setNotice(`Lỗi: ${error.message}`);
+      else {
+        setNotice(action === 'approve' ? 'Đã duyệt thành viên vào CLB.' : 'Đã từ chối yêu cầu.');
+        await reloadMembers();
+      }
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleSetRole = async (userId: string, newRole: 'admin' | 'member') => {
+    setBusyUserId(userId);
+    setNotice('');
+    try {
+      const { error } = await supabase.rpc('set_club_member_role', {
+        p_club_id: clubId,
+        p_target_user_id: userId,
+        p_new_role: newRole,
+      });
+      if (error) setNotice(`Lỗi: ${error.message}`);
+      else {
+        setNotice(newRole === 'admin' ? 'Đã bổ nhiệm Phó nhóm.' : 'Đã gỡ quyền Phó nhóm.');
+        await reloadMembers();
+      }
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleTransferOwnership = async (target: ManagedMember) => {
+    if (!window.confirm(`Chuyển quyền Trưởng nhóm cho ${target.display_name}? Bạn sẽ thành Phó nhóm.`)) {
+      return;
+    }
+    setBusyUserId(target.user_id);
+    setNotice('');
+    try {
+      const { error } = await supabase.rpc('transfer_club_ownership', {
+        p_club_id: clubId,
+        p_new_owner_id: target.user_id,
+      });
+      if (error) setNotice(`Lỗi: ${error.message}`);
+      else {
+        setNotice(`Đã chuyển quyền Trưởng nhóm cho ${target.display_name}.`);
+        await reloadMembers();
+      }
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleBlockToggle = async (target: ManagedMember, block: boolean) => {
+    const reason = block ? window.prompt(`Lý do chặn ${target.display_name} (tuỳ chọn):`) ?? null : null;
+    setBusyUserId(target.user_id);
+    setNotice('');
+    try {
+      const { error } = await supabase.rpc('block_or_unblock_member', {
+        p_club_id: clubId,
+        p_target_user_id: target.user_id,
+        p_block: block,
+        p_reason: reason,
+      });
+      if (error) setNotice(`Lỗi: ${error.message}`);
+      else {
+        setNotice(block ? `Đã chặn ${target.display_name}.` : `Đã bỏ chặn ${target.display_name}.`);
+        await reloadMembers();
+      }
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-4 pb-8">
+      {/* Header Zalo Blue */}
+      <div className="zalo-header-gradient rounded-2xl p-4 text-white shadow-sm flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link
+            href={`/clubs/${clubId}/settings`}
+            className="min-w-[44px] min-h-[44px] rounded-xl hover:bg-white/15 flex items-center justify-center shrink-0"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </Link>
+          <div className="min-w-0">
+            <p className="text-xs text-blue-100 truncate">{clubName}</p>
+            <h1 className="text-lg font-bold">Thành viên CLB</h1>
+          </div>
+        </div>
+      </div>
+
+      {notice && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-[#0068FF]">
+          {notice}
+        </div>
+      )}
+
+      {/* Hàng chờ Phê duyệt thành viên mới (chỉ Staff thấy) */}
+      {isStaff && pendingList.length > 0 && (
+        <Card className="border-amber-300 bg-amber-50/50">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2 text-amber-900">
+              <UserCheck className="w-4 h-4 text-amber-600" />
+              Chờ phê duyệt ({pendingList.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {pendingList.map((m) => (
+              <div
+                key={m.user_id}
+                className="flex items-center justify-between gap-2 bg-white rounded-xl border p-3"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-800 font-bold flex items-center justify-center shrink-0">
+                    {m.display_name.charAt(0).toUpperCase()}
+                  </div>
+                  <p className="text-sm font-semibold text-gray-900 truncate">{m.display_name}</p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busyUserId === m.user_id}
+                    onClick={() => void handleApproveReject(m.user_id, 'approve')}
+                    className="min-h-[44px] bg-green-600 hover:bg-green-700"
+                  >
+                    <Check className="w-4 h-4" />
+                    Duyệt
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busyUserId === m.user_id}
+                    onClick={() => void handleApproveReject(m.user_id, 'reject')}
+                    className="min-h-[44px] text-red-600 border-red-200"
+                  >
+                    <X className="w-4 h-4" />
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* 3 Tab chuẩn Zalo */}
+      <div className="grid grid-cols-3 gap-1.5 bg-gray-100 p-1 rounded-xl">
+        {[
+          { key: 'all', label: `Tất cả (${activeList.length})` },
+          { key: 'admins', label: `Trưởng & Phó (${adminList.length})` },
+          ...(isStaff ? [{ key: 'blocked', label: `Đã chặn (${blockedList.length})` }] : []),
+        ].map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key as typeof tab)}
+            className={`min-h-[44px] rounded-lg text-xs font-semibold transition ${
+              tab === t.key ? 'bg-white text-[#0068FF] shadow-sm' : 'text-gray-600'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Tìm kiếm */}
+      <div className="relative">
+        <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Tìm kiếm thành viên..."
+          className="pl-9"
+        />
+      </div>
+
+      {/* Danh sách */}
+      <Card>
+        <CardContent className="divide-y p-0">
+          {displayedList.length === 0 ? (
+            <p className="py-10 text-center text-sm text-gray-500">Không có thành viên nào.</p>
+          ) : (
+            displayedList.map((m) => (
+              <div key={m.user_id} className="p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <Link
+                  href={`/clubs/${clubId}/members/${m.user_id}`}
+                  className="flex items-center gap-3 min-w-0 flex-1"
+                >
+                  <div className="w-11 h-11 rounded-full bg-blue-100 text-[#0068FF] font-bold flex items-center justify-center overflow-hidden shrink-0">
+                    {m.avatar_url ? (
+                      <img src={m.avatar_url} alt="" className="w-11 h-11 object-cover" />
+                    ) : (
+                      m.display_name.charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-gray-900 truncate">
+                      {m.display_name} {m.user_id === myUserId ? '(Bạn)' : ''}
+                    </p>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      {m.role === 'owner' && <Badge variant="warning">Trưởng nhóm</Badge>}
+                      {m.role === 'admin' && <Badge variant="info">Phó nhóm</Badge>}
+                      {m.status === 'blocked' && (
+                        <Badge variant="danger">
+                          Đã chặn{m.blocked_reason ? `: ${m.blocked_reason}` : ''}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                </Link>
+
+                {/* Hành động quản trị */}
+                {m.user_id !== myUserId && m.role !== 'owner' && (
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {busyUserId === m.user_id && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {m.status === 'active' && isOwner && (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            void handleSetRole(m.user_id, m.role === 'admin' ? 'member' : 'admin')
+                          }
+                          className="min-h-[40px] text-xs"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 text-[#0068FF]" />
+                          {m.role === 'admin' ? 'Gỡ Phó' : 'Bổ nhiệm Phó'}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleTransferOwnership(m)}
+                          className="min-h-[40px] text-xs text-amber-700 border-amber-200"
+                        >
+                          <Crown className="w-3.5 h-3.5" />
+                          Nhường Trưởng
+                        </Button>
+                      </>
+                    )}
+                    {m.status === 'active' && isStaff && (isOwner || m.role === 'member') && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleBlockToggle(m, true)}
+                        className="min-h-[40px] text-xs text-red-600 border-red-200"
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                        Chặn
+                      </Button>
+                    )}
+                    {m.status === 'blocked' && isStaff && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void handleBlockToggle(m, false)}
+                        className="min-h-[40px] text-xs text-green-700 border-green-200"
+                      >
+                        <UserX className="w-3.5 h-3.5" />
+                        Bỏ chặn
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

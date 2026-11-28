@@ -56,3 +56,14 @@ export function canViewPollVoterIdentity(isAnonymous: boolean): boolean {
 export function isSameClubScope(resourceClubId: string, activeClubId: string): boolean {
   return Boolean(resourceClubId) && resourceClubId === activeClubId;
 }
+
+/** Granular club permission check (mirrors club_has_permission in SQL) */
+export function canUserPerformClubAction(
+  role: 'owner' | 'admin' | 'member',
+  status: 'active' | 'pending' | 'blocked' | 'left',
+  permValue: 'all_members' | 'staff_only' | undefined,
+): boolean {
+  if (status !== 'active') return false;
+  if (role === 'owner' || role === 'admin') return true;
+  return permValue === 'all_members';
+}

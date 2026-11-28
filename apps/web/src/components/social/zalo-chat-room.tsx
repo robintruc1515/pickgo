@@ -1228,6 +1228,20 @@ export function ZaloChatRoom({
                 <Pin className="w-4 h-4" />
                 {isPinnedConv ? 'Đã ghim nhóm' : 'Ghim hội thoại'}
               </button>
+              <Link
+                href={`/clubs/${clubId}/members`}
+                className="min-h-[44px] rounded-xl border bg-white text-gray-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-gray-50"
+              >
+                <Users className="w-4 h-4 text-[#0068FF]" />
+                Thành viên
+              </Link>
+              <Link
+                href={`/clubs/${clubId}/settings`}
+                className="min-h-[44px] rounded-xl border bg-white text-gray-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-gray-50"
+              >
+                <MoreHorizontal className="w-4 h-4 text-[#0068FF]" />
+                Tuỳ chọn CLB
+              </Link>
             </div>
             <div className="grid grid-cols-3 border-b text-xs font-semibold">
               {[

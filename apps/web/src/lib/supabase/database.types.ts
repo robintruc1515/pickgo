@@ -62,6 +62,12 @@ export type Database = {
           name: string;
           slug: string;
           logo_url: string | null;
+          description: string | null;
+          chat_wallpaper_url: string | null;
+          invite_code: string | null;
+          invite_link_enabled: boolean;
+          require_member_approval: boolean;
+          permissions: Json;
           created_by: string;
           created_at: string;
           updated_at: string;
@@ -71,6 +77,12 @@ export type Database = {
           name: string;
           slug: string;
           logo_url?: string | null;
+          description?: string | null;
+          chat_wallpaper_url?: string | null;
+          invite_code?: string | null;
+          invite_link_enabled?: boolean;
+          require_member_approval?: boolean;
+          permissions?: Json;
           created_by: string;
           created_at?: string;
           updated_at?: string;
@@ -79,6 +91,12 @@ export type Database = {
           name?: string;
           slug?: string;
           logo_url?: string | null;
+          description?: string | null;
+          chat_wallpaper_url?: string | null;
+          invite_code?: string | null;
+          invite_link_enabled?: boolean;
+          require_member_approval?: boolean;
+          permissions?: Json;
         };
         Relationships: [];
       };
@@ -88,17 +106,34 @@ export type Database = {
           club_id: string;
           user_id: string;
           role: Database['public']['Enums']['club_role'];
+          status: string;
+          invited_by: string | null;
+          approved_by: string | null;
+          blocked_by: string | null;
+          blocked_reason: string | null;
           joined_at: string;
+          updated_at: string;
         };
         Insert: {
           id?: string;
           club_id: string;
           user_id: string;
           role?: Database['public']['Enums']['club_role'];
+          status?: string;
+          invited_by?: string | null;
+          approved_by?: string | null;
+          blocked_by?: string | null;
+          blocked_reason?: string | null;
           joined_at?: string;
+          updated_at?: string;
         };
         Update: {
           role?: Database['public']['Enums']['club_role'];
+          status?: string;
+          approved_by?: string | null;
+          blocked_by?: string | null;
+          blocked_reason?: string | null;
+          updated_at?: string;
         };
         Relationships: [];
       };
@@ -1580,6 +1615,76 @@ export type Database = {
       recall_club_chat_message: {
         Args: {
           p_message_id: string;
+        };
+        Returns: Json;
+      };
+      club_has_permission: {
+        Args: {
+          p_club_id: string;
+          p_perm_key: string;
+        };
+        Returns: boolean;
+      };
+      get_club_invite_preview: {
+        Args: {
+          p_invite_code: string;
+        };
+        Returns: Json;
+      };
+      join_club_by_invite_code: {
+        Args: {
+          p_invite_code: string;
+        };
+        Returns: Json;
+      };
+      approve_or_reject_member: {
+        Args: {
+          p_club_id: string;
+          p_user_id: string;
+          p_action: string;
+        };
+        Returns: Json;
+      };
+      set_club_member_role: {
+        Args: {
+          p_club_id: string;
+          p_target_user_id: string;
+          p_new_role: Database['public']['Enums']['club_role'];
+        };
+        Returns: Json;
+      };
+      transfer_club_ownership: {
+        Args: {
+          p_club_id: string;
+          p_new_owner_id: string;
+        };
+        Returns: Json;
+      };
+      block_or_unblock_member: {
+        Args: {
+          p_club_id: string;
+          p_target_user_id: string;
+          p_block: boolean;
+          p_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      regenerate_club_invite_code: {
+        Args: {
+          p_club_id: string;
+        };
+        Returns: string;
+      };
+      update_club_settings: {
+        Args: {
+          p_club_id: string;
+          p_permissions?: Json | null;
+          p_invite_link_enabled?: boolean | null;
+          p_require_member_approval?: boolean | null;
+          p_chat_wallpaper_url?: string | null;
+          p_description?: string | null;
+          p_name?: string | null;
+          p_logo_url?: string | null;
         };
         Returns: Json;
       };
