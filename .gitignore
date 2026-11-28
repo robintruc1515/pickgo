@@ -13,3 +13,5 @@ coverage/
 apps/web/public/sw.js
 apps/web/public/sw.js.map
 
+.vercel
+.env*

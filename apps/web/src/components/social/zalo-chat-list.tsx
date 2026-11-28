@@ -56,15 +56,20 @@ export function ZaloChatList({
   const [creatingChannel, setCreatingChannel] = useState(false);
 
   const loadChannels = useCallback(async () => {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    const { data: chRows } = await supabase
-      .from('club_chat_channels')
-      .select('id, club_id, name, channel_type, last_message_at, last_message_preview, is_pinned_default, created_at')
-      .eq('club_id', clubId)
-      .eq('is_archived', false);
+    const [
+      {
+        data: { session },
+      },
+      { data: chRows },
+    ] = await Promise.all([
+      supabase.auth.getSession(),
+      supabase
+        .from('club_chat_channels')
+        .select('id, club_id, name, channel_type, last_message_at, last_message_preview, is_pinned_default, created_at')
+        .eq('club_id', clubId)
+        .eq('is_archived', false),
+    ]);
+    const user = session?.user ?? null;
 
     const baseChannels = (chRows ?? []) as Array<
       ChannelSummaryInput & { created_at: string }

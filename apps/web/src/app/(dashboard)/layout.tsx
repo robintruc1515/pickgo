@@ -18,17 +18,19 @@ export default async function DashboardLayout({
     redirect('/login');
   }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('name, avatar_url')
-    .eq('id', user.id)
-    .single();
-
-  const { data: memberships } = await supabase
-    .from('club_members')
-    .select('role, clubs(id, name, slug)')
-    .eq('user_id', user.id)
-    .order('joined_at', { ascending: true });
+  const [{ data: profile }, { data: memberships }] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('name, display_name, avatar_url')
+      .eq('id', user.id)
+      .single(),
+    supabase
+      .from('club_members')
+      .select('role, clubs(id, name, slug)')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
+      .order('joined_at', { ascending: true }),
+  ]);
 
   const clubs = (memberships ?? [])
     .map((m) => {

@@ -59,20 +59,15 @@ export function ZaloFeedPanel({
   const [loading, setLoading] = useState(true);
 
   const loadFeed = useCallback(async () => {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (user) {
-      setCurrentUserId(user.id);
-      const { data: prof } = await supabase
-        .from('profiles')
-        .select('avatar_url')
-        .eq('id', user.id)
-        .maybeSingle();
-      setMyAvatar(prof?.avatar_url ?? null);
-    }
-
-    const [{ data: memberRows }, { data: postRows }, { data: pollRows }] = await Promise.all([
+    const [
+      {
+        data: { session },
+      },
+      { data: memberRows },
+      { data: postRows },
+      { data: pollRows },
+    ] = await Promise.all([
+      supabase.auth.getSession(),
       supabase
         .from('v_club_member_profiles')
         .select('user_id, display_name, avatar_url, role')
@@ -93,6 +88,10 @@ export function ZaloFeedPanel({
         .eq('club_id', clubId)
         .not('post_id', 'is', null),
     ]);
+    const user = session?.user ?? null;
+    if (user) {
+      setCurrentUserId(user.id);
+    }
 
     const mappedMembers: MentionMember[] = (memberRows ?? []).map((m) => ({
       user_id: m.user_id,

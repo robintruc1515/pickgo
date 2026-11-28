@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import {
@@ -19,6 +20,11 @@ interface ZaloBottomNavProps {
 export function ZaloBottomNav({ activeClubId, unreadCount = 0 }: ZaloBottomNavProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [optimisticKey, setOptimisticKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setOptimisticKey(null);
+  }, [pathname]);
 
   // Tự động ẩn khi vào Phòng chat chi tiết, Trọng tài hoặc TV Mode
   const isChatDetail = pathname.includes('/chat') && Boolean(searchParams.get('channel'));
@@ -88,13 +94,16 @@ export function ZaloBottomNav({ activeClubId, unreadCount = 0 }: ZaloBottomNavPr
       <div className="mx-auto max-w-md grid grid-cols-5">
         {tabs.map((tab) => {
           const Icon = tab.icon;
+          const isTabActive = optimisticKey ? optimisticKey === tab.key : tab.active;
           return (
             <Link
               key={tab.key}
               href={tab.href}
+              prefetch
+              onClick={() => setOptimisticKey(tab.key)}
               className={cn(
-                'relative flex flex-col items-center justify-center min-h-[56px] py-1.5 px-1 text-[11px] font-medium transition-colors select-none',
-                tab.active
+                'relative flex flex-col items-center justify-center min-h-[56px] py-1.5 px-1 text-[11px] font-medium transition-colors select-none active:scale-95',
+                isTabActive
                   ? 'text-[#0068FF]'
                   : 'text-gray-500 hover:text-gray-800',
               )}
@@ -103,7 +112,7 @@ export function ZaloBottomNav({ activeClubId, unreadCount = 0 }: ZaloBottomNavPr
                 <Icon
                   className={cn(
                     'w-6 h-6 transition-transform',
-                    tab.active && 'scale-105 stroke-[2.3]',
+                    isTabActive && 'scale-105 stroke-[2.3]',
                   )}
                 />
                 {tab.badge && (

@@ -33,19 +33,22 @@ export async function updateSession(request: NextRequest) {
   // A subtle bug can cause random session loss if something triggers a cookie
   // set before getUser() refreshes the token.
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  // Public routes — no auth required
-  const publicPaths = ['/', '/login', '/register', '/live', '/referee', '/auth'];
+  // Public routes — no auth check needed
+  const publicPaths = ['/', '/login', '/register', '/live', '/referee', '/auth', '/join'];
   const isPublic = publicPaths.some(
     (path) =>
       request.nextUrl.pathname === path ||
       request.nextUrl.pathname.startsWith(path + '/'),
   );
 
-  if (!user && !isPublic) {
+  // Use local JWT session read in middleware (0ms) instead of blocking every
+  // route transition with a network getUser() round-trip. Server layouts still
+  // verify getUser() for protected pages.
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+
+  if (!session?.user && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     url.searchParams.set('next', request.nextUrl.pathname);

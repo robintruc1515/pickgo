@@ -18,16 +18,11 @@ export function StoriesBar({ clubId }: { clubId: string }) {
 
   const loadStories = useCallback(async () => {
     const {
-      data: { user },
-    } = await supabase.auth.getUser();
+      data: { session },
+    } = await supabase.auth.getSession();
+    const user = session?.user ?? null;
     if (user) {
       setCurrentUserId(user.id);
-      const { data: prof } = await supabase
-        .from('profiles')
-        .select('avatar_url')
-        .eq('id', user.id)
-        .maybeSingle();
-      setMyAvatar(prof?.avatar_url ?? null);
     }
 
     const [{ data: storyRows }, { data: memberRows }, { data: viewRows }] = await Promise.all([
