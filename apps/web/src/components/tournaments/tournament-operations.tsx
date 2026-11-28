@@ -86,6 +86,7 @@ export interface OpMatch {
   feeder_match2_id: string | null;
   feeder_match1_slot: 'winner' | 'loser';
   feeder_match2_slot: 'winner' | 'loser';
+  version?: number;
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
 }
 

@@ -265,6 +265,7 @@ export type Database = {
           feeder_match2_id: string | null;
           feeder_match1_slot: Database['public']['Enums']['feeder_slot'];
           feeder_match2_slot: Database['public']['Enums']['feeder_slot'];
+          version: number;
           created_at: string;
           updated_at: string;
         };
@@ -1080,6 +1081,10 @@ export type Database = {
           p_scores: Json;
           p_winner_id?: string;
           p_status?: Database['public']['Enums']['match_status'];
+          p_expected_version?: number;
+          p_referee_token?: string | null;
+          p_referee_pin?: string | null;
+          p_reason?: string | null;
         };
         Returns: Json;
       };

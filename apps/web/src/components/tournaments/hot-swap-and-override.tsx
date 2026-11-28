@@ -94,11 +94,18 @@ export function QuickOperatorPanel({
       p_scores: [{ game_number: 1, team1_score: s1, team2_score: s2 }],
       p_winner_id: winnerId,
       p_status: complete ? 'completed' : 'in_progress',
+      p_expected_version: activeMatch.version ?? 1,
+      p_reason: activeMatch.status === 'completed' ? 'BTC cập nhật tỷ số tại bàn điều hành' : null,
     });
 
     setSavingScore(false);
     if (error) {
-      setOpMsg(`Lỗi lưu tỷ số: ${error.message}`);
+      if (error.message.includes('VERSION_CONFLICT')) {
+        setOpMsg('Trận đấu vừa được người khác cập nhật, đang tải lại dữ liệu mới nhất...');
+        router.refresh();
+      } else {
+        setOpMsg(`Lỗi lưu tỷ số: ${error.message}`);
+      }
     } else {
       setOpMsg(complete ? 'Đã chốt tỷ số trận đấu!' : 'Đã cập nhật tỷ số đang đấu.');
       router.refresh();

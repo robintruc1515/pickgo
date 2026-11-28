@@ -37,6 +37,7 @@ import { Badge } from '@/components/ui/badge';
 interface RefSession {
   tournamentId: string;
   label: string;
+  pin?: string;
 }
 
 interface RefMatch {
@@ -48,6 +49,7 @@ interface RefMatch {
   court_id: string | null;
   scheduled_time: string | null;
   category_id: string;
+  version: number;
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
 }
 
@@ -116,7 +118,7 @@ export default function RefereeScoringPage() {
           supabase
             .from('matches')
             .select(
-              'id, round, status, team1_id, team2_id, court_id, scheduled_time, category_id, game_scores(game_number, team1_score, team2_score)',
+              'id, round, status, team1_id, team2_id, court_id, scheduled_time, category_id, version, game_scores(game_number, team1_score, team2_score)',
             )
             .eq('tournament_id', tournamentId)
             .in('status', ['pending', 'scheduled', 'in_progress'])
@@ -137,6 +139,7 @@ export default function RefereeScoringPage() {
           court_id: m.court_id,
           scheduled_time: m.scheduled_time,
           category_id: m.category_id,
+          version: (m as unknown as { version?: number }).version ?? 1,
           scores: (
             (m.game_scores as unknown as Array<{
               game_number: number;
@@ -165,7 +168,13 @@ export default function RefereeScoringPage() {
       setSyncMsg(`Đã đồng bộ ${result.synced} cập nhật điểm.`);
       if (session) loadTournamentData(session.tournamentId);
     } else if (result.failed > 0) {
-      setSyncMsg(`Còn ${result.failed} bản ghi lỗi chưa đồng bộ.`);
+      const hasConflict = result.errors.some((e) => e.includes('VERSION_CONFLICT'));
+      if (hasConflict) {
+        setSyncMsg('Trận đấu vừa được người khác cập nhật, đang tải lại dữ liệu mới nhất...');
+        if (session) loadTournamentData(session.tournamentId);
+      } else {
+        setSyncMsg(`Còn ${result.failed} bản ghi lỗi chưa đồng bộ.`);
+      }
     }
   }, [supabase, refreshPendingCount, session, loadTournamentData]);
 
@@ -224,6 +233,7 @@ export default function RefereeScoringPage() {
     const nextSession: RefSession = {
       tournamentId: res.tournament_id,
       label: res.label ?? 'Trọng tài',
+      pin: pin.trim(),
     };
     sessionStorage.setItem(`referee_session_${token}`, JSON.stringify(nextSession));
     setSession(nextSession);
@@ -294,6 +304,9 @@ export default function RefereeScoringPage() {
       })),
       winnerId,
       status: finishMatch ? 'completed' : 'in_progress',
+      expectedVersion: activeMatch.version ?? 1,
+      refereeToken: token,
+      refereePin: session?.pin ?? null,
     });
 
     if (navigator.onLine) {

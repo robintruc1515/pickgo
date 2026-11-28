@@ -25,6 +25,9 @@ export interface QueuedScoreUpdate {
   scores: OfflineGameScore[];
   winnerId: string | null;
   status: 'in_progress' | 'completed';
+  expectedVersion: number;
+  refereeToken?: string | null;
+  refereePin?: string | null;
   syncStatus: SyncStatus;
   retries: number;
   lastError: string | null;
@@ -57,6 +60,9 @@ export async function enqueueScoreUpdate(input: {
   scores: OfflineGameScore[];
   winnerId: string | null;
   status: 'in_progress' | 'completed';
+  expectedVersion: number;
+  refereeToken?: string | null;
+  refereePin?: string | null;
 }): Promise<QueuedScoreUpdate> {
   const db = getOfflineDb();
   const item: QueuedScoreUpdate = {
@@ -65,6 +71,9 @@ export async function enqueueScoreUpdate(input: {
     scores: input.scores,
     winnerId: input.winnerId,
     status: input.status,
+    expectedVersion: input.expectedVersion,
+    refereeToken: input.refereeToken ?? null,
+    refereePin: input.refereePin ?? null,
     syncStatus: 'pending',
     retries: 0,
     lastError: null,
@@ -125,17 +134,23 @@ export async function syncPendingScores(
         p_scores: item.scores as unknown as Json,
         p_winner_id: item.winnerId ?? undefined,
         p_status: item.status,
+        p_expected_version: item.expectedVersion ?? 1,
+        p_referee_token: item.refereeToken ?? null,
+        p_referee_pin: item.refereePin ?? null,
       });
 
       if (error) {
-        // Nếu trận đã completed trước đó, coi như không thể ghi đè -> đánh dấu failed
+        const isConflict = error.message.includes('VERSION_CONFLICT');
+        const friendlyMsg = isConflict
+          ? 'VERSION_CONFLICT: Trận đấu vừa được người khác cập nhật, đang tải lại dữ liệu mới nhất...'
+          : error.message;
         await db.scoreQueue.update(item.id, {
           syncStatus: 'failed',
           retries: item.retries + 1,
-          lastError: error.message,
+          lastError: friendlyMsg,
         });
         failed++;
-        errors.push(`Trận ${item.matchId}: ${error.message}`);
+        errors.push(`Trận ${item.matchId}: ${friendlyMsg}`);
       } else {
         await db.scoreQueue.update(item.id, {
           syncStatus: 'synced',
