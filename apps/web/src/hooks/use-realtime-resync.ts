@@ -15,12 +15,22 @@ export function useRealtimeResync(
   const onResyncRef = useRef(onResync);
   onResyncRef.current = onResync;
 
-  useEffect(() => {
-    const supabase = createClient();
-    let channel = supabase.channel(channelName);
+  const filtersKey = JSON.stringify(tableFilters ?? []);
 
-    if (tableFilters && tableFilters.length > 0) {
-      for (const tf of tableFilters) {
+  useEffect(() => {
+    let isActive = true;
+    const supabase = createClient();
+    const uniqueChannelName = `${channelName}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let channel = supabase.channel(uniqueChannelName);
+
+    const parsedFilters = JSON.parse(filtersKey) as Array<{
+      event: '*' | 'INSERT' | 'UPDATE' | 'DELETE';
+      table: string;
+      filter?: string;
+    }>;
+
+    if (parsedFilters.length > 0) {
+      for (const tf of parsedFilters) {
         channel = channel.on(
           'postgres_changes',
           {
@@ -30,7 +40,9 @@ export function useRealtimeResync(
             ...(tf.filter ? { filter: tf.filter } : {}),
           },
           () => {
-            void onResyncRef.current();
+            if (isActive) {
+              void onResyncRef.current();
+            }
           },
         );
       }
@@ -39,13 +51,14 @@ export function useRealtimeResync(
     channel.subscribe();
 
     const handleReconnect = () => {
+      if (!isActive) return;
       if (document.visibilityState === 'visible' || navigator.onLine) {
         void onResyncRef.current();
       }
     };
 
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
+      if (isActive && document.visibilityState === 'visible') {
         handleReconnect();
       }
     };
@@ -54,9 +67,10 @@ export function useRealtimeResync(
     window.addEventListener('online', handleReconnect);
 
     return () => {
+      isActive = false;
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', handleReconnect);
       void supabase.removeChannel(channel);
     };
-  }, [channelName, JSON.stringify(tableFilters)]);
+  }, [channelName, filtersKey]);
 }

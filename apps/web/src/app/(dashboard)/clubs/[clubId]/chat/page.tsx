@@ -40,40 +40,25 @@ export default async function ClubChatPage({
   const selectedChannelId = channel || channelList[0]?.id || '';
 
   return (
-    <div className="max-w-5xl mx-auto">
-      {/* Mobile: Hiện Danh sách Tin nhắn nếu chưa chọn ?channel=, hoặc Phòng chat toàn màn hình nếu đã chọn ?channel= */}
-      <div className="lg:hidden">
-        {channel ? (
-          <ZaloChatRoom
-            clubId={clubId}
-            isStaff={isStaff}
-            initialChannels={channelList}
-            initialChannelId={channel}
-            backHref={`/clubs/${clubId}/chat`}
-          />
-        ) : (
-          <ZaloChatList
-            clubId={clubId}
-            clubName={club.name}
-            isStaff={isStaff}
-            activeChannelId={selectedChannelId}
-          />
-        )}
-      </div>
-
-      {/* Desktop: Split-view 2 cột gọn gàng */}
-      <div className="hidden lg:grid lg:grid-cols-[320px_1fr] lg:gap-4 lg:items-start">
+    <div className="max-w-5xl mx-auto lg:grid lg:grid-cols-[320px_1fr] lg:gap-4 lg:items-start">
+      {/* Single ZaloChatList instance: hidden on mobile when ?channel= is selected */}
+      <div className={channel ? 'hidden lg:block' : 'block'}>
         <ZaloChatList
           clubId={clubId}
           clubName={club.name}
           isStaff={isStaff}
           activeChannelId={selectedChannelId}
         />
+      </div>
+
+      {/* Single ZaloChatRoom instance: hidden on mobile when no ?channel= is selected */}
+      <div className={channel ? 'block' : 'hidden lg:block'}>
         <ZaloChatRoom
           clubId={clubId}
           isStaff={isStaff}
           initialChannels={channelList}
           initialChannelId={selectedChannelId}
+          backHref={`/clubs/${clubId}/chat`}
         />
       </div>
     </div>

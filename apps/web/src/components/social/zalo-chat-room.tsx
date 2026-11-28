@@ -121,6 +121,7 @@ export function ZaloChatRoom({
   const [isMuted, setIsMuted] = useState(false);
   const [isPinnedConv, setIsPinnedConv] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState(false);
+  const presenceRoomRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   useEffect(() => {
     if (initialChannelId) {
@@ -277,44 +278,52 @@ export function ZaloChatRoom({
   // Presence & Typing channel (no DB writes)
   useEffect(() => {
     if (!activeChannelId || !currentUserId) return;
+    let isActive = true;
     const myName =
       members.find((m) => m.user_id === currentUserId)?.display_name ?? 'Thành viên';
 
     const room = supabase.channel(`presence-chat-${activeChannelId}`, {
       config: { presence: { key: currentUserId } },
     });
+    presenceRoomRef.current = room;
 
     room
       .on('presence', { event: 'sync' }, () => {
+        if (!isActive) return;
         const state = room.presenceState();
         setOnlineUserIds(Object.keys(state));
       })
       .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (!isActive) return;
         const name = (payload as { name?: string; userId?: string })?.name;
         const uid = (payload as { userId?: string })?.userId;
         if (name && uid !== currentUserId) {
           setTypingNames((prev) => (prev.includes(name) ? prev : [...prev, name]));
           setTimeout(() => {
-            setTypingNames((prev) => prev.filter((n) => n !== name));
+            if (isActive) {
+              setTypingNames((prev) => prev.filter((n) => n !== name));
+            }
           }, 2500);
         }
       })
       .subscribe(async (status) => {
-        if (status === 'SUBSCRIBED') {
+        if (isActive && status === 'SUBSCRIBED') {
           await room.track({ name: myName, online_at: new Date().toISOString() });
         }
       });
 
     return () => {
+      isActive = false;
+      presenceRoomRef.current = null;
       void supabase.removeChannel(room);
     };
   }, [activeChannelId, currentUserId, members, supabase]);
 
   const emitTyping = () => {
-    if (!activeChannelId || !currentUserId) return;
+    if (!activeChannelId || !currentUserId || !presenceRoomRef.current) return;
     const myName =
       members.find((m) => m.user_id === currentUserId)?.display_name ?? 'Thành viên';
-    void supabase.channel(`presence-chat-${activeChannelId}`).send({
+    void presenceRoomRef.current.send({
       type: 'broadcast',
       event: 'typing',
       payload: { userId: currentUserId, name: myName },

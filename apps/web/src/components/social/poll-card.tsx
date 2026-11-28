@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { BarChart3, Lock, Pin, Plus, CheckCircle2, EyeOff } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -47,6 +47,7 @@ export function PollCard({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [newOption, setNewOption] = useState('');
   const [busy, setBusy] = useState(false);
+  const broadcastChRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   const loadSummary = useCallback(async () => {
     const { data } = await supabase.rpc('get_club_poll_summary', { p_poll_id: pollId });
@@ -58,22 +59,29 @@ export function PollCard({
   }, [supabase, pollId]);
 
   useEffect(() => {
+    let isActive = true;
     void loadSummary();
     // Lightweight Realtime Broadcast (NO club_poll_ballots DB subscription!)
     const ch = supabase
       .channel(`poll-broadcast-${pollId}`)
       .on('broadcast', { event: 'poll_updated' }, () => {
-        void loadSummary();
+        if (isActive) {
+          void loadSummary();
+        }
       })
       .subscribe();
+    broadcastChRef.current = ch;
 
     return () => {
+      isActive = false;
+      broadcastChRef.current = null;
       void supabase.removeChannel(ch);
     };
   }, [loadSummary, supabase, pollId]);
 
   const broadcastUpdate = async () => {
-    await supabase.channel(`poll-broadcast-${pollId}`).send({
+    if (!broadcastChRef.current) return;
+    await broadcastChRef.current.send({
       type: 'broadcast',
       event: 'poll_updated',
       payload: { pollId },
