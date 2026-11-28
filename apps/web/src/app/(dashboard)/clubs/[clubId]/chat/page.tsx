@@ -18,8 +18,17 @@ export default async function ClubChatPage({
   } = await supabase.auth.getUser();
   if (!user) redirect('/login');
 
-  const [{ data: club }, { data: membership }, { data: channels }] = await Promise.all([
-    supabase.from('clubs').select('id, name').eq('id', clubId).single(),
+  const [
+    { data: club },
+    { data: membership },
+    { data: channels },
+    { data: myMemberships },
+    { count: memberCount },
+    { data: nextActivity },
+    { data: activeTour },
+    { data: latestPost },
+  ] = await Promise.all([
+    supabase.from('clubs').select('id, name, invite_code').eq('id', clubId).single(),
     supabase
       .from('club_members')
       .select('role')
@@ -32,6 +41,41 @@ export default async function ClubChatPage({
       .eq('club_id', clubId)
       .eq('is_archived', false)
       .order('created_at', { ascending: true }),
+    supabase
+      .from('club_members')
+      .select('role, clubs(id, name)')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
+      .order('joined_at', { ascending: true }),
+    supabase
+      .from('club_members')
+      .select('id', { count: 'exact', head: true })
+      .eq('club_id', clubId)
+      .eq('status', 'active'),
+    supabase
+      .from('club_activities')
+      .select('id, title, venue_name, start_at')
+      .eq('club_id', clubId)
+      .eq('status', 'open')
+      .order('start_at', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from('tournaments')
+      .select('id, name, slug, status')
+      .eq('club_id', clubId)
+      .in('status', ['registration', 'in_progress'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from('club_posts')
+      .select('id, content, created_at')
+      .eq('club_id', clubId)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
 
   if (!club || !membership) redirect('/dashboard');
@@ -39,20 +83,35 @@ export default async function ClubChatPage({
   const channelList = channels ?? [];
   const selectedChannelId = channel || channelList[0]?.id || '';
 
+  const myClubs = (myMemberships ?? [])
+    .map((m) => {
+      const c = m.clubs as unknown as { id: string; name: string } | null;
+      return c ? { id: c.id, name: c.name, role: m.role } : null;
+    })
+    .filter((c): c is NonNullable<typeof c> => c !== null);
+
   return (
-    <div className="max-w-5xl mx-auto lg:grid lg:grid-cols-[320px_1fr] lg:gap-4 lg:items-start">
-      {/* Single ZaloChatList instance: hidden on mobile when ?channel= is selected */}
-      <div className={channel ? 'hidden lg:block' : 'block'}>
+    <div className="max-w-5xl mx-auto lg:grid lg:grid-cols-[340px_1fr] lg:gap-4 lg:items-start">
+      {/* Mobile full-bleed edge-to-edge (-mx-3 -mt-3) when viewing list */}
+      <div className={channel ? 'hidden lg:block' : '-mx-3 -mt-3 sm:mx-0 sm:mt-0 block'}>
         <ZaloChatList
           clubId={clubId}
           clubName={club.name}
+          inviteCode={club.invite_code}
+          memberCount={memberCount ?? 1}
+          myClubs={myClubs}
           isStaff={isStaff}
           activeChannelId={selectedChannelId}
+          quickFeed={{
+            nextActivity,
+            activeTournament: activeTour,
+            latestPost,
+          }}
         />
       </div>
 
-      {/* Single ZaloChatRoom instance: hidden on mobile when no ?channel= is selected */}
-      <div className={channel ? 'block' : 'hidden lg:block'}>
+      {/* Single ZaloChatRoom instance */}
+      <div className={channel ? '-mx-3 -mt-3 sm:mx-0 sm:mt-0 block' : 'hidden lg:block'}>
         <ZaloChatRoom
           clubId={clubId}
           isStaff={isStaff}

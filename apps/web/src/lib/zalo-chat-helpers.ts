@@ -3,6 +3,8 @@ export interface ChannelSummaryInput {
   club_id: string;
   name: string;
   channel_type: string;
+  tournament_id?: string | null;
+  tournament_status?: string | null;
   last_message_at: string | null;
   last_message_preview: string | null;
   is_pinned_default?: boolean;
@@ -35,9 +37,12 @@ export function formatRelativeTimeVi(isoDate: string | null, nowMs = Date.now())
   return new Date(isoDate).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
 }
 
-/** Sort channels with pinned channels first, then newest last_message_at */
+/** Sort channels with announcement channel first, then pinned channels, then newest last_message_at */
 export function sortChannelsZaloStyle<T extends ChannelSummaryInput>(channels: T[]): T[] {
   return [...channels].sort((a, b) => {
+    const aAnn = a.channel_type === 'announcement';
+    const bAnn = b.channel_type === 'announcement';
+    if (aAnn !== bAnn) return aAnn ? -1 : 1;
     const aPin = Boolean(a.is_pinned || a.is_pinned_default);
     const bPin = Boolean(b.is_pinned || b.is_pinned_default);
     if (aPin !== bPin) return aPin ? -1 : 1;

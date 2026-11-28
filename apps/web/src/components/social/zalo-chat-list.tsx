@@ -12,9 +12,16 @@ import {
   Megaphone,
   Trophy,
   Users,
-  MessageCircle,
   X,
-  CalendarPlus,
+  ChevronDown,
+  BarChart3,
+  Handshake,
+  Share2,
+  Copy,
+  Check,
+  CalendarDays,
+  Newspaper,
+  ArrowRight,
   Loader2,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
@@ -27,33 +34,55 @@ import {
 } from '@/lib/zalo-chat-helpers';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { PollCreatorModal } from '@/components/social/poll-creator-modal';
+
+interface ClubOption {
+  id: string;
+  name: string;
+  role: string;
+}
+
+interface QuickFeedProps {
+  nextActivity: { id: string; title: string; venue_name: string | null; start_at: string } | null;
+  activeTournament: { id: string; name: string; slug: string; status: string } | null;
+  latestPost: { id: string; content: string; created_at: string } | null;
+}
 
 interface ZaloChatListProps {
   clubId: string;
   clubName: string;
+  inviteCode?: string | null;
+  memberCount?: number;
+  myClubs?: ClubOption[];
   isStaff: boolean;
   activeChannelId?: string | null;
+  quickFeed?: QuickFeedProps;
 }
 
 export function ZaloChatList({
   clubId,
   clubName,
+  inviteCode,
+  memberCount = 1,
+  myClubs = [],
   isStaff,
   activeChannelId,
+  quickFeed,
 }: ZaloChatListProps) {
   const supabase = createClient();
   const router = useRouter();
   const [channels, setChannels] = useState<ChannelSummaryInput[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [plusOpen, setPlusOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [qrInput, setQrInput] = useState('');
-
-  const [plusOpen, setPlusOpen] = useState(false);
-  const [newChannelOpen, setNewChannelOpen] = useState(false);
-  const [newChannelName, setNewChannelName] = useState('');
-  const [creatingChannel, setCreatingChannel] = useState(false);
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [pollModalOpen, setPollModalOpen] = useState(false);
 
   const loadChannels = useCallback(async () => {
     const [
@@ -65,15 +94,29 @@ export function ZaloChatList({
       supabase.auth.getSession(),
       supabase
         .from('club_chat_channels')
-        .select('id, club_id, name, channel_type, last_message_at, last_message_preview, is_pinned_default, created_at')
+        .select(
+          'id, club_id, name, channel_type, tournament_id, last_message_at, last_message_preview, is_pinned_default, created_at, tournaments(status)',
+        )
         .eq('club_id', clubId)
         .eq('is_archived', false),
     ]);
     const user = session?.user ?? null;
+    if (user) setCurrentUserId(user.id);
 
-    const baseChannels = (chRows ?? []) as Array<
-      ChannelSummaryInput & { created_at: string }
-    >;
+    const baseChannels: ChannelSummaryInput[] = (chRows ?? []).map((row) => {
+      const tour = row.tournaments as unknown as { status: string } | null;
+      return {
+        id: row.id,
+        club_id: row.club_id,
+        name: row.name,
+        channel_type: row.channel_type,
+        tournament_id: row.tournament_id,
+        tournament_status: tour?.status ?? null,
+        last_message_at: row.last_message_at,
+        last_message_preview: row.last_message_preview,
+        is_pinned_default: row.is_pinned_default,
+      };
+    });
 
     if (!user || baseChannels.length === 0) {
       setChannels(sortChannelsZaloStyle(baseChannels));
@@ -103,9 +146,7 @@ export function ZaloChatList({
         .or(`mentioned_user_id.eq.${user.id},is_mention_all.eq.true`),
     ]);
 
-    const readMap = new Map(
-      (readRows ?? []).map((r) => [r.channel_id, r]),
-    );
+    const readMap = new Map((readRows ?? []).map((r) => [r.channel_id, r]));
     const mentionMsgIds = new Set((unreadMentions ?? []).map((m) => m.source_id));
 
     const enriched: ChannelSummaryInput[] = baseChannels.map((ch) => {
@@ -151,15 +192,15 @@ export function ZaloChatList({
     );
   }, [channels, query]);
 
+  const generalChannelId =
+    channels.find((c) => c.channel_type === 'general')?.id ?? channels[0]?.id ?? '';
+
   const handleOpenChannel = async (channelId: string) => {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (user) {
-      await supabase.from('club_chat_read_states').upsert(
+    if (currentUserId) {
+      void supabase.from('club_chat_read_states').upsert(
         {
           channel_id: channelId,
-          user_id: user.id,
+          user_id: currentUserId,
           club_id: clubId,
           last_read_at: new Date().toISOString(),
         },
@@ -181,37 +222,21 @@ export function ZaloChatList({
       router.push(val);
       return;
     }
-    // Assume referee token or live slug
     router.push(`/live/${val}`);
   };
 
-  const handleCreateChannel = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newChannelName.trim()) return;
-    setCreatingChannel(true);
-    try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      const { data: created } = await supabase
-        .from('club_chat_channels')
-        .insert({
-          club_id: clubId,
-          name: newChannelName.trim(),
-          channel_type: 'general',
-          created_by: user?.id ?? null,
-        })
-        .select('id')
-        .single();
-      setNewChannelName('');
-      setNewChannelOpen(false);
-      await loadChannels();
-      if (created?.id) {
-        router.push(`/clubs/${clubId}/chat?channel=${created.id}`);
-      }
-    } finally {
-      setCreatingChannel(false);
-    }
+  const inviteUrl =
+    typeof window !== 'undefined' && inviteCode
+      ? `${window.location.origin}/join/${inviteCode}`
+      : inviteCode
+        ? `/join/${inviteCode}`
+        : '';
+
+  const handleCopyInvite = async () => {
+    if (!inviteUrl || typeof navigator === 'undefined') return;
+    await navigator.clipboard.writeText(inviteUrl);
+    setCopiedInvite(true);
+    setTimeout(() => setCopiedInvite(false), 2000);
   };
 
   const getChannelIcon = (type: string) => {
@@ -220,20 +245,48 @@ export function ZaloChatList({
     return <Users className="w-5 h-5 text-emerald-600" />;
   };
 
+  const getTournamentBadge = (status?: string | null) => {
+    if (status === 'registration' || status === 'registration_open') {
+      return (
+        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold shrink-0">
+          Đang mở ĐK
+        </span>
+      );
+    }
+    if (status === 'in_progress') {
+      return (
+        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold shrink-0">
+          Đang đấu
+        </span>
+      );
+    }
+    return null;
+  };
+
   return (
-    <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden flex flex-col">
-      {/* Zalo Blue Header */}
-      <div className="zalo-header-gradient px-3 py-2.5 text-white space-y-2">
+    <div className="bg-white lg:rounded-2xl lg:border lg:border-gray-200 lg:shadow-sm overflow-hidden flex flex-col">
+      {/* Native Edge-to-Edge Zalo Blue Header */}
+      <div className="bg-gradient-to-r from-[#0068FF] to-[#0091FF] px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 text-white space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-[11px] text-blue-100 truncate">{clubName}</p>
-            <h1 className="text-base font-bold leading-tight">Tin nhắn</h1>
-          </div>
-          <div className="flex items-center gap-1 relative">
+          <button
+            type="button"
+            onClick={() => setSwitcherOpen(true)}
+            className="min-h-[48px] text-left min-w-0 flex-1 pr-2 active:opacity-80"
+          >
+            <div className="flex items-center gap-1">
+              <span className="text-[16px] font-bold leading-tight truncate">{clubName}</span>
+              <ChevronDown className="w-4 h-4 shrink-0 text-blue-100" />
+            </div>
+            <p className="text-[11px] text-blue-100/95 truncate mt-0.5">
+              {memberCount} thành viên • Đang hoạt động
+            </p>
+          </button>
+
+          <div className="flex items-center gap-1 relative shrink-0">
             <button
               type="button"
               onClick={() => setQrOpen(true)}
-              className="min-w-[48px] min-h-[48px] rounded-xl hover:bg-white/15 flex items-center justify-center"
+              className="min-w-[48px] min-h-[48px] rounded-xl hover:bg-white/15 active:bg-white/25 flex items-center justify-center"
               title="Quét / Nhập mã QR"
             >
               <QrCode className="w-5 h-5" />
@@ -241,45 +294,44 @@ export function ZaloChatList({
             <button
               type="button"
               onClick={() => setPlusOpen((v) => !v)}
-              className="min-w-[48px] min-h-[48px] rounded-xl hover:bg-white/15 flex items-center justify-center"
+              className="min-w-[48px] min-h-[48px] rounded-xl hover:bg-white/15 active:bg-white/25 flex items-center justify-center"
               title="Tạo nhanh"
             >
               <Plus className="w-6 h-6" />
             </button>
 
             {plusOpen && (
-              <div className="absolute right-0 top-12 z-30 w-56 rounded-xl bg-white text-gray-800 shadow-xl border py-1.5 text-sm">
-                {isStaff && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPlusOpen(false);
-                      setNewChannelOpen(true);
-                    }}
-                    className="w-full px-4 min-h-[44px] flex items-center gap-2.5 hover:bg-gray-50 text-left font-medium"
-                  >
-                    <MessageCircle className="w-4 h-4 text-[#0068FF]" />
-                    Tạo phòng chat mới
-                  </button>
-                )}
+              <div className="absolute right-0 top-12 z-30 w-60 rounded-2xl bg-white text-gray-800 shadow-xl border py-1.5 text-sm">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlusOpen(false);
+                    setPollModalOpen(true);
+                  }}
+                  className="w-full px-4 min-h-[48px] flex items-center gap-2.5 hover:bg-gray-50 text-left font-semibold"
+                >
+                  <BarChart3 className="w-4 h-4 text-[#0068FF] shrink-0" />
+                  <span>📊 Tạo bình chọn nhanh</span>
+                </button>
                 <Link
                   href={`/clubs/${clubId}/activities`}
                   onClick={() => setPlusOpen(false)}
-                  className="w-full px-4 min-h-[44px] flex items-center gap-2.5 hover:bg-gray-50 font-medium"
+                  className="w-full px-4 min-h-[48px] flex items-center gap-2.5 hover:bg-gray-50 font-semibold"
                 >
-                  <CalendarPlus className="w-4 h-4 text-green-600" />
-                  Mở Lịch đánh CLB
+                  <Handshake className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>🤝 Rủ kèo đánh sân</span>
                 </Link>
-                {isStaff && (
-                  <Link
-                    href={`/clubs/${clubId}/tournaments/new`}
-                    onClick={() => setPlusOpen(false)}
-                    className="w-full px-4 min-h-[44px] flex items-center gap-2.5 hover:bg-gray-50 font-medium"
-                  >
-                    <Trophy className="w-4 h-4 text-amber-600" />
-                    Tạo giải đấu mới
-                  </Link>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlusOpen(false);
+                    setInviteModalOpen(true);
+                  }}
+                  className="w-full px-4 min-h-[48px] flex items-center gap-2.5 hover:bg-gray-50 text-left font-semibold"
+                >
+                  <Share2 className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>📲 Mã QR mời vào CLB</span>
+                </button>
               </div>
             )}
           </div>
@@ -287,39 +339,47 @@ export function ZaloChatList({
 
         {/* Search input */}
         <div className="relative">
-          <Search className="w-4 h-4 text-white/80 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-white/85 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Tìm kiếm nhóm, tin nhắn..."
-            className="w-full h-10 pl-9 pr-3 rounded-xl bg-white/20 text-white placeholder:text-white/80 text-sm focus:outline-none focus:bg-white/30"
+            className="w-full h-10 pl-9 pr-3 rounded-xl bg-white/20 text-white placeholder:text-white/85 text-sm focus:outline-none focus:bg-white/30"
           />
         </div>
       </div>
 
       {/* Conversation List */}
-      <div className="divide-y divide-gray-100">
+      <div className="divide-y divide-slate-100 bg-white">
         {loading ? (
-          <div className="py-12 flex justify-center text-gray-500 gap-2 text-sm">
+          <div className="py-10 flex justify-center text-gray-500 gap-2 text-sm">
             <Loader2 className="w-5 h-5 animate-spin" />
             Đang tải danh sách chat...
           </div>
         ) : filtered.length === 0 ? (
-          <div className="py-12 text-center text-sm text-gray-500">
+          <div className="py-10 text-center text-sm text-gray-500">
             Không tìm thấy kênh chat nào.
           </div>
         ) : (
           filtered.map((ch) => {
-            const badgeText = formatUnreadBadge(ch.unread_count ?? 0);
+            const unreadCount = ch.unread_count ?? 0;
+            const badgeText = formatUnreadBadge(unreadCount);
             const isSelected = activeChannelId === ch.id;
+            const isAnnouncement = ch.channel_type === 'announcement';
+            const previewText =
+              ch.last_message_preview ||
+              (isAnnouncement
+                ? 'Kênh thông báo từ Ban Quản trị'
+                : 'Chạm để bắt đầu trò chuyện');
+
             return (
               <button
                 key={ch.id}
                 type="button"
                 onClick={() => void handleOpenChannel(ch.id)}
-                className={`w-full px-3.5 py-3 min-h-[72px] flex items-center gap-3 text-left transition-colors ${
-                  isSelected ? 'bg-[#E5F1FF]' : 'hover:bg-gray-50 active:bg-gray-100'
+                className={`w-full px-3.5 py-3 min-h-[72px] flex items-center gap-3 text-left transition-colors bg-white hover:bg-slate-50 active:bg-slate-100 ${
+                  isSelected ? 'lg:bg-[#E5F1FF]' : ''
                 }`}
               >
                 <div className="w-12 h-12 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0">
@@ -329,33 +389,42 @@ export function ZaloChatList({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      {(ch.is_pinned || ch.is_pinned_default) && (
+                      {(isAnnouncement || ch.is_pinned || ch.is_pinned_default) && (
                         <Pin className="w-3.5 h-3.5 text-[#0068FF] shrink-0" />
                       )}
-                      <span className="font-semibold text-[15px] text-gray-900 truncate">
+                      <span
+                        className={`text-[15px] truncate ${
+                          unreadCount > 0
+                            ? 'font-bold text-slate-900'
+                            : 'font-semibold text-slate-800'
+                        }`}
+                      >
                         {ch.name}
                       </span>
+                      {ch.tournament_id && getTournamentBadge(ch.tournament_status)}
                     </div>
-                    <span className="text-[11px] text-gray-400 shrink-0">
+                    <span className="text-[11px] text-slate-400 shrink-0">
                       {formatRelativeTimeVi(ch.last_message_at)}
                     </span>
                   </div>
 
                   <div className="flex items-center justify-between gap-2 mt-1">
-                    <p className="text-xs text-gray-500 truncate">
-                      {ch.last_message_preview || 'Chạm để bắt đầu trò chuyện'}
+                    <p
+                      className={`text-xs truncate ${
+                        unreadCount > 0 ? 'font-semibold text-slate-800' : 'text-slate-500'
+                      }`}
+                    >
+                      {previewText}
                     </p>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {ch.is_muted && (
-                        <BellOff className="w-3.5 h-3.5 text-gray-400" />
-                      )}
+                      {ch.is_muted && <BellOff className="w-3.5 h-3.5 text-slate-400" />}
                       {ch.has_mention && (
                         <span className="px-1.5 py-0.5 rounded-full bg-[#0068FF] text-white text-[10px] font-bold leading-none">
                           @
                         </span>
                       )}
                       {badgeText && (
-                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#EF4444] text-white text-[11px] font-bold flex items-center justify-center leading-none">
+                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center leading-none">
                           {badgeText}
                         </span>
                       )}
@@ -368,6 +437,195 @@ export function ZaloChatList({
         )}
       </div>
 
+      {/* Khối Bảng tin nhanh của CLB (lấp đầy khoảng trống nửa dưới tự nhiên) */}
+      {quickFeed && (
+        <div className="bg-slate-50/80 border-t border-slate-100 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Bảng tin nhanh của CLB
+            </h2>
+            <Link
+              href={`/clubs/${clubId}/feed`}
+              className="text-xs font-semibold text-[#0068FF] inline-flex items-center gap-1 min-h-[36px]"
+            >
+              Xem Tường nhà <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          {quickFeed.nextActivity && (
+            <Link
+              href={`/clubs/${clubId}/activities`}
+              className="flex items-center justify-between gap-3 rounded-xl bg-white border border-slate-200/80 p-3 hover:bg-slate-50 active:scale-[0.99] transition"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                  <CalendarDays className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 truncate">
+                    {quickFeed.nextActivity.title}
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {new Date(quickFeed.nextActivity.start_at).toLocaleString('vi-VN', {
+                      weekday: 'short',
+                      day: '2-digit',
+                      month: '2-digit',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                    {quickFeed.nextActivity.venue_name ? ` • ${quickFeed.nextActivity.venue_name}` : ''}
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold shrink-0">
+                Điểm danh
+              </span>
+            </Link>
+          )}
+
+          {quickFeed.activeTournament && (
+            <Link
+              href={`/register/${quickFeed.activeTournament.slug}`}
+              className="flex items-center justify-between gap-3 rounded-xl bg-white border border-slate-200/80 p-3 hover:bg-slate-50 active:scale-[0.99] transition"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0068FF] flex items-center justify-center shrink-0">
+                  <Trophy className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 truncate">
+                    {quickFeed.activeTournament.name}
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {quickFeed.activeTournament.status === 'in_progress'
+                      ? 'Giải đang diễn ra • Xem sân Live'
+                      : 'Đang mở đăng ký • Bấm tham gia'}
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-[#0068FF] text-white text-[11px] font-semibold shrink-0">
+                {quickFeed.activeTournament.status === 'in_progress' ? 'Xem Live' : 'Đăng ký'}
+              </span>
+            </Link>
+          )}
+
+          {quickFeed.latestPost && (
+            <Link
+              href={`/clubs/${clubId}/feed`}
+              className="flex items-start gap-3 rounded-xl bg-white border border-slate-200/80 p-3 hover:bg-slate-50 transition"
+            >
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <Newspaper className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-slate-800 line-clamp-2">
+                  {quickFeed.latestPost.content}
+                </p>
+                <p className="text-[10px] text-slate-400 mt-0.5">
+                  Bài viết mới nhất • {formatRelativeTimeVi(quickFeed.latestPost.created_at)} trước
+                </p>
+              </div>
+            </Link>
+          )}
+        </div>
+      )}
+
+      {/* Club Switcher Bottom Sheet */}
+      {switcherOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between border-b pb-2.5">
+              <h3 className="font-bold text-gray-900 text-base">Chuyển CLB nhanh</h3>
+              <button
+                type="button"
+                onClick={() => setSwitcherOpen(false)}
+                className="min-w-[44px] min-h-[44px] rounded-full hover:bg-gray-100 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {myClubs.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    setSwitcherOpen(false);
+                    router.push(`/clubs/${c.id}/chat`);
+                  }}
+                  className={`w-full min-h-[52px] px-3.5 rounded-xl border flex items-center justify-between text-left ${
+                    c.id === clubId ? 'border-[#0068FF] bg-blue-50/70' : 'border-gray-200 hover:bg-gray-50'
+                  }`}
+                >
+                  <span className="font-semibold text-sm text-gray-900 truncate">{c.name}</span>
+                  {c.id === clubId && <Check className="w-4 h-4 text-[#0068FF] shrink-0" />}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSwitcherOpen(false);
+                  setInviteModalOpen(true);
+                }}
+                className="min-h-[48px] rounded-xl border border-gray-200 text-xs font-semibold text-gray-800 hover:bg-gray-50"
+              >
+                Link / QR mời CLB
+              </button>
+              <Link
+                href="/clubs/new"
+                onClick={() => setSwitcherOpen(false)}
+                className="min-h-[48px] rounded-xl bg-[#0068FF] text-white text-xs font-semibold flex items-center justify-center"
+              >
+                + Tạo CLB mới
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Invite QR Modal */}
+      {inviteModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl text-center">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-gray-900">Mời thành viên vào {clubName}</h3>
+              <button
+                type="button"
+                onClick={() => setInviteModalOpen(false)}
+                className="min-w-[44px] min-h-[44px] rounded-full hover:bg-gray-100 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {inviteUrl ? (
+              <>
+                <img
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(inviteUrl)}`}
+                  alt="QR Mời CLB"
+                  className="w-48 h-48 mx-auto rounded-xl border p-2 bg-white"
+                />
+                <div className="flex gap-2">
+                  <Input readOnly value={inviteUrl} className="text-xs bg-gray-50" />
+                  <Button
+                    type="button"
+                    onClick={() => void handleCopyInvite()}
+                    className="min-h-[48px] bg-[#0068FF] shrink-0"
+                  >
+                    {copiedInvite ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-gray-500">
+                Vào Tuỳ chọn CLB để bật mã mời tham gia.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* QR Jump Modal */}
       {qrOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
@@ -377,14 +635,14 @@ export function ZaloChatList({
               <button
                 type="button"
                 onClick={() => setQrOpen(false)}
-                className="min-w-[40px] min-h-[40px] rounded-full hover:bg-gray-100 flex items-center justify-center"
+                className="min-w-[44px] min-h-[44px] rounded-full hover:bg-gray-100 flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleQrNavigate} className="space-y-3">
               <Input
-                placeholder="Dán link giải, mã slug hoặc đường dẫn (/live/...)"
+                placeholder="Dán link giải, mã slug hoặc /join/..."
                 value={qrInput}
                 onChange={(e) => setQrInput(e.target.value)}
                 required
@@ -397,39 +655,25 @@ export function ZaloChatList({
         </div>
       )}
 
-      {/* New Channel Modal */}
-      {newChannelOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-gray-900">Tạo phòng chat mới</h3>
-              <button
-                type="button"
-                onClick={() => setNewChannelOpen(false)}
-                className="min-w-[40px] min-h-[40px] rounded-full hover:bg-gray-100 flex items-center justify-center"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateChannel} className="space-y-3">
-              <Input
-                placeholder="VD: Kèo Tối Thứ 5, Hội Đánh Đôi..."
-                value={newChannelName}
-                onChange={(e) => setNewChannelName(e.target.value)}
-                required
-              />
-              <Button
-                type="submit"
-                disabled={creatingChannel}
-                className="w-full min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]"
-              >
-                {creatingChannel && <Loader2 className="w-4 h-4 animate-spin" />}
-                Tạo phòng chat
-              </Button>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Quick Poll Creator Modal */}
+      <PollCreatorModal
+        open={pollModalOpen}
+        clubId={clubId}
+        channelId={generalChannelId}
+        onClose={() => setPollModalOpen(false)}
+        onCreated={async (pollId, question) => {
+          if (!currentUserId || !generalChannelId) return;
+          await supabase.from('club_chat_messages').insert({
+            channel_id: generalChannelId,
+            club_id: clubId,
+            sender_user_id: currentUserId,
+            message_type: 'text',
+            poll_id: pollId,
+            content: `📊 Bình chọn: ${question}`,
+          });
+          router.push(`/clubs/${clubId}/chat?channel=${generalChannelId}`);
+        }}
+      />
     </div>
   );
 }
