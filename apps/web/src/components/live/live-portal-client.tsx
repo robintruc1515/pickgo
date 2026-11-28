@@ -10,6 +10,7 @@ import {
   type UUID,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Badge, statusVariant } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -131,6 +132,15 @@ export function LivePortalClient({
       );
     }
   }, [supabase, tournament.id]);
+
+  useRealtimeResync(
+    `live-portal-${tournament.id}`,
+    refetchMatches,
+    [
+      { event: '*', table: 'matches', filter: `tournament_id=eq.${tournament.id}` },
+      { event: '*', table: 'game_scores' },
+    ],
+  );
 
   // Supabase Realtime subscription
   useEffect(() => {

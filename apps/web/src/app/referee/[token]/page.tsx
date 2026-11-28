@@ -12,8 +12,10 @@ import {
   Plus,
   Minus,
   ArrowLeft,
+  ArrowLeftRight,
   Trophy,
 } from 'lucide-react';
+import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import {
   validateMatchScore,
   isMatchComplete,
@@ -208,6 +210,22 @@ export default function RefereeScoringPage() {
     };
   }, [token, refreshPendingCount, loadTournamentData, handleSync]);
 
+  useRealtimeResync(
+    `referee-resync-${token}`,
+    () => {
+      if (session) {
+        void loadTournamentData(session.tournamentId);
+        void handleSync();
+      }
+    },
+    session
+      ? [
+          { event: '*', table: 'matches', filter: `tournament_id=eq.${session.tournamentId}` },
+          { event: '*', table: 'game_scores' },
+        ]
+      : undefined,
+  );
+
   const handleVerifyPin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
@@ -256,6 +274,13 @@ export default function RefereeScoringPage() {
       prev.map((g, i) =>
         i === gameIdx ? { ...g, [side]: Math.max(0, g[side] + delta) } : g,
       ),
+    );
+  };
+
+  const swapSetScores = (gameIdx: number) => {
+    setScoreError('');
+    setGames((prev) =>
+      prev.map((g, i) => (i === gameIdx ? { ...g, s1: g.s2, s2: g.s1 } : g)),
     );
   };
 
@@ -506,6 +531,15 @@ export default function RefereeScoringPage() {
               >
                 <div className="flex items-center justify-between text-xs text-gray-400">
                   <span className="font-semibold uppercase tracking-wider">Set {g.game}</span>
+                  <button
+                    type="button"
+                    onClick={() => swapSetScores(idx)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-200 font-medium"
+                    title="Đảo tỷ số 1 chạm"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5 text-green-400" />
+                    Đảo tỷ số
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">

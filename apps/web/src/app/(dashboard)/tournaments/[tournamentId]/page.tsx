@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { TournamentOverviewClient } from '@/components/tournaments/tournament-overview-client';
+import { resolveEntitlements } from '@/lib/saas/entitlements';
 
 export default async function TournamentPage({
   params,
@@ -131,6 +132,25 @@ export default async function TournamentPage({
   const clubName =
     (tournament.clubs as unknown as { name: string } | null)?.name ?? 'CLB';
 
+  const [{ data: clubSub }, { data: tourPass }] = await Promise.all([
+    supabase
+      .from('club_subscriptions')
+      .select('plan, status')
+      .eq('club_id', tournament.club_id)
+      .maybeSingle(),
+    supabase
+      .from('tournament_passes')
+      .select('is_active')
+      .eq('tournament_id', tournament.id)
+      .maybeSingle(),
+  ]);
+
+  const entitlement = resolveEntitlements({
+    clubPlan: clubSub?.plan,
+    clubSubStatus: clubSub?.status,
+    hasTournamentPass: Boolean(tourPass?.is_active),
+  });
+
   return (
     <TournamentOverviewClient
       tournament={{
@@ -146,6 +166,7 @@ export default async function TournamentPage({
         courtCount: tournament.court_count,
       }}
       isAdmin={isAdmin}
+      entitlement={entitlement}
       categories={categories ?? []}
       courts={courts ?? []}
       teams={teams ?? []}

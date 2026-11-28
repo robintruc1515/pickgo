@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
+import { resolveEntitlements, type EntitlementStatus } from '@/lib/saas/entitlements';
 import { ZaloPastePanel } from './zalo-paste-panel';
 import { QuickOperatorPanel } from './hot-swap-and-override';
 import { FinanceGalaPanel } from './finance-gala-panel';
@@ -68,6 +69,7 @@ interface TournamentData {
 export function TournamentOverviewClient({
   tournament,
   isAdmin,
+  entitlement,
   categories,
   courts,
   teams,
@@ -78,6 +80,7 @@ export function TournamentOverviewClient({
 }: {
   tournament: TournamentData;
   isAdmin: boolean;
+  entitlement?: EntitlementStatus;
   categories: OpCategory[];
   courts: OpCourt[];
   teams: OpTeam[];
@@ -86,6 +89,8 @@ export function TournamentOverviewClient({
   registrations: OpRegistration[];
   refereeTokens: OpRefereeToken[];
 }) {
+  const effectiveEntitlement = entitlement ?? resolveEntitlements({});
+  const [teamLimitError, setTeamLimitError] = useState('');
   const router = useRouter();
   const supabase = createClient();
 
@@ -123,6 +128,15 @@ export function TournamentOverviewClient({
   const handleAddTeam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCatId || !teamName.trim()) return;
+    setTeamLimitError('');
+
+    if (teams.length >= effectiveEntitlement.maxTeamsPerTournament) {
+      setTeamLimitError(
+        `Gói Free giới hạn tối đa ${effectiveEntitlement.maxTeamsPerTournament} đội/giải. Vui lòng kích hoạt Club Pro hoặc Tournament Pass tại /admin/saas để mở khóa không giới hạn.`,
+      );
+      return;
+    }
+
     setAddingTeam(true);
 
     await supabase.from('teams').insert({
@@ -250,7 +264,17 @@ export function TournamentOverviewClient({
             <Card>
               <CardContent className="p-4">
                 <p className="text-xs text-gray-500">Đội / VĐV</p>
-                <p className="text-2xl font-bold text-gray-900 mt-1">{teams.length}</p>
+                <p className="text-2xl font-bold text-gray-900 mt-1">
+                  {teams.length}
+                  {effectiveEntitlement.plan === 'free' && (
+                    <span className="text-xs font-normal text-gray-500 ml-1">
+                      / {effectiveEntitlement.maxTeamsPerTournament} (Free)
+                    </span>
+                  )}
+                </p>
+                {teamLimitError && (
+                  <p className="text-xs text-red-600 mt-1">{teamLimitError}</p>
+                )}
               </CardContent>
             </Card>
             <Card>
