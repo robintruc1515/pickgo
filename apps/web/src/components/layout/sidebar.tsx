@@ -15,6 +15,7 @@ import {
 import { cn } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
+import { PwaInstallGuide, PwaInstallTriggerButton } from '@/components/pwa/pwa-install-guide';
 
 interface SidebarClub {
   id: string;
@@ -31,6 +32,7 @@ interface SidebarProps {
 
 export function Sidebar({ userName, userAvatar, clubs }: SidebarProps) {
   const [open, setOpen] = useState(false);
+  const [pwaSignal, setPwaSignal] = useState(0);
   const pathname = usePathname();
   const router = useRouter();
   const supabase = createClient();
@@ -114,7 +116,8 @@ export function Sidebar({ userName, userAvatar, clubs }: SidebarProps) {
       </nav>
 
       {/* User footer */}
-      <div className="border-t border-gray-100 p-3">
+      <div className="border-t border-gray-100 p-3 space-y-2">
+        <PwaInstallTriggerButton onClick={() => setPwaSignal((n) => n + 1)} className="w-full" />
         <div className="flex items-center gap-3 rounded-lg px-3 py-2">
           <div className="w-8 h-8 rounded-full bg-green-100 text-green-700 flex items-center justify-center text-sm font-semibold">
             {userAvatar ? (
@@ -165,6 +168,7 @@ export function Sidebar({ userName, userAvatar, clubs }: SidebarProps) {
       >
         {sidebar}
       </aside>
+      <PwaInstallGuide forceOpenSignal={pwaSignal} />
     </>
   );
 }

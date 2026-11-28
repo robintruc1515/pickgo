@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { RegistrationForm } from '@/components/register/registration-form';
+import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
+import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
 
 export async function generateMetadata({
   params,
@@ -62,18 +64,22 @@ export default async function PublicRegisterPage({
     (tournament.clubs as unknown as { name: string } | null)?.name ?? 'CLB';
 
   return (
-    <RegistrationForm
-      tournament={{
-        id: tournament.id,
-        name: tournament.name,
-        slug: tournament.slug,
-        status: tournament.status,
-        startDate: tournament.start_date,
-        endDate: tournament.end_date,
-        location: tournament.location,
-        clubName,
-      }}
-      categories={categories ?? []}
-    />
+    <>
+      <InAppBrowserGuard />
+      <RegistrationForm
+        tournament={{
+          id: tournament.id,
+          name: tournament.name,
+          slug: tournament.slug,
+          status: tournament.status,
+          startDate: tournament.start_date,
+          endDate: tournament.end_date,
+          location: tournament.location,
+          clubName,
+        }}
+        categories={categories ?? []}
+      />
+      <PwaInstallGuide />
+    </>
   );
 }

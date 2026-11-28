@@ -11,8 +11,9 @@ import {
   Zap,
   Trophy,
 } from 'lucide-react';
-import { computeTeamBattleScore, type TeamBattleLegInput } from '@tournament-os/engine';
+import { computeTeamBattleScore, formatZaloLiveCallPost, type TeamBattleLegInput } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -163,6 +164,27 @@ export function QuickOperatorPanel({
 
   return (
     <div className="space-y-4">
+      <div className="flex justify-end">
+        <CopyZaloPostButton
+          label="Copy tin Gọi sân Zalo"
+          generateText={() =>
+            formatZaloLiveCallPost({
+              tournamentName: 'Giải Pickleball',
+              liveMatches: liveMatches.slice(0, 6).map((m) => ({
+                courtName: `V${m.round} #${m.match_index + 1}`,
+                team1: m.team1_id ? teamMap.get(m.team1_id)?.name ?? 'Đội 1' : 'TBD',
+                team2: m.team2_id ? teamMap.get(m.team2_id)?.name ?? 'Đội 2' : 'TBD',
+              })),
+              upNextMatches: queueMatches.slice(0, 6).map((m) => ({
+                courtName: `V${m.round} #${m.match_index + 1}`,
+                team1: m.team1_id ? teamMap.get(m.team1_id)?.name ?? 'Đội 1' : 'TBD',
+                team2: m.team2_id ? teamMap.get(m.team2_id)?.name ?? 'Đội 2' : 'TBD',
+              })),
+              liveUrl: typeof window !== 'undefined' ? window.location.href : '',
+            })
+          }
+        />
+      </div>
       {/* Quick Operator Mode: 3 big thumb-friendly tabs */}
       <div className="grid grid-cols-3 gap-2 rounded-xl bg-gray-100 p-1.5">
         <button

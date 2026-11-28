@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { Mail, Lock, Loader2 } from 'lucide-react';
+import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
+import { InAppBrowserGuard, InAppOAuthModal } from '@/components/pwa/in-app-browser-guard';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -12,10 +14,19 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [oauthModalOpen, setOauthModalOpen] = useState(false);
+  const [deviceOs, setDeviceOs] = useState<'ios' | 'android' | 'other'>('other');
   const router = useRouter();
   const supabase = createClient();
 
   const handleGoogleLogin = async () => {
+    const env = getClientBrowserEnvironment();
+    if (env.isInAppBrowser) {
+      setDeviceOs(env.os);
+      setOauthModalOpen(true);
+      return;
+    }
+
     setLoading(true);
     setError('');
     const { error } = await supabase.auth.signInWithOAuth({
@@ -77,7 +88,9 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-b from-green-50 to-white p-4">
+    <div className="min-h-screen flex flex-col bg-gradient-to-b from-green-50 to-white">
+      <InAppBrowserGuard />
+      <div className="flex-1 flex items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6">
         {/* Header */}
         <div className="text-center space-y-2">
@@ -223,6 +236,13 @@ export default function LoginPage() {
           </div>
         )}
       </div>
+      </div>
+      <InAppOAuthModal
+        open={oauthModalOpen}
+        os={deviceOs}
+        onClose={() => setOauthModalOpen(false)}
+        onSwitchToMagicLink={() => setMode('magic')}
+      />
     </div>
   );
 }

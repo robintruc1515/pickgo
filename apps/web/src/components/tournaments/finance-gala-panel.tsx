@@ -5,9 +5,11 @@ import { Wallet, Plus, QrCode, CheckCircle2, Loader2, Trash2 } from 'lucide-reac
 import {
   computeGalaCostSplit,
   buildVietQrUrl,
+  formatZaloRecapAndFeePost,
   type GalaTierPercent,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -402,8 +404,23 @@ export function FinanceGalaPanel({
 
           {splits.length > 0 && (
             <div className="space-y-2">
-              <div className="text-xs font-medium text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
-                Phần dư làm tròn vào Quỹ CLB: <strong>{formatVnd(splits[0]!.surplus_to_club_fund)}</strong>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-medium text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
+                  Phần dư làm tròn vào Quỹ CLB: <strong>{formatVnd(splits[0]!.surplus_to_club_fund)}</strong>
+                </div>
+                <CopyZaloPostButton
+                  label="Copy tin Thu quỹ Gala"
+                  generateText={() =>
+                    formatZaloRecapAndFeePost({
+                      title: splits[0]!.title,
+                      feeSummary: `Tổng bill ${formatVnd(splits[0]!.total_bill)} • Phần dư vào Quỹ CLB: ${formatVnd(splits[0]!.surplus_to_club_fund)}`,
+                      unpaidMembers: splits
+                        .filter((s) => s.status !== 'paid' && s.amount_due > 0)
+                        .map((s) => ({ name: s.member_name, amountDue: s.amount_due })),
+                      paymentUrl: typeof window !== 'undefined' ? window.location.href : '',
+                    })
+                  }
+                />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {splits.map((row) => {

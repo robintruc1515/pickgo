@@ -23,6 +23,8 @@ import {
   Award,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { formatZaloRegistrationPost } from '@tournament-os/engine';
+import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { resolveEntitlements, type EntitlementStatus } from '@/lib/saas/entitlements';
 import { ZaloPastePanel } from './zalo-paste-panel';
@@ -217,6 +219,23 @@ export function TournamentOverviewClient({
               Live Portal
             </Button>
           </Link>
+          <CopyZaloPostButton
+            label="Copy tin Mời ĐK"
+            generateText={() =>
+              formatZaloRegistrationPost({
+                eventName: tournament.name,
+                clubName: tournament.clubName,
+                dateText: tournament.startDate,
+                location: tournament.location,
+                registeredCount: teams.length,
+                maxSlots: effectiveEntitlement.maxTeamsPerTournament,
+                registerUrl:
+                  typeof window !== 'undefined'
+                    ? `${window.location.origin}/register/${tournament.slug}`
+                    : `/register/${tournament.slug}`,
+              })
+            }
+          />
         </div>
       </div>
 

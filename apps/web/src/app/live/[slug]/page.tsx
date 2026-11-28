@@ -3,6 +3,8 @@ import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { LivePortalClient } from '@/components/live/live-portal-client';
 import { ChampionVoteWidget } from '@/components/live/champion-vote-widget';
+import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
+import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
 
 export async function generateMetadata({
   params,
@@ -133,6 +135,7 @@ export default async function LivePortalPage({
 
   return (
     <div className="space-y-6">
+      <InAppBrowserGuard />
       <LivePortalClient
         tournament={{
           id: tournament.id,
@@ -174,6 +177,7 @@ export default async function LivePortalPage({
           championTeamId={lastCompleted?.winner_id ?? null}
         />
       </div>
+      <PwaInstallGuide />
     </div>
   );
 }

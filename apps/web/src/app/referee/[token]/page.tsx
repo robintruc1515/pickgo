@@ -16,6 +16,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
+import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
 import {
   validateMatchScore,
   isMatchComplete,
@@ -353,7 +354,9 @@ export default function RefereeScoringPage() {
   // --- Screen 1: PIN Verification ---
   if (!session) {
     return (
-      <div className="min-h-screen bg-gray-950 text-white flex items-center justify-center p-4">
+      <div className="min-h-screen bg-gray-950 text-white flex flex-col">
+        <InAppBrowserGuard />
+        <div className="flex-1 flex items-center justify-center p-4">
         <Card className="w-full max-w-sm bg-gray-900 border-gray-800 text-white">
           <CardHeader className="text-center">
             <div className="w-12 h-12 rounded-xl bg-green-600 text-white flex items-center justify-center mx-auto mb-2">
@@ -386,6 +389,7 @@ export default function RefereeScoringPage() {
             </form>
           </CardContent>
         </Card>
+        </div>
       </div>
     );
   }
@@ -404,6 +408,7 @@ export default function RefereeScoringPage() {
 
   return (
     <div className="min-h-screen bg-gray-950 text-white flex flex-col">
+      <InAppBrowserGuard />
       {/* Top Status Bar */}
       <header className="sticky top-0 z-20 bg-gray-900 border-b border-gray-800 px-4 py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">

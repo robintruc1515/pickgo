@@ -2,7 +2,9 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { Download, Award, Plus, Trash2, Loader2 } from 'lucide-react';
+import { formatZaloDrawResultPost } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -182,6 +184,24 @@ export function SponsorsAndSharePanel({
             <Download className="w-4 h-4" />
             Hành trình Vua Sân (9:16)
           </Button>
+          <CopyZaloPostButton
+            label="Copy tin Bốc thăm"
+            generateText={() =>
+              formatZaloDrawResultPost({
+                tournamentName,
+                groups: [
+                  {
+                    groupName: 'Danh sách đội',
+                    teams: topTeams.map((name) => ({ name })),
+                  },
+                ],
+                liveUrl:
+                  typeof window !== 'undefined'
+                    ? `${window.location.origin}/live/${tournamentSlug}`
+                    : `/live/${tournamentSlug}`,
+              })
+            }
+          />
         </CardContent>
       </Card>
 
