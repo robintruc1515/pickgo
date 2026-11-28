@@ -1,0 +1,616 @@
+'use client';
+
+import { useEffect, useState, useCallback } from 'react';
+import { useParams } from 'next/navigation';
+import {
+  Wifi,
+  WifiOff,
+  RefreshCw,
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  Plus,
+  Minus,
+  ArrowLeft,
+  Trophy,
+} from 'lucide-react';
+import {
+  validateMatchScore,
+  isMatchComplete,
+  determineMatchWinner,
+  DEFAULT_SCORING_RULES,
+  type ScoringRules,
+  type GameScore,
+} from '@tournament-os/engine';
+import { createClient } from '@/lib/supabase/client';
+import {
+  enqueueScoreUpdate,
+  syncPendingScores,
+  getPendingCount,
+  clearSyncedItems,
+} from '@/lib/offline-queue';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+
+interface RefSession {
+  tournamentId: string;
+  label: string;
+}
+
+interface RefMatch {
+  id: string;
+  round: number;
+  status: string;
+  team1_id: string | null;
+  team2_id: string | null;
+  court_id: string | null;
+  scheduled_time: string | null;
+  category_id: string;
+  scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
+}
+
+interface RefCategory {
+  id: string;
+  name: string;
+  scoring_rules: unknown;
+}
+
+interface RefCourt {
+  id: string;
+  name: string;
+}
+
+interface RefTeam {
+  id: string;
+  name: string;
+}
+
+function parseRules(raw: unknown): ScoringRules {
+  if (!raw || typeof raw !== 'object') return DEFAULT_SCORING_RULES;
+  return { ...DEFAULT_SCORING_RULES, ...(raw as Partial<ScoringRules>) };
+}
+
+export default function RefereeScoringPage() {
+  const { token } = useParams<{ token: string }>();
+  const supabase = createClient();
+
+  const [session, setSession] = useState<RefSession | null>(null);
+  const [pin, setPin] = useState('');
+  const [verifying, setVerifying] = useState(false);
+  const [authError, setAuthError] = useState('');
+
+  const [isOnline, setIsOnline] = useState(true);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState('');
+
+  const [matches, setMatches] = useState<RefMatch[]>([]);
+  const [categories, setCategories] = useState<RefCategory[]>([]);
+  const [courts, setCourts] = useState<RefCourt[]>([]);
+  const [teams, setTeams] = useState<RefTeam[]>([]);
+  const [selectedCourtId, setSelectedCourtId] = useState<string>('all');
+  const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
+
+  // Scoring state for active match
+  const [games, setGames] = useState<Array<{ game: number; s1: number; s2: number }>>([
+    { game: 1, s1: 0, s2: 0 },
+  ]);
+  const [saving, setSaving] = useState(false);
+  const [scoreError, setScoreError] = useState('');
+
+  const refreshPendingCount = useCallback(async () => {
+    try {
+      const count = await getPendingCount();
+      setPendingCount(count);
+    } catch {
+      // Ignore SSR/IndexedDB unavailable
+    }
+  }, []);
+
+  const loadTournamentData = useCallback(
+    async (tournamentId: string) => {
+      const [{ data: mData }, { data: cData }, { data: ctData }, { data: tData }] =
+        await Promise.all([
+          supabase
+            .from('matches')
+            .select(
+              'id, round, status, team1_id, team2_id, court_id, scheduled_time, category_id, game_scores(game_number, team1_score, team2_score)',
+            )
+            .eq('tournament_id', tournamentId)
+            .in('status', ['pending', 'scheduled', 'in_progress'])
+            .order('scheduled_time', { ascending: true, nullsFirst: false })
+            .order('round', { ascending: true }),
+          supabase.from('categories').select('id, name, scoring_rules').eq('tournament_id', tournamentId),
+          supabase.from('courts').select('id, name').eq('tournament_id', tournamentId).order('display_order'),
+          supabase.from('teams').select('id, name').eq('tournament_id', tournamentId),
+        ]);
+
+      setMatches(
+        (mData ?? []).map((m) => ({
+          id: m.id,
+          round: m.round,
+          status: m.status,
+          team1_id: m.team1_id,
+          team2_id: m.team2_id,
+          court_id: m.court_id,
+          scheduled_time: m.scheduled_time,
+          category_id: m.category_id,
+          scores: (
+            (m.game_scores as unknown as Array<{
+              game_number: number;
+              team1_score: number;
+              team2_score: number;
+            }>) ?? []
+          ).sort((a, b) => a.game_number - b.game_number),
+        })),
+      );
+      setCategories(cData ?? []);
+      setCourts(ctData ?? []);
+      setTeams(tData ?? []);
+    },
+    [supabase],
+  );
+
+  const handleSync = useCallback(async () => {
+    setSyncing(true);
+    setSyncMsg('');
+    const result = await syncPendingScores(supabase);
+    await clearSyncedItems();
+    await refreshPendingCount();
+    setSyncing(false);
+
+    if (result.synced > 0) {
+      setSyncMsg(`Đã đồng bộ ${result.synced} cập nhật điểm.`);
+      if (session) loadTournamentData(session.tournamentId);
+    } else if (result.failed > 0) {
+      setSyncMsg(`Còn ${result.failed} bản ghi lỗi chưa đồng bộ.`);
+    }
+  }, [supabase, refreshPendingCount, session, loadTournamentData]);
+
+  // Network listeners + restore sessionStorage
+  useEffect(() => {
+    setIsOnline(navigator.onLine);
+    refreshPendingCount();
+
+    const saved = sessionStorage.getItem(`referee_session_${token}`);
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved) as RefSession;
+        setSession(parsed);
+        loadTournamentData(parsed.tournamentId);
+      } catch {
+        // ignore corrupt storage
+      }
+    }
+
+    const onOnline = () => {
+      setIsOnline(true);
+      handleSync();
+    };
+    const onOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [token, refreshPendingCount, loadTournamentData, handleSync]);
+
+  const handleVerifyPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setVerifying(true);
+
+    const { data, error } = await supabase.rpc('verify_referee_token', {
+      p_token: token,
+      p_pin: pin.trim(),
+    });
+
+    setVerifying(false);
+    if (error) {
+      setAuthError(error.message);
+      return;
+    }
+
+    const res = data as { valid: boolean; tournament_id?: string; label?: string };
+    if (!res?.valid || !res.tournament_id) {
+      setAuthError('Mã PIN không đúng hoặc liên kết trọng tài đã hết hạn.');
+      return;
+    }
+
+    const nextSession: RefSession = {
+      tournamentId: res.tournament_id,
+      label: res.label ?? 'Trọng tài',
+    };
+    sessionStorage.setItem(`referee_session_${token}`, JSON.stringify(nextSession));
+    setSession(nextSession);
+    loadTournamentData(nextSession.tournamentId);
+  };
+
+  const openMatch = (m: RefMatch) => {
+    setActiveMatchId(m.id);
+    setScoreError('');
+    if (m.scores.length > 0) {
+      setGames(m.scores.map((s) => ({ game: s.game_number, s1: s.team1_score, s2: s.team2_score })));
+    } else {
+      setGames([{ game: 1, s1: 0, s2: 0 }]);
+    }
+  };
+
+  const adjustScore = (gameIdx: number, side: 's1' | 's2', delta: number) => {
+    setScoreError('');
+    setGames((prev) =>
+      prev.map((g, i) =>
+        i === gameIdx ? { ...g, [side]: Math.max(0, g[side] + delta) } : g,
+      ),
+    );
+  };
+
+  const addSet = (maxSets: number) => {
+    if (games.length >= maxSets) return;
+    setGames((prev) => [...prev, { game: prev.length + 1, s1: 0, s2: 0 }]);
+  };
+
+  const handleSaveMatch = async (finishMatch: boolean) => {
+    const activeMatch = matches.find((m) => m.id === activeMatchId);
+    if (!activeMatch) return;
+
+    const category = categories.find((c) => c.id === activeMatch.category_id);
+    const rules = parseRules(category?.scoring_rules);
+
+    const engineScores: GameScore[] = games.map((g) => ({
+      game: g.game,
+      team1Score: g.s1,
+      team2Score: g.s2,
+    }));
+
+    let winnerId: string | null = null;
+    if (finishMatch) {
+      const validation = validateMatchScore(engineScores, rules);
+      if (!validation.valid) {
+        setScoreError(validation.errors.join(' • '));
+        return;
+      }
+      if (!isMatchComplete(engineScores, rules)) {
+        setScoreError('Trận đấu chưa đủ số set thắng theo luật của nội dung.');
+        return;
+      }
+      const winSide = determineMatchWinner(engineScores, rules);
+      winnerId = winSide === 1 ? activeMatch.team1_id : activeMatch.team2_id;
+    }
+
+    setSaving(true);
+    setScoreError('');
+
+    await enqueueScoreUpdate({
+      matchId: activeMatch.id,
+      scores: games.map((g) => ({
+        game_number: g.game,
+        team1_score: g.s1,
+        team2_score: g.s2,
+      })),
+      winnerId,
+      status: finishMatch ? 'completed' : 'in_progress',
+    });
+
+    if (navigator.onLine) {
+      await handleSync();
+    } else {
+      await refreshPendingCount();
+      setSyncMsg('Đang mất mạng — tỷ số đã được lưu an toàn vào bộ nhớ máy.');
+    }
+
+    setSaving(false);
+    if (finishMatch) {
+      setActiveMatchId(null);
+      if (session && navigator.onLine) {
+        loadTournamentData(session.tournamentId);
+      }
+    }
+  };
+
+  // --- Screen 1: PIN Verification ---
+  if (!session) {
+    return (
+      <div className="min-h-screen bg-gray-950 text-white flex items-center justify-center p-4">
+        <Card className="w-full max-w-sm bg-gray-900 border-gray-800 text-white">
+          <CardHeader className="text-center">
+            <div className="w-12 h-12 rounded-xl bg-green-600 text-white flex items-center justify-center mx-auto mb-2">
+              <KeyRound className="w-6 h-6" />
+            </div>
+            <CardTitle>Xác thực Trọng tài</CardTitle>
+            <CardDescription className="text-gray-400">
+              Nhập mã PIN 6 số do Ban Tổ Chức cung cấp để mở bảng chấm điểm.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleVerifyPin} className="space-y-4">
+              <Input
+                type="tel"
+                inputMode="numeric"
+                maxLength={6}
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                placeholder="••••••"
+                className="text-center text-2xl tracking-[0.4em] font-mono bg-gray-800 border-gray-700 text-white h-14"
+                required
+              />
+              {authError && (
+                <p className="text-xs text-red-400 text-center">{authError}</p>
+              )}
+              <Button type="submit" className="w-full h-12 text-base" disabled={verifying}>
+                {verifying && <Loader2 className="w-4 h-4 animate-spin" />}
+                Vào sân chấm điểm
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const teamMap = new Map(teams.map((t) => [t.id, t.name]));
+  const courtMap = new Map(courts.map((c) => [c.id, c.name]));
+  const catMap = new Map(categories.map((c) => [c.id, c]));
+
+  const activeMatch = matches.find((m) => m.id === activeMatchId);
+  const filteredMatches = matches.filter(
+    (m) =>
+      m.team1_id &&
+      m.team2_id &&
+      (selectedCourtId === 'all' || m.court_id === selectedCourtId),
+  );
+
+  return (
+    <div className="min-h-screen bg-gray-950 text-white flex flex-col">
+      {/* Top Status Bar */}
+      <header className="sticky top-0 z-20 bg-gray-900 border-b border-gray-800 px-4 py-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Trophy className="w-5 h-5 text-green-500 shrink-0" />
+          <span className="font-semibold text-sm truncate">{session.label}</span>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <Badge variant={isOnline ? 'success' : 'danger'} className="gap-1">
+            {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+            {isOnline ? 'Online' : 'Offline'}
+          </Badge>
+
+          {pendingCount > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleSync}
+              disabled={syncing || !isOnline}
+              className="border-amber-500 text-amber-400 bg-amber-950/40 hover:bg-amber-900/50 h-7 text-xs"
+            >
+              <RefreshCw className={`w-3 h-3 ${syncing ? 'animate-spin' : ''}`} />
+              Đồng bộ ({pendingCount})
+            </Button>
+          )}
+        </div>
+      </header>
+
+      {syncMsg && (
+        <div className="bg-green-900/40 border-b border-green-800 px-4 py-2 text-xs text-green-200 text-center">
+          {syncMsg}
+        </div>
+      )}
+
+      {/* Main Content */}
+      <main className="flex-1 p-4 max-w-2xl w-full mx-auto">
+        {!activeMatch ? (
+          <div className="space-y-4">
+            {/* Court Filter */}
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              <button
+                onClick={() => setSelectedCourtId('all')}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${
+                  selectedCourtId === 'all'
+                    ? 'bg-green-600 text-white'
+                    : 'bg-gray-800 text-gray-300'
+                }`}
+              >
+                Tất cả sân
+              </button>
+              {courts.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setSelectedCourtId(c.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${
+                    selectedCourtId === c.id
+                      ? 'bg-green-600 text-white'
+                      : 'bg-gray-800 text-gray-300'
+                  }`}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+
+            {filteredMatches.length === 0 ? (
+              <div className="py-12 text-center text-gray-400 text-sm">
+                Không có trận đấu nào đang chờ ở sân này.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredMatches.map((m) => (
+                  <button
+                    key={m.id}
+                    onClick={() => openMatch(m)}
+                    className="w-full text-left p-4 rounded-xl bg-gray-900 border border-gray-800 hover:border-green-500 transition-colors space-y-2"
+                  >
+                    <div className="flex items-center justify-between text-xs text-gray-400">
+                      <span>
+                        {catMap.get(m.category_id)?.name ?? 'Nội dung'} • Vòng {m.round}
+                      </span>
+                      <Badge variant={m.status === 'in_progress' ? 'warning' : 'default'}>
+                        {m.court_id ? courtMap.get(m.court_id) : 'Chưa gán sân'}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between text-base font-semibold">
+                      <span className="truncate">{teamMap.get(m.team1_id ?? '') ?? 'TBD'}</span>
+                      <span className="text-xs text-gray-500 px-2">VS</span>
+                      <span className="truncate text-right">
+                        {teamMap.get(m.team2_id ?? '') ?? 'TBD'}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          /* --- One-Tap Scoring Board --- */
+          <div className="space-y-5">
+            <button
+              onClick={() => setActiveMatchId(null)}
+              className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-white"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Danh sách trận
+            </button>
+
+            <div className="text-center space-y-1">
+              <p className="text-xs text-green-400 font-medium">
+                {catMap.get(activeMatch.category_id)?.name} •{' '}
+                {activeMatch.court_id ? courtMap.get(activeMatch.court_id) : 'Tại sân'}
+              </p>
+              <h2 className="text-lg font-bold">
+                {teamMap.get(activeMatch.team1_id ?? '')} vs{' '}
+                {teamMap.get(activeMatch.team2_id ?? '')}
+              </h2>
+            </div>
+
+            {/* Sets */}
+            {games.map((g, idx) => (
+              <div
+                key={g.game}
+                className="rounded-2xl bg-gray-900 border border-gray-800 p-4 space-y-4"
+              >
+                <div className="flex items-center justify-between text-xs text-gray-400">
+                  <span className="font-semibold uppercase tracking-wider">Set {g.game}</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  {/* Team 1 */}
+                  <div className="flex flex-col items-center space-y-3">
+                    <p className="text-xs text-gray-300 font-medium truncate max-w-full">
+                      {teamMap.get(activeMatch.team1_id ?? '')}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => adjustScore(idx, 's1', 1)}
+                      className="w-full h-28 rounded-2xl bg-green-600 active:bg-green-700 text-5xl font-bold flex items-center justify-center shadow-lg select-none"
+                    >
+                      {g.s1}
+                    </button>
+                    <div className="flex gap-2 w-full">
+                      <button
+                        type="button"
+                        onClick={() => adjustScore(idx, 's1', -1)}
+                        className="flex-1 h-10 rounded-lg bg-gray-800 active:bg-gray-700 flex items-center justify-center text-gray-300"
+                      >
+                        <Minus className="w-5 h-5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustScore(idx, 's1', 1)}
+                        className="flex-1 h-10 rounded-lg bg-gray-800 active:bg-gray-700 flex items-center justify-center text-green-400"
+                      >
+                        <Plus className="w-5 h-5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Team 2 */}
+                  <div className="flex flex-col items-center space-y-3">
+                    <p className="text-xs text-gray-300 font-medium truncate max-w-full">
+                      {teamMap.get(activeMatch.team2_id ?? '')}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => adjustScore(idx, 's2', 1)}
+                      className="w-full h-28 rounded-2xl bg-blue-600 active:bg-blue-700 text-5xl font-bold flex items-center justify-center shadow-lg select-none"
+                    >
+                      {g.s2}
+                    </button>
+                    <div className="flex gap-2 w-full">
+                      <button
+                        type="button"
+                        onClick={() => adjustScore(idx, 's2', -1)}
+                        className="flex-1 h-10 rounded-lg bg-gray-800 active:bg-gray-700 flex items-center justify-center text-gray-300"
+                      >
+                        <Minus className="w-5 h-5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustScore(idx, 's2', 1)}
+                        className="flex-1 h-10 rounded-lg bg-gray-800 active:bg-gray-700 flex items-center justify-center text-blue-400"
+                      >
+                        <Plus className="w-5 h-5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            {games.length < parseRules(catMap.get(activeMatch.category_id)?.scoring_rules).gamesPerMatch && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  addSet(
+                    parseRules(catMap.get(activeMatch.category_id)?.scoring_rules)
+                      .gamesPerMatch,
+                  )
+                }
+                className="w-full border-gray-700 bg-gray-900 text-gray-200 hover:bg-gray-800"
+              >
+                <Plus className="w-4 h-4" />
+                Thêm Set {games.length + 1}
+              </Button>
+            )}
+
+            {scoreError && (
+              <div className="p-3 rounded-lg bg-red-950/70 border border-red-800 text-red-300 text-sm">
+                {scoreError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                disabled={saving}
+                onClick={() => handleSaveMatch(false)}
+                className="border-gray-700 bg-gray-900 text-white hover:bg-gray-800"
+              >
+                Lưu tạm
+              </Button>
+              <Button
+                type="button"
+                size="lg"
+                disabled={saving}
+                onClick={() => handleSaveMatch(true)}
+                className="bg-green-600 hover:bg-green-700 text-white"
+              >
+                {saving ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4" />
+                )}
+                Kết thúc trận
+              </Button>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

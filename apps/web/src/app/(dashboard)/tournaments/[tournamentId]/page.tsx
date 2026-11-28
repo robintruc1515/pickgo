@@ -1,0 +1,157 @@
+import { notFound, redirect } from 'next/navigation';
+import { createClient } from '@/lib/supabase/server';
+import { TournamentOverviewClient } from '@/components/tournaments/tournament-overview-client';
+
+export default async function TournamentPage({
+  params,
+}: {
+  params: Promise<{ tournamentId: string }>;
+}) {
+  const { tournamentId } = await params;
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect('/login');
+
+  const { data: tournament } = await supabase
+    .from('tournaments')
+    .select('id, club_id, name, slug, status, start_date, end_date, location, court_count, clubs(name)')
+    .eq('id', tournamentId)
+    .single();
+
+  if (!tournament) notFound();
+
+  const { data: membership } = await supabase
+    .from('club_members')
+    .select('role')
+    .eq('club_id', tournament.club_id)
+    .eq('user_id', user.id)
+    .single();
+
+  const isAdmin = membership?.role === 'owner' || membership?.role === 'admin';
+
+  const [
+    { data: categories },
+    { data: courts },
+    { data: teams },
+    { data: matches },
+    { data: registrations },
+    { data: refereeTokens },
+  ] = await Promise.all([
+    supabase
+      .from('categories')
+      .select('id, name, type, format, scoring_rules, group_count, advancing_per_group')
+      .eq('tournament_id', tournamentId)
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('courts')
+      .select('id, name, display_order')
+      .eq('tournament_id', tournamentId)
+      .order('display_order', { ascending: true }),
+    supabase
+      .from('teams')
+      .select('id, category_id, name, seed, withdrawn')
+      .eq('tournament_id', tournamentId)
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('matches')
+      .select(
+        'id, category_id, group_id, bracket_round, bracket_position, round, match_index, team1_id, team2_id, winner_id, loser_id, status, court_id, scheduled_time, walkover, walkover_winner_id, feeder_match1_id, feeder_match2_id, feeder_match1_slot, feeder_match2_slot, game_scores(game_number, team1_score, team2_score)',
+      )
+      .eq('tournament_id', tournamentId)
+      .order('round', { ascending: true })
+      .order('match_index', { ascending: true }),
+    supabase
+      .from('registrations')
+      .select('id, category_id, player_name, phone, partner_name, bill_image_url, status, notes, created_at')
+      .eq('tournament_id', tournamentId)
+      .order('created_at', { ascending: false }),
+    isAdmin
+      ? supabase
+          .from('referee_tokens')
+          .select('id, token, pin, label, is_active, created_at')
+          .eq('tournament_id', tournamentId)
+          .order('created_at', { ascending: false })
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const categoryIds = (categories ?? []).map((c) => c.id);
+  let groupsData: Array<{ id: string; category_id: string; name: string; teamIds: string[] }> = [];
+
+  if (categoryIds.length > 0) {
+    const { data: rawGroups } = await supabase
+      .from('groups')
+      .select('id, category_id, name, group_teams(team_id)')
+      .in('category_id', categoryIds)
+      .order('display_order', { ascending: true });
+
+    groupsData = (rawGroups ?? []).map((g) => ({
+      id: g.id,
+      category_id: g.category_id,
+      name: g.name,
+      teamIds: ((g.group_teams as unknown as Array<{ team_id: string }>) ?? []).map(
+        (gt) => gt.team_id,
+      ),
+    }));
+  }
+
+  const formattedMatches = (matches ?? []).map((m) => ({
+    id: m.id,
+    category_id: m.category_id,
+    group_id: m.group_id,
+    bracket_round: m.bracket_round,
+    bracket_position: m.bracket_position,
+    round: m.round,
+    match_index: m.match_index,
+    team1_id: m.team1_id,
+    team2_id: m.team2_id,
+    winner_id: m.winner_id,
+    loser_id: m.loser_id,
+    status: m.status,
+    court_id: m.court_id,
+    scheduled_time: m.scheduled_time,
+    walkover: m.walkover,
+    walkover_winner_id: m.walkover_winner_id,
+    feeder_match1_id: m.feeder_match1_id,
+    feeder_match2_id: m.feeder_match2_id,
+    feeder_match1_slot: m.feeder_match1_slot,
+    feeder_match2_slot: m.feeder_match2_slot,
+    scores: (
+      (m.game_scores as unknown as Array<{
+        game_number: number;
+        team1_score: number;
+        team2_score: number;
+      }>) ?? []
+    ).sort((a, b) => a.game_number - b.game_number),
+  }));
+
+  const clubName =
+    (tournament.clubs as unknown as { name: string } | null)?.name ?? 'CLB';
+
+  return (
+    <TournamentOverviewClient
+      tournament={{
+        id: tournament.id,
+        clubId: tournament.club_id,
+        clubName,
+        name: tournament.name,
+        slug: tournament.slug,
+        status: tournament.status,
+        startDate: tournament.start_date,
+        endDate: tournament.end_date,
+        location: tournament.location,
+        courtCount: tournament.court_count,
+      }}
+      isAdmin={isAdmin}
+      categories={categories ?? []}
+      courts={courts ?? []}
+      teams={teams ?? []}
+      groups={groupsData}
+      matches={formattedMatches}
+      registrations={registrations ?? []}
+      refereeTokens={refereeTokens ?? []}
+    />
+  );
+}

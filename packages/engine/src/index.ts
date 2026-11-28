@@ -1,0 +1,92 @@
+// ============================================================================
+// @tournament-os/engine – Public API
+// ============================================================================
+
+// Types
+export * from './types.js';
+
+// Modules
+export { randomDraw, serpentineDraw } from './draw/index.js';
+export {
+  generateRoundRobinMatches,
+  circleMethodRounds,
+} from './formats/round-robin.js';
+export {
+  generateKnockoutBracket,
+  advanceWinner,
+  nextPowerOfTwo,
+} from './formats/knockout.js';
+export {
+  computeStandings,
+} from './ranking/standings.js';
+export {
+  scheduleMatches,
+} from './scheduler/conflict.js';
+export {
+  validateGameScore,
+  validateMatchScore,
+  isMatchComplete,
+  determineMatchWinner,
+} from './validators/score.js';
+
+// M6: Vietnamese Formats & Zalo Parser
+export {
+  parseZaloRegistrationText,
+  normalizeVietnameseName,
+  type ExistingClubPlayer,
+  type ParsedZaloPlayer,
+  type ParsedZaloEntry,
+  type ZaloParseResult,
+} from './zalo/parser.js';
+export {
+  initKingsCourt,
+  processKingsCourtRound,
+  finalizeKingsCourtByTime,
+  getKingsCourtStandings,
+  type KingsCourtTeam,
+  type KingsCourtConfig,
+  type KingsCourtMatchResult,
+  type KingsCourtTeamState,
+  type KingsCourtState,
+} from './formats/kings-court.js';
+export {
+  generateDualMeetSchedule,
+  computeTeamBattleScore,
+  type DualMeetSubEvent,
+  type DualMeetPair,
+  type DualMeetMatch,
+  type TeamBattleLegInput,
+  type TeamBattleResult,
+} from './formats/dual-meet.js';
+export {
+  generateTeamRoundRobin,
+  selectMixedPairAtCourt,
+  triggerFinalBattle,
+  computeTeamRoundRobinStandings,
+  DEFAULT_TEAM_SUB_MATCHES,
+  type TeamSubMatchType,
+  type SquadPlayer,
+  type SquadTeam,
+  type SubMatchWeightConfig,
+  type TeamTieSubMatch,
+  type TeamTie,
+  type TeamRoundRobinStanding,
+} from './formats/team-round-robin.js';
+
+// M7: Finance & Gala Split + VietQR
+export {
+  computeGalaCostSplit,
+  buildVietQrUrl,
+  type GalaTierPercent,
+  type GalaMemberInput,
+  type GalaMemberSplit,
+  type GalaSplitResult,
+  type VietQrParams,
+} from './finance/gala-split.js';
+export {
+  decodeEmvcoQr,
+  computeClubFundBalance,
+  type DecodedEmvcoQr,
+  type ClubFundEntry,
+  type ClubFundBalanceSummary,
+} from './finance/emvco-qr.js';

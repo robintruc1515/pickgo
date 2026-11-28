@@ -1,0 +1,62 @@
+import Link from 'next/link';
+import { createClient } from '@/lib/supabase/server';
+import { SaasAdminClient } from '@/components/admin/saas-admin-client';
+import { Card, CardContent } from '@/components/ui/card';
+
+export default async function SuperAdminSaasPage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { data: sa } = user
+    ? await supabase.from('super_admins').select('user_id').eq('user_id', user.id).maybeSingle()
+    : { data: null };
+
+  if (!sa) {
+    return (
+      <Card>
+        <CardContent className="p-6 space-y-2">
+          <h2 className="font-bold text-gray-900">Không có quyền Super Admin</h2>
+          <p className="text-sm text-gray-500">
+            Trang này chỉ dành cho Super Admin hệ thống TournamentOS.
+          </p>
+          <Link href="/dashboard" className="text-sm text-green-600 hover:underline inline-block">
+            ← Quay lại Dashboard
+          </Link>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const [{ data: clubs }, { data: subs }, { data: tours }, { data: passes }] = await Promise.all([
+    supabase.from('clubs').select('id, name, slug').order('created_at', { ascending: false }),
+    supabase.from('club_subscriptions').select('club_id, plan, status'),
+    supabase.from('tournaments').select('id, name, club_id, clubs(name)').order('created_at', { ascending: false }),
+    supabase.from('tournament_passes').select('tournament_id, is_active'),
+  ]);
+
+  const subMap = new Map((subs ?? []).map((s) => [s.club_id, s]));
+  const passSet = new Set((passes ?? []).filter((p) => p.is_active).map((p) => p.tournament_id));
+
+  const clubItems = (clubs ?? []).map((c) => {
+    const sub = subMap.get(c.id);
+    return {
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      plan: (sub?.plan === 'club_pro' && sub?.status === 'active' ? 'club_pro' : 'free') as 'free' | 'club_pro',
+      status: sub?.status ?? 'active',
+    };
+  });
+
+  const tourItems = (tours ?? []).map((t) => ({
+    id: t.id,
+    name: t.name,
+    club_id: t.club_id,
+    club_name: (t.clubs as unknown as { name: string } | null)?.name ?? 'CLB',
+    has_pass: passSet.has(t.id),
+  }));
+
+  return <SaasAdminClient clubs={clubItems} tournaments={tourItems} />;
+}

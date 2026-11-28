@@ -1,0 +1,54 @@
+import { type ClassValue, clsx } from 'clsx';
+import { twMerge } from 'tailwind-merge';
+
+/** Merge Tailwind classes safely */
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+
+/** Slugify text – handle Vietnamese diacritics */
+export function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+}
+
+/* ------------------------------------------------------------------ */
+/* Vietnamese labels                                                   */
+/* ------------------------------------------------------------------ */
+
+export const CATEGORY_TYPE_LABELS: Record<string, string> = {
+  mens_singles: 'Nam Đơn',
+  womens_singles: 'Nữ Đơn',
+  mens_doubles: 'Nam Đôi',
+  womens_doubles: 'Nữ Đôi',
+  mixed_doubles: 'Đôi Nam Nữ',
+};
+
+export const FORMAT_LABELS: Record<string, string> = {
+  round_robin: 'Vòng tròn',
+  knockout: 'Loại trực tiếp',
+  round_robin_knockout: 'Vòng bảng + Loại trực tiếp',
+  kings_court: "Vua Sân (King's Court)",
+  club_dual_meet: 'Giao Lưu 2 CLB + Team Battle',
+  team_round_robin: 'Đồng đội Đa nội dung',
+};
+
+export const STATUS_LABELS: Record<string, string> = {
+  draft: 'Nháp',
+  registration: 'Mở đăng ký',
+  in_progress: 'Đang diễn ra',
+  completed: 'Hoàn thành',
+  cancelled: 'Đã hủy',
+};
+
+export const ROLE_LABELS: Record<string, string> = {
+  owner: 'Chủ CLB',
+  admin: 'Quản trị',
+  member: 'Thành viên',
+};

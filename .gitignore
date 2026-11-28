@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.next/
+.env
+.env.*
+.env.local
+.env.*.local
+*.backup.sql
+*.tsbuildinfo
+coverage/
+.turbo/
+.vercel/
+apps/web/public/sw.js
+apps/web/public/sw.js.map
+

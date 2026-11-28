@@ -1,0 +1,915 @@
+'use client';
+
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import {
+  Shuffle,
+  CalendarClock,
+  ClipboardCheck,
+  KeyRound,
+  Loader2,
+  Check,
+  X,
+  Copy,
+  AlertTriangle,
+} from 'lucide-react';
+import {
+  randomDraw,
+  serpentineDraw,
+  generateRoundRobinMatches,
+  generateKnockoutBracket,
+  computeStandings,
+  scheduleMatches,
+  DEFAULT_SCORING_RULES,
+  type UUID,
+  type Team as EngineTeam,
+  type Match as EngineMatch,
+  type Court as EngineCourt,
+  type ScoringRules,
+} from '@tournament-os/engine';
+import { createClient } from '@/lib/supabase/client';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+
+export interface OpCategory {
+  id: string;
+  name: string;
+  type: string;
+  format: string;
+  scoring_rules: unknown;
+  group_count: number;
+  advancing_per_group: number;
+}
+
+export interface OpCourt {
+  id: string;
+  name: string;
+  display_order: number;
+}
+
+export interface OpTeam {
+  id: string;
+  category_id: string;
+  name: string;
+  seed: number | null;
+  withdrawn: boolean;
+}
+
+export interface OpGroup {
+  id: string;
+  category_id: string;
+  name: string;
+  teamIds: string[];
+}
+
+export interface OpMatch {
+  id: string;
+  category_id: string;
+  group_id: string | null;
+  bracket_round: number | null;
+  bracket_position: number | null;
+  round: number;
+  match_index: number;
+  team1_id: string | null;
+  team2_id: string | null;
+  winner_id: string | null;
+  loser_id: string | null;
+  status: string;
+  court_id: string | null;
+  scheduled_time: string | null;
+  walkover: boolean;
+  walkover_winner_id: string | null;
+  feeder_match1_id: string | null;
+  feeder_match2_id: string | null;
+  feeder_match1_slot: 'winner' | 'loser';
+  feeder_match2_slot: 'winner' | 'loser';
+  scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
+}
+
+export interface OpRegistration {
+  id: string;
+  category_id: string | null;
+  player_name: string;
+  phone: string | null;
+  partner_name: string | null;
+  bill_image_url: string | null;
+  status: string;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface OpRefereeToken {
+  id: string;
+  token: string;
+  pin: string;
+  label: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+function parseRules(raw: unknown): ScoringRules {
+  if (!raw || typeof raw !== 'object') return DEFAULT_SCORING_RULES;
+  return { ...DEFAULT_SCORING_RULES, ...(raw as Partial<ScoringRules>) };
+}
+
+function toEngineMatch(m: OpMatch, tournamentId: string): EngineMatch {
+  return {
+    id: m.id as UUID,
+    categoryId: m.category_id as UUID,
+    tournamentId: tournamentId as UUID,
+    groupId: (m.group_id as UUID) ?? null,
+    bracketPosition:
+      m.bracket_round !== null && m.bracket_position !== null
+        ? { round: m.bracket_round, position: m.bracket_position }
+        : null,
+    round: m.round,
+    matchIndex: m.match_index,
+    team1Id: (m.team1_id as UUID) ?? null,
+    team2Id: (m.team2_id as UUID) ?? null,
+    scores: m.scores.map((s) => ({
+      game: s.game_number,
+      team1Score: s.team1_score,
+      team2Score: s.team2_score,
+    })),
+    winnerId: (m.winner_id as UUID) ?? null,
+    loserId: (m.loser_id as UUID) ?? null,
+    status: m.status as EngineMatch['status'],
+    courtId: (m.court_id as UUID) ?? null,
+    scheduledTime: m.scheduled_time,
+    startedAt: null,
+    completedAt: null,
+    walkover: m.walkover,
+    walkoverWinnerId: (m.walkover_winner_id as UUID) ?? null,
+    feederMatch1Id: (m.feeder_match1_id as UUID) ?? null,
+    feederMatch2Id: (m.feeder_match2_id as UUID) ?? null,
+    feederMatch1Slot: m.feeder_match1_slot,
+    feederMatch2Slot: m.feeder_match2_slot,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* 1. Draw & Standings Panel                                           */
+/* ------------------------------------------------------------------ */
+
+export function DrawAndStandingsPanel({
+  tournamentId,
+  isAdmin,
+  categories,
+  teams,
+  groups,
+  matches,
+}: {
+  tournamentId: string;
+  isAdmin: boolean;
+  categories: OpCategory[];
+  teams: OpTeam[];
+  groups: OpGroup[];
+  matches: OpMatch[];
+}) {
+  const router = useRouter();
+  const supabase = createClient();
+
+  const [catId, setCatId] = useState(categories[0]?.id ?? '');
+  const [useSerpentine, setUseSerpentine] = useState(true);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState('');
+
+  const category = categories.find((c) => c.id === catId);
+  const catTeams = teams.filter((t) => t.category_id === catId && !t.withdrawn);
+  const catGroups = groups.filter((g) => g.category_id === catId);
+  const catMatches = matches.filter((m) => m.category_id === catId);
+  const teamMap = new Map(teams.map((t) => [t.id, t.name]));
+
+  const handleGenerateDraw = async () => {
+    if (!category) return;
+    setError('');
+    if (catTeams.length < 2) {
+      setError('Cần ít nhất 2 đội để tiến hành bốc thăm.');
+      return;
+    }
+
+    setRunning(true);
+    try {
+      // Clear existing groups & matches for this category if re-drawing
+      await supabase.from('matches').delete().eq('category_id', category.id);
+      await supabase.from('groups').delete().eq('category_id', category.id);
+
+      const engineTeams: EngineTeam[] = catTeams.map((t) => ({
+        id: t.id as UUID,
+        categoryId: category.id as UUID,
+        tournamentId: tournamentId as UUID,
+        playerIds: [],
+        seed: t.seed,
+        name: t.name,
+        withdrawn: t.withdrawn,
+      }));
+
+      const rules = parseRules(category.scoring_rules);
+
+      if (category.format === 'knockout') {
+        const bracket = generateKnockoutBracket(
+          engineTeams,
+          category.id as UUID,
+          tournamentId as UUID,
+        );
+        const rows = bracket.matches.map((m) => ({
+          id: m.id,
+          category_id: category.id,
+          tournament_id: tournamentId,
+          bracket_round: m.bracketPosition?.round ?? m.round,
+          bracket_position: m.bracketPosition?.position ?? m.matchIndex,
+          round: m.round,
+          match_index: m.matchIndex,
+          team1_id: m.team1Id,
+          team2_id: m.team2Id,
+          winner_id: m.winnerId,
+          status: m.status,
+          walkover: m.walkover,
+          walkover_winner_id: m.walkoverWinnerId,
+          feeder_match1_id: m.feederMatch1Id,
+          feeder_match2_id: m.feederMatch2Id,
+          feeder_match1_slot: m.feederMatch1Slot,
+          feeder_match2_slot: m.feederMatch2Slot,
+        }));
+        const { error: mErr } = await supabase.from('matches').insert(rows);
+        if (mErr) throw mErr;
+      } else {
+        const safeGroupCount = Math.min(category.group_count, engineTeams.length);
+        const drawnGroups = useSerpentine
+          ? serpentineDraw({
+              teams: engineTeams,
+              groupCount: safeGroupCount,
+              useSerpentineSeeding: true,
+            })
+          : randomDraw({
+              teams: engineTeams,
+              groupCount: safeGroupCount,
+              useSerpentineSeeding: false,
+            });
+
+        // Insert groups
+        const { error: gErr } = await supabase.from('groups').insert(
+          drawnGroups.map((g, idx) => ({
+            id: g.id,
+            category_id: category.id,
+            name: g.name,
+            display_order: idx,
+          })),
+        );
+        if (gErr) throw gErr;
+
+        // Insert group_teams
+        const gtRows = drawnGroups.flatMap((g) =>
+          g.teamIds.map((tid) => ({ group_id: g.id, team_id: tid })),
+        );
+        const { error: gtErr } = await supabase.from('group_teams').insert(gtRows);
+        if (gtErr) throw gtErr;
+
+        // Generate round-robin matches for each group
+        const allMatches = drawnGroups.flatMap((g) =>
+          generateRoundRobinMatches(
+            g,
+            category.id as UUID,
+            tournamentId as UUID,
+            rules,
+          ),
+        );
+
+        if (allMatches.length > 0) {
+          const { error: mErr } = await supabase.from('matches').insert(
+            allMatches.map((m) => ({
+              id: m.id,
+              category_id: category.id,
+              tournament_id: tournamentId,
+              group_id: m.groupId,
+              round: m.round,
+              match_index: m.matchIndex,
+              team1_id: m.team1Id,
+              team2_id: m.team2Id,
+              status: m.status,
+            })),
+          );
+          if (mErr) throw mErr;
+        }
+      }
+
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Lỗi khi bốc thăm.');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleWalkover = async (teamId: string, teamName: string) => {
+    if (!confirm(`Xác nhận đội "${teamName}" bỏ cuộc? Các trận chưa đấu sẽ xử thua.`)) {
+      return;
+    }
+    setRunning(true);
+    const rules = parseRules(category?.scoring_rules);
+    await supabase.rpc('apply_walkover', {
+      p_team_id: teamId,
+      p_default_score: rules.walkoverScore,
+    });
+    setRunning(false);
+    router.refresh();
+  };
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <Shuffle className="w-4 h-4 text-green-600" />
+            Bốc thăm chia bảng & Sinh cặp đấu
+          </CardTitle>
+          <CardDescription>
+            Sử dụng thuật toán Circle Method (vòng tròn) & Seeding Bracket (loại trực tiếp).
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end">
+            <div className="space-y-1.5 flex-1 w-full">
+              <Label>Chọn nội dung</Label>
+              <select
+                value={catId}
+                onChange={(e) => setCatId(e.target.value)}
+                className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm"
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({teams.filter((t) => t.category_id === c.id && !t.withdrawn).length} đội)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {category?.format !== 'knockout' && (
+              <label className="flex items-center gap-2 text-sm text-gray-700 h-10 px-2">
+                <input
+                  type="checkbox"
+                  checked={useSerpentine}
+                  onChange={(e) => setUseSerpentine(e.target.checked)}
+                  className="rounded border-gray-300 text-green-600"
+                />
+                Chia hạt giống Serpentine
+              </label>
+            )}
+
+            {isAdmin && (
+              <Button onClick={handleGenerateDraw} disabled={running || !category}>
+                {running ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Shuffle className="w-4 h-4" />
+                )}
+                {catMatches.length > 0 ? 'Bốc thăm lại' : 'Tiến hành bốc thăm'}
+              </Button>
+            )}
+          </div>
+
+          {error && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+              {error}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Bảng xếp hạng các bảng */}
+      {catGroups.length > 0 && category && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {catGroups.map((grp) => {
+            const rules = parseRules(category.scoring_rules);
+            const engineMatches = catMatches.map((m) => toEngineMatch(m, tournamentId));
+            const standingsRes = computeStandings(
+              engineMatches,
+              grp.id as UUID,
+              grp.teamIds as UUID[],
+              rules,
+            );
+
+            return (
+              <Card key={grp.id}>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">{grp.name}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-gray-200 text-gray-500 text-xs">
+                          <th className="py-2 text-left">#</th>
+                          <th className="py-2 text-left">Đội</th>
+                          <th className="py-2 text-center">Trận</th>
+                          <th className="py-2 text-center">T-B</th>
+                          <th className="py-2 text-center">HS Điểm</th>
+                          <th className="py-2 text-right">Điểm</th>
+                          {isAdmin && <th className="py-2 text-right"></th>}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {standingsRes.standings.map((s) => {
+                          const tName = teamMap.get(s.teamId) ?? 'TBD';
+                          return (
+                            <tr key={s.teamId}>
+                              <td className="py-2 font-semibold text-gray-700">{s.rank}</td>
+                              <td className="py-2 font-medium text-gray-900">{tName}</td>
+                              <td className="py-2 text-center text-gray-600">{s.played}</td>
+                              <td className="py-2 text-center text-gray-600">
+                                {s.won}-{s.lost}
+                              </td>
+                              <td className="py-2 text-center text-gray-600">
+                                {s.pointsDiff >= 0 ? `+${s.pointsDiff}` : s.pointsDiff}
+                              </td>
+                              <td className="py-2 text-right font-bold text-green-700">
+                                {s.standingPoints}
+                              </td>
+                              {isAdmin && (
+                                <td className="py-2 text-right">
+                                  <button
+                                    onClick={() => handleWalkover(s.teamId, tName)}
+                                    title="Đánh dấu bỏ cuộc"
+                                    className="text-xs text-amber-600 hover:text-amber-800 px-1.5 py-0.5 rounded hover:bg-amber-50"
+                                  >
+                                    <AlertTriangle className="w-3.5 h-3.5 inline" />
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Danh sách trận đấu */}
+      {catMatches.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              Danh sách trận đấu ({catMatches.length} trận)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="divide-y divide-gray-100">
+            {catMatches.map((m) => (
+              <div key={m.id} className="py-2.5 flex items-center justify-between text-sm gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Badge variant="default">V{m.round}</Badge>
+                  <span className="font-medium truncate">
+                    {m.team1_id ? teamMap.get(m.team1_id) ?? 'TBD' : 'Chờ kết quả'}
+                  </span>
+                  <span className="text-gray-400 text-xs">vs</span>
+                  <span className="font-medium truncate">
+                    {m.team2_id ? teamMap.get(m.team2_id) ?? 'TBD' : 'Chờ kết quả'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {m.scores.length > 0 && (
+                    <span className="text-xs font-mono bg-gray-100 px-2 py-0.5 rounded">
+                      {m.scores.map((s) => `${s.team1_score}-${s.team2_score}`).join(', ')}
+                    </span>
+                  )}
+                  <Badge
+                    variant={
+                      m.status === 'completed' || m.status === 'walkover'
+                        ? 'success'
+                        : m.status === 'in_progress'
+                          ? 'warning'
+                          : 'default'
+                    }
+                  >
+                    {m.status}
+                  </Badge>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 2. Scheduler Panel (Conflict-Free Court Assignment)                 */
+/* ------------------------------------------------------------------ */
+
+export function SchedulerPanel({
+  tournamentId,
+  startDate,
+  isAdmin,
+  courts,
+  matches,
+  teams,
+}: {
+  tournamentId: string;
+  startDate: string;
+  isAdmin: boolean;
+  courts: OpCourt[];
+  matches: OpMatch[];
+  teams: OpTeam[];
+}) {
+  const router = useRouter();
+  const supabase = createClient();
+
+  const [startTimeLocal, setStartTimeLocal] = useState(`${startDate}T08:00`);
+  const [avgMinutes, setAvgMinutes] = useState(25);
+  const [breakMinutes, setBreakMinutes] = useState(10);
+  const [scheduling, setScheduling] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const teamMap = new Map(teams.map((t) => [t.id, t.name]));
+  const courtMap = new Map(courts.map((c) => [c.id, c.name]));
+
+  const handleAutoSchedule = async () => {
+    setMsg('');
+    if (courts.length === 0) {
+      setMsg('Chưa có sân thi đấu.');
+      return;
+    }
+
+    setScheduling(true);
+    try {
+      const engineCourts: EngineCourt[] = courts.map((c) => ({
+        id: c.id as UUID,
+        tournamentId: tournamentId as UUID,
+        name: c.name,
+      }));
+      const engineMatches = matches.map((m) => toEngineMatch(m, tournamentId));
+
+      const slots = scheduleMatches(engineMatches, {
+        courts: engineCourts,
+        startTime: new Date(startTimeLocal).toISOString(),
+        avgMatchMinutes: avgMinutes,
+        breakMinutes,
+      });
+
+      for (const slot of slots) {
+        await supabase
+          .from('matches')
+          .update({
+            court_id: slot.courtId,
+            scheduled_time: slot.startTime,
+            status: 'scheduled',
+          })
+          .eq('id', slot.matchId);
+      }
+
+      setMsg(`Đã xếp lịch tự động thành công ${slots.length} trận (không trùng sân/đội).`);
+      router.refresh();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Lỗi khi xếp lịch.');
+    } finally {
+      setScheduling(false);
+    }
+  };
+
+  const scheduledMatches = matches
+    .filter((m) => m.scheduled_time !== null)
+    .sort((a, b) => (a.scheduled_time ?? '').localeCompare(b.scheduled_time ?? ''));
+
+  return (
+    <div className="space-y-6">
+      {isAdmin && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base flex items-center gap-2">
+              <CalendarClock className="w-4 h-4 text-green-600" />
+              Xếp lịch thi đấu chống trùng sân & đội
+            </CardTitle>
+            <CardDescription>
+              Tự động phân bổ sân trống sớm nhất, đảm bảo VĐV có thời gian nghỉ giữa 2 trận.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <Label>Giờ bắt đầu</Label>
+                <Input
+                  type="datetime-local"
+                  value={startTimeLocal}
+                  onChange={(e) => setStartTimeLocal(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Thời lượng TB (phút/trận)</Label>
+                <Input
+                  type="number"
+                  min={10}
+                  max={120}
+                  value={avgMinutes}
+                  onChange={(e) => setAvgMinutes(Number(e.target.value) || 25)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Nghỉ tối thiểu (phút)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={60}
+                  value={breakMinutes}
+                  onChange={(e) => setBreakMinutes(Number(e.target.value) || 10)}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <Button onClick={handleAutoSchedule} disabled={scheduling}>
+                {scheduling && <Loader2 className="w-4 h-4 animate-spin" />}
+                Tự động xếp lịch ({matches.filter((m) => m.team1_id && m.team2_id && m.status !== 'completed' && m.status !== 'walkover').length} trận chờ)
+              </Button>
+              {msg && <p className="text-sm text-green-700">{msg}</p>}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Lịch thi đấu ({scheduledMatches.length} trận đã xếp)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {scheduledMatches.length === 0 ? (
+            <p className="py-6 text-center text-sm text-gray-500">
+              Chưa có trận nào được xếp lịch.
+            </p>
+          ) : (
+            <div className="divide-y divide-gray-100">
+              {scheduledMatches.map((m) => (
+                <div key={m.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
+                  <div className="flex items-center gap-3">
+                    <Badge variant="info">
+                      {m.court_id ? courtMap.get(m.court_id) ?? 'Sân' : 'Chưa gán'}
+                    </Badge>
+                    <span className="font-mono text-xs text-gray-500">
+                      {m.scheduled_time
+                        ? new Date(m.scheduled_time).toLocaleTimeString('vi-VN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : '--:--'}
+                    </span>
+                    <span className="font-medium text-gray-900">
+                      {teamMap.get(m.team1_id ?? '') ?? 'TBD'} vs{' '}
+                      {teamMap.get(m.team2_id ?? '') ?? 'TBD'}
+                    </span>
+                  </div>
+                  <Badge variant={m.status === 'completed' ? 'success' : 'default'}>
+                    {m.status}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. Registrations Approval Panel                                     */
+/* ------------------------------------------------------------------ */
+
+export function RegistrationsPanel({
+  tournamentId,
+  isAdmin,
+  categories,
+  registrations,
+}: {
+  tournamentId: string;
+  isAdmin: boolean;
+  categories: OpCategory[];
+  registrations: OpRegistration[];
+}) {
+  const router = useRouter();
+  const supabase = createClient();
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const catMap = new Map(categories.map((c) => [c.id, c.name]));
+
+  const handleApprove = async (reg: OpRegistration) => {
+    if (!reg.category_id) return;
+    setBusyId(reg.id);
+
+    const teamName = reg.partner_name
+      ? `${reg.player_name} - ${reg.partner_name}`
+      : reg.player_name;
+
+    await supabase.from('teams').insert({
+      tournament_id: tournamentId,
+      category_id: reg.category_id,
+      name: teamName,
+    });
+
+    await supabase
+      .from('registrations')
+      .update({ status: 'approved' } as never)
+      .eq('id', reg.id);
+
+    setBusyId(null);
+    router.refresh();
+  };
+
+  const handleReject = async (regId: string) => {
+    setBusyId(regId);
+    await supabase
+      .from('registrations')
+      .update({ status: 'rejected' } as never)
+      .eq('id', regId);
+    setBusyId(null);
+    router.refresh();
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base flex items-center gap-2">
+          <ClipboardCheck className="w-4 h-4 text-green-600" />
+          Đơn đăng ký công khai ({registrations.length})
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {registrations.length === 0 ? (
+          <p className="py-6 text-center text-sm text-gray-500">
+            Chưa có đơn đăng ký nào qua cổng công khai.
+          </p>
+        ) : (
+          <div className="divide-y divide-gray-100">
+            {registrations.map((r) => (
+              <div
+                key={r.id}
+                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
+              >
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-gray-900">
+                      {r.player_name}
+                      {r.partner_name ? ` & ${r.partner_name}` : ''}
+                    </span>
+                    <Badge
+                      variant={
+                        r.status === 'approved'
+                          ? 'success'
+                          : r.status === 'rejected'
+                            ? 'danger'
+                            : 'warning'
+                      }
+                    >
+                      {r.status}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-gray-500">
+                    Nội dung: {catMap.get(r.category_id ?? '') ?? 'Chưa chọn'}
+                    {r.phone ? ` • SĐT: ${r.phone}` : ''}
+                    {r.notes ? ` • Ghi chú: ${r.notes}` : ''}
+                  </p>
+                </div>
+
+                {isAdmin && r.status === 'pending' && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      disabled={busyId === r.id}
+                      onClick={() => handleApprove(r)}
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      Duyệt & Thêm đội
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === r.id}
+                      onClick={() => handleReject(r.id)}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Từ chối
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 4. Referee Tokens Panel                                             */
+/* ------------------------------------------------------------------ */
+
+export function RefereeTokensPanel({
+  tournamentId,
+  tokens,
+}: {
+  tournamentId: string;
+  tokens: OpRefereeToken[];
+}) {
+  const router = useRouter();
+  const supabase = createClient();
+
+  const [label, setLabel] = useState('Trọng tài Sân 1');
+  const [creating, setCreating] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCreateToken = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreating(true);
+    await supabase.from('referee_tokens').insert({
+      tournament_id: tournamentId,
+      label: label.trim() || 'Trọng tài',
+    });
+    setCreating(false);
+    router.refresh();
+  };
+
+  const handleDeleteToken = async (id: string) => {
+    await supabase.from('referee_tokens').delete().eq('id', id);
+    router.refresh();
+  };
+
+  const copyLink = (tok: OpRefereeToken) => {
+    const url = `${window.location.origin}/referee/${tok.token}`;
+    navigator.clipboard.writeText(`${url}\nMã PIN: ${tok.pin}`);
+    setCopiedId(tok.id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-green-600" />
+            Cấp mã truy cập Trọng tài (PIN / Link)
+          </CardTitle>
+          <CardDescription>
+            Trọng tài mở link và nhập mã PIN 6 số để chấm điểm 1 chạm, không cần tài khoản.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleCreateToken} className="flex flex-col sm:flex-row gap-3">
+            <Input
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="Nhãn (VD: Trọng tài Sân 1-2)"
+              className="flex-1"
+            />
+            <Button type="submit" disabled={creating}>
+              {creating && <Loader2 className="w-4 h-4 animate-spin" />}
+              Tạo mã trọng tài
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Danh sách mã đang hoạt động ({tokens.length})</CardTitle>
+        </CardHeader>
+        <CardContent className="divide-y divide-gray-100">
+          {tokens.length === 0 ? (
+            <p className="py-6 text-center text-sm text-gray-500">Chưa có mã trọng tài nào.</p>
+          ) : (
+            tokens.map((t) => (
+              <div key={t.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
+                <div>
+                  <p className="font-semibold text-gray-900">{t.label}</p>
+                  <p className="text-xs text-gray-500 font-mono">
+                    PIN: <strong className="text-green-700 text-sm">{t.pin}</strong> • /referee/{t.token.slice(0, 12)}...
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="outline" onClick={() => copyLink(t)}>
+                    <Copy className="w-3.5 h-3.5" />
+                    {copiedId === t.id ? 'Đã copy!' : 'Copy Link & PIN'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-red-600"
+                    onClick={() => handleDeleteToken(t.id)}
+                  >
+                    Thu hồi
+                  </Button>
+                </div>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

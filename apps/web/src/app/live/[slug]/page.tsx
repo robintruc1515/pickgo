@@ -1,0 +1,179 @@
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { createClient } from '@/lib/supabase/server';
+import { LivePortalClient } from '@/components/live/live-portal-client';
+import { ChampionVoteWidget } from '@/components/live/champion-vote-widget';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const supabase = await createClient();
+  const { data: t } = await supabase
+    .from('tournaments')
+    .select('name, location, clubs(name)')
+    .eq('slug', slug)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const title = t?.name ? `Live: ${t.name}` : 'Live Scoreboard Pickleball';
+  const club = (t?.clubs as unknown as { name: string } | null)?.name ?? 'TournamentOS';
+  const ogUrl = `/api/og?title=${encodeURIComponent(title)}&club=${encodeURIComponent(club)}&subtitle=${encodeURIComponent(t?.location || 'Tỷ số trực tiếp & BXH')}`;
+
+  return {
+    title,
+    openGraph: {
+      title,
+      description: `Theo dõi tỷ số trực tiếp và BXH giải ${t?.name ?? 'Pickleball'}`,
+      images: [{ url: ogUrl, width: 1200, height: 630 }],
+    },
+  };
+}
+
+export default async function LivePortalPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  const supabase = await createClient();
+
+  const { data: tournament } = await supabase
+    .from('tournaments')
+    .select('id, name, slug, status, start_date, end_date, location, clubs(name)')
+    .eq('slug', slug)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!tournament) {
+    notFound();
+  }
+
+  const [{ data: categories }, { data: courts }, { data: teams }, { data: matches }, { data: sponsors }] =
+    await Promise.all([
+      supabase
+        .from('categories')
+        .select('id, name, type, format, scoring_rules')
+        .eq('tournament_id', tournament.id)
+        .order('created_at', { ascending: true }),
+      supabase
+        .from('courts')
+        .select('id, name, display_order')
+        .eq('tournament_id', tournament.id)
+        .order('display_order', { ascending: true }),
+      supabase
+        .from('teams')
+        .select('id, category_id, name, seed, withdrawn')
+        .eq('tournament_id', tournament.id),
+      supabase
+        .from('matches')
+        .select(
+          'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, game_scores(game_number, team1_score, team2_score)',
+        )
+        .eq('tournament_id', tournament.id)
+        .order('round', { ascending: true })
+        .order('match_index', { ascending: true }),
+      supabase
+        .from('tournament_sponsors')
+        .select('id, name, tier, logo_url')
+        .eq('tournament_id', tournament.id)
+        .order('display_order', { ascending: true }),
+    ]);
+
+  const categoryIds = (categories ?? []).map((c) => c.id);
+  let groupsData: Array<{ id: string; category_id: string; name: string; teamIds: string[] }> = [];
+
+  if (categoryIds.length > 0) {
+    const { data: rawGroups } = await supabase
+      .from('groups')
+      .select('id, category_id, name, group_teams(team_id)')
+      .in('category_id', categoryIds)
+      .order('display_order', { ascending: true });
+
+    groupsData = (rawGroups ?? []).map((g) => ({
+      id: g.id,
+      category_id: g.category_id,
+      name: g.name,
+      teamIds: ((g.group_teams as unknown as Array<{ team_id: string }>) ?? []).map(
+        (gt) => gt.team_id,
+      ),
+    }));
+  }
+
+  const clubName =
+    (tournament.clubs as unknown as { name: string } | null)?.name ?? 'CLB';
+
+  const formattedMatches = (matches ?? []).map((m) => ({
+    id: m.id,
+    category_id: m.category_id,
+    group_id: m.group_id,
+    round: m.round,
+    match_index: m.match_index,
+    team1_id: m.team1_id,
+    team2_id: m.team2_id,
+    winner_id: m.winner_id,
+    status: m.status,
+    court_id: m.court_id,
+    scheduled_time: m.scheduled_time,
+    walkover: m.walkover,
+    scores: (
+      (m.game_scores as unknown as Array<{
+        game_number: number;
+        team1_score: number;
+        team2_score: number;
+      }>) ?? []
+    ).sort((a, b) => a.game_number - b.game_number),
+  }));
+
+  const lastCompleted = formattedMatches.filter((m) => m.winner_id).slice(-1)[0];
+
+  return (
+    <div className="space-y-6">
+      <LivePortalClient
+        tournament={{
+          id: tournament.id,
+          name: tournament.name,
+          slug: tournament.slug,
+          status: tournament.status,
+          startDate: tournament.start_date,
+          location: tournament.location,
+          clubName,
+        }}
+        categories={categories ?? []}
+        courts={courts ?? []}
+        teams={teams ?? []}
+        groups={groupsData}
+        initialMatches={formattedMatches}
+      />
+
+      <div className="max-w-6xl mx-auto px-4 pb-10 space-y-6">
+        {sponsors && sponsors.length > 0 && (
+          <div className="rounded-xl border bg-white p-4 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-3">
+              Nhà tài trợ đồng hành
+            </p>
+            <div className="flex flex-wrap gap-3">
+              {sponsors.map((sp) => (
+                <div key={sp.id} className="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-sm font-semibold text-amber-900">
+                  {sp.name} <span className="text-xs font-normal text-amber-700">({sp.tier})</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <ChampionVoteWidget
+          tournamentId={tournament.id}
+          tournamentStatus={tournament.status}
+          votingLocksAt={null}
+          teams={(teams ?? []).map((t) => ({ id: t.id, name: t.name }))}
+          championTeamId={lastCompleted?.winner_id ?? null}
+        />
+      </div>
+    </div>
+  );
+}

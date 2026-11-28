@@ -1,0 +1,462 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  ArrowLeft,
+  Calendar,
+  MapPin,
+  Plus,
+  Users,
+  Layers,
+  Grid3X3,
+  Loader2,
+  ExternalLink,
+  Shuffle,
+  CalendarClock,
+  ClipboardCheck,
+  KeyRound,
+  Printer,
+  Zap,
+  Wallet,
+  Award,
+} from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { useRealtimeResync } from '@/hooks/use-realtime-resync';
+import { ZaloPastePanel } from './zalo-paste-panel';
+import { QuickOperatorPanel } from './hot-swap-and-override';
+import { FinanceGalaPanel } from './finance-gala-panel';
+import { SponsorsAndSharePanel } from './sponsors-and-share-panel';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge, statusVariant } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  CATEGORY_TYPE_LABELS,
+  FORMAT_LABELS,
+  STATUS_LABELS,
+} from '@/lib/utils';
+import {
+  DrawAndStandingsPanel,
+  SchedulerPanel,
+  RegistrationsPanel,
+  RefereeTokensPanel,
+  type OpCategory,
+  type OpCourt,
+  type OpTeam,
+  type OpGroup,
+  type OpMatch,
+  type OpRegistration,
+  type OpRefereeToken,
+} from './tournament-operations';
+
+interface TournamentData {
+  id: string;
+  clubId: string;
+  clubName: string;
+  name: string;
+  slug: string;
+  status: string;
+  startDate: string;
+  endDate: string | null;
+  location: string;
+  courtCount: number;
+}
+
+export function TournamentOverviewClient({
+  tournament,
+  isAdmin,
+  categories,
+  courts,
+  teams,
+  groups,
+  matches,
+  registrations,
+  refereeTokens,
+}: {
+  tournament: TournamentData;
+  isAdmin: boolean;
+  categories: OpCategory[];
+  courts: OpCourt[];
+  teams: OpTeam[];
+  groups: OpGroup[];
+  matches: OpMatch[];
+  registrations: OpRegistration[];
+  refereeTokens: OpRefereeToken[];
+}) {
+  const router = useRouter();
+  const supabase = createClient();
+
+  const [tab, setTab] = useState<'overview' | 'registrations' | 'draw' | 'schedule' | 'operator' | 'finance' | 'sponsors' | 'referee'>(
+    'overview',
+  );
+  useRealtimeResync(
+    `tournament-ops-${tournament.id}`,
+    () => router.refresh(),
+    [
+      { event: '*', table: 'matches', filter: `tournament_id=eq.${tournament.id}` },
+      { event: '*', table: 'game_scores' },
+    ],
+  );
+  const [selectedCatId, setSelectedCatId] = useState(categories[0]?.id ?? '');
+  const [teamName, setTeamName] = useState('');
+  const [teamSeed, setTeamSeed] = useState('');
+  const [addingTeam, setAddingTeam] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  const pendingRegCount = registrations.filter((r) => r.status === 'pending').length;
+
+  const handleStatusChange = async (newStatus: string) => {
+    setUpdatingStatus(true);
+    await supabase
+      .from('tournaments')
+      .update({
+        status: newStatus as 'draft' | 'registration' | 'in_progress' | 'completed' | 'cancelled',
+      })
+      .eq('id', tournament.id);
+    setUpdatingStatus(false);
+    router.refresh();
+  };
+
+  const handleAddTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCatId || !teamName.trim()) return;
+    setAddingTeam(true);
+
+    await supabase.from('teams').insert({
+      tournament_id: tournament.id,
+      category_id: selectedCatId,
+      name: teamName.trim(),
+      seed: teamSeed ? Number(teamSeed) : null,
+    });
+
+    setTeamName('');
+    setTeamSeed('');
+    setAddingTeam(false);
+    router.refresh();
+  };
+
+  return (
+    <div className="space-y-6">
+      <Link
+        href={`/clubs/${tournament.clubId}`}
+        className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        Quay lại {tournament.clubName}
+      </Link>
+
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="text-2xl font-bold text-gray-900">{tournament.name}</h1>
+            <Badge variant={statusVariant(tournament.status)}>
+              {STATUS_LABELS[tournament.status] ?? tournament.status}
+            </Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500">
+            <span className="flex items-center gap-1.5">
+              <Calendar className="w-4 h-4 text-gray-400" />
+              {tournament.startDate}
+              {tournament.endDate ? ` → ${tournament.endDate}` : ''}
+            </span>
+            {tournament.location && (
+              <span className="flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-gray-400" />
+                {tournament.location}
+              </span>
+            )}
+            <span className="flex items-center gap-1.5">
+              <Grid3X3 className="w-4 h-4 text-gray-400" />
+              {courts.length} sân
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <select
+              value={tournament.status}
+              onChange={(e) => handleStatusChange(e.target.value)}
+              disabled={updatingStatus}
+              className="h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium"
+            >
+              {Object.entries(STATUS_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  Trạng thái: {v}
+                </option>
+              ))}
+            </select>
+          )}
+          <Link href={`/tournaments/${tournament.id}/print`}>
+            <Button variant="outline" size="sm">
+              <Printer className="w-4 h-4" />
+              In phiếu điểm A4
+            </Button>
+          </Link>
+          <Link href={`/live/${tournament.slug}`} target="_blank">
+            <Button variant="outline" size="sm">
+              <ExternalLink className="w-4 h-4" />
+              Live Portal
+            </Button>
+          </Link>
+        </div>
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="flex gap-1 overflow-x-auto border-b border-gray-200">
+        {[
+          { id: 'overview', label: 'Đội & Nội dung', icon: Users },
+          {
+            id: 'registrations',
+            label: `Duyệt đăng ký${pendingRegCount > 0 ? ` (${pendingRegCount})` : ''}`,
+            icon: ClipboardCheck,
+          },
+          { id: 'draw', label: 'Bốc thăm & BXH', icon: Shuffle },
+          { id: 'schedule', label: 'Lịch thi đấu', icon: CalendarClock },
+          { id: 'operator', label: 'Điều hành sân', icon: Zap },
+          ...(isAdmin ? [{ id: 'finance', label: 'Tài chính & Gala', icon: Wallet }] : []),
+          { id: 'sponsors', label: 'Tài trợ & PNG', icon: Award },
+          ...(isAdmin ? [{ id: 'referee', label: 'Trọng tài', icon: KeyRound }] : []),
+        ].map((item) => (
+          <button
+            key={item.id}
+            onClick={() => setTab(item.id as typeof tab)}
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
+              tab === item.id
+                ? 'border-green-600 text-green-700'
+                : 'border-transparent text-gray-500 hover:text-gray-900'
+            }`}
+          >
+            <item.icon className="w-4 h-4" />
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Tab 1: Overview & Teams */}
+      {tab === 'overview' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs text-gray-500">Nội dung</p>
+                <p className="text-2xl font-bold text-gray-900 mt-1">{categories.length}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs text-gray-500">Đội / VĐV</p>
+                <p className="text-2xl font-bold text-gray-900 mt-1">{teams.length}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs text-gray-500">Số trận</p>
+                <p className="text-2xl font-bold text-gray-900 mt-1">{matches.length}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs text-gray-500">Link đăng ký</p>
+                <Link
+                  href={`/register/${tournament.slug}`}
+                  target="_blank"
+                  className="text-sm font-medium text-green-600 hover:underline mt-2 inline-block truncate max-w-full"
+                >
+                  /register/{tournament.slug}
+                </Link>
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <Card className="lg:col-span-1">
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-green-600" />
+                  Nội dung thi đấu
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {categories.map((cat) => {
+                  const catTeamCount = teams.filter((t) => t.category_id === cat.id).length;
+                  return (
+                    <button
+                      key={cat.id}
+                      onClick={() => setSelectedCatId(cat.id)}
+                      className={`w-full text-left p-3 rounded-lg border transition-colors ${
+                        selectedCatId === cat.id
+                          ? 'border-green-500 bg-green-50'
+                          : 'border-gray-200 hover:bg-gray-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-sm text-gray-900">{cat.name}</span>
+                        <Badge variant="default">{catTeamCount} đội</Badge>
+                      </div>
+                      <p className="text-xs text-gray-500 mt-1">
+                        {CATEGORY_TYPE_LABELS[cat.type] ?? cat.type} •{' '}
+                        {FORMAT_LABELS[cat.format] ?? cat.format}
+                      </p>
+                    </button>
+                  );
+                })}
+              </CardContent>
+            </Card>
+
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Users className="w-4 h-4 text-green-600" />
+                  Đội / VĐV tham gia
+                </CardTitle>
+                <CardDescription>
+                  Thêm đội trực tiếp hoặc duyệt ở tab &ldquo;Duyệt đăng ký&rdquo;.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {isAdmin && selectedCatId && (
+                  <form onSubmit={handleAddTeam} className="flex flex-col sm:flex-row gap-2">
+                    <div className="flex-1">
+                      <Label htmlFor="team-name" className="sr-only">
+                        Tên đội / VĐV
+                      </Label>
+                      <Input
+                        id="team-name"
+                        value={teamName}
+                        onChange={(e) => setTeamName(e.target.value)}
+                        placeholder="Tên đội hoặc cặp VĐV (VD: An - Bình)"
+                        disabled={addingTeam}
+                      />
+                    </div>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={teamSeed}
+                      onChange={(e) => setTeamSeed(e.target.value)}
+                      placeholder="Hạt giống"
+                      className="w-full sm:w-28"
+                      disabled={addingTeam}
+                    />
+                    <Button type="submit" disabled={addingTeam || !teamName.trim()}>
+                      {addingTeam ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Plus className="w-4 h-4" />
+                      )}
+                      Thêm đội
+                    </Button>
+                  </form>
+                )}
+
+                <div className="divide-y divide-gray-100">
+                  {teams.filter((t) => t.category_id === selectedCatId).length === 0 ? (
+                    <p className="py-6 text-center text-sm text-gray-500">
+                      Chưa có đội nào trong nội dung này.
+                    </p>
+                  ) : (
+                    teams
+                      .filter((t) => t.category_id === selectedCatId)
+                      .map((t, idx) => (
+                        <div key={t.id} className="py-2.5 flex items-center justify-between text-sm">
+                          <div className="flex items-center gap-2.5">
+                            <span className="text-xs text-gray-400 w-6">#{idx + 1}</span>
+                            <span className="font-medium text-gray-900">{t.name}</span>
+                            {t.seed && <Badge variant="warning">Seed {t.seed}</Badge>}
+                          </div>
+                          {t.withdrawn && <Badge variant="danger">Bỏ cuộc</Badge>}
+                        </div>
+                      ))
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {isAdmin && selectedCatId && (
+            <ZaloPastePanel
+              tournamentId={tournament.id}
+              clubId={tournament.clubId}
+              categoryId={selectedCatId}
+              existingPlayers={[]}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Tab 2: Registrations */}
+      {tab === 'registrations' && (
+        <RegistrationsPanel
+          tournamentId={tournament.id}
+          isAdmin={isAdmin}
+          categories={categories}
+          registrations={registrations}
+        />
+      )}
+
+      {/* Tab 3: Draw & Standings */}
+      {tab === 'draw' && (
+        <DrawAndStandingsPanel
+          tournamentId={tournament.id}
+          isAdmin={isAdmin}
+          categories={categories}
+          teams={teams}
+          groups={groups}
+          matches={matches}
+        />
+      )}
+
+      {/* Tab 4: Schedule */}
+      {tab === 'schedule' && (
+        <SchedulerPanel
+          tournamentId={tournament.id}
+          startDate={tournament.startDate}
+          isAdmin={isAdmin}
+          courts={courts}
+          matches={matches}
+          teams={teams}
+        />
+      )}
+
+      {/* Tab 5: Quick Operator Mode + Hot-Swap + Override */}
+      {tab === 'operator' && (
+        <QuickOperatorPanel
+          tournamentId={tournament.id}
+          matches={matches}
+          teams={teams}
+          isAdmin={isAdmin}
+        />
+      )}
+
+      {/* Tab 6: Finance & Gala */}
+      {tab === 'finance' && isAdmin && (
+        <FinanceGalaPanel
+          tournamentId={tournament.id}
+          clubId={tournament.clubId}
+          isAdmin={isAdmin}
+        />
+      )}
+
+      {/* Tab 7: Sponsors & 9:16 PNG */}
+      {tab === 'sponsors' && (
+        <SponsorsAndSharePanel
+          tournamentId={tournament.id}
+          tournamentName={tournament.name}
+          tournamentSlug={tournament.slug}
+          clubName={tournament.clubName}
+          isAdmin={isAdmin}
+          topTeams={teams.map((t) => t.name)}
+        />
+      )}
+
+      {/* Tab 8: Referee Tokens */}
+      {tab === 'referee' && isAdmin && (
+        <RefereeTokensPanel tournamentId={tournament.id} tokens={refereeTokens} />
+      )}
+    </div>
+  );
+}

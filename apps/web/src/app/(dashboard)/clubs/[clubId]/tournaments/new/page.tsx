@@ -1,0 +1,775 @@
+'use client';
+
+import { useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import Link from 'next/link';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Loader2,
+  Plus,
+  Trash2,
+  Trophy,
+} from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import {
+  CATEGORY_TYPE_LABELS,
+  FORMAT_LABELS,
+  slugify,
+} from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+
+interface DraftCategory {
+  id: string;
+  name: string;
+  type: 'mens_singles' | 'womens_singles' | 'mens_doubles' | 'womens_doubles' | 'mixed_doubles';
+  format:
+    | 'round_robin'
+    | 'knockout'
+    | 'round_robin_knockout'
+    | 'kings_court'
+    | 'club_dual_meet'
+    | 'team_round_robin';
+  groupCount: number;
+  advancingPerGroup: number;
+  pointsToWin: number;
+  mustWinByTwo: boolean;
+  maxPoints: number | null;
+  gamesPerMatch: 1 | 3 | 5;
+  walkoverPolicy: 'default_score' | 'remove_results';
+}
+
+type TournamentTemplateId =
+  | 'internal_round_robin'
+  | 'group_knockout'
+  | 'kings_court'
+  | 'club_dual_meet';
+
+const TOURNAMENT_TEMPLATES: Array<{
+  id: TournamentTemplateId;
+  title: string;
+  subtitle: string;
+  badge: string;
+}> = [
+  {
+    id: 'internal_round_robin',
+    title: '1. Round Robin Nội Bộ',
+    subtitle: 'Khóa cặp cố định, đánh vòng tròn tính điểm 11đ',
+    badge: 'Nội bộ CLB',
+  },
+  {
+    id: 'group_knockout',
+    title: '2. Chia Bảng → Knockout',
+    subtitle: 'Vòng bảng lấy Top 2 vào Tứ kết / Bán kết / Chung kết',
+    badge: 'Phổ biến',
+  },
+  {
+    id: 'kings_court',
+    title: "3. Vua Sân (King's Court)",
+    subtitle: 'Lên/xuống K sân, thưởng chuỗi Sân Vua 3/5/6đ, dừng theo giờ',
+    badge: 'Sôi động',
+  },
+  {
+    id: 'club_dual_meet',
+    title: '4. Giao Lưu 2 CLB + Team Battle',
+    subtitle: 'Ma trận Đôi Nam/Nữ/Mixed/Đơn + Team Battle 75đ (+5đ)',
+    badge: 'Dual Meet',
+  },
+];
+
+export default function NewTournamentPage() {
+  const params = useParams<{ clubId: string }>();
+  const clubId = params.clubId;
+  const router = useRouter();
+  const supabase = createClient();
+
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [selectedTemplate, setSelectedTemplate] = useState<TournamentTemplateId>('group_knockout');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  // Step 1: Thông tin giải
+  const [name, setName] = useState('');
+  const [slug, setSlug] = useState('');
+  const [slugEdited, setSlugEdited] = useState(false);
+  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [endDate, setEndDate] = useState('');
+  const [location, setLocation] = useState('');
+
+  // Step 2: Nội dung thi đấu
+  const [categories, setCategories] = useState<DraftCategory[]>([
+    {
+      id: crypto.randomUUID(),
+      name: 'Đôi Nam Phong Trào',
+      type: 'mens_doubles',
+      format: 'round_robin_knockout',
+      groupCount: 2,
+      advancingPerGroup: 2,
+      pointsToWin: 11,
+      mustWinByTwo: true,
+      maxPoints: null,
+      gamesPerMatch: 3,
+      walkoverPolicy: 'default_score',
+    },
+  ]);
+
+  // Step 3: Sân thi đấu
+  const [courtCount, setCourtCount] = useState(4);
+  const [courtNames, setCourtNames] = useState<string[]>([
+    'Sân 1',
+    'Sân 2',
+    'Sân 3',
+    'Sân 4',
+  ]);
+
+  const applyTemplate = (tpl: TournamentTemplateId) => {
+    setSelectedTemplate(tpl);
+    if (tpl === 'internal_round_robin') {
+      setCategories([
+        {
+          id: crypto.randomUUID(),
+          name: 'Đôi Cố Định Nội Bộ',
+          type: 'mens_doubles',
+          format: 'round_robin',
+          groupCount: 1,
+          advancingPerGroup: 2,
+          pointsToWin: 11,
+          mustWinByTwo: false,
+          maxPoints: 11,
+          gamesPerMatch: 1,
+          walkoverPolicy: 'default_score',
+        },
+      ]);
+      handleCourtCountChange(4);
+    } else if (tpl === 'group_knockout') {
+      setCategories([
+        {
+          id: crypto.randomUUID(),
+          name: 'Đôi Nam Phong Trào',
+          type: 'mens_doubles',
+          format: 'round_robin_knockout',
+          groupCount: 2,
+          advancingPerGroup: 2,
+          pointsToWin: 11,
+          mustWinByTwo: true,
+          maxPoints: null,
+          gamesPerMatch: 3,
+          walkoverPolicy: 'default_score',
+        },
+      ]);
+      handleCourtCountChange(4);
+    } else if (tpl === 'kings_court') {
+      setCategories([
+        {
+          id: crypto.randomUUID(),
+          name: "Vua Sân King's Court",
+          type: 'mixed_doubles',
+          format: 'kings_court',
+          groupCount: 1,
+          advancingPerGroup: 2,
+          pointsToWin: 11,
+          mustWinByTwo: false,
+          maxPoints: 11,
+          gamesPerMatch: 1,
+          walkoverPolicy: 'default_score',
+        },
+      ]);
+      handleCourtCountChange(6);
+    } else if (tpl === 'club_dual_meet') {
+      setCategories([
+        {
+          id: crypto.randomUUID(),
+          name: 'Giao Lưu 2 CLB + Team Battle 75đ',
+          type: 'mens_doubles',
+          format: 'club_dual_meet',
+          groupCount: 1,
+          advancingPerGroup: 2,
+          pointsToWin: 15,
+          mustWinByTwo: false,
+          maxPoints: 15,
+          gamesPerMatch: 1,
+          walkoverPolicy: 'default_score',
+        },
+      ]);
+      handleCourtCountChange(4);
+    }
+  };
+
+  const handleNameChange = (val: string) => {
+    setName(val);
+    if (!slugEdited) {
+      setSlug(slugify(val));
+    }
+  };
+
+  const handleCourtCountChange = (count: number) => {
+    const safe = Math.max(1, Math.min(32, count || 1));
+    setCourtCount(safe);
+    setCourtNames((prev) => {
+      const next = [...prev];
+      while (next.length < safe) next.push(`Sân ${next.length + 1}`);
+      return next.slice(0, safe);
+    });
+  };
+
+  const addCategory = () => {
+    setCategories((prev) => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        name: 'Đôi Nam Nữ',
+        type: 'mixed_doubles',
+        format: 'round_robin',
+        groupCount: 1,
+        advancingPerGroup: 2,
+        pointsToWin: 11,
+        mustWinByTwo: true,
+        maxPoints: null,
+        gamesPerMatch: 3,
+        walkoverPolicy: 'default_score',
+      },
+    ]);
+  };
+
+  const updateCategory = (id: string, patch: Partial<DraftCategory>) => {
+    setCategories((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  };
+
+  const removeCategory = (id: string) => {
+    if (categories.length <= 1) return;
+    setCategories((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  const handleSubmit = async () => {
+    setError('');
+    const cleanSlug = slugify(slug);
+    if (cleanSlug.length < 3) {
+      setError('Slug giải đấu phải có ít nhất 3 ký tự.');
+      return;
+    }
+
+    setSubmitting(true);
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      setError('Phiên đăng nhập đã hết hạn.');
+      setSubmitting(false);
+      return;
+    }
+
+    // 1. Create tournament
+    const { data: tournament, error: tourErr } = await supabase
+      .from('tournaments')
+      .insert({
+        club_id: clubId,
+        name: name.trim(),
+        slug: cleanSlug,
+        status: 'draft',
+        start_date: startDate,
+        end_date: endDate || null,
+        location: location.trim(),
+        court_count: courtCount,
+        created_by: user.id,
+      })
+      .select('id')
+      .single();
+
+    if (tourErr || !tournament) {
+      setError(tourErr?.message ?? 'Không thể tạo giải đấu.');
+      setSubmitting(false);
+      return;
+    }
+
+    // 2. Create categories
+    const catRows = categories.map((c) => ({
+      tournament_id: tournament.id,
+      name: c.name.trim(),
+      type: c.type,
+      format: c.format,
+      group_count: c.format === 'knockout' ? 1 : c.groupCount,
+      advancing_per_group: c.advancingPerGroup,
+      scoring_rules: {
+        pointsToWin: c.pointsToWin,
+        mustWinByTwo: c.mustWinByTwo,
+        maxPoints: c.maxPoints,
+        gamesPerMatch: c.gamesPerMatch,
+        winPoints: 2,
+        lossPoints: 0,
+        walkoverPolicy: c.walkoverPolicy,
+        walkoverScore: [c.pointsToWin, 0],
+      },
+    }));
+
+    const { error: catErr } = await supabase.from('categories').insert(catRows);
+    if (catErr) {
+      setError(`Đã tạo giải nhưng lỗi tạo nội dung: ${catErr.message}`);
+      setSubmitting(false);
+      return;
+    }
+
+    // 3. Create courts
+    const courtRows = courtNames.map((cname, idx) => ({
+      tournament_id: tournament.id,
+      name: cname.trim() || `Sân ${idx + 1}`,
+      display_order: idx,
+    }));
+
+    const { error: courtErr } = await supabase.from('courts').insert(courtRows);
+    if (courtErr) {
+      setError(`Đã tạo giải nhưng lỗi tạo sân: ${courtErr.message}`);
+      setSubmitting(false);
+      return;
+    }
+
+    setSubmitting(false);
+    router.push(`/tournaments/${tournament.id}`);
+    router.refresh();
+  };
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-6">
+      <Link
+        href={`/clubs/${clubId}`}
+        className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        Quay lại câu lạc bộ
+      </Link>
+
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 rounded-lg bg-green-600 text-white flex items-center justify-center">
+          <Trophy className="w-5 h-5" />
+        </div>
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Tạo giải đấu mới</h1>
+          <p className="text-sm text-gray-500">
+            Bước {step}/3: {step === 1 ? 'Thông tin giải' : step === 2 ? 'Nội dung & Luật điểm' : 'Sân thi đấu & Xác nhận'}
+          </p>
+        </div>
+      </div>
+
+      {/* Stepper */}
+      <div className="grid grid-cols-3 gap-2">
+        {[
+          { num: 1, label: '1. Thông tin' },
+          { num: 2, label: '2. Nội dung' },
+          { num: 3, label: '3. Sân & Tạo' },
+        ].map((s) => (
+          <div
+            key={s.num}
+            className={`px-3 py-2 rounded-lg text-xs font-medium text-center border ${
+              step === s.num
+                ? 'bg-green-50 border-green-500 text-green-700'
+                : step > s.num
+                  ? 'bg-green-600 border-green-600 text-white'
+                  : 'bg-white border-gray-200 text-gray-500'
+            }`}
+          >
+            {s.label}
+          </div>
+        ))}
+      </div>
+
+      {/* Step 1 */}
+      {step === 1 && (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Template Tạo giải 1 chạm</CardTitle>
+              <CardDescription>
+                Chọn mẫu thể thức để tự động cấu hình nội dung, luật điểm và số sân mặc định.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {TOURNAMENT_TEMPLATES.map((tpl) => {
+                  const active = selectedTemplate === tpl.id;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => applyTemplate(tpl.id)}
+                      className={`text-left p-3.5 rounded-xl border transition ${
+                        active
+                          ? 'border-green-600 bg-green-50 ring-1 ring-green-600'
+                          : 'border-gray-200 bg-white hover:border-green-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="font-semibold text-sm text-gray-900">{tpl.title}</span>
+                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-green-100 text-green-800">
+                          {tpl.badge}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-500">{tpl.subtitle}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Thông tin cơ bản</CardTitle>
+            <CardDescription>Nhập tên giải đấu, thời gian và địa điểm tổ chức.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="tour-name">Tên giải đấu *</Label>
+              <Input
+                id="tour-name"
+                value={name}
+                onChange={(e) => handleNameChange(e.target.value)}
+                placeholder="VD: Giải Pickleball Thủ Đức Mở Rộng 2026"
+                required
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="tour-slug">Slug URL công khai *</Label>
+              <Input
+                id="tour-slug"
+                value={slug}
+                onChange={(e) => {
+                  setSlugEdited(true);
+                  setSlug(e.target.value);
+                }}
+                placeholder="giai-pickleball-thu-duc-2026"
+                required
+              />
+              <p className="text-xs text-gray-500">
+                Dùng cho link đăng ký `/register/{slug || '...'}` và bảng Live `/live/{slug || '...'}`.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="start-date">Ngày bắt đầu *</Label>
+                <Input
+                  id="start-date"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="end-date">Ngày kết thúc (tùy chọn)</Label>
+                <Input
+                  id="end-date"
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="location">Địa điểm sân</Label>
+              <Input
+                id="location"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder="VD: Cụm 6 sân Pickleball Thảo Điền, TP. Thủ Đức"
+              />
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <Button
+                type="button"
+                onClick={() => setStep(2)}
+                disabled={!name.trim() || !startDate}
+              >
+                Tiếp theo: Nội dung thi đấu
+                <ArrowRight className="w-4 h-4" />
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+        </div>
+      )}
+
+      {/* Step 2 */}
+      {step === 2 && (
+        <div className="space-y-4">
+          {categories.map((cat, idx) => (
+            <Card key={cat.id}>
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between">
+                  <CardTitle className="text-base">Nội dung #{idx + 1}</CardTitle>
+                  {categories.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => removeCategory(cat.id)}
+                      className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      Xóa
+                    </Button>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label>Tên nội dung *</Label>
+                    <Input
+                      value={cat.name}
+                      onChange={(e) => updateCategory(cat.id, { name: e.target.value })}
+                      placeholder="VD: Đôi Nam Trình 5.5"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Thể loại</Label>
+                    <select
+                      value={cat.type}
+                      onChange={(e) =>
+                        updateCategory(cat.id, {
+                          type: e.target.value as DraftCategory['type'],
+                        })
+                      }
+                      className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm"
+                    >
+                      {Object.entries(CATEGORY_TYPE_LABELS).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <Label>Thể thức</Label>
+                    <select
+                      value={cat.format}
+                      onChange={(e) =>
+                        updateCategory(cat.id, {
+                          format: e.target.value as DraftCategory['format'],
+                        })
+                      }
+                      className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm"
+                    >
+                      {Object.entries(FORMAT_LABELS).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {cat.format !== 'knockout' && (
+                    <div className="space-y-1.5">
+                      <Label>Số bảng</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={16}
+                        value={cat.groupCount}
+                        onChange={(e) =>
+                          updateCategory(cat.id, { groupCount: Number(e.target.value) || 1 })
+                        }
+                      />
+                    </div>
+                  )}
+
+                  {cat.format === 'round_robin_knockout' && (
+                    <div className="space-y-1.5">
+                      <Label>Đội đi tiếp / bảng</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={8}
+                        value={cat.advancingPerGroup}
+                        onChange={(e) =>
+                          updateCategory(cat.id, {
+                            advancingPerGroup: Number(e.target.value) || 2,
+                          })
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Luật điểm */}
+                <div className="pt-2 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Điểm thắng set</Label>
+                    <select
+                      value={cat.pointsToWin}
+                      onChange={(e) =>
+                        updateCategory(cat.id, { pointsToWin: Number(e.target.value) })
+                      }
+                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                    >
+                      <option value={11}>11 điểm</option>
+                      <option value={15}>15 điểm</option>
+                      <option value={21}>21 điểm</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Số set / trận</Label>
+                    <select
+                      value={cat.gamesPerMatch}
+                      onChange={(e) =>
+                        updateCategory(cat.id, {
+                          gamesPerMatch: Number(e.target.value) as 1 | 3 | 5,
+                        })
+                      }
+                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                    >
+                      <option value={1}>1 set (BO1)</option>
+                      <option value={3}>3 set (BO3)</option>
+                      <option value={5}>5 set (BO5)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Cách biệt 2 điểm</Label>
+                    <select
+                      value={cat.mustWinByTwo ? 'yes' : 'no'}
+                      onChange={(e) =>
+                        updateCategory(cat.id, { mustWinByTwo: e.target.value === 'yes' })
+                      }
+                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                    >
+                      <option value="yes">Có (Win by 2)</option>
+                      <option value="no">Không (Chạm điểm)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Xử lý bỏ cuộc</Label>
+                    <select
+                      value={cat.walkoverPolicy}
+                      onChange={(e) =>
+                        updateCategory(cat.id, {
+                          walkoverPolicy: e.target.value as 'default_score' | 'remove_results',
+                        })
+                      }
+                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                    >
+                      <option value="default_score">Thua trắng (11-0)</option>
+                      <option value="remove_results">Hủy toàn bộ KQ</option>
+                    </select>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+
+          <Button type="button" variant="outline" onClick={addCategory} className="w-full">
+            <Plus className="w-4 h-4" />
+            Thêm nội dung thi đấu
+          </Button>
+
+          <div className="flex justify-between pt-2">
+            <Button type="button" variant="outline" onClick={() => setStep(1)}>
+              <ArrowLeft className="w-4 h-4" />
+              Quay lại
+            </Button>
+            <Button
+              type="button"
+              onClick={() => setStep(3)}
+              disabled={categories.some((c) => !c.name.trim())}
+            >
+              Tiếp theo: Sân thi đấu
+              <ArrowRight className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Step 3 */}
+      {step === 3 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Sân thi đấu & Xác nhận</CardTitle>
+            <CardDescription>
+              Thiết lập số lượng và tên các sân để phục vụ xếp lịch thi đấu.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div className="space-y-2 max-w-xs">
+              <Label htmlFor="court-count">Số lượng sân *</Label>
+              <Input
+                id="court-count"
+                type="number"
+                min={1}
+                max={32}
+                value={courtCount}
+                onChange={(e) => handleCourtCountChange(Number(e.target.value))}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {courtNames.map((cname, idx) => (
+                <div key={idx} className="space-y-1">
+                  <Label className="text-xs text-gray-500">Sân #{idx + 1}</Label>
+                  <Input
+                    value={cname}
+                    onChange={(e) => {
+                      const next = [...courtNames];
+                      next[idx] = e.target.value;
+                      setCourtNames(next);
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-lg bg-gray-50 border border-gray-200 p-4 space-y-2 text-sm">
+              <p className="font-semibold text-gray-900">Tóm tắt giải đấu</p>
+              <p className="text-gray-600">
+                Tên giải: <span className="font-medium text-gray-900">{name}</span>
+              </p>
+              <p className="text-gray-600">
+                Ngày: <span className="font-medium text-gray-900">{startDate}</span>
+                {endDate ? ` → ${endDate}` : ''}
+              </p>
+              <p className="text-gray-600">
+                Số nội dung: <span className="font-medium text-gray-900">{categories.length}</span> (
+                {categories.map((c) => c.name).join(', ')})
+              </p>
+              <p className="text-gray-600">
+                Số sân: <span className="font-medium text-gray-900">{courtCount}</span>
+              </p>
+            </div>
+
+            {error && (
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+                {error}
+              </div>
+            )}
+
+            <div className="flex justify-between pt-2">
+              <Button type="button" variant="outline" onClick={() => setStep(2)} disabled={submitting}>
+                <ArrowLeft className="w-4 h-4" />
+                Quay lại
+              </Button>
+              <Button type="button" onClick={handleSubmit} disabled={submitting}>
+                {submitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Check className="w-4 h-4" />
+                )}
+                Hoàn tất tạo giải đấu
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
+}
