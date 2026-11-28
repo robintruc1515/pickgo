@@ -23,6 +23,8 @@ import {
   Newspaper,
   ArrowRight,
   Loader2,
+  Wallet,
+  Smartphone,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
@@ -32,9 +34,11 @@ import {
   sortChannelsZaloStyle,
   type ChannelSummaryInput,
 } from '@/lib/zalo-chat-helpers';
+import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PollCreatorModal } from '@/components/social/poll-creator-modal';
+import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
 
 interface ClubOption {
   id: string;
@@ -42,10 +46,29 @@ interface ClubOption {
   role: string;
 }
 
+interface PaymentChannelSummary {
+  id: string;
+  label: string;
+  channel_type: string;
+  momo_group_link: string | null;
+  decoded_bank_bin: string | null;
+  decoded_account_no: string | null;
+  account_holder_name: string | null;
+}
+
 interface QuickFeedProps {
   nextActivity: { id: string; title: string; venue_name: string | null; start_at: string } | null;
-  activeTournament: { id: string; name: string; slug: string; status: string } | null;
+  activeTournament: {
+    id: string;
+    name: string;
+    slug: string;
+    status: string;
+    start_date: string;
+    location: string;
+    registered_count: number;
+  } | null;
   latestPost: { id: string; content: string; created_at: string } | null;
+  paymentChannel: PaymentChannelSummary | null;
 }
 
 interface ZaloChatListProps {
@@ -58,6 +81,8 @@ interface ZaloChatListProps {
   activeChannelId?: string | null;
   quickFeed?: QuickFeedProps;
 }
+
+const PWA_INLINE_SNOOZE_KEY = 'pickgo_inline_pwa_snooze_until';
 
 export function ZaloChatList({
   clubId,
@@ -83,6 +108,11 @@ export function ZaloChatList({
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [pollModalOpen, setPollModalOpen] = useState(false);
+  const [fundQrOpen, setFundQrOpen] = useState(false);
+  const [tourInviteOpen, setTourInviteOpen] = useState(false);
+  const [copiedTourInvite, setCopiedTourInvite] = useState(false);
+  const [showInlinePwa, setShowInlinePwa] = useState(false);
+  const [pwaForceSignal, setPwaForceSignal] = useState(0);
 
   const loadChannels = useCallback(async () => {
     const [
@@ -169,9 +199,24 @@ export function ZaloChatList({
       };
     });
 
-    setChannels(sortChannelsZaloStyle(enriched));
+    const sorted = sortChannelsZaloStyle(enriched);
+    setChannels(sorted);
+    const totalUnread = sorted.reduce((acc, c) => acc + (c.unread_count ?? 0), 0);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('pickgo:unread-count', { detail: totalUnread }));
+    }
     setLoading(false);
   }, [clubId, supabase]);
+
+  useEffect(() => {
+    const env = getClientBrowserEnvironment();
+    if (env.isStandalonePwa || env.isInAppBrowser) {
+      setShowInlinePwa(false);
+      return;
+    }
+    const snoozeUntil = Number(localStorage.getItem(PWA_INLINE_SNOOZE_KEY) || '0');
+    setShowInlinePwa(Date.now() >= snoozeUntil);
+  }, []);
 
   useEffect(() => {
     void loadChannels();
@@ -437,12 +482,12 @@ export function ZaloChatList({
         )}
       </div>
 
-      {/* Khối Bảng tin nhanh của CLB (lấp đầy khoảng trống nửa dưới tự nhiên) */}
+      {/* Khối Hoạt động nhanh của CLB (lấp đầy khoảng trống nửa dưới tự nhiên) */}
       {quickFeed && (
-        <div className="bg-slate-50/80 border-t border-slate-100 p-3.5 space-y-2.5">
+        <div className="bg-slate-50/80 border-t border-slate-100 p-3.5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Bảng tin nhanh của CLB
+              Hoạt động nhanh của CLB
             </h2>
             <Link
               href={`/clubs/${clubId}/feed`}
@@ -452,70 +497,106 @@ export function ZaloChatList({
             </Link>
           </div>
 
-          {quickFeed.nextActivity && (
-            <Link
-              href={`/clubs/${clubId}/activities`}
-              className="flex items-center justify-between gap-3 rounded-xl bg-white border border-slate-200/80 p-3 hover:bg-slate-50 active:scale-[0.99] transition"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                  <CalendarDays className="w-5 h-5" />
+          {/* 1. Thẻ Giải đấu đang mở / đang đấu */}
+          {quickFeed.activeTournament && (
+            <div className="rounded-xl bg-white border border-slate-200/80 p-3.5 space-y-3 shadow-xs">
+              <div className="flex items-start justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0068FF] flex items-center justify-center shrink-0">
+                    <Trophy className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900 truncate">
+                      🏆 {quickFeed.activeTournament.name}
+                    </p>
+                    <p className="text-xs text-slate-500 truncate">
+                      {new Date(quickFeed.activeTournament.start_date).toLocaleDateString('vi-VN', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        year: 'numeric',
+                      })}
+                      {' • '}
+                      <span className="font-semibold text-slate-700">
+                        {quickFeed.activeTournament.registered_count} suất đã ĐK
+                      </span>
+                    </p>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900 truncate">
-                    {quickFeed.nextActivity.title}
-                  </p>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    {new Date(quickFeed.nextActivity.start_at).toLocaleString('vi-VN', {
-                      weekday: 'short',
-                      day: '2-digit',
-                      month: '2-digit',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                    {quickFeed.nextActivity.venue_name ? ` • ${quickFeed.nextActivity.venue_name}` : ''}
-                  </p>
-                </div>
+                <span
+                  className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                    quickFeed.activeTournament.status === 'in_progress'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-emerald-100 text-emerald-700'
+                  }`}
+                >
+                  {quickFeed.activeTournament.status === 'in_progress' ? 'Đang đấu' : 'Đang mở ĐK'}
+                </span>
               </div>
-              <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold shrink-0">
-                Điểm danh
-              </span>
-            </Link>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <Link
+                  href={
+                    quickFeed.activeTournament.status === 'in_progress'
+                      ? `/live/${quickFeed.activeTournament.slug}`
+                      : `/register/${quickFeed.activeTournament.slug}`
+                  }
+                  className="min-h-[48px] px-3 rounded-xl bg-[#0068FF] hover:bg-[#0057D9] text-white text-xs font-bold flex items-center justify-center text-center transition active:scale-[0.98]"
+                >
+                  {quickFeed.activeTournament.status === 'in_progress' ? 'Xem tỷ số Live' : 'Đăng ký ngay'}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setTourInviteOpen(true)}
+                  className="min-h-[48px] px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
+                >
+                  <Share2 className="w-4 h-4 text-[#0068FF]" />
+                  Mời đồng đội
+                </button>
+              </div>
+            </div>
           )}
 
-          {quickFeed.activeTournament && (
+          {/* 2. Lưới 2 lối tắt sinh hoạt CLB */}
+          <div className="grid grid-cols-2 gap-3">
             <Link
-              href={`/register/${quickFeed.activeTournament.slug}`}
-              className="flex items-center justify-between gap-3 rounded-xl bg-white border border-slate-200/80 p-3 hover:bg-slate-50 active:scale-[0.99] transition"
+              href={`/clubs/${clubId}/activities`}
+              className="min-h-[52px] px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 hover:bg-slate-50 flex items-center gap-2.5 transition active:scale-[0.98]"
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0068FF] flex items-center justify-center shrink-0">
-                  <Trophy className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900 truncate">
-                    {quickFeed.activeTournament.name}
-                  </p>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    {quickFeed.activeTournament.status === 'in_progress'
-                      ? 'Giải đang diễn ra • Xem sân Live'
-                      : 'Đang mở đăng ký • Bấm tham gia'}
-                  </p>
-                </div>
+              <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                <CalendarDays className="w-4 h-4" />
               </div>
-              <span className="px-2.5 py-1 rounded-lg bg-[#0068FF] text-white text-[11px] font-semibold shrink-0">
-                {quickFeed.activeTournament.status === 'in_progress' ? 'Xem Live' : 'Đăng ký'}
-              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900 leading-tight">Điểm danh sân</p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {quickFeed.nextActivity ? quickFeed.nextActivity.title : 'Xem lịch sinh hoạt'}
+                </p>
+              </div>
             </Link>
-          )}
+
+            <button
+              type="button"
+              onClick={() => setFundQrOpen(true)}
+              className="min-h-[52px] px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 hover:bg-slate-50 flex items-center gap-2.5 text-left transition active:scale-[0.98]"
+            >
+              <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                <Wallet className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-900 leading-tight">QR Quỹ CLB</p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {quickFeed.paymentChannel ? quickFeed.paymentChannel.label : 'Đóng quỹ 1 chạm'}
+                </p>
+              </div>
+            </button>
+          </div>
 
           {quickFeed.latestPost && (
             <Link
               href={`/clubs/${clubId}/feed`}
               className="flex items-start gap-3 rounded-xl bg-white border border-slate-200/80 p-3 hover:bg-slate-50 transition"
             >
-              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                <Newspaper className="w-5 h-5" />
+              <div className="w-9 h-9 rounded-lg bg-blue-50 text-[#0068FF] flex items-center justify-center shrink-0">
+                <Newspaper className="w-4 h-4" />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-slate-800 line-clamp-2">
@@ -526,6 +607,40 @@ export function ZaloChatList({
                 </p>
               </div>
             </Link>
+          )}
+
+          {/* 3. Banner gợi ý cài App gọn phía trên thanh Tab đáy */}
+          {showInlinePwa && (
+            <div className="rounded-xl bg-blue-50/90 border border-blue-200/80 px-3 py-2.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Smartphone className="w-4 h-4 text-[#0068FF] shrink-0" />
+                <p className="text-xs text-slate-700 leading-snug line-clamp-2">
+                  Cài PickGo ra Màn hình chính để mở toàn màn hình & nhận thông báo
+                </p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setPwaForceSignal((n) => n + 1)}
+                  className="min-h-[36px] px-2.5 rounded-lg bg-[#0068FF] text-white text-xs font-semibold hover:bg-[#0057D9]"
+                >
+                  Hướng dẫn
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowInlinePwa(false);
+                    localStorage.setItem(
+                      PWA_INLINE_SNOOZE_KEY,
+                      String(Date.now() + 7 * 24 * 60 * 60 * 1000),
+                    );
+                  }}
+                  className="min-h-[36px] px-2 rounded-lg text-xs font-medium text-slate-500 hover:bg-blue-100/70"
+                >
+                  Để sau
+                </button>
+              </div>
+            </div>
           )}
         </div>
       )}
@@ -674,6 +789,120 @@ export function ZaloChatList({
           router.push(`/clubs/${clubId}/chat?channel=${generalChannelId}`);
         }}
       />
+
+      {/* Modal Mời đồng đội tham gia giải */}
+      {tourInviteOpen && quickFeed?.activeTournament && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-gray-900">Mời đồng đội tham gia giải</h3>
+              <button
+                type="button"
+                onClick={() => setTourInviteOpen(false)}
+                className="min-w-[44px] min-h-[44px] rounded-full hover:bg-gray-100 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Sao chép bản tin chuẩn Zalo để gửi nhanh vào nhóm hoặc cho bạn đánh cặp:
+            </p>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-800 whitespace-pre-line">
+              {`🏆 Mời tham gia giải ${quickFeed.activeTournament.name}!\n📅 Ngày: ${new Date(quickFeed.activeTournament.start_date).toLocaleDateString('vi-VN')}\n👉 Đăng ký tại: ${typeof window !== 'undefined' ? `${window.location.origin}/register/${quickFeed.activeTournament.slug}` : `/register/${quickFeed.activeTournament.slug}`}`}
+            </div>
+            <Button
+              type="button"
+              onClick={async () => {
+                const t = quickFeed.activeTournament!;
+                const url = `${window.location.origin}/register/${t.slug}`;
+                const text = `🏆 Mời tham gia giải ${t.name}!\n📅 Ngày: ${new Date(t.start_date).toLocaleDateString('vi-VN')}\n👉 Đăng ký tại: ${url}`;
+                await navigator.clipboard.writeText(text);
+                setCopiedTourInvite(true);
+                setTimeout(() => setCopiedTourInvite(false), 2000);
+              }}
+              className="w-full min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]"
+            >
+              {copiedTourInvite ? (
+                <>
+                  <Check className="w-4 h-4 mr-1.5" /> Đã sao chép bản tin Zalo
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4 mr-1.5" /> Copy bản tin mời chuẩn Zalo
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal QR Quỹ CLB */}
+      {fundQrOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl text-center">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-gray-900">QR Quỹ CLB</h3>
+              <button
+                type="button"
+                onClick={() => setFundQrOpen(false)}
+                className="min-w-[44px] min-h-[44px] rounded-full hover:bg-gray-100 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {!quickFeed?.paymentChannel ? (
+              <div className="space-y-3 py-2">
+                <p className="text-sm text-slate-600">
+                  CLB chưa cấu hình mã QR nhận quỹ. Ban quản trị có thể thiết lập tại mục Lịch sân & Quỹ CLB.
+                </p>
+                <Link
+                  href={`/clubs/${clubId}/activities`}
+                  onClick={() => setFundQrOpen(false)}
+                  className="inline-flex items-center justify-center w-full min-h-[48px] rounded-xl bg-[#0068FF] text-white text-sm font-semibold"
+                >
+                  Mở Lịch sân & Quỹ CLB
+                </Link>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm font-semibold text-[#0068FF]">{quickFeed.paymentChannel.label}</p>
+                {quickFeed.paymentChannel.decoded_bank_bin &&
+                  quickFeed.paymentChannel.decoded_account_no && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={`https://img.vietqr.io/image/${quickFeed.paymentChannel.decoded_bank_bin}-${quickFeed.paymentChannel.decoded_account_no}-compact2.png?addInfo=${encodeURIComponent(`Quy ${clubName}`)}`}
+                      alt="QR Quỹ CLB"
+                      className="w-56 h-56 mx-auto rounded-xl border bg-white object-contain p-2"
+                    />
+                  )}
+                {quickFeed.paymentChannel.account_holder_name && (
+                  <p className="text-xs text-slate-600">
+                    Chủ TK:{' '}
+                    <span className="font-semibold text-slate-900">
+                      {quickFeed.paymentChannel.account_holder_name}
+                    </span>
+                  </p>
+                )}
+                {quickFeed.paymentChannel.momo_group_link && (
+                  <a
+                    href={quickFeed.paymentChannel.momo_group_link}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center justify-center w-full min-h-[48px] rounded-xl bg-pink-600 text-white text-sm font-semibold"
+                  >
+                    Mở Quỹ Nhóm MoMo
+                  </a>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* PWA Install Bottom Sheet (chỉ bật khi bấm nút Hướng dẫn) */}
+      {pwaForceSignal > 0 && (
+        <PwaInstallGuide forceOpenSignal={pwaForceSignal} hideFloatingBanner />
+      )}
     </div>
   );
 }

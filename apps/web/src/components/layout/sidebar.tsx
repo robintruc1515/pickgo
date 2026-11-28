@@ -51,14 +51,15 @@ export function Sidebar({ userName, userAvatar, clubs, activeClubId }: SidebarPr
 
   const navItems = [
     {
+      href: currentClubId ? `/clubs/${currentClubId}/feed` : '/dashboard',
+      label: 'Tường nhà',
+      icon: Newspaper,
+    },
+    { href: '/profile', label: 'Cá nhân', icon: Users },
+    {
       href: currentClubId ? `/clubs/${currentClubId}/chat` : '/dashboard',
       label: 'Tin nhắn',
       icon: MessageCircle,
-    },
-    {
-      href: currentClubId ? `/clubs/${currentClubId}/tournaments` : '/dashboard',
-      label: 'Giải đấu',
-      icon: Trophy,
     },
     {
       href: currentClubId ? `/clubs/${currentClubId}/activities` : '/dashboard',
@@ -66,11 +67,10 @@ export function Sidebar({ userName, userAvatar, clubs, activeClubId }: SidebarPr
       icon: CalendarDays,
     },
     {
-      href: currentClubId ? `/clubs/${currentClubId}/feed` : '/dashboard',
-      label: 'Tường nhà',
-      icon: Newspaper,
+      href: currentClubId ? `/clubs/${currentClubId}/tournaments` : '/dashboard',
+      label: 'Giải đấu',
+      icon: Trophy,
     },
-    { href: '/profile', label: 'Cá nhân', icon: Users },
     { href: '/dashboard', label: 'Tổng quan CLB', icon: Home },
   ];
 
@@ -186,7 +186,7 @@ export function Sidebar({ userName, userAvatar, clubs, activeClubId }: SidebarPr
       >
         {sidebar}
       </aside>
-      <PwaInstallGuide forceOpenSignal={pwaSignal} />
+      <PwaInstallGuide forceOpenSignal={pwaSignal} hideFloatingBanner />
     </>
   );
 }

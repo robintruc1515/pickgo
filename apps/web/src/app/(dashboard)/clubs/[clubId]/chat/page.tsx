@@ -27,6 +27,7 @@ export default async function ClubChatPage({
     { data: nextActivity },
     { data: activeTour },
     { data: latestPost },
+    { data: paymentChannel },
   ] = await Promise.all([
     supabase.from('clubs').select('id, name, invite_code').eq('id', clubId).single(),
     supabase
@@ -62,7 +63,7 @@ export default async function ClubChatPage({
       .maybeSingle(),
     supabase
       .from('tournaments')
-      .select('id, name, slug, status')
+      .select('id, name, slug, status, start_date, location')
       .eq('club_id', clubId)
       .in('status', ['registration', 'in_progress'])
       .order('created_at', { ascending: false })
@@ -76,9 +77,39 @@ export default async function ClubChatPage({
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle(),
+    supabase
+      .from('club_payment_channels')
+      .select('id, label, channel_type, momo_group_link, decoded_bank_bin, decoded_account_no, account_holder_name')
+      .eq('club_id', clubId)
+      .eq('is_active', true)
+      .order('is_default', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
 
   if (!club || !membership) redirect('/dashboard');
+
+  let activeTournamentWithCount: {
+    id: string;
+    name: string;
+    slug: string;
+    status: string;
+    start_date: string;
+    location: string;
+    registered_count: number;
+  } | null = null;
+
+  if (activeTour) {
+    const { count: regCount } = await supabase
+      .from('registrations')
+      .select('id', { count: 'exact', head: true })
+      .eq('tournament_id', activeTour.id)
+      .neq('status', 'rejected');
+    activeTournamentWithCount = {
+      ...activeTour,
+      registered_count: regCount ?? 0,
+    };
+  }
   const isStaff = ['owner', 'admin', 'staff'].includes(membership.role);
   const channelList = channels ?? [];
   const selectedChannelId = channel || channelList[0]?.id || '';
@@ -104,8 +135,9 @@ export default async function ClubChatPage({
           activeChannelId={selectedChannelId}
           quickFeed={{
             nextActivity,
-            activeTournament: activeTour,
+            activeTournament: activeTournamentWithCount,
             latestPost,
+            paymentChannel: paymentChannel ?? null,
           }}
         />
       </div>

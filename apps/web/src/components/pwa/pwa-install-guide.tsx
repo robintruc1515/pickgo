@@ -15,8 +15,10 @@ interface BeforeInstallPromptEvent extends Event {
 
 export function PwaInstallGuide({
   forceOpenSignal,
+  hideFloatingBanner = false,
 }: {
   forceOpenSignal?: number;
+  hideFloatingBanner?: boolean;
 }) {
   const [env, setEnv] = useState<BrowserEnvironment | null>(null);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -75,7 +77,7 @@ export function PwaInstallGuide({
 
   return (
     <>
-      {showBanner && !showSheet && (
+      {showBanner && !showSheet && !hideFloatingBanner && (
         <div className="fixed bottom-3 inset-x-3 z-40 max-w-lg mx-auto rounded-2xl border border-green-200 bg-white p-3.5 shadow-xl">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
