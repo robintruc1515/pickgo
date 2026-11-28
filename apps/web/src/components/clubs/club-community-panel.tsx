@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { MessageSquare, Newspaper, CalendarCheck, Image as ImageIcon, Send, Loader2 } from 'lucide-react';
+import { MessageSquare, Newspaper, CalendarCheck, Image as ImageIcon, Send, Loader2, Upload, Check } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
+import { compressImageToWebP } from '@/lib/image-compress';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -74,6 +75,8 @@ export function ClubCommunityPanel({
 
   const [albums, setAlbums] = useState<AlbumRow[]>([]);
   const [albumTitle, setAlbumTitle] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [rsvpMsg, setRsvpMsg] = useState('');
 
   const loadAll = useCallback(async () => {
     const [{ data: pData }, { data: cData }, { data: aData }, { data: alData }] = await Promise.all([
@@ -185,6 +188,90 @@ export function ClubCommunityPanel({
     }
     setAlbumTitle('');
     void loadAll();
+  };
+
+  const handleRsvp = async (activityId: string, status: 'going' | 'waitlist' | 'declined') => {
+    setRsvpMsg('');
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+
+    // Resolve or auto-create a club player entry for this user
+    let { data: player } = await supabase
+      .from('players')
+      .select('id')
+      .eq('club_id', clubId)
+      .eq('profile_id', user.id)
+      .maybeSingle();
+
+    if (!player) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('name')
+        .eq('id', user.id)
+        .maybeSingle();
+      const { data: created } = await supabase
+        .from('players')
+        .insert({
+          club_id: clubId,
+          profile_id: user.id,
+          name: profile?.name || user.email || 'Thành viên CLB',
+        })
+        .select('id')
+        .single();
+      player = created;
+    }
+
+    if (!player) return;
+
+    const { error } = await supabase.from('club_activity_rsvps').upsert(
+      {
+        activity_id: activityId,
+        player_id: player.id,
+        user_id: user.id,
+        status,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'activity_id,player_id' },
+    );
+
+    if (error) {
+      setRsvpMsg(`Lỗi RSVP: ${error.message}`);
+    } else {
+      const label = status === 'going' ? 'Tham gia' : status === 'waitlist' ? 'Dự bị' : 'Bận';
+      setRsvpMsg(`Đã cập nhật RSVP: ${label}`);
+    }
+  };
+
+  const handleUploadMemoryPhoto = async (albumId: string, file: File) => {
+    setUploadingPhoto(true);
+    setRsvpMsg('');
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      const webpBlob = await compressImageToWebP(file);
+      const storagePath = `${clubId}/${albumId}/${crypto.randomUUID()}.webp`;
+
+      const { error: upErr } = await supabase.storage
+        .from('club-media')
+        .upload(storagePath, webpBlob, { contentType: 'image/webp' });
+
+      if (upErr) {
+        setRsvpMsg(`Lỗi upload ảnh: ${upErr.message}`);
+        return;
+      }
+
+      await supabase.from('memory_photos').insert({
+        album_id: albumId,
+        club_id: clubId,
+        uploaded_by: user.id,
+        storage_path: storagePath,
+        category: 'general',
+      });
+      setRsvpMsg('Đã nén WebP và tải ảnh lên album thành công!');
+    } finally {
+      setUploadingPhoto(false);
+    }
   };
 
   return (
@@ -308,16 +395,32 @@ export function ClubCommunityPanel({
               </form>
             )}
             <div className="space-y-2">
+              {rsvpMsg && (
+                <div className="p-2.5 rounded-lg bg-green-50 border border-green-200 text-green-800 text-xs">
+                  {rsvpMsg}
+                </div>
+              )}
               {activities.length === 0 ? (
                 <p className="text-sm text-gray-500">Chưa có lịch sinh hoạt nào.</p>
               ) : (
                 activities.map((a) => (
-                  <div key={a.id} className="p-3 rounded-xl border bg-white flex items-center justify-between">
+                  <div key={a.id} className="p-3 rounded-xl border bg-white flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="font-semibold text-sm">{a.title}</div>
                       <div className="text-xs text-gray-500">{a.venue_name || 'Sân CLB'}</div>
                     </div>
-                    <Badge variant="success">{a.status}</Badge>
+                    <div className="flex items-center gap-1.5">
+                      <Button type="button" size="sm" onClick={() => handleRsvp(a.id, 'going')}>
+                        <Check className="w-3.5 h-3.5" />
+                        Tham gia
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => handleRsvp(a.id, 'waitlist')}>
+                        Dự bị
+                      </Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => handleRsvp(a.id, 'declined')}>
+                        Bận
+                      </Button>
+                    </div>
                   </div>
                 ))
               )}
@@ -343,9 +446,23 @@ export function ClubCommunityPanel({
                 <p className="text-sm text-gray-500">Chưa có album kỷ niệm nào.</p>
               ) : (
                 albums.map((al) => (
-                  <div key={al.id} className="p-3 rounded-xl border bg-white">
+                  <div key={al.id} className="p-3 rounded-xl border bg-white space-y-2">
                     <div className="font-semibold text-sm">{al.title}</div>
                     <div className="text-xs text-gray-500">Mùa {al.season_label || '2026'}</div>
+                    <label className="inline-flex items-center gap-1.5 text-xs font-medium text-green-700 cursor-pointer hover:underline">
+                      <Upload className="w-3.5 h-3.5" />
+                      {uploadingPhoto ? 'Đang nén WebP & tải lên...' : 'Tải ảnh (nén WebP → club-media)'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingPhoto}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) void handleUploadMemoryPhoto(al.id, f);
+                        }}
+                      />
+                    </label>
                   </div>
                 ))
               )}

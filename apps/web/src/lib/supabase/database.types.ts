@@ -950,6 +950,57 @@ export type Database = {
         };
         Relationships: [];
       };
+      memory_photos: {
+        Row: {
+          id: string;
+          album_id: string;
+          club_id: string;
+          uploaded_by: string;
+          storage_path: string;
+          caption: string | null;
+          category: string | null;
+          taken_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          album_id: string;
+          club_id: string;
+          uploaded_by: string;
+          storage_path: string;
+          caption?: string | null;
+          category?: string | null;
+          taken_at?: string | null;
+        };
+        Update: {
+          caption?: string | null;
+        };
+        Relationships: [];
+      };
+      club_activity_rsvps: {
+        Row: {
+          activity_id: string;
+          player_id: string;
+          user_id: string | null;
+          status: string;
+          note: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          activity_id: string;
+          player_id: string;
+          user_id?: string | null;
+          status: string;
+          note?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          status?: string;
+          note?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       club_payment_channels: {
         Row: {
           id: string;
