@@ -1,15 +1,17 @@
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
+import { ZaloChatList } from '@/components/social/zalo-chat-list';
 import { ZaloChatRoom } from '@/components/social/zalo-chat-room';
 
 export default async function ClubChatPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ clubId: string }>;
+  searchParams: Promise<{ channel?: string }>;
 }) {
   const { clubId } = await params;
+  const { channel } = await searchParams;
   const supabase = await createClient();
   const {
     data: { user },
@@ -28,31 +30,52 @@ export default async function ClubChatPage({
       .from('club_chat_channels')
       .select('id, name, channel_type')
       .eq('club_id', clubId)
+      .eq('is_archived', false)
       .order('created_at', { ascending: true }),
   ]);
 
   if (!club || !membership) redirect('/dashboard');
   const isStaff = ['owner', 'admin', 'staff'].includes(membership.role);
+  const channelList = channels ?? [];
+  const selectedChannelId = channel || channelList[0]?.id || '';
 
   return (
-    <div className="max-w-4xl mx-auto p-3 sm:p-6 space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <Link
-          href={`/clubs/${clubId}`}
-          className="inline-flex items-center gap-2 text-sm text-gray-600 hover:text-gray-900 min-h-[48px] px-2"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          {club.name}
-        </Link>
-        <Link
-          href={`/clubs/${clubId}/feed`}
-          className="inline-flex items-center justify-center rounded-xl border px-4 min-h-[48px] text-sm font-medium bg-white hover:bg-gray-50"
-        >
-          Bảng tin CLB
-        </Link>
+    <div className="max-w-5xl mx-auto">
+      {/* Mobile: Hiện Danh sách Tin nhắn nếu chưa chọn ?channel=, hoặc Phòng chat toàn màn hình nếu đã chọn ?channel= */}
+      <div className="lg:hidden">
+        {channel ? (
+          <ZaloChatRoom
+            clubId={clubId}
+            isStaff={isStaff}
+            initialChannels={channelList}
+            initialChannelId={channel}
+            backHref={`/clubs/${clubId}/chat`}
+          />
+        ) : (
+          <ZaloChatList
+            clubId={clubId}
+            clubName={club.name}
+            isStaff={isStaff}
+            activeChannelId={selectedChannelId}
+          />
+        )}
       </div>
 
-      <ZaloChatRoom clubId={clubId} isStaff={isStaff} initialChannels={channels ?? []} />
+      {/* Desktop: Split-view 2 cột gọn gàng */}
+      <div className="hidden lg:grid lg:grid-cols-[320px_1fr] lg:gap-4 lg:items-start">
+        <ZaloChatList
+          clubId={clubId}
+          clubName={club.name}
+          isStaff={isStaff}
+          activeChannelId={selectedChannelId}
+        />
+        <ZaloChatRoom
+          clubId={clubId}
+          isStaff={isStaff}
+          initialChannels={channelList}
+          initialChannelId={selectedChannelId}
+        />
+      </div>
     </div>
   );
 }

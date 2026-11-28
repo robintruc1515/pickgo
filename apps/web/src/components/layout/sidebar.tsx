@@ -7,7 +7,9 @@ import {
   Trophy,
   Home,
   Users,
-  Menu,
+  MessageCircle,
+  CalendarDays,
+  Newspaper,
   X,
   ChevronRight,
   LogOut,
@@ -28,9 +30,10 @@ interface SidebarProps {
   userName: string;
   userAvatar: string | null;
   clubs: SidebarClub[];
+  activeClubId?: string | null;
 }
 
-export function Sidebar({ userName, userAvatar, clubs }: SidebarProps) {
+export function Sidebar({ userName, userAvatar, clubs, activeClubId }: SidebarProps) {
   const [open, setOpen] = useState(false);
   const [pwaSignal, setPwaSignal] = useState(0);
   const pathname = usePathname();
@@ -42,9 +45,33 @@ export function Sidebar({ userName, userAvatar, clubs }: SidebarProps) {
     router.push('/login');
   };
 
+  const clubMatch = pathname.match(/^\/clubs\/([^/]+)/);
+  const currentClubId =
+    clubMatch && clubMatch[1] !== 'new' ? clubMatch[1] : activeClubId ?? clubs[0]?.id ?? null;
+
   const navItems = [
-    { href: '/dashboard', label: 'Trang chủ', icon: Home },
-    { href: '/profile', label: 'Hồ sơ cá nhân', icon: Users },
+    {
+      href: currentClubId ? `/clubs/${currentClubId}/chat` : '/dashboard',
+      label: 'Tin nhắn',
+      icon: MessageCircle,
+    },
+    {
+      href: currentClubId ? `/clubs/${currentClubId}/tournaments` : '/dashboard',
+      label: 'Giải đấu',
+      icon: Trophy,
+    },
+    {
+      href: currentClubId ? `/clubs/${currentClubId}/activities` : '/dashboard',
+      label: 'Lịch sân',
+      icon: CalendarDays,
+    },
+    {
+      href: currentClubId ? `/clubs/${currentClubId}/feed` : '/dashboard',
+      label: 'Tường nhà',
+      icon: Newspaper,
+    },
+    { href: '/profile', label: 'Cá nhân', icon: Users },
+    { href: '/dashboard', label: 'Tổng quan CLB', icon: Home },
   ];
 
   const isActive = (href: string) =>
@@ -53,16 +80,16 @@ export function Sidebar({ userName, userAvatar, clubs }: SidebarProps) {
   const sidebar = (
     <div className="flex h-full flex-col bg-white border-r border-gray-200">
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-5 border-b border-gray-100">
-        <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-green-600 text-white">
+      <div className="flex items-center gap-3 px-4 py-5 zalo-header-gradient text-white">
+        <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-white/20 text-white">
           <Trophy className="w-5 h-5" />
         </div>
-        <span className="text-lg font-bold text-gray-900">TournamentOS</span>
+        <span className="text-lg font-bold">TournamentOS</span>
         <button
           className="ml-auto lg:hidden"
           onClick={() => setOpen(false)}
         >
-          <X className="w-5 h-5 text-gray-500" />
+          <X className="w-5 h-5 text-white" />
         </button>
       </div>
 
@@ -76,7 +103,7 @@ export function Sidebar({ userName, userAvatar, clubs }: SidebarProps) {
             className={cn(
               'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
               isActive(item.href)
-                ? 'bg-green-50 text-green-700'
+                ? 'bg-blue-50 text-[#0068FF]'
                 : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900',
             )}
           >
@@ -150,27 +177,11 @@ export function Sidebar({ userName, userAvatar, clubs }: SidebarProps) {
 
   return (
     <>
-      {/* Mobile toggle */}
-      <button
-        className="fixed top-4 left-4 z-50 lg:hidden print:hidden p-2 rounded-lg bg-white border border-gray-200 shadow-sm"
-        onClick={() => setOpen(true)}
-      >
-        <Menu className="w-5 h-5 text-gray-700" />
-      </button>
-
-      {/* Mobile overlay */}
-      {open && (
-        <div
-          className="fixed inset-0 z-40 bg-black/50 lg:hidden print:hidden"
-          onClick={() => setOpen(false)}
-        />
-      )}
-
-      {/* Sidebar */}
+      {/* Sidebar (Desktop; mobile uses 5-tab ZaloBottomNav) */}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-50 w-64 transition-transform duration-200 lg:static lg:translate-x-0 print:hidden',
-          open ? 'translate-x-0' : '-translate-x-full',
+          'hidden lg:block lg:static w-64 shrink-0 print:hidden',
+          open && 'block fixed inset-y-0 left-0 z-50',
         )}
       >
         {sidebar}

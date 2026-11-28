@@ -1,6 +1,8 @@
+import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { Sidebar } from '@/components/layout/sidebar';
+import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 
 export default async function DashboardLayout({
   children,
@@ -47,16 +49,22 @@ export default async function DashboardLayout({
     user.email ||
     'Người dùng';
 
+  const activeClubId = clubs[0]?.id ?? null;
+
   return (
-    <div className="flex min-h-screen bg-gray-50">
+    <div className="flex min-h-screen bg-[#F4F6F9]">
       <Sidebar
         userName={userName}
         userAvatar={profile?.avatar_url ?? null}
         clubs={clubs}
+        activeClubId={activeClubId}
       />
-      <main className="flex-1 min-w-0 p-4 pt-16 lg:pt-8 lg:p-8">
+      <main className="flex-1 min-w-0 p-3 pb-24 sm:p-5 sm:pb-24 lg:p-8 lg:pb-8">
         <div className="mx-auto max-w-6xl">{children}</div>
       </main>
+      <Suspense fallback={null}>
+        <ZaloBottomNav activeClubId={activeClubId} />
+      </Suspense>
     </div>
   );
 }

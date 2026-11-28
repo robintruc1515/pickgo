@@ -17,16 +17,45 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error) {
+      let targetPath = next;
+      if (next === '/dashboard') {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (user) {
+          const [{ data: prof }, { data: membership }] = await Promise.all([
+            supabase
+              .from('profiles')
+              .select('onboarding_completed_at')
+              .eq('id', user.id)
+              .maybeSingle(),
+            supabase
+              .from('club_members')
+              .select('club_id')
+              .eq('user_id', user.id)
+              .order('joined_at', { ascending: true })
+              .limit(1)
+              .maybeSingle(),
+          ]);
+
+          if (prof && !prof.onboarding_completed_at) {
+            targetPath = '/onboarding/profile';
+          } else if (membership?.club_id) {
+            targetPath = `/clubs/${membership.club_id}/chat`;
+          }
+        }
+      }
+
       // Redirect to intended destination
       const forwardedHost = request.headers.get('x-forwarded-host');
       const isLocalEnv = process.env.NODE_ENV === 'development';
 
       if (isLocalEnv) {
-        return NextResponse.redirect(`${origin}${next}`);
+        return NextResponse.redirect(`${origin}${targetPath}`);
       } else if (forwardedHost) {
-        return NextResponse.redirect(`https://${forwardedHost}${next}`);
+        return NextResponse.redirect(`https://${forwardedHost}${targetPath}`);
       } else {
-        return NextResponse.redirect(`${origin}${next}`);
+        return NextResponse.redirect(`${origin}${targetPath}`);
       }
     }
   }

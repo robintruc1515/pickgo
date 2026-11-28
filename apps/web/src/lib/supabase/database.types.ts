@@ -853,6 +853,10 @@ export type Database = {
           channel_type: string;
           is_readonly_for_members: boolean;
           is_archived: boolean;
+          avatar_url: string | null;
+          last_message_at: string | null;
+          last_message_preview: string | null;
+          is_pinned_default: boolean;
           created_by: string | null;
           created_at: string;
         };
@@ -864,11 +868,17 @@ export type Database = {
           channel_type?: string;
           is_readonly_for_members?: boolean;
           is_archived?: boolean;
+          avatar_url?: string | null;
+          is_pinned_default?: boolean;
           created_by?: string | null;
         };
         Update: {
           name?: string;
           is_archived?: boolean;
+          avatar_url?: string | null;
+          last_message_at?: string | null;
+          last_message_preview?: string | null;
+          is_pinned_default?: boolean;
         };
         Relationships: [];
       };
@@ -883,6 +893,7 @@ export type Database = {
           content: string | null;
           media_path: string | null;
           metadata: Json;
+          card_payload: Json | null;
           poll_id: string | null;
           is_recalled: boolean;
           recalled_at: string | null;
@@ -899,6 +910,7 @@ export type Database = {
           content?: string | null;
           media_path?: string | null;
           metadata?: Json;
+          card_payload?: Json | null;
           poll_id?: string | null;
           is_recalled?: boolean;
           recalled_at?: string | null;
@@ -1027,6 +1039,23 @@ export type Database = {
           status?: string;
           note?: string | null;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      memory_photo_tags: {
+        Row: {
+          photo_id: string;
+          player_id: string;
+          tagged_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          photo_id: string;
+          player_id: string;
+          tagged_by?: string | null;
+        };
+        Update: {
+          tagged_by?: string | null;
         };
         Relationships: [];
       };
@@ -1239,6 +1268,96 @@ export type Database = {
         };
         Update: {
           is_read?: boolean;
+        };
+        Relationships: [];
+      };
+      club_chat_read_states: {
+        Row: {
+          channel_id: string;
+          user_id: string;
+          club_id: string;
+          last_read_at: string;
+          is_muted: boolean;
+          is_pinned: boolean;
+          updated_at: string;
+        };
+        Insert: {
+          channel_id: string;
+          user_id: string;
+          club_id: string;
+          last_read_at?: string;
+          is_muted?: boolean;
+          is_pinned?: boolean;
+          updated_at?: string;
+        };
+        Update: {
+          last_read_at?: string;
+          is_muted?: boolean;
+          is_pinned?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      club_post_media: {
+        Row: {
+          id: string;
+          post_id: string;
+          club_id: string;
+          storage_path: string;
+          sort_order: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          post_id: string;
+          club_id: string;
+          storage_path: string;
+          sort_order?: number;
+        };
+        Update: {
+          sort_order?: number;
+        };
+        Relationships: [];
+      };
+      club_post_reactions: {
+        Row: {
+          post_id: string;
+          user_id: string;
+          club_id: string;
+          emoji: string;
+          created_at: string;
+        };
+        Insert: {
+          post_id: string;
+          user_id: string;
+          club_id: string;
+          emoji: string;
+        };
+        Update: {
+          emoji?: string;
+        };
+        Relationships: [];
+      };
+      club_post_comments: {
+        Row: {
+          id: string;
+          post_id: string;
+          club_id: string;
+          author_user_id: string;
+          content: string;
+          created_at: string;
+          deleted_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          post_id: string;
+          club_id: string;
+          author_user_id: string;
+          content: string;
+        };
+        Update: {
+          content?: string;
+          deleted_at?: string | null;
         };
         Relationships: [];
       };

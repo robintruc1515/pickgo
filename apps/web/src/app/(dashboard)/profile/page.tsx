@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { ProfileQuickActions } from '@/components/profile/profile-quick-actions';
 
 export default async function MyProfilePage() {
   const supabase = await createClient();
@@ -14,7 +15,7 @@ export default async function MyProfilePage() {
 
   if (!user) redirect('/login');
 
-  const [{ data: profile }, { data: myPlayers }] = await Promise.all([
+  const [{ data: profile }, { data: myPlayers }, { data: memberships }] = await Promise.all([
     supabase
       .from('profiles')
       .select('id, name, display_name, full_name, bio, avatar_url, cover_url, dominant_hand, play_style, onboarding_completed_at')
@@ -24,7 +25,19 @@ export default async function MyProfilePage() {
       .from('players')
       .select('id, club_id')
       .eq('profile_id', user.id),
+    supabase
+      .from('club_members')
+      .select('role, clubs(id, name)')
+      .eq('user_id', user.id)
+      .order('joined_at', { ascending: true }),
   ]);
+
+  const clubs = (memberships ?? [])
+    .map((m) => {
+      const c = m.clubs as unknown as { id: string; name: string } | null;
+      return c ? { id: c.id, name: c.name, role: m.role } : null;
+    })
+    .filter((c): c is NonNullable<typeof c> => c !== null);
 
   const playerIds = (myPlayers ?? []).map((p) => p.id);
   const { data: careerRows } =
@@ -141,6 +154,8 @@ export default async function MyProfilePage() {
           )}
         </CardContent>
       </Card>
+
+      <ProfileQuickActions clubs={clubs} />
     </div>
   );
 }

@@ -17,6 +17,16 @@ import {
   Smile,
   Loader2,
   Users,
+  Menu,
+  Search,
+  MoreHorizontal,
+  Trophy,
+  QrCode,
+  Heart,
+  BellOff,
+  Bell,
+  Copy,
+  Tv,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
@@ -33,9 +43,24 @@ const REACTIONS: Array<{ key: string; icon: string }> = [
   { key: 'haha', icon: '😂' },
   { key: 'wow', icon: '😮' },
   { key: 'sad', icon: '😢' },
+  { key: 'angry', icon: '😠' },
   { key: 'fire', icon: '🔥' },
   { key: 'trophy', icon: '🏆' },
 ];
+
+export interface ChatCardPayload {
+  type: 'live_match' | 'standings' | 'fund_qr';
+  title?: string;
+  subtitle?: string;
+  slug?: string;
+  score?: string;
+  items?: string[];
+  label?: string;
+  bankBin?: string | null;
+  accountNo?: string | null;
+  accountHolder?: string | null;
+  momoLink?: string | null;
+}
 
 interface ChatMsg {
   id: string;
@@ -45,6 +70,7 @@ interface ChatMsg {
   message_type: string;
   content: string | null;
   poll_id: string | null;
+  card_payload: ChatCardPayload | null;
   is_recalled: boolean;
   created_at: string;
 }
@@ -73,16 +99,34 @@ export function ZaloChatRoom({
   clubId,
   isStaff,
   initialChannels,
+  initialChannelId,
+  backHref,
 }: {
   clubId: string;
   isStaff: boolean;
   initialChannels?: Array<{ id: string; name: string; channel_type: string }>;
+  initialChannelId?: string;
+  backHref?: string;
 }) {
   const supabase = createClient();
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [channels, setChannels] = useState(initialChannels ?? []);
-  const [activeChannelId, setActiveChannelId] = useState(initialChannels?.[0]?.id ?? '');
+  const [activeChannelId, setActiveChannelId] = useState(
+    initialChannelId || initialChannels?.[0]?.id || '',
+  );
   const [members, setMembers] = useState<MentionMember[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [utilityOpen, setUtilityOpen] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isPinnedConv, setIsPinnedConv] = useState(false);
+  const [copiedNotice, setCopiedNotice] = useState(false);
+
+  useEffect(() => {
+    if (initialChannelId) {
+      setActiveChannelId(initialChannelId);
+    }
+  }, [initialChannelId]);
 
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [mediaByMsg, setMediaByMsg] = useState<Record<string, MediaItem[]>>({});
@@ -149,7 +193,7 @@ export function ZaloChatRoom({
         await Promise.all([
           supabase
             .from('club_chat_messages')
-            .select('id, channel_id, sender_user_id, reply_to_message_id, message_type, content, poll_id, is_recalled, created_at')
+            .select('id, channel_id, sender_user_id, reply_to_message_id, message_type, content, poll_id, card_payload, is_recalled, created_at')
             .eq('channel_id', chId)
             .is('deleted_at', null)
             .order('created_at', { ascending: true })
@@ -472,40 +516,203 @@ export function ZaloChatRoom({
     }
   };
 
+  useEffect(() => {
+    if (!currentUserId || !activeChannelId) return;
+    void supabase
+      .from('club_chat_read_states')
+      .select('is_muted, is_pinned')
+      .eq('channel_id', activeChannelId)
+      .eq('user_id', currentUserId)
+      .maybeSingle()
+      .then(({ data }) => {
+        setIsMuted(data?.is_muted ?? false);
+        setIsPinnedConv(data?.is_pinned ?? false);
+      });
+  }, [activeChannelId, currentUserId, supabase]);
+
+  const handleToggleChannelPref = async (field: 'is_muted' | 'is_pinned') => {
+    if (!currentUserId || !activeChannelId) return;
+    const nextMuted = field === 'is_muted' ? !isMuted : isMuted;
+    const nextPinned = field === 'is_pinned' ? !isPinnedConv : isPinnedConv;
+    if (field === 'is_muted') setIsMuted(nextMuted);
+    if (field === 'is_pinned') setIsPinnedConv(nextPinned);
+    await supabase.from('club_chat_read_states').upsert(
+      {
+        channel_id: activeChannelId,
+        user_id: currentUserId,
+        club_id: clubId,
+        is_muted: nextMuted,
+        is_pinned: nextPinned,
+        last_read_at: new Date().toISOString(),
+      },
+      { onConflict: 'channel_id,user_id' },
+    );
+  };
+
+  const handleSendLiveMatchCard = async () => {
+    if (!currentUserId || !activeChannelId) return;
+    setUtilityOpen(false);
+    const { data: tour } = await supabase
+      .from('tournaments')
+      .select('id, name, slug')
+      .eq('club_id', clubId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!tour) {
+      setErrorMsg('CLB chưa có giải đấu nào để gửi thẻ Trận đấu.');
+      return;
+    }
+
+    const payload: ChatCardPayload = {
+      type: 'live_match',
+      title: tour.name,
+      subtitle: 'Theo dõi tỷ số & thứ tự sân Live',
+      slug: tour.slug,
+      score: 'Đang diễn ra',
+    };
+
+    await supabase.from('club_chat_messages').insert({
+      channel_id: activeChannelId,
+      club_id: clubId,
+      sender_user_id: currentUserId,
+      message_type: 'text',
+      content: `🏓 Xem bảng sân Live: ${tour.name}`,
+      card_payload: payload as unknown as Record<string, never>,
+    });
+    void loadChannelData(activeChannelId);
+  };
+
+  const handleSendFundQrCard = async () => {
+    if (!currentUserId || !activeChannelId) return;
+    setUtilityOpen(false);
+    const { data: pay } = await supabase
+      .from('club_payment_channels')
+      .select('label, decoded_bank_bin, decoded_account_no, account_holder_name, momo_group_link')
+      .eq('club_id', clubId)
+      .eq('is_active', true)
+      .order('is_default', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!pay) {
+      setErrorMsg('CLB chưa cấu hình kênh QR Quỹ nhóm.');
+      return;
+    }
+
+    const payload: ChatCardPayload = {
+      type: 'fund_qr',
+      label: pay.label,
+      bankBin: pay.decoded_bank_bin,
+      accountNo: pay.decoded_account_no,
+      accountHolder: pay.account_holder_name,
+      momoLink: pay.momo_group_link,
+    };
+
+    await supabase.from('club_chat_messages').insert({
+      channel_id: activeChannelId,
+      club_id: clubId,
+      sender_user_id: currentUserId,
+      message_type: 'text',
+      content: `💳 Đóng quỹ CLB: ${pay.label}`,
+      card_payload: payload as unknown as Record<string, never>,
+    });
+    void loadChannelData(activeChannelId);
+  };
+
+  const handleCopyZaloInvite = async () => {
+    setUtilityOpen(false);
+    const url = typeof window !== 'undefined' ? window.location.href : '';
+    const msg = `🏓 Mời cả nhà vào nhóm chat CLB trên TournamentOS!\n👉 Bấm xem trực tiếp: ${url}`;
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      await navigator.clipboard.writeText(msg);
+      setCopiedNotice(true);
+      setTimeout(() => setCopiedNotice(false), 2000);
+    }
+  };
+
+  const activeChannel = channels.find((c) => c.id === activeChannelId);
+  const visibleMessages = searchQuery.trim()
+    ? messages.filter((m) =>
+        (m.content ?? '').toLowerCase().includes(searchQuery.trim().toLowerCase()),
+      )
+    : messages;
+
   const memberMap = new Map(members.map((m) => [m.user_id, m]));
   const msgMap = new Map(messages.map((m) => [m.id, m]));
 
   return (
-    <div className="relative rounded-2xl border bg-white shadow-sm overflow-hidden flex flex-col h-[72vh] min-h-[520px]">
-      {/* Channel Header + Group Info Drawer Trigger */}
-      <div className="p-3 border-b bg-gray-50 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
-          {channels.map((ch) => (
-            <button
-              key={ch.id}
-              type="button"
-              onClick={() => setActiveChannelId(ch.id)}
-              className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap border transition ${
-                activeChannelId === ch.id
-                  ? 'bg-green-600 text-white border-green-600'
-                  : 'bg-white text-gray-700 border-gray-200'
-              }`}
+    <div className="relative rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden flex flex-col h-[calc(100dvh-2rem)] lg:h-[78vh] min-h-[540px]">
+      {/* Zalo Blue Header */}
+      <div className="zalo-header-gradient px-3 py-2.5 text-white flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          {backHref && (
+            <Link
+              href={backHref}
+              className="min-w-[44px] min-h-[44px] rounded-xl hover:bg-white/15 flex items-center justify-center shrink-0"
+              title="Quay lại danh sách tin nhắn"
             >
-              # {ch.name}
-            </button>
-          ))}
+              <ChevronLeft className="w-6 h-6" />
+            </Link>
+          )}
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="text-left min-w-0"
+          >
+            <div className="font-bold text-[15px] leading-tight truncate">
+              {activeChannel?.name || 'Phòng chat CLB'}
+            </div>
+            <div className="text-[11px] text-blue-100 truncate">
+              Bấm để xem thông tin • {members.length} thành viên
+            </div>
+          </button>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setDrawerOpen(true)}
-          className="min-h-[40px] shrink-0"
-        >
-          <Info className="w-4 h-4" />
-          <span className="hidden sm:inline">Thông tin</span>
-        </Button>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setSearchOpen((v) => !v)}
+            className="min-w-[44px] min-h-[44px] rounded-xl hover:bg-white/15 flex items-center justify-center"
+            title="Tìm kiếm tin nhắn"
+          >
+            <Search className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="min-w-[44px] min-h-[44px] rounded-xl hover:bg-white/15 flex items-center justify-center"
+            title="Thông tin nhóm"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+        </div>
       </div>
+
+      {/* Inline Search Bar */}
+      {searchOpen && (
+        <div className="px-3 py-2 bg-white border-b flex items-center gap-2">
+          <Search className="w-4 h-4 text-gray-400 shrink-0" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Tìm tin nhắn trong phòng..."
+            className="flex-1 text-sm focus:outline-none"
+            autoFocus
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="text-xs text-[#0068FF] font-semibold"
+            >
+              Xóa
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Pinned Bar (Max 3 items, Zalo-style collapsible) */}
       {pins.length > 0 && (
@@ -556,9 +763,9 @@ export function ZaloChatRoom({
         </div>
       )}
 
-      {/* Messages Feed */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-3 bg-slate-50">
-        {messages.map((m) => {
+      {/* Messages Feed (Nền xanh xám Zalo #E4EBF1) */}
+      <div className="flex-1 overflow-y-auto p-3 space-y-3 zalo-chat-surface">
+        {visibleMessages.map((m) => {
           const sender = memberMap.get(m.sender_user_id);
           const isMine = m.sender_user_id === currentUserId;
           const isOnline = onlineUserIds.includes(m.sender_user_id);
@@ -613,19 +820,19 @@ export function ZaloChatRoom({
                   </div>
                 ) : (
                   <div
-                    className={`rounded-2xl px-3.5 py-2.5 text-sm shadow-sm space-y-2 ${
+                    className={`rounded-[14px] px-3.5 py-2.5 text-sm shadow-sm space-y-2 ${
                       m.is_recalled
                         ? 'bg-gray-200 text-gray-500 italic'
                         : isMine
-                          ? 'bg-green-600 text-white'
-                          : 'bg-white text-gray-900 border'
+                          ? 'bg-[#E5F1FF] text-gray-900 border border-[#C6DFFF]'
+                          : 'bg-white text-gray-900 border border-[#D7E2EC]'
                     }`}
                   >
                     {parentMsg && !m.is_recalled && (
                       <button
                         type="button"
                         onClick={() => scrollToOriginal(parentMsg.id)}
-                        className="w-full text-left text-xs px-2.5 py-1.5 rounded-lg bg-black/10 border-l-2 border-emerald-400 truncate block"
+                        className="w-full text-left text-xs px-2.5 py-1.5 rounded-lg bg-black/5 border-l-2 border-[#0068FF] truncate block"
                       >
                         Trả lời: {parentMsg.content ?? 'Tin nhắn'}
                       </button>
@@ -635,16 +842,80 @@ export function ZaloChatRoom({
                       <div className="whitespace-pre-wrap break-words">
                         {m.is_recalled
                           ? 'Tin nhắn đã được thu hồi'
-                          : isMine
-                            ? m.content
-                            : renderMentionText(m.content)}
+                          : renderMentionText(m.content)}
                       </div>
                     )}
 
-                    {/* Multi-image grid (1, 2, 3, 4+) */}
+                    {/* Pickleball Interactive Card (Live Match / Standings / QR Quỹ) */}
+                    {!m.is_recalled && m.card_payload && (
+                      <div className="rounded-xl border border-blue-200 bg-white p-3 space-y-2 shadow-sm">
+                        {m.card_payload.type === 'live_match' && (
+                          <>
+                            <div className="flex items-center gap-2 text-xs font-bold text-[#0068FF]">
+                              <Tv className="w-4 h-4" />
+                              TRẬN ĐẤU LIVE
+                            </div>
+                            <p className="font-bold text-gray-900 text-sm">{m.card_payload.title}</p>
+                            {m.card_payload.subtitle && (
+                              <p className="text-xs text-gray-500">{m.card_payload.subtitle}</p>
+                            )}
+                            {m.card_payload.slug && (
+                              <Link
+                                href={`/live/${m.card_payload.slug}`}
+                                className="inline-flex items-center justify-center w-full min-h-[44px] rounded-lg bg-[#0068FF] text-white text-xs font-semibold hover:bg-[#0057D9]"
+                              >
+                                Xem sân Live & BXH →
+                              </Link>
+                            )}
+                          </>
+                        )}
+                        {m.card_payload.type === 'standings' && (
+                          <>
+                            <div className="flex items-center gap-2 text-xs font-bold text-amber-600">
+                              <Trophy className="w-4 h-4" />
+                              BẢNG XẾP HẠNG / TOP 3
+                            </div>
+                            <p className="font-bold text-gray-900 text-sm">{m.card_payload.title}</p>
+                            <ul className="text-xs text-gray-700 space-y-1">
+                              {(m.card_payload.items ?? []).map((it, idx) => (
+                                <li key={idx}>{it}</li>
+                              ))}
+                            </ul>
+                          </>
+                        )}
+                        {m.card_payload.type === 'fund_qr' && (
+                          <>
+                            <div className="flex items-center gap-2 text-xs font-bold text-[#A50064]">
+                              <QrCode className="w-4 h-4" />
+                              QR QUỸ NHÓM CLB
+                            </div>
+                            <p className="font-bold text-gray-900 text-sm">{m.card_payload.label}</p>
+                            {m.card_payload.bankBin && m.card_payload.accountNo && (
+                              <img
+                                src={`https://img.vietqr.io/image/${m.card_payload.bankBin}-${m.card_payload.accountNo}-compact2.png`}
+                                alt="QR Quỹ"
+                                className="w-40 h-40 mx-auto rounded-lg border bg-white object-contain"
+                              />
+                            )}
+                            {m.card_payload.momoLink && (
+                              <a
+                                href={m.card_payload.momoLink}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center justify-center w-full min-h-[44px] rounded-lg bg-[#A50064] text-white text-xs font-semibold"
+                              >
+                                Mở Quỹ MoMo
+                              </a>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Multi-image grid chuẩn Zalo (nhãn HD góc trên trái + tim góc dưới phải) */}
                     {!m.is_recalled && mediaList.length > 0 && (
                       <div
-                        className={`grid gap-1 ${
+                        className={`grid gap-1.5 ${
                           mediaList.length === 1
                             ? 'grid-cols-1'
                             : mediaList.length === 2
@@ -653,24 +924,53 @@ export function ZaloChatRoom({
                         }`}
                       >
                         {mediaList.slice(0, 4).map((item, idx) => (
-                          <button
+                          <div
                             key={item.id}
-                            type="button"
-                            onClick={() => setLightbox({ items: mediaList, index: idx })}
-                            className="relative aspect-square rounded-lg overflow-hidden bg-gray-200"
+                            className="relative aspect-square rounded-xl overflow-hidden bg-gray-200"
                           >
-                            {item.signedUrl && (
-                              <img src={item.signedUrl} alt="" className="w-full h-full object-cover" />
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => setLightbox({ items: mediaList, index: idx })}
+                              className="w-full h-full block"
+                            >
+                              {item.signedUrl && (
+                                <img src={item.signedUrl} alt="" className="w-full h-full object-cover" />
+                              )}
+                            </button>
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/60 text-white text-[10px] font-bold">
+                              HD
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleReact(m.id, 'love')}
+                              className="absolute bottom-1.5 right-1.5 w-7 h-7 rounded-full bg-white/90 text-rose-500 flex items-center justify-center shadow hover:scale-110 transition"
+                              title="Thả tim ảnh"
+                            >
+                              <Heart className="w-3.5 h-3.5" />
+                            </button>
                             {idx === 3 && mediaList.length > 4 && (
-                              <div className="absolute inset-0 bg-black/60 text-white font-bold text-lg flex items-center justify-center">
+                              <button
+                                type="button"
+                                onClick={() => setLightbox({ items: mediaList, index: idx })}
+                                className="absolute inset-0 bg-black/60 text-white font-bold text-lg flex items-center justify-center"
+                              >
                                 +{mediaList.length - 4}
-                              </div>
+                              </button>
                             )}
-                          </button>
+                          </div>
                         ))}
                       </div>
                     )}
+
+                    <div className="flex items-center justify-end gap-1.5 text-[10px] text-gray-400">
+                      <span>
+                        {new Date(m.created_at).toLocaleTimeString('vi-VN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                      {isMine && !m.is_recalled && <span>• Đã gửi</span>}
+                    </div>
                   </div>
                 )}
 
@@ -770,11 +1070,76 @@ export function ZaloChatRoom({
         </div>
       )}
 
-      {/* Composer Bar */}
-      <form onSubmit={handleSendText} className="p-2.5 border-t bg-white flex items-end gap-2">
+      {/* Khay Tiện ích (•••) */}
+      {utilityOpen && (
+        <div className="px-3 py-2.5 bg-white border-t grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setUtilityOpen(false);
+              setPollModalOpen(true);
+            }}
+            className="min-h-[48px] rounded-xl border bg-blue-50/60 hover:bg-blue-50 px-3 flex items-center gap-2 text-xs font-semibold text-[#0068FF]"
+          >
+            <BarChart3 className="w-4 h-4 shrink-0" />
+            Tạo Bình chọn
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSendLiveMatchCard()}
+            className="min-h-[48px] rounded-xl border bg-emerald-50/60 hover:bg-emerald-50 px-3 flex items-center gap-2 text-xs font-semibold text-emerald-700"
+          >
+            <Tv className="w-4 h-4 shrink-0" />
+            Gửi Thẻ Trận đấu
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSendFundQrCard()}
+            className="min-h-[48px] rounded-xl border bg-pink-50/60 hover:bg-pink-50 px-3 flex items-center gap-2 text-xs font-semibold text-[#A50064]"
+          >
+            <QrCode className="w-4 h-4 shrink-0" />
+            Gửi QR Quỹ MoMo
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyZaloInvite()}
+            className="min-h-[48px] rounded-xl border bg-gray-50 hover:bg-gray-100 px-3 flex items-center gap-2 text-xs font-semibold text-gray-800"
+          >
+            <Copy className="w-4 h-4 shrink-0" />
+            {copiedNotice ? 'Đã chép!' : 'Copy tin Zalo'}
+          </button>
+        </div>
+      )}
+
+      {/* Composer Bar chuẩn Zalo */}
+      <form onSubmit={handleSendText} className="p-2 border-t bg-white flex items-end gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setUtilityOpen((v) => !v)}
+          className={`min-w-[44px] min-h-[48px] px-2.5 shrink-0 ${
+            utilityOpen ? 'bg-blue-50 border-[#0068FF] text-[#0068FF]' : ''
+          }`}
+          title="Khay tiện ích"
+        >
+          <MoreHorizontal className="w-5 h-5" />
+        </Button>
+
+        <div className="flex-1 min-w-0" onKeyDown={emitTyping}>
+          <MentionTextarea
+            rows={1}
+            value={text}
+            onChange={setText}
+            members={members}
+            isStaff={isStaff}
+            onMentionsChange={setMentions}
+            placeholder="Tin nhắn... (gõ @ nhắc tên)"
+          />
+        </div>
+
         <label className="min-w-[44px] min-h-[48px] rounded-xl border bg-gray-50 hover:bg-gray-100 flex items-center justify-center cursor-pointer shrink-0">
           {uploadingImgs ? (
-            <Loader2 className="w-5 h-5 animate-spin text-green-600" />
+            <Loader2 className="w-5 h-5 animate-spin text-[#0068FF]" />
           ) : (
             <ImagePlus className="w-5 h-5 text-gray-700" />
           )}
@@ -791,31 +1156,9 @@ export function ZaloChatRoom({
         </label>
 
         <Button
-          type="button"
-          variant="outline"
-          onClick={() => setPollModalOpen(true)}
-          className="min-w-[44px] min-h-[48px] px-2.5 shrink-0"
-          title="Tạo bình chọn"
-        >
-          <BarChart3 className="w-5 h-5 text-green-600" />
-        </Button>
-
-        <div className="flex-1 min-w-0" onKeyDown={emitTyping}>
-          <MentionTextarea
-            rows={1}
-            value={text}
-            onChange={setText}
-            members={members}
-            isStaff={isStaff}
-            onMentionsChange={setMentions}
-            placeholder="Nhắn tin... (gõ @ nhắc tên)"
-          />
-        </div>
-
-        <Button
           type="submit"
           disabled={sending || !text.trim()}
-          className="min-h-[48px] px-4 shrink-0"
+          className="min-h-[48px] px-4 shrink-0 bg-[#0068FF] hover:bg-[#0057D9] text-white"
         >
           <Send className="w-4 h-4" />
         </Button>
@@ -853,6 +1196,28 @@ export function ZaloChatRoom({
                 className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg hover:bg-gray-100"
               >
                 <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 p-3 border-b bg-gray-50">
+              <button
+                type="button"
+                onClick={() => void handleToggleChannelPref('is_muted')}
+                className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
+                  isMuted ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white text-gray-700'
+                }`}
+              >
+                {isMuted ? <BellOff className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
+                {isMuted ? 'Đã tắt TB' : 'Tắt thông báo'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleToggleChannelPref('is_pinned')}
+                className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
+                  isPinnedConv ? 'bg-blue-50 border-[#0068FF] text-[#0068FF]' : 'bg-white text-gray-700'
+                }`}
+              >
+                <Pin className="w-4 h-4" />
+                {isPinnedConv ? 'Đã ghim nhóm' : 'Ghim hội thoại'}
               </button>
             </div>
             <div className="grid grid-cols-3 border-b text-xs font-semibold">

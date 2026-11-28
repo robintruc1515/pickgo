@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
 import { ZaloFeedPanel } from '@/components/social/zalo-feed-panel';
 
@@ -30,21 +29,29 @@ export default async function ClubFeedPage({
   const isStaff = ['owner', 'admin', 'staff'].includes(membership.role);
 
   return (
-    <div className="max-w-3xl mx-auto p-4 sm:p-6 space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          href={`/clubs/${clubId}`}
-          className="inline-flex items-center gap-2 text-sm text-gray-600 hover:text-gray-900 min-h-[48px] px-2"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Quay lại {club.name}
-        </Link>
-        <Link
-          href={`/clubs/${clubId}/chat`}
-          className="inline-flex items-center justify-center rounded-xl border px-4 min-h-[48px] text-sm font-medium bg-white hover:bg-gray-50"
-        >
-          Mở Chat nhóm
-        </Link>
+    <div className="max-w-3xl mx-auto space-y-4">
+      {/* Header Zalo Blue + Sub-tabs Tường nhà */}
+      <div className="zalo-header-gradient rounded-2xl p-4 text-white shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs text-blue-100 font-medium">{club.name}</p>
+            <h1 className="text-xl font-bold tracking-tight">Tường nhà CLB</h1>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2 bg-white/15 p-1 rounded-xl">
+          <Link
+            href={`/clubs/${clubId}/feed`}
+            className="min-h-[44px] rounded-lg bg-white text-[#0068FF] font-semibold text-sm flex items-center justify-center shadow-sm"
+          >
+            Bảng tin CLB
+          </Link>
+          <Link
+            href={`/clubs/${clubId}/memories`}
+            className="min-h-[44px] rounded-lg text-white/90 hover:bg-white/10 font-medium text-sm flex items-center justify-center"
+          >
+            Bảo tàng Kỷ niệm
+          </Link>
+        </div>
       </div>
 
       <ZaloFeedPanel clubId={clubId} isStaff={isStaff} />
