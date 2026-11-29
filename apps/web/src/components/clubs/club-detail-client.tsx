@@ -1,38 +1,61 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Plus,
-  Trophy,
-  Users,
+  AlertTriangle,
+  Ban,
+  BarChart3,
   Calendar,
-  MapPin,
-  Settings,
+  Check,
+  Copy,
+  Crown,
+  Download,
+  KeyRound,
+  Link2,
   Loader2,
+  Mail,
+  MapPin,
+  MoreHorizontal,
+  Plus,
+  QrCode,
+  RefreshCw,
+  Save,
+  Share2,
+  Shield,
+  ShieldCheck,
+  Trash2,
+  Trophy,
+  UserMinus,
   UserPlus,
-  MessageSquare,
-  Wallet,
+  Users,
+  X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { ClubCommunityPanel } from './club-community-panel';
+import type { Json } from '@/lib/supabase/database.types';
 import { ClubFundPanel } from './club-fund-panel';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge, statusVariant } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { ROLE_LABELS, STATUS_LABELS } from '@/lib/utils';
+import { Textarea } from '@/components/ui/textarea';
+import { cn, ROLE_LABELS, STATUS_LABELS } from '@/lib/utils';
+import type { ClubPermissions, PermValue } from './club-options-panel';
 
-interface ClubInfo {
+export interface ClubDetailInfo {
   id: string;
   name: string;
   slug: string;
   logo_url: string | null;
+  description: string | null;
+  invite_code: string | null;
+  invite_link_enabled: boolean;
+  require_member_approval: boolean;
+  chat_wallpaper_url: string | null;
+  permissions: ClubPermissions;
 }
 
-interface TournamentItem {
+export interface ClubTournamentItem {
   id: string;
   name: string;
   slug: string;
@@ -43,359 +66,1268 @@ interface TournamentItem {
   court_count: number;
 }
 
-interface MemberItem {
+export interface ClubMemberRow {
   membershipId: string;
-  role: string;
+  userId: string;
+  role: 'owner' | 'admin' | 'member';
+  status: 'active' | 'pending' | 'blocked' | 'left';
+  blockedReason: string | null;
   joinedAt: string;
-  playerId: string;
   name: string;
-  gender: 'male' | 'female' | null;
-  phone: string | null;
+  avatarUrl: string | null;
+}
+
+const DEFAULT_PERMS: ClubPermissions = {
+  edit_club_info: 'staff_only',
+  send_messages: 'all_members',
+  pin_messages: 'staff_only',
+  create_polls: 'all_members',
+  create_activities: 'all_members',
+  create_posts: 'all_members',
+  invite_members: 'all_members',
+};
+
+const PERM_LABELS: Array<{ key: keyof ClubPermissions; label: string }> = [
+  { key: 'edit_club_info', label: 'Sửa tên, ảnh & mô tả CLB' },
+  { key: 'send_messages', label: 'Gửi tin nhắn trong nhóm chat' },
+  { key: 'pin_messages', label: 'Ghim tin nhắn & bình chọn' },
+  { key: 'create_polls', label: 'Tạo cuộc bình chọn mới' },
+  { key: 'create_activities', label: 'Tạo lịch sinh hoạt sân' },
+  { key: 'create_posts', label: 'Đăng bài lên Tường nhà CLB' },
+  { key: 'invite_members', label: 'Mời thành viên mới' },
+];
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase() || 'PG';
 }
 
 export function ClubDetailClient({
   club,
+  myUserId,
   myRole,
   tournaments,
-  members,
+  initialMembers,
 }: {
-  club: ClubInfo;
-  myRole: string;
-  tournaments: TournamentItem[];
-  members: MemberItem[];
+  club: ClubDetailInfo;
+  myUserId: string;
+  myRole: 'owner' | 'admin' | 'member';
+  tournaments: ClubTournamentItem[];
+  initialMembers: ClubMemberRow[];
 }) {
   const router = useRouter();
   const supabase = createClient();
-  const isAdmin = myRole === 'owner' || myRole === 'admin';
 
-  const [tab, setTab] = useState<'tournaments' | 'community' | 'fund' | 'members' | 'settings'>('tournaments');
+  const isOwner = myRole === 'owner';
+  const isStaff = myRole === 'owner' || myRole === 'admin';
+  const perms = club.permissions ?? DEFAULT_PERMS;
+  const canInvite = isStaff || perms.invite_members === 'all_members';
+  const canEditInfo = isStaff || perms.edit_club_info === 'all_members';
+
+  const [tab, setTab] = useState<'members' | 'fund' | 'tournaments' | 'settings'>('members');
+  const [members, setMembers] = useState<ClubMemberRow[]>(initialMembers);
+  const [memberFilter, setMemberFilter] = useState<'active' | 'blocked'>('active');
+  const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Invite Sheet state
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteTab, setInviteTab] = useState<'qr' | 'email'>('qr');
+  const [inviteCode, setInviteCode] = useState(club.invite_code ?? '');
+  const [inviteEnabled, setInviteEnabled] = useState(club.invite_link_enabled);
+  const [requireApproval, setRequireApproval] = useState(club.require_member_approval);
+  const [regenLoading, setRegenLoading] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteEmailRole, setInviteEmailRole] = useState<'member' | 'admin'>('member');
+  const [invitingEmail, setInvitingEmail] = useState(false);
+  const [emailNotFoundZalo, setEmailNotFoundZalo] = useState(false);
+
+  // Member action Bottom Sheet
+  const [selectedMember, setSelectedMember] = useState<ClubMemberRow | null>(null);
+  const [actionMode, setActionMode] = useState<'menu' | 'confirm_remove' | 'confirm_block'>('menu');
+  const [actionReason, setActionReason] = useState('');
+  const [memberBusy, setMemberBusy] = useState(false);
+
+  // Settings state
   const [clubName, setClubName] = useState(club.name);
-  const [savingClub, setSavingClub] = useState(false);
-  const [saveMsg, setSaveMsg] = useState('');
+  const [clubDesc, setClubDesc] = useState(club.description ?? '');
+  const [clubPerms, setClubPerms] = useState<ClubPermissions>(perms);
+  const [savingSettings, setSavingSettings] = useState(false);
 
-  // Invite existing user by UUID
-  const [inviteUserId, setInviteUserId] = useState('');
-  const [inviteRole, setInviteRole] = useState<'admin' | 'member'>('member');
-  const [inviting, setInviting] = useState(false);
-  const [inviteMsg, setInviteMsg] = useState('');
+  // Danger Zone: Transfer & Delete
+  const [transferTargetId, setTransferTargetId] = useState('');
+  const [transferring, setTransferring] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [confirmDeleteName, setConfirmDeleteName] = useState('');
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deletingClub, setDeletingClub] = useState(false);
 
-  const handleSaveClub = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingClub(true);
-    setSaveMsg('');
-    const { error } = await supabase
-      .from('clubs')
-      .update({ name: clubName.trim() })
-      .eq('id', club.id);
-    setSavingClub(false);
-    if (error) {
-      setSaveMsg(`Lỗi: ${error.message}`);
-    } else {
-      setSaveMsg('Đã lưu thông tin CLB.');
-      router.refresh();
+  const activeMembers = useMemo(() => members.filter((m) => m.status === 'active'), [members]);
+  const pendingMembers = useMemo(() => members.filter((m) => m.status === 'pending'), [members]);
+  const blockedMembers = useMemo(() => members.filter((m) => m.status === 'blocked'), [members]);
+
+  const ownerList = useMemo(() => activeMembers.filter((m) => m.role === 'owner'), [activeMembers]);
+  const adminList = useMemo(() => activeMembers.filter((m) => m.role === 'admin'), [activeMembers]);
+  const regularList = useMemo(() => activeMembers.filter((m) => m.role === 'member'), [activeMembers]);
+
+  const joinUrl =
+    typeof window !== 'undefined' && inviteCode
+      ? `${window.location.origin}/join/${inviteCode}`
+      : inviteCode
+        ? `https://pickgo-eight.vercel.app/join/${inviteCode}`
+        : '';
+
+  const qrUrl = joinUrl
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(joinUrl)}`
+    : '';
+
+  const showToast = (text: string, type: 'ok' | 'err' = 'ok') => {
+    setToast({ type, text });
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const canManageMember = (m: ClubMemberRow): boolean => {
+    if (m.userId === myUserId || m.role === 'owner') return false;
+    if (isOwner) return true;
+    if (myRole === 'admin' && m.role === 'member') return true;
+    return false;
+  };
+
+  // --- Invite actions ---
+  const handleCopyInviteLink = async () => {
+    if (!joinUrl) return;
+    await navigator.clipboard.writeText(joinUrl);
+    showToast('Đã sao chép link mời vào CLB.');
+  };
+
+  const handleShareZalo = async () => {
+    if (!joinUrl) return;
+    const text = `Mời bạn tham gia ${club.name} trên PickGo: ${joinUrl}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: club.name, text, url: joinUrl });
+        return;
+      } catch {
+        // Fallback to copy
+      }
+    }
+    await navigator.clipboard.writeText(text);
+    showToast('Đã sao chép lời mời kèm link để dán gửi qua Zalo!');
+  };
+
+  const handleDownloadQr = async () => {
+    if (!qrUrl) return;
+    try {
+      const res = await fetch(qrUrl);
+      const blob = await res.blob();
+      const obj = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = obj;
+      a.download = `qr-moi-${club.slug || club.id}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(obj), 1000);
+    } catch {
+      window.open(qrUrl, '_blank', 'noopener,noreferrer');
     }
   };
 
-  const handleInviteMember = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inviteUserId.trim()) return;
-    setInviting(true);
-    setInviteMsg('');
-
-    const { error } = await supabase.from('club_members').insert({
-      club_id: club.id,
-      user_id: inviteUserId.trim(),
-      role: inviteRole,
+  const handleRegenerateCode = async () => {
+    setRegenLoading(true);
+    const { data, error } = await supabase.rpc('regenerate_club_invite_code', {
+      p_club_id: club.id,
     });
-
-    setInviting(false);
+    setRegenLoading(false);
     if (error) {
-      setInviteMsg(`Không thể thêm thành viên: ${error.message}`);
+      showToast(`Lỗi tạo mã mới: ${error.message}`, 'err');
+      return;
+    }
+    const nextCode = (data as { invite_code?: string } | null)?.invite_code;
+    if (nextCode) setInviteCode(nextCode);
+    showToast('Đã tạo lại mã mời CLB mới.');
+  };
+
+  const handleToggleApproval = async (nextVal: boolean) => {
+    setRequireApproval(nextVal);
+    const { error } = await supabase.rpc('update_club_settings', {
+      p_club_id: club.id,
+      p_require_member_approval: nextVal,
+    });
+    if (error) {
+      setRequireApproval(!nextVal);
+      showToast(`Lỗi cập nhật: ${error.message}`, 'err');
     } else {
-      setInviteUserId('');
-      setInviteMsg('Đã thêm thành viên vào CLB.');
-      router.refresh();
+      showToast(nextVal ? 'Đã bật duyệt thành viên mới.' : 'Đã tắt duyệt tự động.');
     }
   };
 
-  const handleChangeRole = async (membershipId: string, newRole: 'admin' | 'member') => {
-    await supabase
-      .from('club_members')
-      .update({ role: newRole })
-      .eq('id', membershipId);
+  const handleInviteByEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteEmail.trim()) return;
+    setInvitingEmail(true);
+    setEmailNotFoundZalo(false);
+    const { data, error } = await supabase.rpc('invite_club_member_by_email', {
+      p_club_id: club.id,
+      p_email: inviteEmail.trim(),
+      p_role: isOwner ? inviteEmailRole : 'member',
+    });
+    setInvitingEmail(false);
+    if (error) {
+      showToast(`Không thể thêm: ${error.message}`, 'err');
+      return;
+    }
+    const res = data as { status?: string; display_name?: string } | null;
+    if (res?.status === 'USER_NOT_FOUND') {
+      setEmailNotFoundZalo(true);
+      return;
+    }
+    if (res?.status === 'already_member') {
+      showToast(`${res.display_name || inviteEmail} đã là thành viên CLB.`);
+      return;
+    }
+    setInviteEmail('');
+    showToast(`Đã thêm ${res?.display_name || 'thành viên'} vào CLB!`);
     router.refresh();
   };
 
-  return (
-    <div className="space-y-6">
-      {/* Club Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold text-gray-900">{club.name}</h1>
-            <Badge variant="success">{ROLE_LABELS[myRole] ?? myRole}</Badge>
+  // --- Pending Approval ---
+  const handleApproveReject = async (userId: string, approve: boolean) => {
+    const { error } = await supabase.rpc('approve_or_reject_member', {
+      p_club_id: club.id,
+      p_user_id: userId,
+      p_action: approve ? 'approve' : 'reject',
+    });
+    if (error) {
+      showToast(`Lỗi xử lý: ${error.message}`, 'err');
+      return;
+    }
+    setMembers((prev) =>
+      approve
+        ? prev.map((m) => (m.userId === userId ? { ...m, status: 'active' } : m))
+        : prev.filter((m) => m.userId !== userId),
+    );
+    showToast(approve ? 'Đã duyệt thành viên mới.' : 'Đã từ chối yêu cầu.');
+  };
+
+  // --- Member Role / Remove / Block ---
+  const handleSetRole = async (m: ClubMemberRow, role: 'admin' | 'member') => {
+    setMemberBusy(true);
+    const { error } = await supabase.rpc('set_club_member_role', {
+      p_club_id: club.id,
+      p_target_user_id: m.userId,
+      p_new_role: role,
+    });
+    setMemberBusy(false);
+    if (error) {
+      showToast(`Lỗi đổi vai trò: ${error.message}`, 'err');
+      return;
+    }
+    setMembers((prev) => prev.map((x) => (x.userId === m.userId ? { ...x, role } : x)));
+    setSelectedMember(null);
+    showToast(`Đã cập nhật vai trò cho ${m.name}.`);
+  };
+
+  const handleMemberAction = async (action: 'remove' | 'block' | 'unblock', target: ClubMemberRow) => {
+    setMemberBusy(true);
+    const { error } = await supabase.rpc('block_or_unblock_club_member', {
+      p_club_id: club.id,
+      p_target_user_id: target.userId,
+      p_action: action,
+      p_reason: actionReason.trim() || null,
+    });
+    setMemberBusy(false);
+    if (error) {
+      showToast(`Lỗi thao tác: ${error.message}`, 'err');
+      return;
+    }
+    if (action === 'remove') {
+      setMembers((prev) =>
+        prev.map((x) => (x.userId === target.userId ? { ...x, status: 'left', role: 'member' } : x)),
+      );
+      showToast(`Đã mời ${target.name} ra khỏi CLB (lịch sử đấu được giữ nguyên).`);
+    } else if (action === 'block') {
+      setMembers((prev) =>
+        prev.map((x) =>
+          x.userId === target.userId
+            ? { ...x, status: 'blocked', role: 'member', blockedReason: actionReason.trim() || null }
+            : x,
+        ),
+      );
+      showToast(`Đã mời ra & chặn ${target.name} khỏi CLB.`);
+    } else {
+      setMembers((prev) =>
+        prev.map((x) =>
+          x.userId === target.userId ? { ...x, status: 'active', blockedReason: null } : x,
+        ),
+      );
+      showToast(`Đã bỏ chặn ${target.name}.`);
+    }
+    setSelectedMember(null);
+    setActionMode('menu');
+    setActionReason('');
+  };
+
+  // --- Club Settings & Danger Zone ---
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    const { error } = await supabase.rpc('update_club_settings', {
+      p_club_id: club.id,
+      p_name: clubName.trim(),
+      p_description: clubDesc.trim() || null,
+      p_invite_link_enabled: inviteEnabled,
+      p_require_member_approval: requireApproval,
+      p_permissions: isStaff ? (clubPerms as unknown as Json) : null,
+    });
+    setSavingSettings(false);
+    if (error) {
+      showToast(`Lỗi lưu cài đặt: ${error.message}`, 'err');
+      return;
+    }
+    showToast('Đã lưu cài đặt CLB.');
+    router.refresh();
+  };
+
+  const handleTransferOwnership = async () => {
+    if (!transferTargetId) return;
+    setTransferring(true);
+    const { error } = await supabase.rpc('transfer_club_ownership', {
+      p_club_id: club.id,
+      p_new_owner_id: transferTargetId,
+    });
+    setTransferring(false);
+    if (error) {
+      showToast(`Lỗi chuyển quyền: ${error.message}`, 'err');
+      return;
+    }
+    showToast('Đã chuyển quyền Chủ CLB thành công.');
+    router.refresh();
+  };
+
+  const handleDeleteClub = async () => {
+    if (confirmDeleteName.trim() !== club.name.trim()) return;
+    setDeletingClub(true);
+    const { error } = await supabase.rpc('delete_club_safely', {
+      p_club_id: club.id,
+      p_confirm_name: confirmDeleteName.trim(),
+      p_reason: deleteReason.trim() || null,
+    });
+    setDeletingClub(false);
+    if (error) {
+      showToast(error.message, 'err');
+      return;
+    }
+    setDeleteModalOpen(false);
+    showToast('Đã xóa CLB an toàn.');
+    router.push('/dashboard');
+    router.refresh();
+  };
+
+  const renderMemberRow = (m: ClubMemberRow) => {
+    const manageable = canManageMember(m);
+    return (
+      <div
+        key={m.membershipId}
+        className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-3.5 shadow-sm"
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          {m.avatarUrl ? (
+            <img
+              src={m.avatarUrl}
+              alt={m.name}
+              className="h-11 w-11 shrink-0 rounded-full border border-[#C9A227]/60 object-cover"
+            />
+          ) : (
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#ECFDF5] text-xs font-extrabold text-[#0F3D2E] ring-1 ring-[#C9A227]/50">
+              {getInitials(m.name)}
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="truncate text-sm font-bold text-[#0F172A]">{m.name}</span>
+              {m.role === 'owner' && (
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-bold text-[#92400E]">
+                  <KeyRound className="h-3 w-3 text-[#C9A227]" /> Chủ CLB
+                </span>
+              )}
+              {m.role === 'admin' && (
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                  <ShieldCheck className="h-3 w-3 text-slate-500" /> Phó nhóm
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-[#64748B]">
+              {m.status === 'blocked'
+                ? `Đã chặn${m.blockedReason ? ` • ${m.blockedReason}` : ''}`
+                : `Tham gia ${new Date(m.joinedAt).toLocaleDateString('vi-VN')}`}
+            </p>
           </div>
-          <p className="text-sm text-gray-500 mt-1">Slug: /{club.slug}</p>
         </div>
 
-        {isAdmin && (
-          <div className="flex flex-wrap gap-2">
-            <Link href={`/clubs/${club.id}/stats`}>
-              <Button variant="outline">Thống kê Xuyên mùa</Button>
-            </Link>
-            <Link href={`/clubs/${club.id}/tournaments/new`}>
-              <Button>
-                <Plus className="w-4 h-4" />
-                Tạo giải đấu mới
-              </Button>
+        {m.status === 'blocked' && isStaff ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={memberBusy}
+            onClick={() => void handleMemberAction('unblock', m)}
+            className="min-h-[40px] shrink-0 rounded-xl border-[#0F3D2E] text-xs font-semibold text-[#0F3D2E]"
+          >
+            Bỏ chặn
+          </Button>
+        ) : (
+          manageable && (
+            <button
+              type="button"
+              aria-label={`Quản lý ${m.name}`}
+              onClick={() => {
+                setSelectedMember(m);
+                setActionMode('menu');
+                setActionReason('');
+              }}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-[#0F3D2E]"
+            >
+              <MoreHorizontal className="h-5 w-5" />
+            </button>
+          )
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F8F9FA] pb-24">
+      {/* 1. Full-Bleed Nordic Sporty Christmas Header */}
+      <div className="relative overflow-hidden bg-gradient-to-br from-[#0F3D2E] to-[#165B43] px-4 pb-5 pt-[max(0.75rem,env(safe-area-inset-top))] text-white shadow-md">
+        {/* Subtle Pickleball court watermark */}
+        <svg
+          aria-hidden
+          viewBox="0 0 240 120"
+          className="pointer-events-none absolute -right-8 top-0 h-full w-60 opacity-[0.07]"
+          fill="none"
+        >
+          <rect x="10" y="10" width="220" height="100" stroke="#C9A227" strokeWidth="2" />
+          <line x1="120" y1="10" x2="120" y2="110" stroke="#C9A227" strokeWidth="2" />
+          <line x1="80" y1="10" x2="80" y2="110" stroke="#C9A227" strokeWidth="1.5" />
+          <line x1="160" y1="10" x2="160" y2="110" stroke="#C9A227" strokeWidth="1.5" />
+        </svg>
+
+        <div className="relative z-10 mx-auto max-w-4xl space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3.5">
+              {club.logo_url ? (
+                <img
+                  src={club.logo_url}
+                  alt={club.name}
+                  className="h-14 w-14 shrink-0 rounded-full border-2 border-[#C9A227] bg-white object-cover shadow"
+                />
+              ) : (
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-[#C9A227] bg-[#09241B] text-base font-black text-[#C9A227] shadow">
+                  {getInitials(club.name)}
+                </div>
+              )}
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="truncate text-lg font-extrabold tracking-tight text-white sm:text-xl">
+                    {club.name}
+                  </h1>
+                  <span className="inline-flex shrink-0 items-center rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D2E]">
+                    {ROLE_LABELS[myRole] ?? myRole}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs font-medium text-emerald-100/85">
+                  {activeMembers.length} thành viên • {tournaments.length} giải đấu
+                </p>
+              </div>
+            </div>
+
+            <Link
+              href={`/clubs/${club.id}/stats`}
+              aria-label="Thống kê CLB"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white hover:bg-white/20"
+            >
+              <BarChart3 className="h-5 w-5" />
             </Link>
           </div>
-        )}
-      </div>
 
-      {/* Tabs */}
-      <div className="flex gap-2 border-b border-gray-200">
-        <button
-          onClick={() => setTab('tournaments')}
-          className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
-            tab === 'tournaments'
-              ? 'border-green-600 text-green-700'
-              : 'border-transparent text-gray-500 hover:text-gray-900'
-          }`}
-        >
-          <Trophy className="w-4 h-4" />
-          Giải đấu ({tournaments.length})
-        </button>
-        <button
-          onClick={() => setTab('community')}
-          className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
-            tab === 'community'
-              ? 'border-green-600 text-green-700'
-              : 'border-transparent text-gray-500 hover:text-gray-900'
-          }`}
-        >
-          <MessageSquare className="w-4 h-4" />
-          Bảng tin &amp; Chat
-        </button>
-        <button
-          onClick={() => setTab('fund')}
-          className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
-            tab === 'fund'
-              ? 'border-green-600 text-green-700'
-              : 'border-transparent text-gray-500 hover:text-gray-900'
-          }`}
-        >
-          <Wallet className="w-4 h-4" />
-          Quỹ CLB &amp; MoMo
-        </button>
-        <button
-          onClick={() => setTab('members')}
-          className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
-            tab === 'members'
-              ? 'border-green-600 text-green-700'
-              : 'border-transparent text-gray-500 hover:text-gray-900'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          Thành viên & VĐV ({members.length})
-        </button>
-        {isAdmin && (
-          <button
-            onClick={() => setTab('settings')}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors flex items-center gap-2 ${
-              tab === 'settings'
-                ? 'border-green-600 text-green-700'
-                : 'border-transparent text-gray-500 hover:text-gray-900'
-            }`}
-          >
-            <Settings className="w-4 h-4" />
-            Cài đặt CLB
-          </button>
-        )}
-      </div>
-
-      {/* Tab: Giải đấu */}
-      {tab === 'tournaments' && (
-        <div className="space-y-4">
-          {tournaments.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center space-y-4">
-                <Trophy className="w-10 h-10 text-gray-300 mx-auto" />
-                <div>
-                  <p className="font-medium text-gray-900">CLB chưa có giải đấu nào</p>
-                  <p className="text-sm text-gray-500">
-                    Tạo giải đấu đầu tiên để mở đăng ký, bốc thăm và xếp lịch sân.
-                  </p>
-                </div>
-                {isAdmin && (
-                  <Link href={`/clubs/${club.id}/tournaments/new`}>
-                    <Button>
-                      <Plus className="w-4 h-4" />
-                      Tạo giải đấu
-                    </Button>
-                  </Link>
-                )}
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {tournaments.map((t) => (
-                <Link key={t.id} href={`/tournaments/${t.id}`}>
-                  <Card className="hover:border-green-300 hover:shadow-md transition-all cursor-pointer h-full">
-                    <CardHeader className="pb-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <CardTitle className="text-base">{t.name}</CardTitle>
-                        <Badge variant={statusVariant(t.status)}>
-                          {STATUS_LABELS[t.status] ?? t.status}
-                        </Badge>
-                      </div>
-                      <CardDescription>/{t.slug}</CardDescription>
-                    </CardHeader>
-                    <CardContent className="text-sm text-gray-500 space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <Calendar className="w-4 h-4 text-gray-400" />
-                        <span>
-                          {t.start_date}
-                          {t.end_date ? ` → ${t.end_date}` : ''}
-                        </span>
-                        <span className="text-gray-300">•</span>
-                        <span>{t.court_count} sân</span>
-                      </div>
-                      {t.location && (
-                        <div className="flex items-center gap-2">
-                          <MapPin className="w-4 h-4 text-gray-400" />
-                          <span className="truncate">{t.location}</span>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
+          {/* 2 Compact Action Buttons (min-h-[48px]) */}
+          {(canInvite || isStaff) && (
+            <div className="grid grid-cols-2 gap-2.5">
+              {canInvite && (
+                <Button
+                  type="button"
+                  onClick={() => setInviteOpen(true)}
+                  className="min-h-[48px] w-full rounded-xl bg-white text-sm font-bold text-[#0F3D2E] shadow-sm hover:bg-[#FEF3C7]"
+                >
+                  <UserPlus className="mr-1.5 h-4 w-4" />
+                  Mời thành viên
+                </Button>
+              )}
+              {isStaff && (
+                <Link href={`/clubs/${club.id}/tournaments/new`} className="w-full">
+                  <Button
+                    type="button"
+                    className="min-h-[48px] w-full rounded-xl border border-white/25 bg-[#165B43] text-sm font-bold text-white hover:bg-[#1a6b4f]"
+                  >
+                    <Plus className="mr-1.5 h-4 w-4" />
+                    Tạo giải mới
+                  </Button>
                 </Link>
-              ))}
+              )}
             </div>
           )}
         </div>
-      )}
+      </div>
 
-      {/* Tab: Cộng đồng, Chat, Sinh hoạt & Kỷ niệm */}
-      {tab === 'community' && <ClubCommunityPanel clubId={club.id} isAdmin={isAdmin} />}
+      {/* 2. Single-Row Horizontally Scrollable Pill Tabs */}
+      <div className="sticky top-0 z-20 border-b border-[#E5E7EB] bg-[#F8F9FA]">
+        <div className="mx-auto flex max-w-4xl gap-2 overflow-x-auto px-4 py-3 no-scrollbar">
+          <button
+            type="button"
+            onClick={() => setTab('members')}
+            className={cn(
+              'inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs transition-all',
+              tab === 'members'
+                ? 'bg-[#0F3D2E] font-semibold text-white shadow-sm'
+                : 'border border-[#E5E7EB] bg-white font-medium text-[#475569]',
+            )}
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span>Thành viên ({activeMembers.length})</span>
+            {pendingMembers.length > 0 && (
+              <span className="ml-0.5 rounded-full bg-[#C81E3A] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {pendingMembers.length}
+              </span>
+            )}
+          </button>
 
-      {/* Tab: Quỹ Sinh Hoạt CLB & MoMo */}
-      {tab === 'fund' && <ClubFundPanel clubId={club.id} isAdmin={isAdmin} />}
+          <button
+            type="button"
+            onClick={() => setTab('fund')}
+            className={cn(
+              'inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs transition-all',
+              tab === 'fund'
+                ? 'bg-[#0F3D2E] font-semibold text-white shadow-sm'
+                : 'border border-[#E5E7EB] bg-white font-medium text-[#475569]',
+            )}
+          >
+            <span>Quỹ CLB &amp; QR</span>
+          </button>
 
-      {/* Tab: Thành viên & VĐV */}
-      {tab === 'members' && (
-        <div className="space-y-6">
-          {isAdmin && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <UserPlus className="w-4 h-4 text-green-600" />
-                  Thêm thành viên vào CLB
-                </CardTitle>
-                <CardDescription>
-                  Nhập UUID tài khoản của thành viên/quản trị viên đã đăng ký PickGo.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <form onSubmit={handleInviteMember} className="flex flex-col sm:flex-row gap-3">
-                  <Input
-                    value={inviteUserId}
-                    onChange={(e) => setInviteUserId(e.target.value)}
-                    placeholder="UUID tài khoản (vd: 550e8400-e29b-41d4-...)"
-                    className="flex-1"
-                    disabled={inviting}
-                  />
-                  <select
-                    value={inviteRole}
-                    onChange={(e) => setInviteRole(e.target.value as 'admin' | 'member')}
-                    className="h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm"
-                    disabled={inviting}
-                  >
-                    <option value="member">Thành viên</option>
-                    <option value="admin">Quản trị viên</option>
-                  </select>
-                  <Button type="submit" disabled={inviting || !inviteUserId.trim()}>
-                    {inviting && <Loader2 className="w-4 h-4 animate-spin" />}
-                    Thêm thành viên
-                  </Button>
-                </form>
-                {inviteMsg && (
-                  <p className="text-sm mt-2 text-gray-600">{inviteMsg}</p>
-                )}
-              </CardContent>
-            </Card>
+          <button
+            type="button"
+            onClick={() => setTab('tournaments')}
+            className={cn(
+              'inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs transition-all',
+              tab === 'tournaments'
+                ? 'bg-[#0F3D2E] font-semibold text-white shadow-sm'
+                : 'border border-[#E5E7EB] bg-white font-medium text-[#475569]',
+            )}
+          >
+            <Trophy className="h-3.5 w-3.5" />
+            <span>Giải đấu ({tournaments.length})</span>
+          </button>
+
+          {isStaff && (
+            <button
+              type="button"
+              onClick={() => setTab('settings')}
+              className={cn(
+                'inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs transition-all',
+                tab === 'settings'
+                  ? 'bg-[#0F3D2E] font-semibold text-white shadow-sm'
+                  : 'border border-[#E5E7EB] bg-white font-medium text-[#475569]',
+              )}
+            >
+              <span>Cài đặt CLB</span>
+            </button>
           )}
+        </div>
+      </div>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Danh sách thành viên</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="divide-y divide-gray-100">
-                {members.map((m) => (
-                  <div
-                    key={m.membershipId}
-                    className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                  >
-                    <div>
-                      <p className="font-medium text-gray-900">{m.name}</p>
-                      <p className="text-xs text-gray-500">
-                        UUID: {m.playerId}
-                        {m.phone ? ` • SĐT: ${m.phone}` : ''}
-                        {m.gender ? ` • ${m.gender === 'male' ? 'Nam' : 'Nữ'}` : ''}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {isAdmin && m.role !== 'owner' ? (
-                        <select
-                          value={m.role}
-                          onChange={(e) =>
-                            handleChangeRole(m.membershipId, e.target.value as 'admin' | 'member')
-                          }
-                          className="h-8 rounded-md border border-gray-300 bg-white px-2 text-xs"
-                        >
-                          <option value="member">Thành viên</option>
-                          <option value="admin">Quản trị viên</option>
-                        </select>
-                      ) : (
-                        <Badge variant={m.role === 'owner' ? 'success' : 'default'}>
-                          {ROLE_LABELS[m.role] ?? m.role}
-                        </Badge>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
+      {/* Toast Feedback */}
+      {toast && (
+        <div className="mx-auto mt-3 max-w-4xl px-4">
+          <div
+            className={cn(
+              'flex items-center gap-2 rounded-xl border p-3 text-xs font-semibold shadow-sm',
+              toast.type === 'ok'
+                ? 'border-emerald-200 bg-[#ECFDF5] text-[#0F3D2E]'
+                : 'border-red-200 bg-red-50 text-[#C81E3A]',
+            )}
+          >
+            <span>{toast.text}</span>
+          </div>
         </div>
       )}
 
-      {/* Tab: Cài đặt CLB */}
-      {tab === 'settings' && isAdmin && (
-        <Card className="max-w-xl">
-          <CardHeader>
-            <CardTitle className="text-base">Thông tin câu lạc bộ</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSaveClub} className="space-y-4">
+      {/* Main Content */}
+      <div className="mx-auto max-w-4xl space-y-4 px-4 pt-4">
+        {/* TAB 1: MEMBERS */}
+        {tab === 'members' && (
+          <div className="space-y-4">
+            {canInvite && (
+              <Button
+                type="button"
+                onClick={() => setInviteOpen(true)}
+                className="min-h-[48px] w-full rounded-2xl bg-[#0F3D2E] text-sm font-bold text-white shadow-sm hover:bg-[#165B43]"
+              >
+                <UserPlus className="mr-2 h-4 w-4" />
+                + Mời vào CLB
+              </Button>
+            )}
+
+            {/* Pending Requests */}
+            {isStaff && pendingMembers.length > 0 && (
+              <div className="space-y-2 rounded-2xl border border-[#C81E3A]/30 bg-white p-4 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-[#0F172A]">
+                    Yêu cầu chờ duyệt ({pendingMembers.length})
+                  </h3>
+                  <span className="rounded-full bg-[#C81E3A] px-2 py-0.5 text-[10px] font-bold text-white">
+                    Mới
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {pendingMembers.map((pm) => (
+                    <div
+                      key={pm.membershipId}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-[#F8F9FA] p-2.5"
+                    >
+                      <span className="truncate text-sm font-semibold text-[#0F172A]">
+                        {pm.name}
+                      </span>
+                      <div className="flex shrink-0 gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => void handleApproveReject(pm.userId, true)}
+                          className="h-9 rounded-lg bg-[#0F3D2E] px-3 text-xs font-bold text-white hover:bg-[#165B43]"
+                        >
+                          Duyệt
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleApproveReject(pm.userId, false)}
+                          className="h-9 rounded-lg border-slate-300 px-3 text-xs font-semibold text-slate-600"
+                        >
+                          Từ chối
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Sub-filter: Active vs Blocked */}
+            {isStaff && blockedMembers.length > 0 && (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMemberFilter('active')}
+                  className={cn(
+                    'rounded-full px-3.5 py-1.5 text-xs font-semibold',
+                    memberFilter === 'active'
+                      ? 'bg-[#0F3D2E] text-white'
+                      : 'border border-slate-200 bg-white text-slate-600',
+                  )}
+                >
+                  Đang hoạt động ({activeMembers.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMemberFilter('blocked')}
+                  className={cn(
+                    'rounded-full px-3.5 py-1.5 text-xs font-semibold',
+                    memberFilter === 'blocked'
+                      ? 'bg-[#C81E3A] text-white'
+                      : 'border border-slate-200 bg-white text-slate-600',
+                  )}
+                >
+                  Đã chặn ({blockedMembers.length})
+                </button>
+              </div>
+            )}
+
+            {memberFilter === 'blocked' ? (
+              <div className="space-y-2">{blockedMembers.map(renderMemberRow)}</div>
+            ) : (
+              <div className="space-y-4">
+                {ownerList.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                      Chủ CLB ({ownerList.length})
+                    </p>
+                    {ownerList.map(renderMemberRow)}
+                  </div>
+                )}
+                {adminList.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                      Phó nhóm ({adminList.length})
+                    </p>
+                    {adminList.map(renderMemberRow)}
+                  </div>
+                )}
+                <div className="space-y-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                    Thành viên ({regularList.length})
+                  </p>
+                  {regularList.length === 0 ? (
+                    <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
+                      Chưa có thành viên khác. Hãy mời bạn bè tham gia CLB!
+                    </p>
+                  ) : (
+                    regularList.map(renderMemberRow)
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: FUND & QR */}
+        {tab === 'fund' && <ClubFundPanel clubId={club.id} isAdmin={isStaff} />}
+
+        {/* TAB 3: TOURNAMENTS */}
+        {tab === 'tournaments' && (
+          <div className="space-y-3">
+            {tournaments.length === 0 ? (
+              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center shadow-sm">
+                <Trophy className="mx-auto mb-3 h-10 w-10 text-slate-300" />
+                <p className="text-sm text-slate-500">Chưa có giải đấu nào trong CLB này.</p>
+                {isStaff && (
+                  <Link href={`/clubs/${club.id}/tournaments/new`}>
+                    <Button className="mt-4 min-h-[48px] rounded-xl bg-[#0F3D2E] px-5 text-white hover:bg-[#165B43]">
+                      <Plus className="mr-1.5 h-4 w-4" /> Tạo giải đầu tiên
+                    </Button>
+                  </Link>
+                )}
+              </div>
+            ) : (
+              tournaments.map((t) => (
+                <Link
+                  key={t.id}
+                  href={`/tournaments/${t.id}`}
+                  className="block rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm transition hover:border-[#0F3D2E]/40"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-base font-bold text-[#0F172A]">{t.name}</h3>
+                    <Badge variant={statusVariant(t.status)}>
+                      {STATUS_LABELS[t.status] ?? t.status}
+                    </Badge>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-3 text-xs text-[#64748B]">
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="h-3.5 w-3.5" />
+                      {t.start_date}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="h-3.5 w-3.5" />
+                      {t.location}
+                    </span>
+                    <span>{t.court_count} sân</span>
+                  </div>
+                </Link>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: SETTINGS & DANGER ZONE */}
+        {tab === 'settings' && isStaff && (
+          <div className="space-y-4">
+            <form
+              onSubmit={handleSaveSettings}
+              className="space-y-4 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm"
+            >
+              <h3 className="text-base font-bold text-[#0F172A]">Thông tin &amp; Quyền hạn CLB</h3>
               <div className="space-y-2">
-                <Label htmlFor="edit-club-name">Tên câu lạc bộ</Label>
+                <label className="text-xs font-semibold text-slate-600">Tên CLB</label>
                 <Input
-                  id="edit-club-name"
                   value={clubName}
                   onChange={(e) => setClubName(e.target.value)}
+                  disabled={!canEditInfo}
+                  className="h-11 rounded-xl"
                   required
                 />
               </div>
-              {saveMsg && <p className="text-sm text-green-700">{saveMsg}</p>}
-              <Button type="submit" disabled={savingClub}>
-                {savingClub && <Loader2 className="w-4 h-4 animate-spin" />}
-                Lưu thay đổi
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-slate-600">Mô tả / Nội quy CLB</label>
+                <Textarea
+                  rows={3}
+                  value={clubDesc}
+                  onChange={(e) => setClubDesc(e.target.value)}
+                  disabled={!canEditInfo}
+                  className="rounded-xl"
+                  placeholder="Giới thiệu lịch sinh hoạt, nội quy sân..."
+                />
+              </div>
+
+              <div className="space-y-2 border-t border-slate-100 pt-3">
+                <label className="flex items-center justify-between gap-3 py-1.5 text-sm">
+                  <span className="font-medium text-[#0F172A]">Cho phép tham gia qua Link mời</span>
+                  <input
+                    type="checkbox"
+                    checked={inviteEnabled}
+                    onChange={(e) => setInviteEnabled(e.target.checked)}
+                    className="h-5 w-5 accent-[#0F3D2E]"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-3 py-1.5 text-sm">
+                  <span className="font-medium text-[#0F172A]">
+                    Bắt buộc Ban Quản trị duyệt thành viên mới
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={requireApproval}
+                    onChange={(e) => setRequireApproval(e.target.checked)}
+                    className="h-5 w-5 accent-[#0F3D2E]"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-2 border-t border-slate-100 pt-3">
+                <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                  <Shield className="h-3.5 w-3.5" /> Phân quyền thành viên
+                </p>
+                {PERM_LABELS.map((item) => (
+                  <div
+                    key={item.key}
+                    className="flex items-center justify-between gap-2 py-1 text-xs sm:text-sm"
+                  >
+                    <span className="text-slate-700">{item.label}</span>
+                    <select
+                      value={clubPerms[item.key]}
+                      onChange={(e) =>
+                        setClubPerms((p) => ({ ...p, [item.key]: e.target.value as PermValue }))
+                      }
+                      className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-[#0F3D2E]"
+                    >
+                      <option value="all_members">Tất cả thành viên</option>
+                      <option value="staff_only">Chỉ Chủ CLB &amp; Phó nhóm</option>
+                    </select>
+                  </div>
+                ))}
+              </div>
+
+              <Button
+                type="submit"
+                disabled={savingSettings}
+                className="min-h-[48px] w-full rounded-xl bg-[#0F3D2E] text-sm font-bold text-white hover:bg-[#165B43]"
+              >
+                {savingSettings ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="mr-2 h-4 w-4" />
+                )}
+                Lưu cài đặt CLB
               </Button>
             </form>
-          </CardContent>
-        </Card>
+
+            {/* Vùng nguy hiểm (OWNER ONLY) */}
+            {isOwner && (
+              <div className="space-y-4 rounded-2xl border border-[#FECACA] bg-[#FEF2F2]/60 p-4">
+                <div className="flex items-center gap-2 text-[#C81E3A]">
+                  <AlertTriangle className="h-5 w-5 shrink-0" />
+                  <h3 className="text-base font-extrabold">Vùng nguy hiểm</h3>
+                </div>
+
+                {/* Option 1: Transfer Ownership */}
+                {activeMembers.filter((m) => m.userId !== myUserId).length > 0 && (
+                  <div className="space-y-2 rounded-xl border border-red-200/70 bg-white p-3.5">
+                    <p className="text-sm font-bold text-[#0F172A]">Chuyển quyền Chủ CLB</p>
+                    <p className="text-xs text-[#64748B]">
+                      Chuyển toàn bộ quyền Chủ CLB cho một thành viên khác nếu bạn muốn rời CLB.
+                    </p>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <select
+                        value={transferTargetId}
+                        onChange={(e) => setTransferTargetId(e.target.value)}
+                        className="h-11 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                      >
+                        <option value="">-- Chọn Chủ CLB mới --</option>
+                        {activeMembers
+                          .filter((m) => m.userId !== myUserId)
+                          .map((m) => (
+                            <option key={m.userId} value={m.userId}>
+                              {m.name} ({ROLE_LABELS[m.role] ?? m.role})
+                            </option>
+                          ))}
+                      </select>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={!transferTargetId || transferring}
+                        onClick={() => void handleTransferOwnership()}
+                        className="min-h-[44px] rounded-xl border-amber-500 text-xs font-bold text-amber-800 hover:bg-amber-50"
+                      >
+                        <Crown className="mr-1.5 h-4 w-4" />
+                        Chuyển quyền
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Option 2: Delete Club */}
+                <div className="space-y-2 rounded-xl border border-red-200/70 bg-white p-3.5">
+                  <p className="text-sm font-bold text-[#C81E3A]">Xóa CLB này</p>
+                  <p className="text-xs text-[#64748B]">
+                    CLB sẽ bị ẩn khỏi hệ thống và toàn bộ link mời sẽ ngừng hoạt động ngay lập tức.
+                  </p>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDeleteName('');
+                      setDeleteReason('');
+                      setDeleteModalOpen(true);
+                    }}
+                    className="min-h-[48px] w-full rounded-xl bg-[#C81E3A] text-sm font-bold text-white hover:bg-red-700"
+                  >
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    Xóa CLB này
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* BOTTOM SHEET: MỜI VÀO CLB */}
+      {inviteOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-[#0F172A]">Mời vào CLB</h3>
+              <button
+                type="button"
+                onClick={() => setInviteOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mb-4 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setInviteTab('qr')}
+                className={cn(
+                  'min-h-[40px] rounded-lg text-xs font-bold transition',
+                  inviteTab === 'qr' ? 'bg-[#0F3D2E] text-white' : 'text-slate-600',
+                )}
+              >
+                <QrCode className="mr-1 inline h-3.5 w-3.5" /> Link &amp; Mã QR (Zalo)
+              </button>
+              <button
+                type="button"
+                onClick={() => setInviteTab('email')}
+                className={cn(
+                  'min-h-[40px] rounded-lg text-xs font-bold transition',
+                  inviteTab === 'email' ? 'bg-[#0F3D2E] text-white' : 'text-slate-600',
+                )}
+              >
+                <Mail className="mr-1 inline h-3.5 w-3.5" /> Thêm bằng Email
+              </button>
+            </div>
+
+            {inviteTab === 'qr' ? (
+              <div className="space-y-3 text-center">
+                {qrUrl && (
+                  <img
+                    src={qrUrl}
+                    alt="QR mời vào CLB"
+                    className="mx-auto h-44 w-44 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm"
+                  />
+                )}
+                <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs">
+                  <Link2 className="h-4 w-4 shrink-0 text-[#0F3D2E]" />
+                  <span className="flex-1 truncate font-mono text-slate-700">{joinUrl}</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => void handleCopyInviteLink()}
+                    className="min-h-[48px] rounded-xl bg-[#0F3D2E] text-xs font-bold text-white hover:bg-[#165B43]"
+                  >
+                    <Copy className="mr-1.5 h-4 w-4" /> Sao chép link mời
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void handleShareZalo()}
+                    className="min-h-[48px] rounded-xl border-[#0F3D2E] text-xs font-bold text-[#0F3D2E]"
+                  >
+                    <Share2 className="mr-1.5 h-4 w-4" /> Chia sẻ sang Zalo
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void handleDownloadQr()}
+                    className="min-h-[44px] rounded-xl text-xs font-semibold"
+                  >
+                    <Download className="mr-1.5 h-3.5 w-3.5" /> Tải ảnh QR
+                  </Button>
+                  {isStaff && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={regenLoading}
+                      onClick={() => void handleRegenerateCode()}
+                      className="min-h-[44px] rounded-xl text-xs font-semibold"
+                    >
+                      <RefreshCw className={cn('mr-1.5 h-3.5 w-3.5', regenLoading && 'animate-spin')} />
+                      Tạo lại link mới
+                    </Button>
+                  )}
+                </div>
+
+                {isStaff && (
+                  <label className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2.5 text-left text-xs">
+                    <span className="font-semibold text-slate-700">Phê duyệt khi tham gia</span>
+                    <input
+                      type="checkbox"
+                      checked={requireApproval}
+                      onChange={(e) => void handleToggleApproval(e.target.checked)}
+                      className="h-4 w-4 accent-[#0F3D2E]"
+                    />
+                  </label>
+                )}
+              </div>
+            ) : (
+              <form onSubmit={handleInviteByEmail} className="space-y-3">
+                <p className="text-xs text-slate-600">
+                  Nhập email tài khoản PickGo của VĐV để thêm trực tiếp vào CLB.
+                </p>
+                <Input
+                  type="email"
+                  placeholder="vd: vdv@gmail.com"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  className="h-11 rounded-xl"
+                  required
+                />
+                {isOwner && (
+                  <select
+                    value={inviteEmailRole}
+                    onChange={(e) => setInviteEmailRole(e.target.value as 'member' | 'admin')}
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                  >
+                    <option value="member">Vai trò: Thành viên</option>
+                    <option value="admin">Vai trò: Phó nhóm</option>
+                  </select>
+                )}
+                <Button
+                  type="submit"
+                  disabled={invitingEmail}
+                  className="min-h-[48px] w-full rounded-xl bg-[#0F3D2E] text-sm font-bold text-white hover:bg-[#165B43]"
+                >
+                  {invitingEmail && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Thêm vào CLB
+                </Button>
+
+                {emailNotFoundZalo && (
+                  <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    <p className="font-semibold">
+                      Email này chưa có tài khoản PickGo. Hãy gửi link mời qua Zalo để bạn ấy tự tham gia!
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => void handleShareZalo()}
+                      className="min-h-[40px] w-full rounded-lg bg-[#0F3D2E] text-xs font-bold text-white"
+                    >
+                      <Copy className="mr-1.5 h-3.5 w-3.5" /> Copy lời mời + Link gửi Zalo
+                    </Button>
+                  </div>
+                )}
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* BOTTOM SHEET: QUẢN LÝ THÀNH VIÊN (ĐỔI VAI TRÒ / MỜI RA / CHẶN) */}
+      {selectedMember && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-[#0F172A]">{selectedMember.name}</h3>
+                <p className="text-xs text-[#64748B]">
+                  {ROLE_LABELS[selectedMember.role] ?? selectedMember.role}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedMember(null)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {actionMode === 'menu' && (
+              <div className="space-y-2">
+                {isOwner && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={memberBusy}
+                    onClick={() =>
+                      void handleSetRole(
+                        selectedMember,
+                        selectedMember.role === 'admin' ? 'member' : 'admin',
+                      )
+                    }
+                    className="min-h-[48px] w-full justify-start rounded-xl text-sm font-semibold"
+                  >
+                    <ShieldCheck className="mr-2 h-4 w-4 text-[#0F3D2E]" />
+                    {selectedMember.role === 'admin'
+                      ? 'Hạ xuống Thành viên'
+                      : 'Thăng làm Phó nhóm'}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setActionMode('confirm_remove')}
+                  className="min-h-[48px] w-full justify-start rounded-xl border-amber-300 text-sm font-semibold text-amber-800 hover:bg-amber-50"
+                >
+                  <UserMinus className="mr-2 h-4 w-4" />
+                  Mời ra khỏi CLB
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setActionMode('confirm_block')}
+                  className="min-h-[48px] w-full justify-start rounded-xl border-red-200 text-sm font-semibold text-[#C81E3A] hover:bg-red-50"
+                >
+                  <Ban className="mr-2 h-4 w-4" />
+                  Mời ra &amp; Chặn khỏi CLB
+                </Button>
+              </div>
+            )}
+
+            {(actionMode === 'confirm_remove' || actionMode === 'confirm_block') && (
+              <div className="space-y-3">
+                <p className="text-xs leading-relaxed text-slate-600">
+                  {actionMode === 'confirm_remove'
+                    ? `Xác nhận mời ${selectedMember.name} ra khỏi CLB? Lịch sử giải đấu và trận đã đánh vẫn được giữ nguyên.`
+                    : `Xác nhận mời ra và chặn ${selectedMember.name}? Người này sẽ không thể tự tham gia lại bằng link mời.`}
+                </p>
+                <Input
+                  placeholder="Lý do (tùy chọn)"
+                  value={actionReason}
+                  onChange={(e) => setActionReason(e.target.value)}
+                  className="h-11 rounded-xl"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setActionMode('menu')}
+                    className="min-h-[48px] rounded-xl font-semibold"
+                  >
+                    Quay lại
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={memberBusy}
+                    onClick={() =>
+                      void handleMemberAction(
+                        actionMode === 'confirm_remove' ? 'remove' : 'block',
+                        selectedMember,
+                      )
+                    }
+                    className={cn(
+                      'min-h-[48px] rounded-xl font-bold text-white',
+                      actionMode === 'confirm_remove'
+                        ? 'bg-amber-600 hover:bg-amber-700'
+                        : 'bg-[#C81E3A] hover:bg-red-700',
+                    )}
+                  >
+                    {memberBusy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                    Xác nhận
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL XÁC NHẬN 2 LỚP: XÓA CLB */}
+      {deleteModalOpen && isOwner && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+            <div className="mb-3 flex items-center gap-2 text-[#C81E3A]">
+              <AlertTriangle className="h-5 w-5 shrink-0" />
+              <h3 className="text-base font-extrabold">Xác nhận xóa CLB</h3>
+            </div>
+
+            <div className="space-y-3 text-xs leading-relaxed text-slate-700">
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-[#C81E3A]">
+                <p className="font-bold">Cảnh báo quan trọng:</p>
+                <ul className="mt-1 list-disc space-y-1 pl-4">
+                  <li>CLB hiện có {activeMembers.length} thành viên và {tournaments.length} giải đấu.</li>
+                  <li>CLB sẽ biến mất ngay lập tức và mọi link mời /join/... sẽ ngừng hoạt động.</li>
+                </ul>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="font-semibold text-slate-700">
+                  Nhập chính xác tên CLB (<span className="font-bold text-[#0F172A]">{club.name}</span>) để xác nhận:
+                </label>
+                <Input
+                  value={confirmDeleteName}
+                  onChange={(e) => setConfirmDeleteName(e.target.value)}
+                  placeholder={club.name}
+                  className="h-11 rounded-xl"
+                />
+              </div>
+
+              <Input
+                value={deleteReason}
+                onChange={(e) => setDeleteReason(e.target.value)}
+                placeholder="Lý do xóa CLB (tùy chọn)"
+                className="h-11 rounded-xl"
+              />
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDeleteModalOpen(false)}
+                  className="min-h-[48px] rounded-xl font-semibold"
+                >
+                  Hủy
+                </Button>
+                <Button
+                  type="button"
+                  disabled={confirmDeleteName.trim() !== club.name.trim() || deletingClub}
+                  onClick={() => void handleDeleteClub()}
+                  className="min-h-[48px] rounded-xl bg-[#C81E3A] font-bold text-white hover:bg-red-700 disabled:opacity-40"
+                >
+                  {deletingClub && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                  Xác nhận xóa CLB
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

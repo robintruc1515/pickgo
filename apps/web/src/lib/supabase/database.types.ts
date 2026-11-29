@@ -74,6 +74,8 @@ export type Database = {
           created_by: string;
           created_at: string;
           updated_at: string;
+          deleted_at: string | null;
+          deleted_by: string | null;
         };
         Insert: {
           id?: string;
@@ -164,6 +166,8 @@ export type Database = {
           created_by: string;
           created_at: string;
           updated_at: string;
+          deleted_at: string | null;
+          deleted_by: string | null;
         };
         Insert: {
           id?: string;
@@ -2535,6 +2539,39 @@ export type Database = {
           p_club_id: string;
           p_target_user_id: string;
           p_block: boolean;
+          p_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      block_or_unblock_club_member: {
+        Args: {
+          p_club_id: string;
+          p_target_user_id: string;
+          p_action: string;
+          p_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      add_club_member_by_invite: {
+        Args: {
+          p_club_id: string;
+          p_target_user_id: string;
+          p_role?: Database['public']['Enums']['club_role'];
+        };
+        Returns: Json;
+      };
+      invite_club_member_by_email: {
+        Args: {
+          p_club_id: string;
+          p_email: string;
+          p_role?: Database['public']['Enums']['club_role'];
+        };
+        Returns: Json;
+      };
+      delete_club_safely: {
+        Args: {
+          p_club_id: string;
+          p_confirm_name: string;
           p_reason?: string | null;
         };
         Returns: Json;

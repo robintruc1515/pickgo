@@ -1,6 +1,17 @@
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { ClubDetailClient } from '@/components/clubs/club-detail-client';
+import type { ClubPermissions } from '@/components/clubs/club-options-panel';
+
+const DEFAULT_PERMS: ClubPermissions = {
+  edit_club_info: 'staff_only',
+  send_messages: 'all_members',
+  pin_messages: 'staff_only',
+  create_polls: 'all_members',
+  create_activities: 'all_members',
+  create_posts: 'all_members',
+  invite_members: 'all_members',
+};
 
 export default async function ClubDetailPage({
   params,
@@ -15,61 +26,82 @@ export default async function ClubDetailPage({
   } = await supabase.auth.getUser();
   if (!user) redirect('/login');
 
-  const { data: club } = await supabase
-    .from('clubs')
-    .select('id, name, slug, logo_url, created_by')
-    .eq('id', clubId)
-    .single();
+  const [
+    { data: club },
+    { data: myMembership },
+    { data: tournaments },
+    { data: members },
+  ] = await Promise.all([
+    supabase
+      .from('clubs')
+      .select(
+        'id, name, slug, logo_url, description, invite_code, invite_link_enabled, require_member_approval, chat_wallpaper_url, permissions',
+      )
+      .eq('id', clubId)
+      .maybeSingle(),
+    supabase
+      .from('club_members')
+      .select('role, status')
+      .eq('club_id', clubId)
+      .eq('user_id', user.id)
+      .maybeSingle(),
+    supabase
+      .from('tournaments')
+      .select('id, name, slug, status, start_date, end_date, location, court_count')
+      .eq('club_id', clubId)
+      .order('start_date', { ascending: false }),
+    supabase
+      .from('club_members')
+      .select(
+        'id, user_id, role, status, blocked_reason, joined_at, profiles!club_members_user_id_fkey(display_name, name, avatar_url)',
+      )
+      .eq('club_id', clubId)
+      .in('status', ['active', 'pending', 'blocked'])
+      .order('joined_at', { ascending: true }),
+  ]);
 
   if (!club) notFound();
 
-  const { data: myMembership } = await supabase
-    .from('club_members')
-    .select('role')
-    .eq('club_id', clubId)
-    .eq('user_id', user.id)
-    .single();
-
-  if (!myMembership) {
+  if (!myMembership || myMembership.status !== 'active') {
     redirect('/dashboard');
   }
 
-  const { data: tournaments } = await supabase
-    .from('tournaments')
-    .select('id, name, slug, status, start_date, end_date, location, court_count')
-    .eq('club_id', clubId)
-    .order('start_date', { ascending: false });
-
-  const { data: members } = await supabase
-    .from('club_members')
-    .select('id, role, joined_at, profiles(id, name, gender, phone)')
-    .eq('club_id', clubId)
-    .order('joined_at', { ascending: true });
-
   const formattedMembers = (members ?? []).map((m) => {
     const p = m.profiles as unknown as {
-      id: string;
+      display_name: string | null;
       name: string;
-      gender: 'male' | 'female' | null;
-      phone: string | null;
+      avatar_url: string | null;
     } | null;
     return {
       membershipId: m.id,
-      role: m.role,
+      userId: m.user_id,
+      role: m.role as 'owner' | 'admin' | 'member',
+      status: m.status as 'active' | 'pending' | 'blocked' | 'left',
+      blockedReason: m.blocked_reason ?? null,
       joinedAt: m.joined_at,
-      playerId: p?.id ?? '',
-      name: p?.name || 'Chưa cập nhật tên',
-      gender: p?.gender ?? null,
-      phone: p?.phone ?? null,
+      name: p?.display_name || p?.name || 'Thành viên PickGo',
+      avatarUrl: p?.avatar_url ?? null,
     };
   });
 
   return (
     <ClubDetailClient
-      club={club}
-      myRole={myMembership.role}
+      club={{
+        id: club.id,
+        name: club.name,
+        slug: club.slug,
+        logo_url: club.logo_url,
+        description: club.description ?? null,
+        invite_code: club.invite_code ?? null,
+        invite_link_enabled: club.invite_link_enabled ?? true,
+        require_member_approval: club.require_member_approval ?? false,
+        chat_wallpaper_url: club.chat_wallpaper_url ?? null,
+        permissions: (club.permissions as ClubPermissions | null) ?? DEFAULT_PERMS,
+      }}
+      myUserId={user.id}
+      myRole={myMembership.role as 'owner' | 'admin' | 'member'}
       tournaments={tournaments ?? []}
-      members={formattedMembers}
+      initialMembers={formattedMembers}
     />
   );
 }
