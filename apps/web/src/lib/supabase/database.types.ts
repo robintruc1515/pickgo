@@ -70,6 +70,9 @@ export type Database = {
           invite_code: string | null;
           invite_link_enabled: boolean;
           require_member_approval: boolean;
+          is_recruiting: boolean;
+          location_label: string | null;
+          recruiting_note: string | null;
           permissions: Json;
           created_by: string;
           created_at: string;
@@ -90,6 +93,9 @@ export type Database = {
           invite_code?: string | null;
           invite_link_enabled?: boolean;
           require_member_approval?: boolean;
+          is_recruiting?: boolean;
+          location_label?: string | null;
+          recruiting_note?: string | null;
           permissions?: Json;
           created_by: string;
           created_at?: string;
@@ -107,6 +113,9 @@ export type Database = {
           invite_code?: string | null;
           invite_link_enabled?: boolean;
           require_member_approval?: boolean;
+          is_recruiting?: boolean;
+          location_label?: string | null;
+          recruiting_note?: string | null;
           permissions?: Json;
         };
         Relationships: [];
@@ -2592,6 +2601,40 @@ export type Database = {
           p_description?: string | null;
           p_name?: string | null;
           p_logo_url?: string | null;
+          p_is_recruiting?: boolean | null;
+          p_location_label?: string | null;
+          p_recruiting_note?: string | null;
+        };
+        Returns: Json;
+      };
+      list_recruiting_clubs: {
+        Args: {
+          p_search?: string | null;
+        };
+        Returns: {
+          id: string;
+          name: string;
+          slug: string;
+          logo_url: string | null;
+          description: string | null;
+          location_label: string | null;
+          recruiting_note: string | null;
+          require_member_approval: boolean;
+          member_count: number;
+          my_status: string | null;
+          my_role: string | null;
+        }[];
+      };
+      request_join_club: {
+        Args: {
+          p_club_id: string;
+          p_note?: string | null;
+        };
+        Returns: Json;
+      };
+      cancel_join_club_request: {
+        Args: {
+          p_club_id: string;
         };
         Returns: Json;
       };

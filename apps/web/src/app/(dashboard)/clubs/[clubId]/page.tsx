@@ -28,6 +28,7 @@ export default async function ClubDetailPage({
 
   const [
     { data: club },
+    { data: recruitingMeta },
     { data: myMembership },
     { data: tournaments },
     { data: members },
@@ -37,6 +38,11 @@ export default async function ClubDetailPage({
       .select(
         'id, name, slug, logo_url, description, invite_code, invite_link_enabled, require_member_approval, chat_wallpaper_url, permissions',
       )
+      .eq('id', clubId)
+      .maybeSingle(),
+    supabase
+      .from('clubs')
+      .select('is_recruiting, location_label, recruiting_note')
       .eq('id', clubId)
       .maybeSingle(),
     supabase
@@ -95,6 +101,9 @@ export default async function ClubDetailPage({
         invite_code: club.invite_code ?? null,
         invite_link_enabled: club.invite_link_enabled ?? true,
         require_member_approval: club.require_member_approval ?? false,
+        is_recruiting: recruitingMeta?.is_recruiting ?? true,
+        location_label: recruitingMeta?.location_label ?? null,
+        recruiting_note: recruitingMeta?.recruiting_note ?? null,
         chat_wallpaper_url: club.chat_wallpaper_url ?? null,
         permissions: (club.permissions as ClubPermissions | null) ?? DEFAULT_PERMS,
       }}

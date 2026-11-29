@@ -51,6 +51,9 @@ export interface ClubDetailInfo {
   invite_code: string | null;
   invite_link_enabled: boolean;
   require_member_approval: boolean;
+  is_recruiting?: boolean;
+  location_label?: string | null;
+  recruiting_note?: string | null;
   chat_wallpaper_url: string | null;
   permissions: ClubPermissions;
 }
@@ -153,6 +156,9 @@ export function ClubDetailClient({
   // Settings state
   const [clubName, setClubName] = useState(club.name);
   const [clubDesc, setClubDesc] = useState(club.description ?? '');
+  const [isRecruiting, setIsRecruiting] = useState(club.is_recruiting ?? true);
+  const [locationLabel, setLocationLabel] = useState(club.location_label ?? '');
+  const [recruitingNote, setRecruitingNote] = useState(club.recruiting_note ?? '');
   const [clubPerms, setClubPerms] = useState<ClubPermissions>(perms);
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -381,6 +387,9 @@ export function ClubDetailClient({
       p_invite_link_enabled: inviteEnabled,
       p_require_member_approval: requireApproval,
       p_permissions: isStaff ? (clubPerms as unknown as Json) : null,
+      p_is_recruiting: isStaff ? isRecruiting : null,
+      p_location_label: canEditInfo ? locationLabel.trim() : null,
+      p_recruiting_note: canEditInfo ? recruitingNote.trim() : null,
     });
     setSavingSettings(false);
     if (error) {
@@ -872,6 +881,45 @@ export function ClubDetailClient({
               </div>
 
               <div className="space-y-2 border-t border-slate-100 pt-3">
+                <label className="flex items-center justify-between gap-3 py-1.5 text-sm">
+                  <span className="font-medium text-[#0F172A]">
+                    Mở tuyển thành viên công khai trên Bảng điều khiển
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={isRecruiting}
+                    onChange={(e) => setIsRecruiting(e.target.checked)}
+                    className="h-5 w-5 accent-[#0F3D2E]"
+                  />
+                </label>
+                {isRecruiting && (
+                  <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-100 bg-[#F8F9FA] p-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-slate-600">
+                        Khu vực sân (công khai)
+                      </label>
+                      <Input
+                        value={locationLabel}
+                        onChange={(e) => setLocationLabel(e.target.value)}
+                        disabled={!canEditInfo}
+                        className="h-10 rounded-xl bg-white"
+                        placeholder="VD: Quận 7, TP.HCM"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-slate-600">
+                        Ghi chú tuyển thành viên
+                      </label>
+                      <Input
+                        value={recruitingNote}
+                        onChange={(e) => setRecruitingNote(e.target.value)}
+                        disabled={!canEditInfo}
+                        className="h-10 rounded-xl bg-white"
+                        placeholder="VD: Trình 2.5 - 3.5, đánh tối T2/T4/T6"
+                      />
+                    </div>
+                  </div>
+                )}
                 <label className="flex items-center justify-between gap-3 py-1.5 text-sm">
                   <span className="font-medium text-[#0F172A]">Cho phép tham gia qua Link mời</span>
                   <input
