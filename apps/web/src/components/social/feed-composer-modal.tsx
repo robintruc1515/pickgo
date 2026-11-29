@@ -19,6 +19,8 @@ import {
 } from '@/lib/media-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import type { ActiveClubSummary } from '@/components/clubs/active-club-context';
+import { TargetClubSelector } from '@/components/social/target-club-selector';
 import {
   MentionTextarea,
   type MentionMember,
@@ -43,21 +45,26 @@ interface DraftMedia {
 export function FeedComposerModal({
   open,
   clubId,
+  clubs,
   isStaff,
   members,
   initialMode = 'post',
   onClose,
   onCreated,
+  onClubPosted,
 }: {
   open: boolean;
   clubId: string;
+  clubs?: ActiveClubSummary[];
   isStaff: boolean;
   members: MentionMember[];
   initialMode?: 'post' | 'media' | 'invite';
   onClose: () => void;
   onCreated: () => void | Promise<void>;
+  onClubPosted?: (clubId: string) => void;
 }) {
   const supabase = createClient();
+  const [targetClubId, setTargetClubId] = useState(clubId);
   const [content, setContent] = useState('');
   const [mentions, setMentions] = useState<MentionSelection>({
     mentionedUserIds: [],
@@ -79,18 +86,24 @@ export function FeedComposerModal({
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    if (!open) return;
+    if (open) {
+      setTargetClubId(clubId);
+    }
+  }, [open, clubId]);
+
+  useEffect(() => {
+    if (!open || !targetClubId) return;
     setPostType(initialMode === 'invite' ? 'tournament_invite' : 'post');
     void supabase
       .from('tournaments')
       .select('id, name')
-      .eq('club_id', clubId)
+      .eq('club_id', targetClubId)
       .order('created_at', { ascending: false })
       .limit(15)
       .then(({ data }) => {
         setTournaments(data ?? []);
       });
-  }, [open, clubId, initialMode, supabase]);
+  }, [open, targetClubId, initialMode, supabase]);
 
   if (!open) return null;
 
@@ -159,7 +172,7 @@ export function FeedComposerModal({
       const { data: createdPost, error: postErr } = await supabase
         .from('club_posts')
         .insert({
-          club_id: clubId,
+          club_id: targetClubId,
           author_user_id: user.id,
           post_type: postType,
           tournament_id: selectedTournamentId || null,
@@ -187,8 +200,8 @@ export function FeedComposerModal({
           durationSec = meta.durationSec;
           aspectRatio = meta.aspectRatio;
           const ext = item.file.name.split('.').pop() || 'mp4';
-          storagePath = `${clubId}/feed/${user.id}-${ts}.${ext}`;
-          thumbnailPath = `${clubId}/feed/${user.id}-${ts}-thumb.webp`;
+          storagePath = `${targetClubId}/feed/${user.id}-${ts}.${ext}`;
+          thumbnailPath = `${targetClubId}/feed/${user.id}-${ts}-thumb.webp`;
           await Promise.all([
             supabase.storage.from('club-media').upload(storagePath, item.file, { contentType: item.file.type }),
             supabase.storage.from('club-media').upload(thumbnailPath, meta.thumbnailBlob, { contentType: 'image/webp' }),
@@ -196,7 +209,7 @@ export function FeedComposerModal({
         } else {
           const processed = await processImageForFeedOrStory(item.file);
           aspectRatio = processed.aspectRatio;
-          storagePath = `${clubId}/feed/${user.id}-${ts}.webp`;
+          storagePath = `${targetClubId}/feed/${user.id}-${ts}.webp`;
           await supabase.storage
             .from('club-media')
             .upload(storagePath, processed.blob, { contentType: 'image/webp' });
@@ -206,7 +219,7 @@ export function FeedComposerModal({
           .from('club_post_media')
           .insert({
             post_id: createdPost.id,
-            club_id: clubId,
+            club_id: targetClubId,
             storage_path: storagePath,
             media_type: item.isVideo ? 'video' : 'image',
             thumbnail_path: thumbnailPath,
@@ -221,7 +234,7 @@ export function FeedComposerModal({
           await supabase.from('club_post_media_tags').insert(
             item.tags.map((tg) => ({
               media_id: mediaRow.id,
-              club_id: clubId,
+              club_id: targetClubId,
               tagged_user_id: tg.userId,
               pos_x: tg.posX,
               pos_y: tg.posY,
@@ -242,7 +255,7 @@ export function FeedComposerModal({
       }> = [];
       if (mentions.isMentionAll && isStaff) {
         mentionRows.push({
-          club_id: clubId,
+          club_id: targetClubId,
           source_type: 'post',
           source_id: createdPost.id,
           mentioned_user_id: null,
@@ -252,7 +265,7 @@ export function FeedComposerModal({
       }
       for (const uid of mentions.mentionedUserIds) {
         mentionRows.push({
-          club_id: clubId,
+          club_id: targetClubId,
           source_type: 'post',
           source_id: createdPost.id,
           mentioned_user_id: uid,
@@ -263,6 +276,8 @@ export function FeedComposerModal({
       if (mentionRows.length > 0) {
         await supabase.from('club_mentions').insert(mentionRows);
       }
+
+      onClubPosted?.(targetClubId);
 
       setContent('');
       setDraftMedia([]);
@@ -293,6 +308,13 @@ export function FeedComposerModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 space-y-3">
+          {clubs && clubs.length > 0 && (
+            <TargetClubSelector
+              clubs={clubs}
+              targetClubId={targetClubId}
+              onChangeTargetClubId={setTargetClubId}
+            />
+          )}
           {errorMsg && (
             <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-xs text-red-700 font-medium">
               {errorMsg}

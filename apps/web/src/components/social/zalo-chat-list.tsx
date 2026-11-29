@@ -40,6 +40,11 @@ import { Input } from '@/components/ui/input';
 import { PollCreatorModal } from '@/components/social/poll-creator-modal';
 import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
 import { HeaderSnowfall } from '@/components/layout/header-snowfall';
+import {
+  ActiveClubProvider,
+  type ActiveClubSummary,
+} from '@/components/clubs/active-club-context';
+import { ClubSwitcherSheet } from '@/components/clubs/club-switcher-sheet';
 
 interface ClubOption {
   id: string;
@@ -78,6 +83,7 @@ interface ZaloChatListProps {
   inviteCode?: string | null;
   memberCount?: number;
   myClubs?: ClubOption[];
+  activeClubs?: ActiveClubSummary[];
   isStaff: boolean;
   activeChannelId?: string | null;
   quickFeed?: QuickFeedProps;
@@ -91,6 +97,7 @@ export function ZaloChatList({
   inviteCode,
   memberCount = 1,
   myClubs = [],
+  activeClubs,
   isStaff,
   activeChannelId,
   quickFeed,
@@ -98,6 +105,27 @@ export function ZaloChatList({
   const supabase = createClient();
   const router = useRouter();
   const [channels, setChannels] = useState<ChannelSummaryInput[]>([]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('pickgo_last_chat_club_id', clubId);
+    } catch {
+      // ignore
+    }
+  }, [clubId]);
+
+  const resolvedActiveClubs: ActiveClubSummary[] = useMemo(() => {
+    if (activeClubs && activeClubs.length > 0) return activeClubs;
+    return myClubs.map((c) => ({
+      id: c.id,
+      name: c.name,
+      slug: c.id,
+      logo_url: null,
+      role: c.role,
+      member_count: c.id === clubId ? memberCount : 1,
+      pending_count: 0,
+    }));
+  }, [activeClubs, myClubs, clubId, memberCount]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
@@ -647,60 +675,20 @@ export function ZaloChatList({
         </div>
       )}
 
-      {/* Club Switcher Bottom Sheet */}
-      {switcherOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-md w-full p-4 space-y-3 shadow-2xl">
-            <div className="flex items-center justify-between border-b pb-2.5">
-              <h3 className="font-bold text-gray-900 text-base">Chuyển CLB nhanh</h3>
-              <button
-                type="button"
-                onClick={() => setSwitcherOpen(false)}
-                className="min-w-[44px] min-h-[44px] rounded-full hover:bg-gray-100 flex items-center justify-center"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-2 max-h-64 overflow-y-auto">
-              {myClubs.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => {
-                    setSwitcherOpen(false);
-                    router.push(`/clubs/${c.id}/chat`);
-                  }}
-                  className={`w-full min-h-[52px] px-3.5 rounded-xl border flex items-center justify-between text-left ${
-                    c.id === clubId ? 'border-[#0F3D2E] bg-blue-50/70' : 'border-gray-200 hover:bg-gray-50'
-                  }`}
-                >
-                  <span className="font-semibold text-sm text-gray-900 truncate">{c.name}</span>
-                  {c.id === clubId && <Check className="w-4 h-4 text-[#0F3D2E] shrink-0" />}
-                </button>
-              ))}
-            </div>
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setSwitcherOpen(false);
-                  setInviteModalOpen(true);
-                }}
-                className="min-h-[48px] rounded-xl border border-gray-200 text-xs font-semibold text-gray-800 hover:bg-gray-50"
-              >
-                Link / QR mời CLB
-              </button>
-              <Link
-                href="/clubs/new"
-                onClick={() => setSwitcherOpen(false)}
-                className="min-h-[48px] rounded-xl bg-[#0F3D2E] text-white text-xs font-semibold flex items-center justify-center"
-              >
-                + Tạo CLB mới
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Shared Club Switcher Bottom Sheet (Chat mode: anchored to 1 specific club) */}
+      <ActiveClubProvider clubs={resolvedActiveClubs}>
+        <ClubSwitcherSheet
+          open={switcherOpen}
+          onClose={() => setSwitcherOpen(false)}
+          mode="chat"
+          selectedScope={clubId}
+          onSelectScope={(scope) => {
+            if (scope !== 'all' && scope !== clubId) {
+              router.push(`/clubs/${scope}/chat`);
+            }
+          }}
+        />
+      </ActiveClubProvider>
 
       {/* Invite QR Modal */}
       {inviteModalOpen && (

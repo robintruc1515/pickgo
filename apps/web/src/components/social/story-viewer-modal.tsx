@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 export interface StoryItem {
   id: string;
   club_id: string;
+  club_name?: string | null;
   author_user_id: string;
   author_name: string;
   author_avatar: string | null;
@@ -205,8 +206,15 @@ export function StoryViewerModal({
               )}
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-bold truncate">{story.author_name}</p>
-              <p className="text-[11px] text-white/70">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <p className="text-sm font-bold truncate">{story.author_name}</p>
+                {story.club_name && (
+                  <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-xs font-semibold text-emerald-200">
+                    {story.club_name}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-white/75">
                 {new Date(story.created_at).toLocaleTimeString('vi-VN', {
                   hour: '2-digit',
                   minute: '2-digit',

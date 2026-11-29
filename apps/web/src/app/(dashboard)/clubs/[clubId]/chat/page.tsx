@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { createClient, getServerUser } from '@/lib/supabase/server';
 import { ZaloChatList } from '@/components/social/zalo-chat-list';
 import { ZaloChatRoom } from '@/components/social/zalo-chat-room';
+import { loadActiveClubsForUser } from '@/lib/clubs/load-active-clubs';
 
 export default async function ClubChatPage({
   params,
@@ -118,6 +119,8 @@ export default async function ClubChatPage({
     })
     .filter((c): c is NonNullable<typeof c> => c !== null);
 
+  const activeClubs = await loadActiveClubsForUser(user.id);
+
   return (
     <div className="max-w-5xl mx-auto lg:grid lg:grid-cols-[340px_1fr] lg:gap-4 lg:items-start">
       {/* Mobile full-bleed edge-to-edge (-mx-3 -mt-3) when viewing list */}
@@ -128,6 +131,7 @@ export default async function ClubChatPage({
           inviteCode={club.invite_code}
           memberCount={memberCount ?? 1}
           myClubs={myClubs}
+          activeClubs={activeClubs}
           isStaff={isStaff}
           activeChannelId={selectedChannelId}
           quickFeed={{

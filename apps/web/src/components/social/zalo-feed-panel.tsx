@@ -16,6 +16,7 @@ import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import type { ActiveClubSummary } from '@/components/clubs/active-club-context';
 import { PollCreatorModal } from '@/components/social/poll-creator-modal';
 import { FeedComposerModal } from '@/components/social/feed-composer-modal';
 import {
@@ -37,20 +38,32 @@ interface PendingInvite {
 
 export function ZaloFeedPanel({
   clubId,
+  clubIds,
+  clubs,
+  defaultTargetClubId,
   isStaff,
   showFullPageLink = false,
+  onSelectClub,
+  onClubPosted,
 }: {
-  clubId: string;
+  clubId?: string;
+  clubIds?: string[];
+  clubs?: ActiveClubSummary[];
+  defaultTargetClubId?: string;
   isStaff: boolean;
   showFullPageLink?: boolean;
+  onSelectClub?: (clubId: string) => void;
+  onClubPosted?: (clubId: string) => void;
 }) {
   const supabase = createClient();
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const [myAvatar, setMyAvatar] = useState<string | null>(null);
+  const [myAvatar] = useState<string | null>(null);
   const [members, setMembers] = useState<MentionMember[]>([]);
   const [posts, setPosts] = useState<FeedPostData[]>([]);
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
   const [unreadMentionsCount, setUnreadMentionsCount] = useState(0);
+  const [pageLimit, setPageLimit] = useState(25);
+  const [hasMore, setHasMore] = useState(false);
 
   const [filterTab, setFilterTab] = useState<'club' | 'invites' | 'community'>('club');
   const [composerOpen, setComposerOpen] = useState(false);
@@ -58,7 +71,52 @@ export function ZaloFeedPanel({
   const [showPollModal, setShowPollModal] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const effectiveClubIds = useMemo(() => {
+    if (clubIds && clubIds.length > 0) return clubIds;
+    return clubId ? [clubId] : [];
+  }, [clubId, clubIds]);
+
+  const clubNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of clubs ?? []) {
+      map.set(c.id, c.name);
+    }
+    return map;
+  }, [clubs]);
+
+  const targetClubId = defaultTargetClubId ?? clubId ?? effectiveClubIds[0] ?? '';
+
   const loadFeed = useCallback(async () => {
+    const memberQuery = supabase
+      .from('v_club_member_profiles')
+      .select('user_id, display_name, avatar_url, role');
+    const postQuery = supabase
+      .from('club_posts')
+      .select(
+        'id, club_id, author_user_id, tournament_id, post_type, content, is_pinned, visibility, location_label, feeling_tag, share_count, created_at, metadata, tournaments(id, name, slug, status, start_date, location)',
+      )
+      .is('deleted_at', null)
+      .order('is_pinned', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(pageLimit);
+    const pollQuery = supabase
+      .from('club_polls')
+      .select('id, post_id')
+      .not('post_id', 'is', null);
+
+    if (effectiveClubIds.length === 1) {
+      const singleId = effectiveClubIds[0]!;
+      memberQuery.eq('club_id', singleId);
+      postQuery.or(`club_id.eq.${singleId},visibility.eq.public_community`);
+      pollQuery.eq('club_id', singleId);
+    } else if (effectiveClubIds.length > 1) {
+      memberQuery.in('club_id', effectiveClubIds);
+      postQuery.or(`club_id.in.(${effectiveClubIds.join(',')}),visibility.eq.public_community`);
+      pollQuery.in('club_id', effectiveClubIds);
+    } else {
+      postQuery.eq('visibility', 'public_community');
+    }
+
     const [
       {
         data: { session },
@@ -68,26 +126,12 @@ export function ZaloFeedPanel({
       { data: pollRows },
     ] = await Promise.all([
       supabase.auth.getSession(),
-      supabase
-        .from('v_club_member_profiles')
-        .select('user_id, display_name, avatar_url, role')
-        .eq('club_id', clubId),
-      supabase
-        .from('club_posts')
-        .select(
-          'id, club_id, author_user_id, tournament_id, post_type, content, is_pinned, visibility, location_label, feeling_tag, share_count, created_at, metadata, tournaments(id, name, slug, status, start_date, location)',
-        )
-        .or(`club_id.eq.${clubId},visibility.eq.public_community`)
-        .is('deleted_at', null)
-        .order('is_pinned', { ascending: false })
-        .order('created_at', { ascending: false })
-        .limit(40),
-      supabase
-        .from('club_polls')
-        .select('id, post_id')
-        .eq('club_id', clubId)
-        .not('post_id', 'is', null),
+      effectiveClubIds.length > 0 ? memberQuery : Promise.resolve({ data: [] }),
+      postQuery,
+      effectiveClubIds.length > 0 ? pollQuery : Promise.resolve({ data: [] }),
     ]);
+
+    setHasMore((postRows?.length ?? 0) >= pageLimit);
     const user = session?.user ?? null;
     if (user) {
       setCurrentUserId(user.id);
@@ -142,11 +186,11 @@ export function ZaloFeedPanel({
             .eq('user_id', user.id)
             .in('post_id', postIds)
         : Promise.resolve({ data: [] }),
-      user
+      user && effectiveClubIds.length > 0
         ? supabase
             .from('club_mentions')
             .select('source_id')
-            .eq('club_id', clubId)
+            .in('club_id', effectiveClubIds)
             .eq('source_type', 'post')
             .eq('is_read', false)
             .or(`mentioned_user_id.eq.${user.id},is_mention_all.eq.true`)
@@ -243,6 +287,7 @@ export function ZaloFeedPanel({
       return {
         id: p.id,
         club_id: p.club_id,
+        club_name: clubNameMap.get(p.club_id) ?? (p.visibility === 'public_community' ? 'Cộng đồng PickGo' : null),
         author_user_id: p.author_user_id,
         author_name: author?.display_name || 'Thành viên CLB',
         author_avatar: author?.avatar_url ?? null,
@@ -266,14 +311,20 @@ export function ZaloFeedPanel({
 
     setPosts(hydratedPosts);
     setLoading(false);
-  }, [clubId, supabase]);
+  }, [effectiveClubIds, clubNameMap, pageLimit, supabase]);
 
   useEffect(() => {
     void loadFeed();
   }, [loadFeed]);
 
-  useRealtimeResync(`zalo-feed-${clubId}`, loadFeed, [
-    { event: '*', table: 'club_posts', filter: `club_id=eq.${clubId}` },
+  const realtimeKey =
+    effectiveClubIds.length === 1
+      ? `zalo-feed-${effectiveClubIds[0]}`
+      : `zalo-feed-multi-${effectiveClubIds.length}`;
+  useRealtimeResync(realtimeKey, loadFeed, [
+    effectiveClubIds.length === 1
+      ? { event: '*', table: 'club_posts', filter: `club_id=eq.${effectiveClubIds[0]}` }
+      : { event: '*', table: 'club_posts' },
     { event: '*', table: 'club_post_reactions' },
     { event: '*', table: 'club_post_comments' },
     { event: '*', table: 'tournament_invitations' },
@@ -281,7 +332,11 @@ export function ZaloFeedPanel({
 
   const filteredPosts = useMemo(() => {
     if (filterTab === 'club') {
-      return posts.filter((p) => p.club_id === clubId);
+      if (effectiveClubIds.length === 0) {
+        return posts.filter((p) => p.visibility === 'public_community');
+      }
+      const idSet = new Set(effectiveClubIds);
+      return posts.filter((p) => idSet.has(p.club_id));
     }
     if (filterTab === 'invites') {
       return posts.filter(
@@ -292,14 +347,14 @@ export function ZaloFeedPanel({
       );
     }
     return posts.filter((p) => p.visibility === 'public_community');
-  }, [posts, filterTab, clubId]);
+  }, [posts, filterTab, effectiveClubIds]);
 
   const handlePollCreated = async (pollId: string, question: string) => {
-    if (!currentUserId) return;
+    if (!currentUserId || !targetClubId) return;
     const { data: newPost } = await supabase
       .from('club_posts')
       .insert({
-        club_id: clubId,
+        club_id: targetClubId,
         author_user_id: currentUserId,
         post_type: 'poll',
         content: `📊 Bình chọn: ${question}`,
@@ -311,6 +366,7 @@ export function ZaloFeedPanel({
     if (newPost) {
       await supabase.from('club_polls').update({ post_id: newPost.id }).eq('id', pollId);
     }
+    onClubPosted?.(targetClubId);
     await loadFeed();
   };
 
@@ -323,11 +379,11 @@ export function ZaloFeedPanel({
   };
 
   const handleMarkMentionsRead = async () => {
-    if (!currentUserId) return;
+    if (!currentUserId || effectiveClubIds.length === 0) return;
     await supabase
       .from('club_mentions')
       .update({ is_read: true })
-      .eq('club_id', clubId)
+      .in('club_id', effectiveClubIds)
       .eq('source_type', 'post')
       .eq('is_read', false);
     setUnreadMentionsCount(0);
@@ -336,9 +392,9 @@ export function ZaloFeedPanel({
   return (
     <div className="space-y-3">
       {/* Thanh lọc Newsfeed */}
-      <div className="bg-white rounded-2xl border border-gray-200 p-1.5 grid grid-cols-3 gap-1 shadow-sm">
+      <div className="bg-white rounded-2xl border border-[#E5E7EB] p-1.5 grid grid-cols-3 gap-1 shadow-sm">
         {[
-          { key: 'club', label: 'Bảng tin CLB' },
+          { key: 'club', label: 'Tất cả' },
           { key: 'invites', label: `Giải & Rủ kèo${pendingInvites.length > 0 ? ` (${pendingInvites.length})` : ''}` },
           { key: 'community', label: 'Cộng đồng mở' },
         ].map((t) => (
@@ -346,10 +402,10 @@ export function ZaloFeedPanel({
             key={t.key}
             type="button"
             onClick={() => setFilterTab(t.key as typeof filterTab)}
-            className={`min-h-[44px] rounded-xl text-xs font-semibold transition px-2 truncate ${
+            className={`min-h-[44px] rounded-xl text-sm font-semibold transition px-2 truncate ${
               filterTab === t.key
-                ? 'bg-[#E5F1FF] text-[#0F3D2E]'
-                : 'text-gray-600 hover:bg-gray-50'
+                ? 'bg-[#0F3D2E] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-50'
             }`}
           >
             {t.label}
@@ -357,112 +413,114 @@ export function ZaloFeedPanel({
         ))}
       </div>
 
-      {/* Hộp đăng bài kiểu Facebook */}
-      <Card>
-        <CardContent className="p-3.5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 flex-1 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-blue-100 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
-                {myAvatar ? (
-                  <img src={myAvatar} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  'T'
-                )}
+      {/* Hộp đăng bài (ẩn khi 0 CLB) */}
+      {effectiveClubIds.length > 0 && (
+        <Card className="border-[#E5E7EB]">
+          <CardContent className="p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-[#ECFDF5] border border-[#C9A227]/50 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
+                  {myAvatar ? (
+                    <img src={myAvatar} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    'T'
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setComposerMode('post');
+                    setComposerOpen(true);
+                  }}
+                  className="flex-1 min-h-[44px] rounded-full bg-[#F8F9FA] hover:bg-slate-200/70 px-4 text-left text-[15px] text-slate-500 truncate transition"
+                >
+                  Bạn đang ở sân nào? Chia sẻ khoảnh khắc...
+                </button>
               </div>
+              {unreadMentionsCount > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleMarkMentionsRead()}
+                  className="min-h-[40px] border-amber-300 bg-amber-50 text-amber-800 shrink-0"
+                >
+                  <Bell className="w-4 h-4" />
+                  {unreadMentionsCount}
+                </Button>
+              )}
+              {showFullPageLink && targetClubId && (
+                <Link href={`/clubs/${targetClubId}/feed`}>
+                  <Button type="button" size="sm" variant="outline" className="min-h-[40px]">
+                    <ExternalLink className="w-4 h-4" />
+                  </Button>
+                </Link>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => {
-                  setComposerMode('post');
+                  setComposerMode('media');
                   setComposerOpen(true);
                 }}
-                className="flex-1 min-h-[44px] rounded-full bg-gray-100 hover:bg-gray-200/70 px-4 text-left text-sm text-gray-500 truncate transition"
+                className="min-h-[44px] rounded-xl hover:bg-slate-50 text-[13px] font-semibold text-slate-700 flex items-center justify-center gap-1.5"
               >
-                Bạn đang ở sân nào? Chia sẻ khoảnh khắc...
+                <ImagePlus className="w-4 h-4 text-[#0F3D2E]" />
+                Ảnh/Video
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setComposerMode('invite');
+                  setComposerOpen(true);
+                }}
+                className="min-h-[44px] rounded-xl hover:bg-slate-50 text-[13px] font-semibold text-slate-700 flex items-center justify-center gap-1.5"
+              >
+                <Trophy className="w-4 h-4 text-[#C9A227]" />
+                Mời giải/Kèo
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPollModal(true)}
+                className="min-h-[44px] rounded-xl hover:bg-slate-50 text-[13px] font-semibold text-slate-700 flex items-center justify-center gap-1.5"
+              >
+                <BarChart3 className="w-4 h-4 text-[#0F3D2E]" />
+                Bình chọn
               </button>
             </div>
-            {unreadMentionsCount > 0 && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void handleMarkMentionsRead()}
-                className="min-h-[40px] border-amber-300 bg-amber-50 text-amber-800 shrink-0"
-              >
-                <Bell className="w-4 h-4" />
-                {unreadMentionsCount}
-              </Button>
-            )}
-            {showFullPageLink && (
-              <Link href={`/clubs/${clubId}/feed`}>
-                <Button type="button" size="sm" variant="outline" className="min-h-[40px]">
-                  <ExternalLink className="w-4 h-4" />
-                </Button>
-              </Link>
-            )}
-          </div>
-
-          <div className="grid grid-cols-3 gap-1.5 pt-2 border-t">
-            <button
-              type="button"
-              onClick={() => {
-                setComposerMode('media');
-                setComposerOpen(true);
-              }}
-              className="min-h-[44px] rounded-xl hover:bg-gray-50 text-xs font-semibold text-gray-700 flex items-center justify-center gap-1.5"
-            >
-              <ImagePlus className="w-4 h-4 text-emerald-600" />
-              Ảnh/Video
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setComposerMode('invite');
-                setComposerOpen(true);
-              }}
-              className="min-h-[44px] rounded-xl hover:bg-gray-50 text-xs font-semibold text-gray-700 flex items-center justify-center gap-1.5"
-            >
-              <Trophy className="w-4 h-4 text-amber-600" />
-              Mời giải/Kèo
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowPollModal(true)}
-              className="min-h-[44px] rounded-xl hover:bg-gray-50 text-xs font-semibold text-gray-700 flex items-center justify-center gap-1.5"
-            >
-              <BarChart3 className="w-4 h-4 text-[#0F3D2E]" />
-              Bình chọn
-            </button>
-          </div>
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Lời mời giải đấu đang chờ */}
       {pendingInvites.length > 0 && (filterTab === 'invites' || filterTab === 'club') && (
-        <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-3.5 space-y-2.5">
+        <div className="rounded-2xl border border-[#0F3D2E]/20 bg-[#ECFDF5]/60 p-3.5 space-y-2.5">
           <p className="text-xs font-bold text-[#0F3D2E] uppercase tracking-wide">
             🏆 Bạn có {pendingInvites.length} lời mời tham gia giải đấu
           </p>
           {pendingInvites.map((inv) => (
             <div key={inv.id} className="bg-white rounded-xl border p-3 space-y-2">
               <div>
-                <p className="text-sm font-bold text-gray-900">{inv.tournament_name}</p>
-                <p className="text-xs text-gray-500">
+                <p className="text-[15px] font-bold text-[#0F172A]">{inv.tournament_name}</p>
+                <p className="text-[13px] text-slate-600">
                   Từ <strong>{inv.inviter_name}</strong>
                   {inv.message ? ` • "${inv.message}"` : ''}
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <Link href={`/register/${inv.tournament_slug}`}>
-                  <Button className="w-full min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43] text-xs">
+                  <Button className="w-full min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43] text-xs font-semibold">
                     <CheckCircle2 className="w-4 h-4" />
-                    Xem giải & Đăng ký
+                    Xem giải &amp; Đăng ký
                   </Button>
                 </Link>
                 <Button
                   type="button"
                   variant="outline"
                   onClick={() => void handleDeclineInvite(inv.id)}
-                  className="w-full min-h-[44px] text-xs text-gray-600"
+                  className="w-full min-h-[44px] text-xs text-slate-600"
                 >
                   <XCircle className="w-4 h-4" />
                   Từ chối
@@ -475,13 +533,13 @@ export function ZaloFeedPanel({
 
       {/* Feed List */}
       {loading ? (
-        <div className="py-12 flex justify-center text-gray-500 gap-2 text-sm">
-          <Loader2 className="w-5 h-5 animate-spin" />
+        <div className="py-12 flex justify-center text-slate-500 gap-2 text-sm">
+          <Loader2 className="w-5 h-5 animate-spin text-[#0F3D2E]" />
           Đang tải Tường nhà...
         </div>
       ) : filteredPosts.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center text-sm text-gray-500">
+        <Card className="border-[#E5E7EB]">
+          <CardContent className="py-12 text-center text-sm text-slate-500">
             Chưa có bài viết nào trong mục này.
           </CardContent>
         </Card>
@@ -495,27 +553,46 @@ export function ZaloFeedPanel({
               isStaff={isStaff}
               members={members}
               onReload={loadFeed}
+              onSelectClub={onSelectClub}
             />
           ))}
+          {hasMore && (
+            <div className="pt-2 text-center">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPageLimit((n) => n + 25)}
+                className="min-h-[44px] rounded-xl border-[#0F3D2E]/30 text-sm font-semibold text-[#0F3D2E] hover:bg-[#ECFDF5]"
+              >
+                Tải thêm bài viết
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
-      <FeedComposerModal
-        open={composerOpen}
-        clubId={clubId}
-        isStaff={isStaff}
-        members={members}
-        initialMode={composerMode}
-        onClose={() => setComposerOpen(false)}
-        onCreated={loadFeed}
-      />
+      {targetClubId && (
+        <>
+          <FeedComposerModal
+            open={composerOpen}
+            clubId={targetClubId}
+            clubs={clubs}
+            isStaff={isStaff}
+            members={members}
+            initialMode={composerMode}
+            onClose={() => setComposerOpen(false)}
+            onCreated={loadFeed}
+            onClubPosted={onClubPosted}
+          />
 
-      <PollCreatorModal
-        open={showPollModal}
-        clubId={clubId}
-        onClose={() => setShowPollModal(false)}
-        onCreated={handlePollCreated}
-      />
+          <PollCreatorModal
+            open={showPollModal}
+            clubId={targetClubId}
+            onClose={() => setShowPollModal(false)}
+            onCreated={handlePollCreated}
+          />
+        </>
+      )}
     </div>
   );
 }

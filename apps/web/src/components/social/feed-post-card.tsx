@@ -64,6 +64,7 @@ export interface FeedCommentItem {
 export interface FeedPostData {
   id: string;
   club_id: string;
+  club_name?: string | null;
   author_user_id: string;
   author_name: string;
   author_avatar: string | null;
@@ -97,12 +98,14 @@ export function FeedPostCard({
   isStaff,
   members,
   onReload,
+  onSelectClub,
 }: {
   post: FeedPostData;
   currentUserId: string | null;
   isStaff: boolean;
   members: MentionMember[];
   onReload: () => void | Promise<void>;
+  onSelectClub?: (clubId: string) => void;
 }) {
   const supabase = createClient();
   const [activeSlide, setActiveSlide] = useState(0);
@@ -267,7 +270,7 @@ export function FeedPostCard({
         <div className="flex items-start gap-2.5 min-w-0">
           <Link
             href={`/clubs/${post.club_id}/members/${post.author_user_id}`}
-            className="w-10 h-10 rounded-full bg-blue-100 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0"
+            className="w-11 h-11 rounded-full bg-[#ECFDF5] border border-[#C9A227]/50 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0"
           >
             {post.author_avatar ? (
               <img src={post.author_avatar} alt="" className="w-full h-full object-cover" />
@@ -276,30 +279,51 @@ export function FeedPostCard({
             )}
           </Link>
           <div className="min-w-0">
-            <div className="text-sm leading-snug">
+            <div className="text-[15px] sm:text-base leading-snug flex flex-wrap items-center gap-x-1">
               <Link
                 href={`/clubs/${post.club_id}/members/${post.author_user_id}`}
-                className="font-bold text-gray-900 hover:underline"
+                className="font-bold text-[#0F172A] hover:underline"
               >
                 {post.author_name}
               </Link>
+              {post.club_name && (
+                <>
+                  <span className="text-slate-400 font-semibold">›</span>
+                  {onSelectClub ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectClub(post.club_id)}
+                      className="font-bold text-[#0F3D2E] hover:underline text-left truncate max-w-[200px]"
+                    >
+                      {post.club_name}
+                    </button>
+                  ) : (
+                    <Link
+                      href={`/clubs/${post.club_id}/feed`}
+                      className="font-bold text-[#0F3D2E] hover:underline truncate max-w-[200px]"
+                    >
+                      {post.club_name}
+                    </Link>
+                  )}
+                </>
+              )}
               {post.feeling_tag && (
-                <span className="text-gray-600"> đang cảm thấy <strong>{post.feeling_tag}</strong></span>
+                <span className="text-sm text-slate-600"> đang cảm thấy <strong>{post.feeling_tag}</strong></span>
               )}
               {post.location_label && (
-                <span className="text-gray-600"> tại <strong>{post.location_label}</strong></span>
+                <span className="text-sm text-slate-600"> tại <strong>{post.location_label}</strong></span>
               )}
             </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-gray-400 mt-0.5">
+            <div className="flex items-center gap-1.5 text-[13px] text-slate-500 mt-0.5">
               <span>{new Date(post.created_at).toLocaleString('vi-VN')}</span>
               <span>•</span>
               {post.visibility === 'public_community' ? (
-                <span className="inline-flex items-center gap-0.5 text-[#0F3D2E]">
-                  <Globe className="w-3 h-3" /> Cộng đồng
+                <span className="inline-flex items-center gap-0.5 text-[#0F3D2E] font-medium">
+                  <Globe className="w-3.5 h-3.5" /> Cộng đồng
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-0.5">
-                  <Lock className="w-3 h-3" /> Nội bộ CLB
+                  <Lock className="w-3.5 h-3.5" /> Nội bộ CLB
                 </span>
               )}
               {post.is_pinned && <Badge variant="warning">Đã ghim</Badge>}
@@ -354,23 +378,23 @@ export function FeedPostCard({
       </div>
 
       {/* Text Content */}
-      <div className="px-3.5 pb-2.5 text-sm text-gray-900 whitespace-pre-wrap leading-relaxed">
+      <div className="px-4 pb-3 text-[15px] sm:text-base text-[#0F172A] whitespace-pre-wrap leading-relaxed">
         {renderMentionText(post.content)}
       </div>
 
       {/* Poll Card */}
       {post.poll_id && (
-        <div className="px-3.5 pb-3">
+        <div className="px-4 pb-3">
           <PollCard pollId={post.poll_id} currentUserId={currentUserId} isStaff={isStaff} />
         </div>
       )}
 
       {/* Tournament Invite Card */}
       {post.tournament && (
-        <div className="mx-3.5 mb-3 rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-3.5 space-y-3">
+        <div className="mx-4 mb-3 rounded-2xl border border-[#0F3D2E]/20 bg-gradient-to-br from-[#ECFDF5] to-white p-3.5 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0F3D2E] uppercase">
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0F3D2E] uppercase">
                 <Trophy className="w-3.5 h-3.5" />
                 Thẻ Mời Giải Đấu
               </span>

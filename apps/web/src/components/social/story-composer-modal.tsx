@@ -19,6 +19,8 @@ import {
 } from '@/lib/media-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import type { ActiveClubSummary } from '@/components/clubs/active-club-context';
+import { TargetClubSelector } from '@/components/social/target-club-selector';
 
 export interface StorySticker {
   id: string;
@@ -35,15 +37,20 @@ export interface StorySticker {
 export function StoryComposerModal({
   open,
   clubId,
+  clubs,
   onClose,
   onCreated,
+  onClubPosted,
 }: {
   open: boolean;
   clubId: string;
+  clubs?: ActiveClubSummary[];
   onClose: () => void;
   onCreated: () => void | Promise<void>;
+  onClubPosted?: (clubId: string) => void;
 }) {
   const supabase = createClient();
+  const [targetClubId, setTargetClubId] = useState(clubId);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isVideo, setIsVideo] = useState(false);
@@ -61,25 +68,31 @@ export function StoryComposerModal({
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    if (!open) return;
+    if (open) {
+      setTargetClubId(clubId);
+    }
+  }, [open, clubId]);
+
+  useEffect(() => {
+    if (!open || !targetClubId) return;
     void Promise.all([
       supabase
         .from('tournaments')
         .select('id, name, slug')
-        .eq('club_id', clubId)
+        .eq('club_id', targetClubId)
         .order('created_at', { ascending: false })
         .limit(10),
       supabase
         .from('club_activities')
         .select('id, title, venue_name')
-        .eq('club_id', clubId)
+        .eq('club_id', targetClubId)
         .order('start_at', { ascending: false })
         .limit(10),
     ]).then(([tRes, aRes]) => {
       setTournaments(tRes.data ?? []);
       setActivities(aRes.data ?? []);
     });
-  }, [open, clubId, supabase]);
+  }, [open, targetClubId, supabase]);
 
   if (!open) return null;
 
@@ -128,8 +141,8 @@ export function StoryComposerModal({
         const meta = await extractVideoThumbnailWebP(file);
         durationSec = meta.durationSec;
         const ext = file.name.split('.').pop() || 'mp4';
-        mediaPath = `${clubId}/stories/${user.id}-${ts}.${ext}`;
-        thumbnailPath = `${clubId}/stories/${user.id}-${ts}-thumb.webp`;
+        mediaPath = `${targetClubId}/stories/${user.id}-${ts}.${ext}`;
+        thumbnailPath = `${targetClubId}/stories/${user.id}-${ts}-thumb.webp`;
 
         const [{ error: upVidErr }, { error: upThumbErr }] = await Promise.all([
           supabase.storage.from('club-media').upload(mediaPath, file, { contentType: file.type }),
@@ -139,7 +152,7 @@ export function StoryComposerModal({
         if (upThumbErr) throw upThumbErr;
       } else {
         const { blob } = await processImageForFeedOrStory(file);
-        mediaPath = `${clubId}/stories/${user.id}-${ts}.webp`;
+        mediaPath = `${targetClubId}/stories/${user.id}-${ts}.webp`;
         const { error: upErr } = await supabase.storage
           .from('club-media')
           .upload(mediaPath, blob, { contentType: 'image/webp' });
@@ -147,7 +160,7 @@ export function StoryComposerModal({
       }
 
       const { error: insErr } = await supabase.from('club_stories').insert({
-        club_id: clubId,
+        club_id: targetClubId,
         author_user_id: user.id,
         media_path: mediaPath,
         thumbnail_path: thumbnailPath,
@@ -160,6 +173,7 @@ export function StoryComposerModal({
 
       if (insErr) throw insErr;
 
+      onClubPosted?.(targetClubId);
       setFile(null);
       setPreviewUrl(null);
       setCaption('');
@@ -188,6 +202,13 @@ export function StoryComposerModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 space-y-3">
+          {clubs && clubs.length > 0 && (
+            <TargetClubSelector
+              clubs={clubs}
+              targetClubId={targetClubId}
+              onChangeTargetClubId={setTargetClubId}
+            />
+          )}
           {errorMsg && (
             <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-xs text-red-700 font-medium">
               {errorMsg}
