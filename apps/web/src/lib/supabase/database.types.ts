@@ -387,6 +387,144 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      club_finance_categories: {
+        Row: {
+          id: string;
+          club_id: string;
+          name: string;
+          code: string;
+          direction: string;
+          is_active: boolean;
+          sort_order: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          name: string;
+          code: string;
+          direction: string;
+          is_active?: boolean;
+          sort_order?: number;
+        };
+        Update: {
+          name?: string;
+          is_active?: boolean;
+          sort_order?: number;
+        };
+        Relationships: [];
+      };
+      club_dues: {
+        Row: {
+          id: string;
+          club_id: string;
+          membership_id: string | null;
+          player_id: string | null;
+          period_label: string | null;
+          source_type: string;
+          activity_id: string | null;
+          tournament_id: string | null;
+          registration_id: string | null;
+          amount_due: number;
+          amount_paid: number;
+          currency: string;
+          due_at: string | null;
+          status: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          membership_id?: string | null;
+          player_id?: string | null;
+          period_label?: string | null;
+          source_type?: string;
+          activity_id?: string | null;
+          tournament_id?: string | null;
+          registration_id?: string | null;
+          amount_due: number;
+          amount_paid?: number;
+          currency?: string;
+          due_at?: string | null;
+          status?: string;
+        };
+        Update: {
+          amount_paid?: number;
+          status?: string;
+        };
+        Relationships: [];
+      };
+      club_finance_transactions: {
+        Row: {
+          id: string;
+          club_id: string;
+          direction: string;
+          status: string;
+          amount: number;
+          currency: string;
+          category_id: string | null;
+          payment_channel_id: string | null;
+          payment_method: string | null;
+          reference_code: string | null;
+          proof_storage_path: string | null;
+          member_id: string | null;
+          due_id: string | null;
+          tournament_id: string | null;
+          activity_id: string | null;
+          reversal_of_transaction_id: string | null;
+          created_by: string;
+          submitted_at: string | null;
+          approved_by: string | null;
+          approved_at: string | null;
+          posted_at: string | null;
+          reason: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          direction: string;
+          status?: string;
+          amount: number;
+          currency?: string;
+          category_id?: string | null;
+          payment_channel_id?: string | null;
+          payment_method?: string | null;
+          reference_code?: string | null;
+          proof_storage_path?: string | null;
+          member_id?: string | null;
+          due_id?: string | null;
+          tournament_id?: string | null;
+          activity_id?: string | null;
+          reversal_of_transaction_id?: string | null;
+          created_by: string;
+          reason?: string | null;
+        };
+        Update: {
+          status?: string;
+          approved_by?: string | null;
+          approved_at?: string | null;
+          posted_at?: string | null;
+        };
+        Relationships: [];
+      };
+      club_finance_ledger_entries: {
+        Row: {
+          id: string;
+          club_id: string;
+          transaction_id: string;
+          account_key: string;
+          direction: string;
+          amount: number;
+          currency: string;
+          posted_at: string;
+          created_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       tournaments: {
         Row: {
           id: string;
@@ -2944,6 +3082,56 @@ export type Database = {
       process_club_outbox_batch: {
         Args: {
           p_limit?: number;
+        };
+        Returns: Json;
+      };
+      create_club_due: {
+        Args: {
+          p_club_id: string;
+          p_membership_id?: string | null;
+          p_player_id?: string | null;
+          p_source_type?: string;
+          p_amount_due?: number;
+          p_period_label?: string | null;
+          p_due_at?: string | null;
+          p_activity_id?: string | null;
+          p_tournament_id?: string | null;
+          p_registration_id?: string | null;
+        };
+        Returns: Json;
+      };
+      submit_finance_transaction: {
+        Args: {
+          p_club_id: string;
+          p_direction: string;
+          p_amount: number;
+          p_category_id?: string | null;
+          p_payment_channel_id?: string | null;
+          p_payment_method?: string | null;
+          p_reference_code?: string | null;
+          p_proof_storage_path?: string | null;
+          p_member_id?: string | null;
+          p_due_id?: string | null;
+          p_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      approve_and_post_finance_transaction: {
+        Args: {
+          p_transaction_id: string;
+        };
+        Returns: Json;
+      };
+      reverse_finance_transaction: {
+        Args: {
+          p_transaction_id: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
+      get_club_finance_summary: {
+        Args: {
+          p_club_id: string;
         };
         Returns: Json;
       };
