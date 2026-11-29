@@ -8,7 +8,6 @@ import {
   Home,
   Users,
   MessageCircle,
-  CalendarDays,
   Newspaper,
   X,
   ChevronRight,
@@ -51,27 +50,22 @@ export function Sidebar({ userName, userAvatar, clubs, activeClubId }: SidebarPr
 
   const navItems = [
     {
-      href: currentClubId ? `/clubs/${currentClubId}/feed` : '/dashboard',
+      href: currentClubId ? `/clubs/${currentClubId}/feed` : '/feed',
       label: 'Tường nhà',
       icon: Newspaper,
     },
-    { href: '/profile', label: 'Cá nhân', icon: Users },
+    { href: '/clubs', label: 'Câu lạc bộ', icon: Home },
     {
-      href: currentClubId ? `/clubs/${currentClubId}/chat` : '/dashboard',
+      href: currentClubId ? `/clubs/${currentClubId}/chat` : '/chat',
       label: 'Tin nhắn',
       icon: MessageCircle,
     },
     {
-      href: currentClubId ? `/clubs/${currentClubId}/activities` : '/dashboard',
-      label: 'Lịch sân',
-      icon: CalendarDays,
-    },
-    {
-      href: currentClubId ? `/clubs/${currentClubId}/tournaments` : '/dashboard',
+      href: '/tournaments',
       label: 'Giải đấu',
       icon: Trophy,
     },
-    { href: '/dashboard', label: 'Tổng quan CLB', icon: Home },
+    { href: '/profile', label: 'Cá nhân', icon: Users },
   ];
 
   const isActive = (href: string) =>

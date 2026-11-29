@@ -59,7 +59,7 @@ export function FinanceGalaPanel({
   isAdmin,
 }: {
   tournamentId: string;
-  clubId: string;
+  clubId: string | null;
   isAdmin: boolean;
 }) {
   const supabase = createClient();

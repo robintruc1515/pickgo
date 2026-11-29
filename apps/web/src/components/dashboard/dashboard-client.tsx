@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
-  Calendar,
+  CalendarDays,
   CheckCircle2,
   Clock,
   Loader2,
@@ -13,16 +13,14 @@ import {
   Plus,
   Search,
   Sparkles,
-  Trophy,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
-import { Badge, statusVariant } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { cn, ROLE_LABELS, STATUS_LABELS } from '@/lib/utils';
+import { cn, ROLE_LABELS } from '@/lib/utils';
 import { ClubActionCenter, type PendingJoinRequestItem } from './club-action-center';
 
 export interface MyClubItem {
@@ -47,23 +45,11 @@ export interface RecruitingClubItem {
   my_role: string | null;
 }
 
-export interface DashboardTournamentItem {
-  id: string;
-  name: string;
-  slug: string;
-  status: string;
-  start_date: string;
-  location: string;
-  court_count: number;
-  club_id: string;
-}
-
 interface DashboardClientProps {
   currentUserId: string;
   userName: string;
   myClubs: MyClubItem[];
   recruitingClubs: RecruitingClubItem[];
-  tournaments: DashboardTournamentItem[];
   pendingJoinRequests: PendingJoinRequestItem[];
 }
 
@@ -72,7 +58,6 @@ export function DashboardClient({
   userName,
   myClubs,
   recruitingClubs: initialRecruiting,
-  tournaments,
   pendingJoinRequests,
 }: DashboardClientProps) {
   const router = useRouter();
@@ -82,8 +67,6 @@ export function DashboardClient({
   const [search, setSearch] = useState('');
   const [busyClubId, setBusyClubId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-
-  const clubMap = useMemo(() => new Map(myClubs.map((c) => [c.id, c.name])), [myClubs]);
 
   const showToast = (text: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ text, type });
@@ -192,16 +175,29 @@ export function DashboardClient({
               Xin chào, {userName}
             </h1>
             <p className="text-sm text-emerald-100/85">
-              Khám phá CLB đang tuyển thành viên, quản lý sân đấu và giải đấu của bạn.
+              Khám phá CLB đang tuyển thành viên, quản lý lịch sân và cộng đồng của bạn.
             </p>
           </div>
 
-          <Link href="/clubs/new" className="shrink-0">
-            <Button className="min-h-[48px] w-full rounded-xl bg-[#C9A227] px-5 text-sm font-extrabold text-[#0F3D2E] shadow-sm hover:bg-[#D4AF37] sm:w-auto">
-              <Plus className="mr-1.5 h-4 w-4 stroke-[2.5]" />
-              Tạo câu lạc bộ mới
-            </Button>
-          </Link>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center shrink-0">
+            {myClubs.length > 0 && (
+              <Link href={`/clubs/${myClubs[0].id}/activities`} className="shrink-0">
+                <Button
+                  variant="outline"
+                  className="min-h-[48px] w-full rounded-xl border-white/25 bg-white/10 px-4 text-sm font-bold text-white hover:bg-white/20 hover:text-white sm:w-auto"
+                >
+                  <CalendarDays className="mr-1.5 h-4 w-4" />
+                  Lịch sân CLB
+                </Button>
+              </Link>
+            )}
+            <Link href="/clubs/new" className="shrink-0">
+              <Button className="min-h-[48px] w-full rounded-xl bg-[#C9A227] px-5 text-sm font-extrabold text-[#0F3D2E] shadow-sm hover:bg-[#D4AF37] sm:w-auto">
+                <Plus className="mr-1.5 h-4 w-4 stroke-[2.5]" />
+                Tạo câu lạc bộ mới
+              </Button>
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -447,56 +443,8 @@ export function DashboardClient({
                   </div>
 
                   <div className="mt-4 flex items-center text-sm font-bold text-[#0F3D2E]">
-                    <span>Quản lý CLB &amp; Giải đấu</span>
+                    <span>Mở không gian CLB</span>
                     <ArrowRight className="ml-1.5 h-4 w-4" />
-                  </div>
-                </div>
-              </Link>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Section 3: Giải đấu gần đây */}
-      <section className="space-y-4">
-        <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#0F172A]">
-          <Trophy className="h-5 w-5 text-[#C9A227]" />
-          Giải đấu gần đây ({tournaments.length})
-        </h2>
-
-        {tournaments.length === 0 ? (
-          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center text-sm text-[#64748B] shadow-sm">
-            Chưa có giải đấu nào. Chọn một câu lạc bộ ở trên để tạo giải đấu mới.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {tournaments.map((t) => (
-              <Link key={t.id} href={`/tournaments/${t.id}`} className="block">
-                <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm transition-all hover:border-[#0F3D2E]/40 hover:shadow-md">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="mb-1 truncate text-xs font-bold uppercase tracking-wider text-[#0F3D2E]">
-                        {clubMap.get(t.club_id) ?? 'CLB'}
-                      </p>
-                      <h3 className="truncate text-base font-bold text-[#0F172A]">{t.name}</h3>
-                    </div>
-                    <Badge variant={statusVariant(t.status)}>
-                      {STATUS_LABELS[t.status] ?? t.status}
-                    </Badge>
-                  </div>
-                  <div className="mt-3 space-y-1.5 text-sm text-[#64748B]">
-                    <div className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4 shrink-0 text-[#0F3D2E]" />
-                      <span>{t.start_date}</span>
-                      <span className="text-slate-300">•</span>
-                      <span>{t.court_count} sân</span>
-                    </div>
-                    {t.location && (
-                      <div className="flex items-center gap-2">
-                        <MapPin className="h-4 w-4 shrink-0 text-[#C9A227]" />
-                        <span className="truncate">{t.location}</span>
-                      </div>
-                    )}
                   </div>
                 </div>
               </Link>

@@ -17,7 +17,7 @@ export function ZaloPastePanel({
   existingPlayers,
 }: {
   tournamentId: string;
-  clubId: string;
+  clubId: string | null;
   categoryId: string;
   existingPlayers: ExistingClubPlayer[];
 }) {
@@ -46,7 +46,7 @@ export function ZaloPastePanel({
         for (const p of entry.players) {
           if (p.matchedPlayerId) {
             resolvedPlayers.push({ id: p.matchedPlayerId, name: p.matchedPlayerName ?? p.cleanName, gender: p.gender });
-          } else {
+          } else if (clubId) {
             const { data: createdPlayer } = await supabase
               .from('players')
               .insert({
@@ -62,6 +62,12 @@ export function ZaloPastePanel({
               id: createdPlayer?.id ?? null,
               name: createdPlayer?.name ?? p.cleanName,
               gender: createdPlayer?.gender ?? p.gender,
+            });
+          } else {
+            resolvedPlayers.push({
+              id: null,
+              name: p.cleanName,
+              gender: p.gender,
             });
           }
         }

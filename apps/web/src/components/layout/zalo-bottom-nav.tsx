@@ -6,7 +6,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import {
   MessageCircle,
   Trophy,
-  CalendarDays,
+  Users,
   Newspaper,
   User,
 } from 'lucide-react';
@@ -64,9 +64,35 @@ export function ZaloBottomNav({ activeClubId, unreadCount = 0 }: ZaloBottomNavPr
     {
       key: 'feed',
       label: 'Tường nhà',
-      href: currentClubId ? `/clubs/${currentClubId}/feed` : '/dashboard',
+      href: currentClubId ? `/clubs/${currentClubId}/feed` : '/feed',
       icon: Newspaper,
-      active: pathname.includes('/feed') || pathname.includes('/memories'),
+      active: pathname === '/feed' || pathname.includes('/feed') || pathname.includes('/memories'),
+      badge: null,
+    },
+    {
+      key: 'clubs',
+      label: 'CLB',
+      href: '/clubs',
+      icon: Users,
+      active:
+        (pathname.startsWith('/clubs') || pathname.includes('/activities')) &&
+        !pathname.includes('/tournaments'),
+      badge: null,
+    },
+    {
+      key: 'chat',
+      label: 'Tin nhắn',
+      href: currentClubId ? `/clubs/${currentClubId}/chat` : '/chat',
+      icon: MessageCircle,
+      active: pathname === '/chat' || pathname.includes('/chat'),
+      badge: badgeText,
+    },
+    {
+      key: 'tournaments',
+      label: 'Giải đấu',
+      href: '/tournaments',
+      icon: Trophy,
+      active: pathname.includes('/tournaments') || pathname.startsWith('/live'),
       badge: null,
     },
     {
@@ -75,32 +101,6 @@ export function ZaloBottomNav({ activeClubId, unreadCount = 0 }: ZaloBottomNavPr
       href: '/profile',
       icon: User,
       active: pathname.startsWith('/profile'),
-      badge: null,
-    },
-    {
-      key: 'chat',
-      label: 'Tin nhắn',
-      href: currentClubId ? `/clubs/${currentClubId}/chat` : '/dashboard',
-      icon: MessageCircle,
-      active: pathname.includes('/chat'),
-      badge: badgeText,
-    },
-    {
-      key: 'activities',
-      label: 'Lịch sân',
-      href: currentClubId ? `/clubs/${currentClubId}/activities` : '/dashboard',
-      icon: CalendarDays,
-      active: pathname.includes('/activities'),
-      badge: null,
-    },
-    {
-      key: 'tournaments',
-      label: 'Giải đấu',
-      href: currentClubId ? `/clubs/${currentClubId}/tournaments` : '/dashboard',
-      icon: Trophy,
-      active:
-        pathname.includes('/tournaments') ||
-        (pathname.startsWith('/tournaments/') && !pathname.includes('/referee')),
       badge: null,
     },
   ];

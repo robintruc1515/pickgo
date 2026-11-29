@@ -550,7 +550,10 @@ export type Database = {
       tournaments: {
         Row: {
           id: string;
-          club_id: string;
+          club_id: string | null;
+          organizer_type: 'independent' | 'club';
+          organizer_name: string | null;
+          is_public: boolean;
           name: string;
           slug: string;
           status: Database['public']['Enums']['tournament_status'];
@@ -566,7 +569,10 @@ export type Database = {
         };
         Insert: {
           id?: string;
-          club_id: string;
+          club_id?: string | null;
+          organizer_type?: 'independent' | 'club';
+          organizer_name?: string | null;
+          is_public?: boolean;
           name: string;
           slug: string;
           status?: Database['public']['Enums']['tournament_status'];
@@ -577,6 +583,10 @@ export type Database = {
           created_by: string;
         };
         Update: {
+          club_id?: string | null;
+          organizer_type?: 'independent' | 'club';
+          organizer_name?: string | null;
+          is_public?: boolean;
           name?: string;
           slug?: string;
           status?: Database['public']['Enums']['tournament_status'];
@@ -1087,7 +1097,7 @@ export type Database = {
       financial_ledger: {
         Row: {
           id: string;
-          club_id: string;
+          club_id: string | null;
           tournament_id: string;
           type: 'income' | 'expense';
           category: string;
@@ -1100,7 +1110,7 @@ export type Database = {
         };
         Insert: {
           id?: string;
-          club_id: string;
+          club_id?: string | null;
           tournament_id: string;
           type: 'income' | 'expense';
           category?: string;
@@ -1120,7 +1130,7 @@ export type Database = {
       gala_cost_splits: {
         Row: {
           id: string;
-          club_id: string;
+          club_id: string | null;
           tournament_id: string;
           title: string;
           total_bill: number;
@@ -1137,7 +1147,7 @@ export type Database = {
         };
         Insert: {
           id?: string;
-          club_id: string;
+          club_id?: string | null;
           tournament_id: string;
           title?: string;
           total_bill: number;
@@ -2806,6 +2816,18 @@ export type Database = {
       feeder_slot: 'winner' | 'loser';
     };
     Functions: {
+      is_tournament_manager: {
+        Args: {
+          p_tournament_id: string;
+        };
+        Returns: boolean;
+      };
+      can_view_tournament: {
+        Args: {
+          p_tournament_id: string;
+        };
+        Returns: boolean;
+      };
       submit_match_score: {
         Args: {
           p_idempotency_key: string;

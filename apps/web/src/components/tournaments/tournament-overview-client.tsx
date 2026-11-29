@@ -58,7 +58,7 @@ import {
 
 interface TournamentData {
   id: string;
-  clubId: string;
+  clubId: string | null;
   clubName: string;
   name: string;
   slug: string;
@@ -173,11 +173,11 @@ export function TournamentOverviewClient({
   return (
     <div className="space-y-6">
       <Link
-        href={`/clubs/${tournament.clubId}`}
+        href={tournament.clubId ? `/clubs/${tournament.clubId}` : '/tournaments'}
         className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900"
       >
         <ArrowLeft className="w-4 h-4" />
-        Quay lại {tournament.clubName}
+        {tournament.clubId ? `Quay lại ${tournament.clubName}` : 'Quay lại Trung tâm Giải đấu'}
       </Link>
 
       {/* Header */}

@@ -18,20 +18,18 @@ export default async function TournamentPage({
 
   const { data: tournament } = await supabase
     .from('tournaments')
-    .select('id, club_id, name, slug, status, start_date, end_date, location, court_count, clubs!tournaments_club_id_fkey(name)')
+    .select(
+      'id, club_id, organizer_type, organizer_name, name, slug, status, start_date, end_date, location, court_count, clubs!tournaments_club_id_fkey(name)',
+    )
     .eq('id', tournamentId)
     .single();
 
   if (!tournament) notFound();
 
-  const { data: membership } = await supabase
-    .from('club_members')
-    .select('role')
-    .eq('club_id', tournament.club_id)
-    .eq('user_id', user.id)
-    .single();
-
-  const isAdmin = membership?.role === 'owner' || membership?.role === 'admin';
+  const { data: isManagerRes } = await supabase.rpc('is_tournament_manager', {
+    p_tournament_id: tournamentId,
+  });
+  const isAdmin = Boolean(isManagerRes);
 
   const [
     { data: categories },
@@ -130,14 +128,18 @@ export default async function TournamentPage({
   }));
 
   const clubName =
-    (tournament.clubs as unknown as { name: string } | null)?.name ?? 'CLB';
+    tournament.club_id
+      ? ((tournament.clubs as unknown as { name: string } | null)?.name ?? 'CLB')
+      : (tournament.organizer_name?.trim() || 'Giải độc lập');
 
   const [{ data: clubSub }, { data: tourPass }] = await Promise.all([
-    supabase
-      .from('club_subscriptions')
-      .select('plan, status')
-      .eq('club_id', tournament.club_id)
-      .maybeSingle(),
+    tournament.club_id
+      ? supabase
+          .from('club_subscriptions')
+          .select('plan, status')
+          .eq('club_id', tournament.club_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
     supabase
       .from('tournament_passes')
       .select('is_active')

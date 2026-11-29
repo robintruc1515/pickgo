@@ -19,7 +19,7 @@ interface ClubSubItem {
 interface TourPassItem {
   id: string;
   name: string;
-  club_id: string;
+  club_id: string | null;
   club_name: string;
   has_pass: boolean;
 }
@@ -60,6 +60,10 @@ export function SaasAdminClient({
   };
 
   const handleToggleTournamentPass = async (tour: TourPassItem) => {
+    if (!tour.club_id) {
+      setMsg('Giải độc lập không thuộc CLB nên không áp dụng Club Tournament Pass.');
+      return;
+    }
     setBusyId(tour.id);
     setMsg('');
     const nextActive = !tour.has_pass;
