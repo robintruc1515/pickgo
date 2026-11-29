@@ -332,6 +332,61 @@ export type Database = {
         };
         Relationships: [];
       };
+      club_event_outbox: {
+        Row: {
+          event_id: string;
+          event_type: string;
+          event_version: number;
+          occurred_at: string;
+          club_id: string;
+          aggregate_type: string;
+          aggregate_id: string;
+          actor_id: string | null;
+          source_system: string;
+          idempotency_key: string;
+          payload: Json;
+          status: string;
+          retry_count: number;
+          last_error: string | null;
+          processed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          event_id?: string;
+          event_type: string;
+          event_version?: number;
+          occurred_at?: string;
+          club_id: string;
+          aggregate_type: string;
+          aggregate_id: string;
+          actor_id?: string | null;
+          source_system?: string;
+          idempotency_key: string;
+          payload?: Json;
+          status?: string;
+        };
+        Update: {
+          status?: string;
+          retry_count?: number;
+          last_error?: string | null;
+          processed_at?: string | null;
+        };
+        Relationships: [];
+      };
+      club_processed_events: {
+        Row: {
+          event_id: string;
+          subscriber_name: string;
+          processed_at: string;
+        };
+        Insert: {
+          event_id: string;
+          subscriber_name: string;
+          processed_at?: string;
+        };
+        Update: never;
+        Relationships: [];
+      };
       tournaments: {
         Row: {
           id: string;
@@ -2883,6 +2938,12 @@ export type Database = {
           p_attendance_id: string;
           p_new_status: string;
           p_reason: string;
+        };
+        Returns: Json;
+      };
+      process_club_outbox_batch: {
+        Args: {
+          p_limit?: number;
         };
         Returns: Json;
       };
