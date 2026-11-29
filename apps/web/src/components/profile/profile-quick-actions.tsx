@@ -119,7 +119,7 @@ export function ProfileQuickActions({ clubs }: { clubs: ClubItem[] }) {
         </CardContent>
       </Card>
 
-      <PwaInstallGuide forceOpenSignal={pwaSignal} />
+      <PwaInstallGuide forceOpenSignal={pwaSignal} hideFloatingBanner />
     </div>
   );
 }

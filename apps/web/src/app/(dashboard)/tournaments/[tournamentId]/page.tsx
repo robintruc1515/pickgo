@@ -18,7 +18,7 @@ export default async function TournamentPage({
 
   const { data: tournament } = await supabase
     .from('tournaments')
-    .select('id, club_id, name, slug, status, start_date, end_date, location, court_count, clubs(name)')
+    .select('id, club_id, name, slug, status, start_date, end_date, location, court_count, clubs!tournaments_club_id_fkey(name)')
     .eq('id', tournamentId)
     .single();
 

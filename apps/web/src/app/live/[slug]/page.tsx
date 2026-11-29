@@ -15,7 +15,7 @@ export async function generateMetadata({
   const supabase = await createClient();
   const { data: t } = await supabase
     .from('tournaments')
-    .select('name, location, clubs(name)')
+    .select('name, location, clubs!tournaments_club_id_fkey(name)')
     .eq('slug', slug)
     .order('created_at', { ascending: false })
     .limit(1)
@@ -45,7 +45,7 @@ export default async function LivePortalPage({
 
   const { data: tournament } = await supabase
     .from('tournaments')
-    .select('id, name, slug, status, start_date, end_date, location, clubs(name)')
+    .select('id, name, slug, status, start_date, end_date, location, clubs!tournaments_club_id_fkey(name)')
     .eq('slug', slug)
     .order('created_at', { ascending: false })
     .limit(1)
