@@ -14,11 +14,16 @@ const MIGRATION_037 = path.resolve(
   __dirname,
   '../../../supabase/migrations/20261129173000_037_club_attribution_bridge_and_rbac_sync.sql',
 );
+const MIGRATION_038 = path.resolve(
+  __dirname,
+  '../../../supabase/migrations/20261129180000_038_adr08_locked_history_immutability.sql',
+);
 
 describe('Club Management v1.1 — Multi-Club Unlimited / Separate / History (MC01–MC10)', () => {
   const sql35 = fs.readFileSync(MIGRATION_035, 'utf-8');
   const sql36 = fs.readFileSync(MIGRATION_036, 'utf-8');
   const sql37 = fs.readFileSync(MIGRATION_037, 'utf-8');
+  const sql38 = fs.readFileSync(MIGRATION_038, 'utf-8');
 
   it('MC01-MC02: allows unlimited clubs per user (no UNIQUE(user_id)) and supports episode tracking', () => {
     expect(sql36).not.toMatch(/UNIQUE\s*\(\s*user_id\s*\)/i);
@@ -56,5 +61,12 @@ describe('Club Management v1.1 — Multi-Club Unlimited / Separate / History (MC
     expect(sql37).toContain('IF v_evt.club_id IS NOT NULL');
     expect(sql37).toContain('INSERT INTO public.club_attribution_events');
     expect(sql37).toContain('PERFORM public.rebuild_club_leaderboard');
+  });
+
+  it('MC12: ADR-08 LOCKED enforces append-only club_membership_history and resets role to member on leave', () => {
+    expect(sql38).toContain('REVOKE UPDATE, DELETE, TRUNCATE ON public.club_membership_history FROM anon, authenticated');
+    expect(sql38).toContain('trg_club_membership_history_immutable');
+    expect(sql38).toContain("role = 'member'");
+    expect(sql38).toContain('ADD COLUMN IF NOT EXISTS event_type TEXT NOT NULL');
   });
 });

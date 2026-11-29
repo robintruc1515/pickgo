@@ -9,6 +9,7 @@ interface ClubHistoryItem {
   id: string;
   club_id: string;
   episode: number;
+  event_type?: string;
   role: string;
   joined_at: string;
   left_at: string | null;
@@ -81,7 +82,13 @@ export function ClubHistoryPanel() {
                 </p>
               </div>
               <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
-                {row.left_at ? 'Đã rời' : 'Đang hoạt động'}
+                {row.event_type === 'rejoined'
+                  ? 'Tái gia nhập'
+                  : row.event_type === 'joined'
+                    ? 'Gia nhập'
+                    : row.left_at || row.event_type === 'left'
+                      ? 'Đã rời'
+                      : 'Đang hoạt động'}
               </span>
             </div>
           ))}

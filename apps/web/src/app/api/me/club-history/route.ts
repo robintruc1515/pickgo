@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const { data, error, count } = await supabase
     .from('club_membership_history')
     .select(
-      'id, club_id, episode, role, functional_role, joined_at, left_at, reason, revoked_roles_snapshot, clubs(id, name, slug, logo_url)',
+      'id, club_id, episode, event_type, role, functional_role, joined_at, left_at, reason, revoked_roles_snapshot, clubs(id, name, slug, logo_url)',
       { count: 'exact' },
     )
     .eq('user_id', user.id)

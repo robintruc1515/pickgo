@@ -2314,6 +2314,7 @@ export type Database = {
           user_id: string;
           membership_id: string | null;
           episode: number;
+          event_type: string;
           role: string;
           functional_role: string;
           joined_at: string;
