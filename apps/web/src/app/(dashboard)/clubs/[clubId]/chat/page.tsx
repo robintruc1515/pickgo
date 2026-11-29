@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, getServerUser } from '@/lib/supabase/server';
 import { ZaloChatList } from '@/components/social/zalo-chat-list';
 import { ZaloChatRoom } from '@/components/social/zalo-chat-room';
 
@@ -12,10 +12,7 @@ export default async function ClubChatPage({
 }) {
   const { clubId } = await params;
   const { channel } = await searchParams;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
   if (!user) redirect('/login');
 
   const [

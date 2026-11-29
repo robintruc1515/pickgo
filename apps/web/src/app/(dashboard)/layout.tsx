@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, getServerUser } from '@/lib/supabase/server';
 import { Sidebar } from '@/components/layout/sidebar';
 import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 
@@ -9,10 +9,7 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
 
   if (!user) {
     redirect('/login');

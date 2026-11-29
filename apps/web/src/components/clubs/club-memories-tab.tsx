@@ -104,14 +104,20 @@ export function ClubMemoriesTab({
     setClubPlayers((plData ?? []) as ClubPlayerOption[]);
 
     const rawPhotos = (phData ?? []) as PhotoRow[];
-    const signedPhotos = await Promise.all(
-      rawPhotos.map(async (p) => {
-        const { data: signed } = await supabase.storage
-          .from('club-media')
-          .createSignedUrl(p.storage_path, 3600);
-        return { ...p, signedUrl: signed?.signedUrl ?? null };
-      }),
-    );
+    const photoPaths = rawPhotos.map((p) => p.storage_path).filter(Boolean);
+    const signedMap = new Map<string, string>();
+    if (photoPaths.length > 0) {
+      const { data: signedList } = await supabase.storage
+        .from('club-media')
+        .createSignedUrls(photoPaths, 3600);
+      for (const s of signedList ?? []) {
+        if (s.path && s.signedUrl) signedMap.set(s.path, s.signedUrl);
+      }
+    }
+    const signedPhotos = rawPhotos.map((p) => ({
+      ...p,
+      signedUrl: signedMap.get(p.storage_path) ?? null,
+    }));
 
     const grouped: Record<string, PhotoRow[]> = {};
     for (const p of signedPhotos) {

@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, getServerUser } from '@/lib/supabase/server';
 import { ClubMemoriesTab } from '@/components/clubs/club-memories-tab';
 import { ClubHeroWall } from '@/components/social/club-hero-wall';
 import { loadClubHeroData } from '@/components/social/load-club-hero-data';
@@ -10,10 +10,7 @@ export default async function ClubMemoriesPage({
   params: Promise<{ clubId: string }>;
 }) {
   const { clubId } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
   if (!user) redirect('/login');
 
   const [{ data: membership }, hero] = await Promise.all([

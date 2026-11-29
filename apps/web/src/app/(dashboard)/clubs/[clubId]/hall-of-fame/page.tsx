@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, getServerUser } from '@/lib/supabase/server';
 import type { RankBranch } from '@tournament-os/engine';
 import { ClubHeroWall } from '@/components/social/club-hero-wall';
 import { loadClubHeroData } from '@/components/social/load-club-hero-data';
@@ -23,10 +23,7 @@ export default async function ClubHallOfFamePage({
 }) {
   const { clubId } = await params;
   const { wall } = await searchParams;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
   if (!user) redirect('/login');
 
   const [
@@ -221,19 +218,22 @@ export default async function ClubHallOfFamePage({
     current_level: r.current_level,
   }));
 
-  const memoryPreviews: HallMemoryPreview[] = await Promise.all(
-    (memoryRows ?? []).map(async (m) => {
-      const { data: signed } = await supabase.storage
-        .from('club-media')
-        .createSignedUrl(m.storage_path, 3600);
-      return {
-        id: m.id,
-        caption: m.caption,
-        category: m.category,
-        signedUrl: signed?.signedUrl ?? null,
-      };
-    }),
-  );
+  const memPaths = (memoryRows ?? []).map((m) => m.storage_path).filter(Boolean);
+  const signedMap = new Map<string, string>();
+  if (memPaths.length > 0) {
+    const { data: signedList } = await supabase.storage
+      .from('club-media')
+      .createSignedUrls(memPaths, 3600);
+    for (const s of signedList ?? []) {
+      if (s.path && s.signedUrl) signedMap.set(s.path, s.signedUrl);
+    }
+  }
+  const memoryPreviews: HallMemoryPreview[] = (memoryRows ?? []).map((m) => ({
+    id: m.id,
+    caption: m.caption,
+    category: m.category,
+    signedUrl: signedMap.get(m.storage_path) ?? null,
+  }));
 
   const clubRecords: HallRecordItem[] = (recordRows ?? []).map((r) => ({
     id: r.id,

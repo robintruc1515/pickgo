@@ -1,7 +1,8 @@
+import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import type { HeroTrophyBanner } from './club-hero-wall';
 
-export async function loadClubHeroData(clubId: string) {
+export const loadClubHeroData = cache(async (clubId: string) => {
   const supabase = await createClient();
 
   const [{ data: club }, { count: memberCount }, { data: trophyRows }] = await Promise.all([
@@ -47,4 +48,4 @@ export async function loadClubHeroData(clubId: string) {
     coverSignedUrl,
     banners,
   };
-}
+});
