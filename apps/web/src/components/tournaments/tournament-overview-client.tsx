@@ -18,6 +18,7 @@ import {
   ClipboardCheck,
   KeyRound,
   Printer,
+  Trophy,
   Zap,
   Wallet,
   Award,
@@ -115,14 +116,29 @@ export function TournamentOverviewClient({
 
   const pendingRegCount = registrations.filter((r) => r.status === 'pending').length;
 
+  const [honorNotice, setHonorNotice] = useState('');
+
   const handleStatusChange = async (newStatus: string) => {
     setUpdatingStatus(true);
-    await supabase
-      .from('tournaments')
-      .update({
-        status: newStatus as 'draft' | 'registration' | 'in_progress' | 'completed' | 'cancelled',
-      })
-      .eq('id', tournament.id);
+    setHonorNotice('');
+    if (newStatus === 'completed') {
+      const { data, error } = await supabase.rpc('finalize_tournament_honors', {
+        p_tournament_id: tournament.id,
+      });
+      if (error) {
+        setHonorNotice(`Lỗi chốt giải: ${error.message}`);
+      } else {
+        const res = data as { trophies_count?: number } | null;
+        setHonorNotice(`Đã chốt giải & đồng bộ ${res?.trophies_count ?? 0} cúp/huy chương vào Tủ Cúp CLB.`);
+      }
+    } else {
+      await supabase
+        .from('tournaments')
+        .update({
+          status: newStatus as 'draft' | 'registration' | 'in_progress' | 'completed' | 'cancelled',
+        })
+        .eq('id', tournament.id);
+    }
     setUpdatingStatus(false);
     router.refresh();
   };
@@ -206,6 +222,23 @@ export function TournamentOverviewClient({
                 </option>
               ))}
             </select>
+          )}
+          {isAdmin && tournament.status === 'completed' && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={updatingStatus}
+              onClick={() => handleStatusChange('completed')}
+            >
+              <Trophy className="w-4 h-4 text-amber-500" />
+              Đồng bộ Tủ Cúp
+            </Button>
+          )}
+          {honorNotice && (
+            <span className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+              {honorNotice}
+            </span>
           )}
           <Link href={`/tournaments/${tournament.id}/print`}>
             <Button variant="outline" size="sm">

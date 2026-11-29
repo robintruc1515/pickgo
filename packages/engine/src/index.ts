@@ -103,3 +103,12 @@ export {
   type ZaloLiveCallPostInput,
   type ZaloRecapAndFeePostInput,
 } from './export/zalo-formatter.js';
+export {
+  extractCategoryPodium,
+  type PodiumMatchInput,
+  type PodiumEntry,
+} from './podium.js';
+export {
+  computeActivityLevel,
+  type ActivityLevelInfo,
+} from './gamification.js';

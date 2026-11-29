@@ -17,6 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { StoryViewerModal, type StoryItem } from '@/components/social/story-viewer-modal';
+import { BADGE_RARITY_META, type BadgeRarity } from '@/lib/club-badges';
 
 export interface ProfilePostGridItem {
   postId: string;
@@ -56,7 +57,13 @@ export function ProfileInstagramTabs({
     win_rate: number;
     point_diff: number;
   }>;
-  badges: Array<{ id: string; name: string; icon: string }>;
+  badges: Array<{
+    id: string;
+    name: string;
+    icon: string;
+    badge_group?: string;
+    rarity?: string;
+  }>;
   invitations: ProfileInviteItem[];
 }) {
   const supabase = createClient();
@@ -264,11 +271,20 @@ export function ProfileInstagramTabs({
                 <p className="text-sm text-gray-500">Chưa có huy hiệu nào.</p>
               ) : (
                 <div className="flex flex-wrap gap-2">
-                  {badges.map((b) => (
-                    <Badge key={b.id} variant="purple">
-                      {b.icon} {b.name}
-                    </Badge>
-                  ))}
+                  {badges.map((b) => {
+                    const rarityMeta =
+                      BADGE_RARITY_META[(b.rarity as BadgeRarity) || 'common'] ??
+                      BADGE_RARITY_META.common;
+                    return (
+                      <span
+                        key={b.id}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${rarityMeta.badgeClass}`}
+                      >
+                        <span>{b.icon}</span>
+                        <span>{b.name}</span>
+                      </span>
+                    );
+                  })}
                 </div>
               )}
             </CardContent>

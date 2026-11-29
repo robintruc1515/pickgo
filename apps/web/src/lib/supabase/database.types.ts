@@ -62,6 +62,9 @@ export type Database = {
           name: string;
           slug: string;
           logo_url: string | null;
+          cover_url: string | null;
+          motto: string | null;
+          hero_featured_tournament_id: string | null;
           description: string | null;
           chat_wallpaper_url: string | null;
           invite_code: string | null;
@@ -77,6 +80,9 @@ export type Database = {
           name: string;
           slug: string;
           logo_url?: string | null;
+          cover_url?: string | null;
+          motto?: string | null;
+          hero_featured_tournament_id?: string | null;
           description?: string | null;
           chat_wallpaper_url?: string | null;
           invite_code?: string | null;
@@ -91,6 +97,9 @@ export type Database = {
           name?: string;
           slug?: string;
           logo_url?: string | null;
+          cover_url?: string | null;
+          motto?: string | null;
+          hero_featured_tournament_id?: string | null;
           description?: string | null;
           chat_wallpaper_url?: string | null;
           invite_code?: string | null;
@@ -106,6 +115,7 @@ export type Database = {
           club_id: string;
           user_id: string;
           role: Database['public']['Enums']['club_role'];
+          functional_role: string;
           status: string;
           invited_by: string | null;
           approved_by: string | null;
@@ -119,6 +129,7 @@ export type Database = {
           club_id: string;
           user_id: string;
           role?: Database['public']['Enums']['club_role'];
+          functional_role?: string;
           status?: string;
           invited_by?: string | null;
           approved_by?: string | null;
@@ -129,6 +140,7 @@ export type Database = {
         };
         Update: {
           role?: Database['public']['Enums']['club_role'];
+          functional_role?: string;
           status?: string;
           approved_by?: string | null;
           blocked_by?: string | null;
@@ -1047,6 +1059,7 @@ export type Database = {
           caption: string | null;
           category: string | null;
           taken_at: string | null;
+          is_pinned_hero: boolean;
           created_at: string;
         };
         Insert: {
@@ -1058,9 +1071,11 @@ export type Database = {
           caption?: string | null;
           category?: string | null;
           taken_at?: string | null;
+          is_pinned_hero?: boolean;
         };
         Update: {
           caption?: string | null;
+          is_pinned_hero?: boolean;
         };
         Relationships: [];
       };
@@ -1113,6 +1128,11 @@ export type Database = {
           name: string;
           icon: string;
           description: string | null;
+          badge_group: string;
+          rarity: string;
+          points_reward: number;
+          is_system: boolean;
+          criteria: Json;
         };
         Insert: {
           id?: string;
@@ -1121,11 +1141,21 @@ export type Database = {
           name: string;
           icon: string;
           description?: string | null;
+          badge_group?: string;
+          rarity?: string;
+          points_reward?: number;
+          is_system?: boolean;
+          criteria?: Json;
         };
         Update: {
           name?: string;
           icon?: string;
           description?: string | null;
+          badge_group?: string;
+          rarity?: string;
+          points_reward?: number;
+          is_system?: boolean;
+          criteria?: Json;
         };
         Relationships: [];
       };
@@ -1136,6 +1166,9 @@ export type Database = {
           player_id: string;
           badge_id: string;
           tournament_id: string | null;
+          category_id: string | null;
+          source_type: string;
+          idempotency_key: string | null;
           note: string | null;
           awarded_by: string | null;
           awarded_at: string;
@@ -1146,6 +1179,9 @@ export type Database = {
           player_id: string;
           badge_id: string;
           tournament_id?: string | null;
+          category_id?: string | null;
+          source_type?: string;
+          idempotency_key?: string | null;
           note?: string | null;
           awarded_by?: string | null;
         };
@@ -1651,6 +1687,108 @@ export type Database = {
         Update: Record<string, never>;
         Relationships: [];
       };
+      tournament_staff: {
+        Row: {
+          id: string;
+          tournament_id: string;
+          user_id: string;
+          role: string;
+          assigned_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          tournament_id: string;
+          user_id: string;
+          role: string;
+          assigned_by?: string | null;
+        };
+        Update: {
+          role?: string;
+        };
+        Relationships: [];
+      };
+      club_trophies: {
+        Row: {
+          id: string;
+          club_id: string;
+          tournament_id: string;
+          category_id: string;
+          team_id: string | null;
+          placement: number;
+          team_name: string;
+          player_ids: string[];
+          season_label: string | null;
+          is_banner_pinned: boolean;
+          awarded_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          tournament_id: string;
+          category_id: string;
+          team_id?: string | null;
+          placement: number;
+          team_name: string;
+          player_ids?: string[];
+          season_label?: string | null;
+          is_banner_pinned?: boolean;
+        };
+        Update: {
+          team_name?: string;
+          player_ids?: string[];
+          season_label?: string | null;
+          is_banner_pinned?: boolean;
+        };
+        Relationships: [];
+      };
+      club_point_ledger: {
+        Row: {
+          id: string;
+          club_id: string;
+          user_id: string;
+          action_type: string;
+          points: number;
+          idempotency_key: string;
+          metadata: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          user_id: string;
+          action_type: string;
+          points: number;
+          idempotency_key: string;
+          metadata?: Json;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      club_member_gamification: {
+        Row: {
+          club_id: string;
+          user_id: string;
+          total_points: number;
+          current_level: number;
+          streak_weeks: number;
+          updated_at: string;
+        };
+        Insert: {
+          club_id: string;
+          user_id: string;
+          total_points?: number;
+          current_level?: number;
+          streak_weeks?: number;
+        };
+        Update: {
+          total_points?: number;
+          current_level?: number;
+          streak_weeks?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       v_player_career_stats: {
@@ -1846,6 +1984,30 @@ export type Database = {
           p_description?: string | null;
           p_name?: string | null;
           p_logo_url?: string | null;
+        };
+        Returns: Json;
+      };
+      award_club_activity_points: {
+        Args: {
+          p_club_id: string;
+          p_user_id: string;
+          p_action_type: string;
+          p_points: number;
+          p_idempotency_key: string;
+          p_metadata?: Json;
+        };
+        Returns: Json;
+      };
+      seed_default_club_badges: {
+        Args: {
+          p_club_id: string;
+        };
+        Returns: number;
+      };
+      finalize_tournament_honors: {
+        Args: {
+          p_tournament_id: string;
+          p_season_label?: string | null;
         };
         Returns: Json;
       };

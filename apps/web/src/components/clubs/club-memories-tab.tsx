@@ -1,13 +1,25 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { Image as ImageIcon, Upload, Award, Tag, Loader2, Calendar } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Image as ImageIcon,
+  Upload,
+  Award,
+  Tag,
+  Loader2,
+  Calendar,
+  X,
+  Check,
+  UserPlus,
+  Trash2,
+} from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { compressImageToWebP } from '@/lib/image-compress';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 
 interface AlbumRow {
   id: string;
@@ -21,8 +33,24 @@ interface PhotoRow {
   album_id: string;
   storage_path: string;
   caption: string | null;
+  category: string | null;
   created_at: string;
+  signedUrl?: string | null;
 }
+
+interface ClubPlayerOption {
+  id: string;
+  name: string;
+}
+
+const PHOTO_CATEGORIES: Array<{ value: string; label: string }> = [
+  { value: 'all', label: 'Tất cả' },
+  { value: 'podium', label: '🏆 Podium' },
+  { value: 'match', label: '🎾 Thi đấu' },
+  { value: 'gala', label: '🥂 Gala' },
+  { value: 'highlight', label: '✨ Khoảnh khắc' },
+  { value: 'general', label: '📷 Đời thường' },
+];
 
 export function ClubMemoriesTab({
   clubId,
@@ -36,16 +64,24 @@ export function ClubMemoriesTab({
   const supabase = createClient();
   const [albums, setAlbums] = useState<AlbumRow[]>([]);
   const [photosByAlbum, setPhotosByAlbum] = useState<Record<string, PhotoRow[]>>({});
-  const [tagsCountByPhoto, setTagsCountByPhoto] = useState<Record<string, number>>({});
+  const [tagsByPhoto, setTagsByPhoto] = useState<Record<string, string[]>>({});
+  const [clubPlayers, setClubPlayers] = useState<ClubPlayerOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploadingAlbumId, setUploadingAlbumId] = useState<string | null>(null);
+  const [uploadCategory, setUploadCategory] = useState<string>('highlight');
   const [newAlbumTitle, setNewAlbumTitle] = useState('');
   const [newSeason, setNewSeason] = useState('');
   const [creatingAlbum, setCreatingAlbum] = useState(false);
   const [notice, setNotice] = useState('');
 
+  const [seasonFilter, setSeasonFilter] = useState<string>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [lightboxPhoto, setLightboxPhoto] = useState<PhotoRow | null>(null);
+  const [tagSearch, setTagSearch] = useState('');
+  const [togglingTagId, setTogglingTagId] = useState<string | null>(null);
+
   const loadMemories = useCallback(async () => {
-    const [{ data: alData }, { data: phData }] = await Promise.all([
+    const [{ data: alData }, { data: phData }, { data: plData }] = await Promise.all([
       supabase
         .from('memory_albums')
         .select('id, title, season_label, event_date')
@@ -53,34 +89,50 @@ export function ClubMemoriesTab({
         .order('event_date', { ascending: false }),
       supabase
         .from('memory_photos')
-        .select('id, album_id, storage_path, caption, created_at')
+        .select('id, album_id, storage_path, caption, category, created_at')
         .eq('club_id', clubId)
         .order('created_at', { ascending: false })
         .limit(60),
+      supabase
+        .from('players')
+        .select('id, name')
+        .eq('club_id', clubId)
+        .order('name', { ascending: true }),
     ]);
 
     setAlbums((alData ?? []) as AlbumRow[]);
+    setClubPlayers((plData ?? []) as ClubPlayerOption[]);
 
-    const photosList = (phData ?? []) as PhotoRow[];
+    const rawPhotos = (phData ?? []) as PhotoRow[];
+    const signedPhotos = await Promise.all(
+      rawPhotos.map(async (p) => {
+        const { data: signed } = await supabase.storage
+          .from('club-media')
+          .createSignedUrl(p.storage_path, 3600);
+        return { ...p, signedUrl: signed?.signedUrl ?? null };
+      }),
+    );
+
     const grouped: Record<string, PhotoRow[]> = {};
-    for (const p of photosList) {
+    for (const p of signedPhotos) {
       if (!grouped[p.album_id]) grouped[p.album_id] = [];
       grouped[p.album_id].push(p);
     }
     setPhotosByAlbum(grouped);
 
-    if (photosList.length > 0) {
+    if (rawPhotos.length > 0) {
       const { data: tagData } = await supabase
         .from('memory_photo_tags')
-        .select('photo_id')
-        .in('photo_id', photosList.map((p) => p.id));
-      const tagCounts: Record<string, number> = {};
+        .select('photo_id, player_id')
+        .in('photo_id', rawPhotos.map((p) => p.id));
+      const tagMap: Record<string, string[]> = {};
       for (const t of tagData ?? []) {
-        tagCounts[t.photo_id] = (tagCounts[t.photo_id] ?? 0) + 1;
+        if (!tagMap[t.photo_id]) tagMap[t.photo_id] = [];
+        tagMap[t.photo_id].push(t.player_id);
       }
-      setTagsCountByPhoto(tagCounts);
+      setTagsByPhoto(tagMap);
     } else {
-      setTagsCountByPhoto({});
+      setTagsByPhoto({});
     }
     setLoading(false);
   }, [clubId, supabase]);
@@ -88,6 +140,19 @@ export function ClubMemoriesTab({
   useEffect(() => {
     void loadMemories();
   }, [loadMemories]);
+
+  const seasons = useMemo(() => {
+    const s = new Set<string>();
+    for (const a of albums) {
+      if (a.season_label) s.add(a.season_label);
+    }
+    return ['all', ...Array.from(s)];
+  }, [albums]);
+
+  const visibleAlbums = useMemo(() => {
+    if (seasonFilter === 'all') return albums;
+    return albums.filter((a) => a.season_label === seasonFilter);
+  }, [albums, seasonFilter]);
 
   const handleCreateAlbum = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,7 +192,7 @@ export function ClubMemoriesTab({
         club_id: clubId,
         uploaded_by: currentUserId,
         storage_path: path,
-        category: 'general',
+        category: uploadCategory,
       });
       setNotice('Đã nén WebP và thêm ảnh vào album!');
       await loadMemories();
@@ -135,6 +200,48 @@ export function ClubMemoriesTab({
       setUploadingAlbumId(null);
     }
   };
+
+  const handleToggleTag = async (photoId: string, playerId: string) => {
+    setTogglingTagId(playerId);
+    try {
+      const current = tagsByPhoto[photoId] ?? [];
+      const exists = current.includes(playerId);
+      if (exists) {
+        await supabase
+          .from('memory_photo_tags')
+          .delete()
+          .eq('photo_id', photoId)
+          .eq('player_id', playerId);
+        setTagsByPhoto((prev) => ({
+          ...prev,
+          [photoId]: (prev[photoId] ?? []).filter((id) => id !== playerId),
+        }));
+      } else {
+        await supabase.from('memory_photo_tags').insert({
+          photo_id: photoId,
+          player_id: playerId,
+          tagged_by: currentUserId,
+        });
+        setTagsByPhoto((prev) => ({
+          ...prev,
+          [photoId]: [...(prev[photoId] ?? []), playerId],
+        }));
+      }
+    } finally {
+      setTogglingTagId(null);
+    }
+  };
+
+  const handleDeletePhoto = async (photo: PhotoRow) => {
+    await supabase.from('memory_photos').delete().eq('id', photo.id);
+    setLightboxPhoto(null);
+    await loadMemories();
+  };
+
+  const playerNameById = useMemo(
+    () => new Map(clubPlayers.map((p) => [p.id, p.name])),
+    [clubPlayers],
+  );
 
   return (
     <div className="space-y-4">
@@ -174,12 +281,55 @@ export function ClubMemoriesTab({
         </Card>
       )}
 
+      {/* Bộ lọc Mùa giải & Hạng mục ảnh */}
+      {albums.length > 0 && (
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+          {seasons.length > 1 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {seasons.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSeasonFilter(s)}
+                  className={cn(
+                    'min-h-[34px] px-3 rounded-full text-xs font-semibold shrink-0 transition',
+                    seasonFilter === s
+                      ? 'bg-[#0068FF] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
+                  )}
+                >
+                  {s === 'all' ? 'Tất cả mùa' : s}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {PHOTO_CATEGORIES.map((c) => (
+              <button
+                key={c.value}
+                type="button"
+                onClick={() => setCategoryFilter(c.value)}
+                className={cn(
+                  'min-h-[34px] px-2.5 rounded-full text-xs font-medium shrink-0 transition border',
+                  categoryFilter === c.value
+                    ? 'bg-blue-50 text-[#0068FF] border-blue-200 font-semibold'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                )}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {loading ? (
         <div className="py-10 flex justify-center text-gray-500 gap-2 text-sm">
           <Loader2 className="w-5 h-5 animate-spin" />
           Đang tải Bảo tàng Kỷ niệm...
         </div>
-      ) : albums.length === 0 ? (
+      ) : visibleAlbums.length === 0 ? (
         <Card>
           <CardContent className="py-12 text-center space-y-2">
             <ImageIcon className="w-10 h-10 text-gray-300 mx-auto" />
@@ -188,8 +338,13 @@ export function ClubMemoriesTab({
         </Card>
       ) : (
         <div className="space-y-4">
-          {albums.map((al) => {
-            const photos = photosByAlbum[al.id] ?? [];
+          {visibleAlbums.map((al) => {
+            const allPhotos = photosByAlbum[al.id] ?? [];
+            const photos =
+              categoryFilter === 'all'
+                ? allPhotos
+                : allPhotos.filter((p) => (p.category || 'general') === categoryFilter);
+
             return (
               <Card key={al.id} className="overflow-hidden border-gray-200">
                 <CardContent className="p-4 space-y-3">
@@ -207,52 +362,78 @@ export function ClubMemoriesTab({
                       </div>
                     </div>
 
-                    <label className="inline-flex items-center gap-1.5 px-4 min-h-[48px] rounded-xl border border-[#0068FF]/30 bg-blue-50 text-[#0068FF] text-xs font-semibold cursor-pointer hover:bg-blue-100">
-                      {uploadingAlbumId === al.id ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Upload className="w-4 h-4" />
-                      )}
-                      Thêm ảnh
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        disabled={uploadingAlbumId === al.id}
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) void handleUploadPhoto(al.id, f);
-                        }}
-                      />
-                    </label>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={uploadCategory}
+                        onChange={(e) => setUploadCategory(e.target.value)}
+                        aria-label="Hạng mục ảnh"
+                        className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700"
+                      >
+                        {PHOTO_CATEGORIES.filter((c) => c.value !== 'all').map((c) => (
+                          <option key={c.value} value={c.value}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+
+                      <label className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl border border-[#0068FF]/30 bg-blue-50 text-[#0068FF] text-xs font-semibold cursor-pointer hover:bg-blue-100">
+                        {uploadingAlbumId === al.id ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Upload className="w-4 h-4" />
+                        )}
+                        Thêm ảnh
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={uploadingAlbumId === al.id}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleUploadPhoto(al.id, f);
+                          }}
+                        />
+                      </label>
+                    </div>
                   </div>
 
                   {photos.length === 0 ? (
-                    <p className="text-xs text-gray-400">Chưa có ảnh trong album này.</p>
+                    <p className="text-xs text-gray-400">
+                      {allPhotos.length === 0
+                        ? 'Chưa có ảnh trong album này.'
+                        : 'Không có ảnh nào khớp bộ lọc hiện tại.'}
+                    </p>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {photos.map((ph) => {
-                        const { data: pub } = supabase.storage
-                          .from('club-media')
-                          .getPublicUrl(ph.storage_path);
-                        const tagCount = tagsCountByPhoto[ph.id] ?? 0;
+                        const tagCount = (tagsByPhoto[ph.id] ?? []).length;
                         return (
-                          <div
+                          <button
                             key={ph.id}
-                            className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 border"
+                            type="button"
+                            onClick={() => setLightboxPhoto(ph)}
+                            className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 border group text-left"
                           >
-                            <img
-                              src={pub.publicUrl}
-                              alt={ph.caption || al.title}
-                              className="w-full h-full object-cover"
-                            />
+                            {ph.signedUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={ph.signedUrl}
+                                alt={ph.caption || al.title}
+                                loading="lazy"
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-gray-300">
+                                <ImageIcon className="w-8 h-8" />
+                              </div>
+                            )}
                             {tagCount > 0 && (
                               <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px]">
                                 <Tag className="w-3 h-3" />
                                 {tagCount}
                               </span>
                             )}
-                          </div>
+                          </button>
                         );
                       })}
                     </div>
@@ -261,6 +442,119 @@ export function ClubMemoriesTab({
               </Card>
             );
           })}
+        </div>
+      )}
+
+      {/* Lightbox Modal + Gắn thẻ VĐV (memory_photo_tags) */}
+      {lightboxPhoto && (
+        <div className="fixed inset-0 z-50 bg-black/85 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto shadow-2xl">
+            <div className="sticky top-0 z-10 bg-white border-b px-4 py-3 flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-600">
+                {PHOTO_CATEGORIES.find((c) => c.value === lightboxPhoto.category)?.label || '📷 Ảnh kỷ niệm'}
+                {' • '}
+                {new Date(lightboxPhoto.created_at).toLocaleDateString('vi-VN')}
+              </span>
+              <div className="flex items-center gap-1">
+                {isStaff && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDeletePhoto(lightboxPhoto)}
+                    aria-label="Xóa ảnh"
+                    className="min-w-[40px] min-h-[40px] rounded-full hover:bg-red-50 text-red-500 flex items-center justify-center"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLightboxPhoto(null)}
+                  aria-label="Đóng"
+                  className="min-w-[40px] min-h-[40px] rounded-full hover:bg-slate-100 flex items-center justify-center"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {lightboxPhoto.signedUrl && (
+              <div className="bg-black flex items-center justify-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={lightboxPhoto.signedUrl}
+                  alt={lightboxPhoto.caption || 'Kỷ niệm CLB'}
+                  className="w-full max-h-[45vh] object-contain"
+                />
+              </div>
+            )}
+
+            <div className="p-4 space-y-3">
+              {lightboxPhoto.caption && (
+                <p className="text-sm text-slate-800">{lightboxPhoto.caption}</p>
+              )}
+
+              {/* Tagged Players */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                  <UserPlus className="w-4 h-4 text-[#0068FF]" />
+                  <span>Gắn thẻ VĐV trong ảnh ({(tagsByPhoto[lightboxPhoto.id] ?? []).length})</span>
+                </div>
+
+                {(tagsByPhoto[lightboxPhoto.id] ?? []).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(tagsByPhoto[lightboxPhoto.id] ?? []).map((pid) => (
+                      <button
+                        key={pid}
+                        type="button"
+                        onClick={() => void handleToggleTag(lightboxPhoto.id, pid)}
+                        className="inline-flex items-center gap-1 rounded-full bg-blue-50 border border-blue-200 text-[#0068FF] px-2.5 py-1 text-xs font-semibold"
+                      >
+                        <span>{playerNameById.get(pid) || 'VĐV'}</span>
+                        <X className="w-3 h-3" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <Input
+                  placeholder="Tìm tên VĐV để gắn thẻ..."
+                  value={tagSearch}
+                  onChange={(e) => setTagSearch(e.target.value)}
+                />
+
+                <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 border rounded-xl">
+                  {clubPlayers
+                    .filter((p) =>
+                      !tagSearch.trim()
+                        ? true
+                        : p.name.toLowerCase().includes(tagSearch.trim().toLowerCase()),
+                    )
+                    .slice(0, 15)
+                    .map((p) => {
+                      const tagged = (tagsByPhoto[lightboxPhoto.id] ?? []).includes(p.id);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          disabled={togglingTagId === p.id}
+                          onClick={() => void handleToggleTag(lightboxPhoto.id, p.id)}
+                          className="w-full min-h-[44px] px-3 flex items-center justify-between text-xs hover:bg-slate-50 text-left"
+                        >
+                          <span className="font-medium text-slate-800">{p.name}</span>
+                          {tagged ? (
+                            <span className="inline-flex items-center gap-1 text-[#0068FF] font-semibold">
+                              <Check className="w-3.5 h-3.5" /> Đã gắn
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">+ Gắn thẻ</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

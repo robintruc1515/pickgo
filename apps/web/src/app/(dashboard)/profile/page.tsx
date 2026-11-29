@@ -84,7 +84,10 @@ export default async function MyProfilePage() {
       ? supabase.from('v_player_career_stats').select('*').in('player_id', playerIds)
       : Promise.resolve({ data: [] }),
     playerIds.length > 0
-      ? supabase.from('player_badges').select('id, club_badges(name, icon)').in('player_id', playerIds)
+      ? supabase
+          .from('player_badges')
+          .select('id, club_badges(name, icon, badge_group, rarity)')
+          .in('player_id', playerIds)
       : Promise.resolve({ data: [] }),
     playerIds.length > 0
       ? supabase
@@ -159,8 +162,19 @@ export default async function MyProfilePage() {
   ).filter((x): x is { id: string; url: string } => x !== null);
 
   const badges = (badgeRows ?? []).map((b) => {
-    const cb = b.club_badges as unknown as { name: string; icon: string } | null;
-    return { id: b.id, name: cb?.name ?? 'Huy hiệu', icon: cb?.icon ?? '🏅' };
+    const cb = b.club_badges as unknown as {
+      name: string;
+      icon: string;
+      badge_group?: string;
+      rarity?: string;
+    } | null;
+    return {
+      id: b.id,
+      name: cb?.name ?? 'Huy hiệu',
+      icon: cb?.icon ?? '🏅',
+      badge_group: cb?.badge_group ?? 'community',
+      rarity: cb?.rarity ?? 'common',
+    };
   });
 
   const invitations: ProfileInviteItem[] = (inviteRows ?? []).map((inv) => {
