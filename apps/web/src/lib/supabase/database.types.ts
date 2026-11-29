@@ -73,6 +73,15 @@ export type Database = {
           is_recruiting: boolean;
           location_label: string | null;
           recruiting_note: string | null;
+          region: string | null;
+          timezone: string;
+          currency: string;
+          status: string;
+          join_policy: string;
+          require_dual_approval: boolean;
+          finance_transparency_mode: string;
+          founded_at: string | null;
+          archived_at: string | null;
           permissions: Json;
           created_by: string;
           created_at: string;
@@ -133,6 +142,8 @@ export type Database = {
           blocked_by: string | null;
           blocked_reason: string | null;
           left_at: string | null;
+          join_note: string | null;
+          board_title: string | null;
           joined_at: string;
           updated_at: string;
         };
@@ -157,6 +168,125 @@ export type Database = {
           approved_by?: string | null;
           blocked_by?: string | null;
           blocked_reason?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      club_membership_roles: {
+        Row: {
+          id: string;
+          membership_id: string;
+          club_id: string;
+          role_key: string;
+          granted_by: string | null;
+          granted_at: string;
+          revoked_by: string | null;
+          revoked_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          membership_id: string;
+          club_id: string;
+          role_key: string;
+          granted_by?: string | null;
+          granted_at?: string;
+          revoked_by?: string | null;
+          revoked_at?: string | null;
+        };
+        Update: {
+          revoked_by?: string | null;
+          revoked_at?: string | null;
+        };
+        Relationships: [];
+      };
+      club_invitations: {
+        Row: {
+          id: string;
+          club_id: string;
+          token_hash: string;
+          invited_by: string | null;
+          expires_at: string | null;
+          max_uses: number | null;
+          used_count: number;
+          status: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          token_hash: string;
+          invited_by?: string | null;
+          expires_at?: string | null;
+          max_uses?: number | null;
+          used_count?: number;
+          status?: string;
+          created_at?: string;
+        };
+        Update: {
+          used_count?: number;
+          status?: string;
+        };
+        Relationships: [];
+      };
+      club_admin_notifications: {
+        Row: {
+          id: string;
+          club_id: string;
+          recipient_user_id: string;
+          type: string;
+          title: string;
+          body: string | null;
+          entity_type: string | null;
+          entity_id: string | null;
+          is_read: boolean;
+          read_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          recipient_user_id: string;
+          type: string;
+          title: string;
+          body?: string | null;
+          entity_type?: string | null;
+          entity_id?: string | null;
+          is_read?: boolean;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          is_read?: boolean;
+          read_at?: string | null;
+        };
+        Relationships: [];
+      };
+      push_subscriptions: {
+        Row: {
+          id: string;
+          user_id: string;
+          endpoint: string;
+          p256dh: string;
+          auth: string;
+          user_agent: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          endpoint: string;
+          p256dh: string;
+          auth: string;
+          user_agent?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          endpoint?: string;
+          p256dh?: string;
+          auth?: string;
+          user_agent?: string | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -2635,6 +2765,46 @@ export type Database = {
       cancel_join_club_request: {
         Args: {
           p_club_id: string;
+        };
+        Returns: Json;
+      };
+      has_club_role: {
+        Args: {
+          p_club_id: string;
+          p_roles: string[];
+        };
+        Returns: boolean;
+      };
+      assign_club_role: {
+        Args: {
+          p_club_id: string;
+          p_target_user_id: string;
+          p_role_key: string;
+          p_board_title?: string | null;
+        };
+        Returns: Json;
+      };
+      revoke_club_role: {
+        Args: {
+          p_club_id: string;
+          p_target_user_id: string;
+          p_role_key: string;
+        };
+        Returns: Json;
+      };
+      approve_or_reject_club_membership: {
+        Args: {
+          p_club_id: string;
+          p_target_user_id: string;
+          p_decision: string;
+          p_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      archive_club_safely: {
+        Args: {
+          p_club_id: string;
+          p_reason?: string | null;
         };
         Returns: Json;
       };
