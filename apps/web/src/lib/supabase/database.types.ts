@@ -291,6 +291,47 @@ export type Database = {
         };
         Relationships: [];
       };
+      activity_attendance: {
+        Row: {
+          id: string;
+          club_id: string;
+          activity_id: string;
+          membership_id: string | null;
+          player_id: string;
+          user_id: string | null;
+          status: string;
+          source: string;
+          checked_in_at: string;
+          checked_in_by: string | null;
+          qr_token_nonce: string | null;
+          verified_at: string | null;
+          version: number;
+          correction_reason: string | null;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          activity_id: string;
+          membership_id?: string | null;
+          player_id: string;
+          user_id?: string | null;
+          status?: string;
+          source?: string;
+          checked_in_at?: string;
+          checked_in_by?: string | null;
+          qr_token_nonce?: string | null;
+          verified_at?: string | null;
+          version?: number;
+          correction_reason?: string | null;
+        };
+        Update: {
+          status?: string;
+          verified_at?: string | null;
+          version?: number;
+          correction_reason?: string | null;
+        };
+        Relationships: [];
+      };
       tournaments: {
         Row: {
           id: string;
@@ -2805,6 +2846,43 @@ export type Database = {
         Args: {
           p_club_id: string;
           p_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      generate_activity_qr_token: {
+        Args: {
+          p_activity_id: string;
+          p_ttl_minutes?: number;
+        };
+        Returns: Json;
+      };
+      check_in_activity_qr: {
+        Args: {
+          p_activity_id: string;
+          p_qr_nonce: string;
+          p_player_id?: string | null;
+        };
+        Returns: Json;
+      };
+      check_in_activity_manual: {
+        Args: {
+          p_activity_id: string;
+          p_player_id: string;
+          p_membership_id?: string | null;
+        };
+        Returns: Json;
+      };
+      close_activity_attendance: {
+        Args: {
+          p_activity_id: string;
+        };
+        Returns: Json;
+      };
+      amend_locked_attendance: {
+        Args: {
+          p_attendance_id: string;
+          p_new_status: string;
+          p_reason: string;
         };
         Returns: Json;
       };
