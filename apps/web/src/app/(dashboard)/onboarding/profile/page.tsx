@@ -38,7 +38,8 @@ const SKILL_TIERS: Array<{
   { value: 'nang_cao', label: 'Nâng cao', desc: 'Kỹ thuật / mở rộng' },
 ];
 
-const PLAY_STYLE_CHIPS = ['Bắt lưới', 'Drive', 'Dink', 'Phản tạt', 'Toàn diện'];
+const COURT_POSITIONS = ['Ô 1', 'Ô 2'] as const;
+type CourtPosition = (typeof COURT_POSITIONS)[number];
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -57,7 +58,7 @@ export default function OnboardingProfilePage() {
   const [metaFullName, setMetaFullName] = useState<string | null>(null);
   const [skillTier, setSkillTier] = useState<SkillTierValue>('trung_cap');
   const [dominantHand, setDominantHand] = useState<'right' | 'left'>('right');
-  const [selectedStyles, setSelectedStyles] = useState<string[]>([]);
+  const [courtPosition, setCourtPosition] = useState<CourtPosition | null>(null);
   const [bio, setBio] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
@@ -106,13 +107,8 @@ export default function OnboardingProfilePage() {
         if (prof.dominant_hand === 'left' || prof.dominant_hand === 'right') {
           setDominantHand(prof.dominant_hand);
         }
-        if (prof.play_style) {
-          setSelectedStyles(
-            prof.play_style
-              .split(',')
-              .map((s) => s.trim())
-              .filter(Boolean),
-          );
+        if (prof.play_style === 'Ô 1' || prof.play_style === 'Ô 2') {
+          setCourtPosition(prof.play_style);
         }
       } else if (metaName) {
         setDisplayName(metaName);
@@ -208,12 +204,6 @@ export default function OnboardingProfilePage() {
     }
   };
 
-  const toggleStyleChip = (chip: string) => {
-    setSelectedStyles((prev) =>
-      prev.includes(chip) ? prev.filter((x) => x !== chip) : [...prev, chip],
-    );
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!userId || !displayName.trim()) {
@@ -224,7 +214,6 @@ export default function OnboardingProfilePage() {
     setMsg(null);
 
     const trimmedName = displayName.trim();
-    const playStyleStr = selectedStyles.join(', ') || null;
 
     const { error } = await supabase
       .from('profiles')
@@ -238,7 +227,7 @@ export default function OnboardingProfilePage() {
           avatar_url: avatarUrl,
           cover_url: coverUrl,
           dominant_hand: dominantHand,
-          play_style: playStyleStr,
+          play_style: courtPosition,
           onboarding_completed_at: new Date().toISOString(),
         },
         { onConflict: 'id' },
@@ -275,7 +264,7 @@ export default function OnboardingProfilePage() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-lg font-extrabold tracking-tight text-[#0F172A]">
-              Thiết lập Hồ sơ Sân bóng
+              Thiết lập hồ sơ cá nhân
             </h1>
             <p className="text-xs text-[#64748B]">5 giây lên sân cùng CLB PickGo</p>
           </div>
@@ -372,14 +361,11 @@ export default function OnboardingProfilePage() {
                   <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-white">
                     {dominantHand === 'left' ? 'Tay trái' : 'Tay phải'}
                   </span>
-                  {selectedStyles.slice(0, 2).map((st) => (
-                    <span
-                      key={st}
-                      className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] text-emerald-100"
-                    >
-                      {st}
+                  {courtPosition && (
+                    <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-100">
+                      Vị trí: {courtPosition}
                     </span>
-                  ))}
+                  )}
                 </div>
               </div>
             </div>
@@ -478,7 +464,7 @@ export default function OnboardingProfilePage() {
             onClick={() => setShowExtras((v) => !v)}
             className="flex min-h-[48px] w-full items-center justify-between px-4 py-3 text-left text-xs font-bold text-[#0F3D2E]"
           >
-            <span>Thêm sở trường sân bóng (Tùy chọn)</span>
+            <span>Thêm sở trường trên sân (Tùy chọn)</span>
             {showExtras ? (
               <ChevronUp className="h-4 w-4 text-slate-500" />
             ) : (
@@ -513,25 +499,27 @@ export default function OnboardingProfilePage() {
                 </div>
               </div>
 
-              {/* Lối đánh (Chips chọn nhiều) */}
+              {/* Vị trí sở trường (Tùy chọn: Ô 1 / Ô 2) */}
               <div className="space-y-1.5">
-                <span className="text-xs font-semibold text-slate-600">Lối đánh</span>
-                <div className="flex flex-wrap gap-2">
-                  {PLAY_STYLE_CHIPS.map((chip) => {
-                    const active = selectedStyles.includes(chip);
+                <span className="text-xs font-semibold text-slate-600">
+                  Vị trí sở trường (Tùy chọn)
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {COURT_POSITIONS.map((pos) => {
+                    const active = courtPosition === pos;
                     return (
                       <button
-                        key={chip}
+                        key={pos}
                         type="button"
-                        onClick={() => toggleStyleChip(chip)}
+                        onClick={() => setCourtPosition((prev) => (prev === pos ? null : pos))}
                         className={cn(
-                          'min-h-[38px] rounded-full border px-3.5 text-xs font-semibold transition',
+                          'min-h-[44px] rounded-xl border text-xs font-bold transition',
                           active
-                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
-                            : 'border-slate-200 bg-slate-50 text-slate-700',
+                            ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
+                            : 'border-slate-200 bg-white text-slate-600',
                         )}
                       >
-                        {chip}
+                        {pos}
                       </button>
                     );
                   })}
