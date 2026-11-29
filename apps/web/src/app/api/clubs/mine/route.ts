@@ -1,0 +1,65 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@/lib/supabase/server';
+
+export async function GET(req: NextRequest) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+  }
+
+  const { searchParams } = new URL(req.url);
+  const limit = Math.min(Math.max(Number(searchParams.get('limit') ?? '20'), 1), 50);
+  const offset = Math.max(Number(searchParams.get('offset') ?? '0'), 0);
+
+  const { data: rows, error, count } = await supabase
+    .from('club_members')
+    .select(
+      'id, club_id, role, status, joined_at, clubs(id, name, slug, logo_url, location_label), club_membership_roles(role_key, revoked_at)',
+      { count: 'exact' },
+    )
+    .eq('user_id', user.id)
+    .eq('status', 'active')
+    .order('joined_at', { ascending: false })
+    .range(offset, offset + limit - 1);
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
+
+  const items = (rows ?? []).map((r) => {
+    const club = r.clubs as unknown as {
+      id: string;
+      name: string;
+      slug: string;
+      logo_url: string | null;
+      location_label: string | null;
+    } | null;
+    const roleRows = (r.club_membership_roles as unknown as Array<{
+      role_key: string;
+      revoked_at: string | null;
+    }> | null) ?? [];
+    const activeRoles = Array.from(
+      new Set([
+        r.role,
+        ...roleRows.filter((rr) => rr.revoked_at === null).map((rr) => rr.role_key),
+      ]),
+    );
+    return {
+      membership_id: r.id,
+      club_id: r.club_id,
+      role: r.role,
+      active_roles: activeRoles,
+      joined_at: r.joined_at,
+      club,
+    };
+  });
+
+  const total = count ?? items.length;
+  const nextOffset = offset + items.length < total ? offset + items.length : null;
+
+  return NextResponse.json({ items, total, limit, offset, nextOffset });
+}

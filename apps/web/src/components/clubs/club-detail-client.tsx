@@ -431,7 +431,26 @@ export function ClubDetailClient({
     }
     setDeleteModalOpen(false);
     showToast('Đã xóa CLB an toàn.');
-    router.push('/dashboard');
+    router.push('/clubs');
+    router.refresh();
+  };
+
+  const handleLeaveClub = async () => {
+    if (!window.confirm(`Bạn có chắc chắn muốn rời CLB "${club.name}"? Lịch sử tham gia và thành tích đã xác minh vẫn được giữ nguyên.`)) {
+      return;
+    }
+    const res = await fetch(`/api/clubs/${club.id}/leave`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const json = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      showToast(json.error ?? 'Không thể rời CLB.', 'err');
+      return;
+    }
+    showToast('Đã rời CLB an toàn.');
+    router.push('/clubs');
     router.refresh();
   };
 
@@ -554,13 +573,23 @@ export function ClubDetailClient({
               </div>
             </div>
 
-            <Link
-              href={`/clubs/${club.id}/stats`}
-              aria-label="Thống kê CLB"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white hover:bg-white/20"
-            >
-              <BarChart3 className="h-5 w-5" />
-            </Link>
+            <div className="flex shrink-0 items-center gap-2">
+              <Link
+                href={`/clubs/${club.id}/stats`}
+                aria-label="Thống kê CLB"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 text-white hover:bg-white/20"
+              >
+                <BarChart3 className="h-5 w-5" />
+              </Link>
+              <button
+                type="button"
+                onClick={handleLeaveClub}
+                title="Rời CLB"
+                className="flex h-11 items-center justify-center rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white hover:bg-red-500/80"
+              >
+                Rời CLB
+              </button>
+            </div>
           </div>
 
           {/* 2 Compact Action Buttons (min-h-[48px]) */}

@@ -2205,16 +2205,121 @@ export type Database = {
         };
         Relationships: [];
       };
+      club_attribution_events: {
+        Row: {
+          id: string;
+          source_system: string;
+          source_event_id: string;
+          club_id: string | null;
+          tournament_id: string | null;
+          activity_id: string | null;
+          user_id: string | null;
+          player_id: string | null;
+          points_awarded: number;
+          wins_delta: number;
+          matches_delta: number;
+          attendance_delta: number;
+          occurred_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          source_system: string;
+          source_event_id: string;
+          club_id?: string | null;
+          tournament_id?: string | null;
+          activity_id?: string | null;
+          user_id?: string | null;
+          player_id?: string | null;
+          points_awarded?: number;
+          wins_delta?: number;
+          matches_delta?: number;
+          attendance_delta?: number;
+          occurred_at?: string;
+        };
+        Update: {
+          points_awarded?: number;
+        };
+        Relationships: [];
+      };
+      club_leaderboard_periods: {
+        Row: {
+          id: string;
+          club_id: string;
+          period_type: 'monthly' | 'season' | 'all_time';
+          period_key: string;
+          label: string;
+          starts_at: string | null;
+          ends_at: string | null;
+          is_active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          period_type: 'monthly' | 'season' | 'all_time';
+          period_key: string;
+          label: string;
+          starts_at?: string | null;
+          ends_at?: string | null;
+          is_active?: boolean;
+        };
+        Update: {
+          label?: string;
+          is_active?: boolean;
+        };
+        Relationships: [];
+      };
+      club_leaderboard_entries: {
+        Row: {
+          id: string;
+          club_id: string;
+          period_id: string;
+          user_id: string | null;
+          player_id: string | null;
+          display_name: string;
+          rank_position: number;
+          club_points: number;
+          attendance_count: number;
+          matches_played: number;
+          matches_won: number;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          period_id: string;
+          user_id?: string | null;
+          player_id?: string | null;
+          display_name: string;
+          rank_position?: number;
+          club_points?: number;
+          attendance_count?: number;
+          matches_played?: number;
+          matches_won?: number;
+        };
+        Update: {
+          rank_position?: number;
+          club_points?: number;
+          attendance_count?: number;
+          matches_played?: number;
+          matches_won?: number;
+        };
+        Relationships: [];
+      };
       club_membership_history: {
         Row: {
           id: string;
           club_id: string;
           user_id: string;
+          membership_id: string | null;
+          episode: number;
           role: string;
           functional_role: string;
           joined_at: string;
           left_at: string | null;
           reason: string | null;
+          revoked_roles_snapshot: Json;
           created_at: string;
         };
         Insert: {
@@ -2816,6 +2921,20 @@ export type Database = {
       feeder_slot: 'winner' | 'loser';
     };
     Functions: {
+      leave_club: {
+        Args: {
+          p_club_id: string;
+          p_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      rebuild_club_leaderboard: {
+        Args: {
+          p_club_id: string;
+          p_period_type?: string;
+        };
+        Returns: Json;
+      };
       is_tournament_manager: {
         Args: {
           p_tournament_id: string;
