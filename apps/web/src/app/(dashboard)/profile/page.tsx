@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ProfileQuickActions } from '@/components/profile/profile-quick-actions';
+import { ClubHistoryPanel } from '@/components/profile/club-history-panel';
 import {
   ProfileInstagramTabs,
   type LegacyTimelineItem,
@@ -372,6 +373,8 @@ export default async function MyProfilePage() {
         partners={partners}
         legacyTimeline={legacyTimeline}
       />
+
+      <ClubHistoryPanel />
 
       <ProfileQuickActions clubs={clubs} />
     </div>

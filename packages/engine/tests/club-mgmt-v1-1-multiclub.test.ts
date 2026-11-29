@@ -10,10 +10,15 @@ const MIGRATION_036 = path.resolve(
   __dirname,
   '../../../supabase/migrations/20261129170000_036_club_v1_1_multiclub_history_leaderboard.sql',
 );
+const MIGRATION_037 = path.resolve(
+  __dirname,
+  '../../../supabase/migrations/20261129173000_037_club_attribution_bridge_and_rbac_sync.sql',
+);
 
 describe('Club Management v1.1 — Multi-Club Unlimited / Separate / History (MC01–MC10)', () => {
   const sql35 = fs.readFileSync(MIGRATION_035, 'utf-8');
   const sql36 = fs.readFileSync(MIGRATION_036, 'utf-8');
+  const sql37 = fs.readFileSync(MIGRATION_037, 'utf-8');
 
   it('MC01-MC02: allows unlimited clubs per user (no UNIQUE(user_id)) and supports episode tracking', () => {
     expect(sql36).not.toMatch(/UNIQUE\s*\(\s*user_id\s*\)/i);
@@ -44,5 +49,12 @@ describe('Club Management v1.1 — Multi-Club Unlimited / Separate / History (MC
     expect(sql35).toContain('ON DELETE SET NULL');
     expect(sql35).toContain('CREATE OR REPLACE FUNCTION public.is_tournament_manager');
     expect(sql35).toContain('CREATE OR REPLACE FUNCTION public.can_view_tournament');
+  });
+
+  it('MC11: attribution bridge only attributes events with non-null club_id and unifies is_club_admin/is_club_staff', () => {
+    expect(sql37).toContain("SELECT public.has_club_role(p_club_id, ARRAY['owner', 'admin'])");
+    expect(sql37).toContain('IF v_evt.club_id IS NOT NULL');
+    expect(sql37).toContain('INSERT INTO public.club_attribution_events');
+    expect(sql37).toContain('PERFORM public.rebuild_club_leaderboard');
   });
 });

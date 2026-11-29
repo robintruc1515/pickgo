@@ -28,7 +28,8 @@ export default async function ClubsHubPage() {
       .select('role, clubs(id, name, slug, logo_url, created_at)')
       .eq('user_id', user.id)
       .eq('status', 'active')
-      .order('joined_at', { ascending: false }),
+      .order('joined_at', { ascending: false })
+      .limit(20),
     supabase.rpc('list_recruiting_clubs', { p_search: null }),
   ]);
 

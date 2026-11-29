@@ -33,6 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { ClubLeaderboardPanel } from './club-leaderboard-panel';
 import type { Json } from '@/lib/supabase/database.types';
 import { ClubFundPanel } from './club-fund-panel';
 import { Button } from '@/components/ui/button';
@@ -130,7 +131,7 @@ export function ClubDetailClient({
   const canInvite = isStaff || perms.invite_members === 'all_members';
   const canEditInfo = isStaff || perms.edit_club_info === 'all_members';
 
-  const [tab, setTab] = useState<'members' | 'fund' | 'tournaments' | 'settings'>('members');
+  const [tab, setTab] = useState<'members' | 'fund' | 'leaderboard' | 'tournaments' | 'settings'>('members');
   const [members, setMembers] = useState<ClubMemberRow[]>(initialMembers);
   const [memberFilter, setMemberFilter] = useState<'active' | 'blocked'>('active');
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -658,6 +659,20 @@ export function ClubDetailClient({
 
           <button
             type="button"
+            onClick={() => setTab('leaderboard')}
+            className={cn(
+              'inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs transition-all',
+              tab === 'leaderboard'
+                ? 'bg-[#0F3D2E] font-semibold text-white shadow-sm'
+                : 'border border-[#E5E7EB] bg-white font-medium text-[#475569]',
+            )}
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            <span>BXH CLB</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setTab('tournaments')}
             className={cn(
               'inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 text-xs transition-all',
@@ -835,6 +850,10 @@ export function ClubDetailClient({
         {tab === 'fund' && <ClubFundPanel clubId={club.id} isAdmin={isStaff} />}
 
         {/* TAB 3: TOURNAMENTS */}
+        {tab === 'leaderboard' && (
+          <ClubLeaderboardPanel clubId={club.id} isStaff={isStaff} />
+        )}
+
         {tab === 'tournaments' && (
           <div className="space-y-3">
             {tournaments.length === 0 ? (

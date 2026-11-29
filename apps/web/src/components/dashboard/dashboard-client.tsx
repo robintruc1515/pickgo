@@ -56,17 +56,53 @@ interface DashboardClientProps {
 export function DashboardClient({
   currentUserId,
   userName,
-  myClubs,
+  myClubs: initialMyClubs,
   recruitingClubs: initialRecruiting,
   pendingJoinRequests,
 }: DashboardClientProps) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
 
+  const [myClubs, setMyClubs] = useState<MyClubItem[]>(initialMyClubs);
+  const [hasMoreClubs, setHasMoreClubs] = useState(initialMyClubs.length >= 20);
+  const [loadingMoreClubs, setLoadingMoreClubs] = useState(false);
   const [recruitingClubs, setRecruitingClubs] = useState<RecruitingClubItem[]>(initialRecruiting);
   const [search, setSearch] = useState('');
   const [busyClubId, setBusyClubId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const loadMoreMyClubs = async () => {
+    setLoadingMoreClubs(true);
+    try {
+      const res = await fetch(`/api/clubs/mine?limit=20&offset=${myClubs.length}`);
+      if (res.ok) {
+        const json = (await res.json()) as {
+          items?: Array<{
+            club_id: string;
+            role: string;
+            club: { id: string; name: string; slug: string; logo_url: string | null } | null;
+          }>;
+          nextOffset?: number | null;
+        };
+        const appended: MyClubItem[] = (json.items ?? [])
+          .filter((r) => r.club !== null)
+          .map((r) => ({
+            id: r.club!.id,
+            name: r.club!.name,
+            slug: r.club!.slug,
+            logo_url: r.club!.logo_url ?? null,
+            role: r.role,
+          }));
+        setMyClubs((prev) => {
+          const seen = new Set(prev.map((c) => c.id));
+          return [...prev, ...appended.filter((c) => !seen.has(c.id))];
+        });
+        setHasMoreClubs(json.nextOffset !== null && json.nextOffset !== undefined);
+      }
+    } finally {
+      setLoadingMoreClubs(false);
+    }
+  };
 
   const showToast = (text: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ text, type });
@@ -449,6 +485,21 @@ export function DashboardClient({
                 </div>
               </Link>
             ))}
+          </div>
+        )}
+
+        {hasMoreClubs && (
+          <div className="flex justify-center pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={loadingMoreClubs}
+              onClick={loadMoreMyClubs}
+              className="rounded-xl border-[#E5E7EB] text-xs font-bold text-[#0F3D2E]"
+            >
+              {loadingMoreClubs && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+              Tải thêm CLB
+            </Button>
           </div>
         )}
       </section>
