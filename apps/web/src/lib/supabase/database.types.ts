@@ -2943,6 +2943,13 @@ export type Database = {
       feeder_slot: 'winner' | 'loser';
     };
     Functions: {
+      update_club_logo: {
+        Args: {
+          p_club_id: string;
+          p_logo_url?: string | null;
+        };
+        Returns: Json;
+      };
       find_ghost_players_by_phone: {
         Args: {
           p_phone: string;

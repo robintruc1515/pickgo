@@ -100,3 +100,45 @@ export async function cropAndCompressProfileImage(
   }
   return blob;
 }
+
+const ALLOWED_LOGO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+/**
+ * Center-crop 1:1 square & compress Club Logo to 512x512 WebP (<= 150 KB).
+ */
+export async function cropAndCompressClubLogo(file: File): Promise<Blob> {
+  if (!ALLOWED_LOGO_TYPES.has(file.type)) {
+    throw new Error('Chỉ hỗ trợ ảnh định dạng JPEG, PNG hoặc WebP.');
+  }
+
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D không khả dụng');
+
+  const size = Math.min(bitmap.width, bitmap.height);
+  const sx = Math.floor((bitmap.width - size) / 2);
+  const sy = Math.floor((bitmap.height - size) / 2);
+  canvas.width = 512;
+  canvas.height = 512;
+  ctx.drawImage(bitmap, sx, sy, size, size, 0, 0, 512, 512);
+  bitmap.close();
+
+  const maxBytes = 150 * 1024;
+  let q = 0.88;
+  const encode = (quality: number) =>
+    new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Không thể nén ảnh WebP'))),
+        'image/webp',
+        quality,
+      );
+    });
+
+  let blob = await encode(q);
+  while (blob.size > maxBytes && q > 0.3) {
+    q = Math.max(0.3, q - 0.1);
+    blob = await encode(q);
+  }
+  return blob;
+}

@@ -8,6 +8,7 @@ import {
   Ban,
   BarChart3,
   Calendar,
+  Camera,
   Check,
   Copy,
   Crown,
@@ -36,6 +37,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { ClubLeaderboardPanel } from './club-leaderboard-panel';
+import { ClubLogoUploadSheet } from './club-logo-upload-sheet';
 import type { Json } from '@/lib/supabase/database.types';
 import { ClubFundPanel } from './club-fund-panel';
 import { Button } from '@/components/ui/button';
@@ -145,6 +147,9 @@ export function ClubDetailClient({
   const [members, setMembers] = useState<ClubMemberRow[]>(initialMembers);
   const [memberFilter, setMemberFilter] = useState<'active' | 'blocked'>('active');
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [clubLogoUrl, setClubLogoUrl] = useState<string | null>(club.logo_url);
+  const [logoLoadError, setLogoLoadError] = useState(false);
+  const [logoSheetOpen, setLogoSheetOpen] = useState(false);
 
   // Invite Sheet state
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -573,15 +578,39 @@ export function ClubDetailClient({
         <div className="relative z-10 mx-auto max-w-4xl space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3.5">
-              {club.logo_url ? (
+              {isStaff ? (
+                <button
+                  type="button"
+                  onClick={() => setLogoSheetOpen(true)}
+                  aria-label="Đổi logo CLB"
+                  className="relative flex min-h-[56px] min-w-[56px] h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-[#C9A227] bg-[#09241B] shadow transition hover:scale-[1.03] focus:outline-none"
+                >
+                  {clubLogoUrl && !logoLoadError ? (
+                    <img
+                      src={clubLogoUrl}
+                      alt={clubName}
+                      onError={() => setLogoLoadError(true)}
+                      className="h-full w-full rounded-full bg-white object-cover"
+                    />
+                  ) : (
+                    <span className="text-base font-black text-[#C9A227]">
+                      {getInitials(clubName)}
+                    </span>
+                  )}
+                  <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-[#0F3D2E] bg-[#C9A227] text-[#0F172A] shadow">
+                    <Camera className="h-3 w-3" />
+                  </span>
+                </button>
+              ) : clubLogoUrl && !logoLoadError ? (
                 <img
-                  src={club.logo_url}
-                  alt={club.name}
+                  src={clubLogoUrl}
+                  alt={clubName}
+                  onError={() => setLogoLoadError(true)}
                   className="h-14 w-14 shrink-0 rounded-full border-2 border-[#C9A227] bg-white object-cover shadow"
                 />
               ) : (
                 <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-[#C9A227] bg-[#09241B] text-base font-black text-[#C9A227] shadow">
-                  {getInitials(club.name)}
+                  {getInitials(clubName)}
                 </div>
               )}
 
@@ -951,6 +980,35 @@ export function ClubDetailClient({
               className="space-y-4 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm"
             >
               <h3 className="text-base font-bold text-[#0F172A]">Thông tin &amp; Quyền hạn CLB</h3>
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8F9FA] p-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#C9A227] bg-[#0F3D2E] text-xs font-black text-[#C9A227]">
+                    {clubLogoUrl && !logoLoadError ? (
+                      <img
+                        src={clubLogoUrl}
+                        alt={clubName}
+                        onError={() => setLogoLoadError(true)}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <span>{getInitials(clubName)}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#0F172A]">Logo câu lạc bộ</p>
+                    <p className="text-xs text-slate-500">Ảnh vuông 1:1, hiển thị trên toàn hệ thống</p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setLogoSheetOpen(true)}
+                  className="min-h-[42px] shrink-0 rounded-xl border-[#0F3D2E] text-xs font-bold text-[#0F3D2E] hover:bg-[#ECFDF5]"
+                >
+                  <Camera className="mr-1.5 h-3.5 w-3.5" />
+                  Đổi logo CLB
+                </Button>
+              </div>
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-slate-600">Tên CLB</label>
                 <Input
@@ -1469,6 +1527,21 @@ export function ClubDetailClient({
             </div>
           </div>
         </div>
+      )}
+      {/* Club Logo Upload Sheet */}
+      {isStaff && (
+        <ClubLogoUploadSheet
+          open={logoSheetOpen}
+          clubId={club.id}
+          clubName={clubName}
+          currentLogoUrl={clubLogoUrl}
+          onClose={() => setLogoSheetOpen(false)}
+          onUpdated={(nextUrl) => {
+            setLogoLoadError(false);
+            setClubLogoUrl(nextUrl);
+          }}
+          onToast={(m) => showToast(m, 'ok')}
+        />
       )}
     </div>
   );
