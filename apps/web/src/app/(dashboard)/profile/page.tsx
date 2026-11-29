@@ -337,13 +337,25 @@ export default async function MyProfilePage() {
       <PlayerCardPanel
         profileId={user.id}
         displayName={displayName}
+        avatarUrl={profile?.avatar_url ?? null}
         clubName={primaryClubName}
+        clubSlug={clubs[0]?.id ?? null}
         careerXp={careerXp}
+        tournamentsPlayed={totalTours}
         matchesWon={totalWins}
         matchesPlayed={totalMatches}
         winRate={overallWinRate}
         badgeCount={badges.length}
-        initialVariant={(cardRow?.variant as CardVariant) || 'classic'}
+        badges={badges.map((b) => ({
+          id: b.id,
+          name: b.name,
+          icon: b.icon,
+          rarity: b.rarity,
+        }))}
+        dominantHand={profile?.dominant_hand ?? null}
+        playStyle={profile?.play_style ?? null}
+        isVerified={totalMatches > 0 || badges.length > 0}
+        initialVariant={cardRow?.variant || 'classic'}
         initialPrivacy={(cardRow?.privacy_level as CardPrivacy) || 'club_only'}
         featuredTitle={cardRow?.featured_title}
       />
