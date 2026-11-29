@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ProfileQuickActions } from '@/components/profile/profile-quick-actions';
 import { ClubHistoryPanel } from '@/components/profile/club-history-panel';
+import { PushNotificationSetting } from '@/components/notifications/push-notification-banner';
 import {
   ProfileInstagramTabs,
   type LegacyTimelineItem,
@@ -375,6 +376,8 @@ export default async function MyProfilePage() {
       />
 
       <ClubHistoryPanel />
+
+      <PushNotificationSetting />
 
       <ProfileQuickActions clubs={clubs} />
     </div>

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { createClient, getServerUser } from '@/lib/supabase/server';
 import { Sidebar } from '@/components/layout/sidebar';
 import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
+import { PushNotificationBanner } from '@/components/notifications/push-notification-banner';
 
 export default async function DashboardLayout({
   children,
@@ -59,7 +60,10 @@ export default async function DashboardLayout({
         activeClubId={activeClubId}
       />
       <main className="flex-1 min-w-0 p-3 pb-24 sm:p-5 sm:pb-24 lg:p-8 lg:pb-8">
-        <div className="mx-auto max-w-6xl">{children}</div>
+        <div className="mx-auto max-w-6xl">
+          <PushNotificationBanner />
+          {children}
+        </div>
       </main>
       <Suspense fallback={null}>
         <ZaloBottomNav activeClubId={activeClubId} />
