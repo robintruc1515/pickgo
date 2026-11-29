@@ -150,7 +150,7 @@ export function ProfileInstagramTabs({
       )}
 
       {/* 1 Thanh 4 Tab duy nhất (1 dòng gọn, Nordic Pine) */}
-      <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap rounded-2xl border border-[#E5E7EB] bg-white p-1.5 shadow-sm">
+      <div className="flex items-center justify-start gap-1 overflow-x-auto no-scrollbar whitespace-nowrap rounded-2xl border border-[#E5E7EB] bg-white px-1.5 py-1.5 shadow-sm">
         {[
           { key: 'posts', label: 'Bài viết', icon: Grid3X3 },
           { key: 'tagged', label: 'Được gắn thẻ', icon: Tag },
@@ -168,7 +168,7 @@ export function ProfileInstagramTabs({
               key={t.key}
               type="button"
               onClick={() => setActiveTab(t.key as typeof activeTab)}
-              className={`min-h-[42px] flex-1 shrink-0 rounded-xl px-3 text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+              className={`min-h-[42px] shrink-0 rounded-xl px-3 text-xs font-semibold flex items-center justify-start gap-1.5 transition sm:flex-1 sm:justify-center ${
                 isActive
                   ? 'bg-[#0F3D2E] text-white shadow-sm'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-[#0F3D2E]'

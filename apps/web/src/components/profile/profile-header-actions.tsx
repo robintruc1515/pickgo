@@ -86,6 +86,7 @@ export function ProfileHeaderActions({
   const supabase = createClient();
 
   const [showCardModal, setShowCardModal] = useState(false);
+  const [showCoverLightbox, setShowCoverLightbox] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -130,24 +131,43 @@ export function ProfileHeaderActions({
 
   return (
     <>
-      {/* Clean Nordic Pine Header Card */}
-      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] text-white shadow-lg">
-        {coverUrl && (
-          <>
-            <img
-              src={coverUrl}
-              alt="Ảnh bìa"
-              className="absolute inset-0 h-full w-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#09241B]/95 via-[#0F3D2E]/85 to-[#0F3D2E]/65" />
-          </>
-        )}
+      {/* Profile Card: Independent 16:9 Cover + Clean White Info Body */}
+      <section className="overflow-hidden rounded-3xl border border-[#E5E7EB] bg-white shadow-sm">
+        {/* 1. Independent Cover Banner (16:9 / h-44 sm:h-52) */}
+        <div className="relative aspect-[16/9] max-h-52 w-full overflow-hidden bg-gradient-to-br from-[#0F3D2E] to-[#165B43]">
+          {coverUrl ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowCoverLightbox(true)}
+                aria-label="Xem ảnh bìa phóng to"
+                className="block h-full w-full cursor-zoom-in focus:outline-none"
+              >
+                <img
+                  src={coverUrl}
+                  alt="Ảnh bìa"
+                  className="h-full w-full object-cover"
+                />
+              </button>
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/25 via-transparent to-transparent" />
+            </>
+          ) : (
+            <svg
+              aria-hidden
+              viewBox="0 0 320 180"
+              className="pointer-events-none h-full w-full opacity-20"
+              fill="none"
+            >
+              <rect x="24" y="20" width="272" height="140" stroke="#C9A227" strokeWidth="1.5" />
+              <line x1="160" y1="20" x2="160" y2="160" stroke="#C9A227" strokeWidth="1.5" />
+              <line x1="104" y1="20" x2="104" y2="160" stroke="#C9A227" strokeWidth="1.2" />
+              <line x1="216" y1="20" x2="216" y2="160" stroke="#C9A227" strokeWidth="1.2" />
+              <line x1="24" y1="90" x2="104" y2="90" stroke="#C9A227" strokeWidth="1" />
+              <line x1="216" y1="90" x2="296" y2="90" stroke="#C9A227" strokeWidth="1" />
+            </svg>
+          )}
 
-        {/* Top Bar with Settings Gear */}
-        <div className="relative z-10 flex items-center justify-between px-4 pt-3.5">
-          <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#C9A227]">
-            Hồ sơ VĐV PickGo
-          </span>
+          {/* Settings Gear Button */}
           <button
             type="button"
             onClick={() => {
@@ -155,74 +175,78 @@ export function ProfileHeaderActions({
               setShowSettings(true);
             }}
             aria-label="Cài đặt tài khoản"
-            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/15 bg-white/10 text-white backdrop-blur transition hover:bg-white/20"
+            className="absolute right-3 top-3 z-10 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full border border-white/20 bg-black/35 text-white backdrop-blur-sm transition hover:bg-black/50"
           >
             <Settings className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Identity Block */}
-        <div className="relative z-10 px-4 pb-4 pt-2">
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#C9A227] bg-[#09241B] text-2xl font-black text-[#C9A227] shadow-md">
+        {/* 2. Clean White Info Body */}
+        <div className="bg-white px-4 pb-4">
+          {/* Overlapping Avatar */}
+          <div className="relative z-10 -mt-11 mb-2.5 flex items-end justify-between">
+            <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#C9A227] bg-[#ECFDF5] text-2xl font-black text-[#0F3D2E] ring-4 ring-white shadow-md">
               {avatarUrl ? (
                 <img src={avatarUrl} alt={displayName} className="h-full w-full object-cover" />
               ) : (
                 <span>{displayName.charAt(0).toUpperCase()}</span>
               )}
             </div>
+            <span className="pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#C9A227]">
+              VĐV PickGo
+            </span>
+          </div>
 
-            <div className="min-w-0 flex-1">
-              <h1 className="truncate text-xl font-extrabold tracking-tight text-white">
-                {displayName}
-              </h1>
-              {fullName && fullName !== displayName && (
-                <p className="truncate text-xs text-emerald-100/80">{fullName}</p>
-              )}
+          {/* Name & Full Name */}
+          <h1 className="text-xl font-extrabold tracking-tight text-[#0F172A]">
+            {displayName}
+          </h1>
+          {fullName && fullName !== displayName && (
+            <p className="text-xs font-medium text-slate-500">{fullName}</p>
+          )}
 
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {skillTierLabel && (
-                  <span className="rounded-full bg-[#C9A227] px-2.5 py-0.5 text-[10px] font-extrabold text-[#0F172A]">
-                    {skillTierLabel}
-                  </span>
-                )}
-                {gender && (
-                  <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white">
-                    {GENDER_LABEL[gender]}
-                  </span>
-                )}
-                {dominantHand && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white">
-                    <Hand className="h-3 w-3 text-[#C9A227]" />
-                    {dominantHand === 'left' ? 'Tay trái' : 'Tay phải'}
-                  </span>
-                )}
-                {playStyle && (
-                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-100">
-                    {playStyle}
-                  </span>
-                )}
-              </div>
-            </div>
+          {/* Concise Badges */}
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {skillTierLabel && (
+              <span className="rounded-full bg-[#C9A227]/20 border border-[#C9A227]/50 px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D2E]">
+                {skillTierLabel}
+              </span>
+            )}
+            {gender && (
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                {GENDER_LABEL[gender]}
+              </span>
+            )}
+            {dominantHand && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F3D2E]">
+                <Hand className="h-3 w-3 text-[#C9A227]" />
+                {dominantHand === 'left' ? 'Tay trái' : 'Tay phải'}
+              </span>
+            )}
+            {playStyle && (
+              <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F3D2E]">
+                {playStyle}
+              </span>
+            )}
           </div>
 
           {bio && (
-            <p className="mt-3 text-xs leading-relaxed text-emerald-50/90">{bio}</p>
+            <p className="mt-2.5 text-xs leading-relaxed text-slate-600">{bio}</p>
           )}
 
           {/* 3 Compact Career Stats */}
-          <div className="mt-3.5 grid grid-cols-3 divide-x divide-white/15 rounded-2xl border border-white/15 bg-black/20 py-2.5 text-center backdrop-blur-sm">
+          <div className="mt-3.5 grid grid-cols-3 divide-x divide-slate-200/80 rounded-2xl border border-slate-200/80 bg-[#F8F9FA] py-2.5 text-center">
             <div>
-              <p className="text-lg font-extrabold text-white">{tournamentsPlayed}</p>
-              <p className="text-[11px] text-emerald-100/75">Số giải</p>
+              <p className="text-lg font-extrabold text-[#0F3D2E]">{tournamentsPlayed}</p>
+              <p className="text-[11px] text-slate-500">Số giải</p>
             </div>
             <div>
-              <p className="text-lg font-extrabold text-white">{totalMatches}</p>
-              <p className="text-[11px] text-emerald-100/75">Số trận</p>
+              <p className="text-lg font-extrabold text-[#0F3D2E]">{totalMatches}</p>
+              <p className="text-[11px] text-slate-500">Số trận</p>
             </div>
             <div>
               <p className="text-lg font-extrabold text-[#C9A227]">{winRate}%</p>
-              <p className="text-[11px] text-emerald-100/75">Tỷ lệ thắng</p>
+              <p className="text-[11px] text-slate-500">Tỷ lệ thắng</p>
             </div>
           </div>
 
@@ -230,7 +254,7 @@ export function ProfileHeaderActions({
           <div className="mt-3.5 grid grid-cols-2 gap-2.5">
             <Link
               href="/onboarding/profile"
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white px-3 text-xs font-bold text-[#0F3D2E] shadow-sm transition hover:bg-emerald-50"
+              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#165B43]"
             >
               <Edit className="h-3.5 w-3.5" />
               Chỉnh sửa hồ sơ
@@ -238,7 +262,7 @@ export function ProfileHeaderActions({
             <button
               type="button"
               onClick={() => setShowCardModal(true)}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227] bg-[#C9A227]/15 px-3 text-xs font-bold text-[#FEF3C7] transition hover:bg-[#C9A227]/25"
+              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227] bg-[#FEF3C7]/60 px-3 text-xs font-semibold text-[#0F3D2E] transition hover:bg-[#FEF3C7]"
             >
               <IdCard className="h-4 w-4 text-[#C9A227]" />
               Thẻ VĐV 9:16
@@ -246,6 +270,29 @@ export function ProfileHeaderActions({
           </div>
         </div>
       </section>
+
+      {/* Fullscreen Cover Lightbox */}
+      {showCoverLightbox && coverUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
+          onClick={() => setShowCoverLightbox(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setShowCoverLightbox(false)}
+            aria-label="Đóng ảnh bìa"
+            className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={coverUrl}
+            alt="Ảnh bìa phóng to"
+            className="max-h-[85vh] max-w-full rounded-2xl object-contain shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
 
       {/* Modal / Bottom Sheet: Thẻ VĐV 9:16 */}
       {showCardModal && (
