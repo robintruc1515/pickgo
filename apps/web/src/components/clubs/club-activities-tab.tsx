@@ -214,7 +214,7 @@ export function ClubActivitiesTab({
           {isStaff && (
             <Button
               type="button"
-              className="min-h-[48px] bg-white text-[#0068FF] hover:bg-blue-50 font-semibold"
+              className="min-h-[48px] bg-white text-[#0F3D2E] hover:bg-blue-50 font-semibold"
               onClick={() => setShowCreate((v) => !v)}
             >
               <Plus className="w-4 h-4" />
@@ -270,7 +270,7 @@ export function ClubActivitiesTab({
                 <Button type="button" variant="outline" className="min-h-[48px]" onClick={() => setShowCreate(false)}>
                   Hủy
                 </Button>
-                <Button type="submit" disabled={creating} className="min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]">
+                <Button type="submit" disabled={creating} className="min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43]">
                   {creating && <Loader2 className="w-4 h-4 animate-spin" />}
                   Lưu lịch sân
                 </Button>
@@ -320,7 +320,7 @@ export function ClubActivitiesTab({
 
                   <div className="flex flex-wrap gap-3 text-xs text-gray-600">
                     <span className="inline-flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5 text-[#0068FF]" />
+                      <Clock className="w-3.5 h-3.5 text-[#0F3D2E]" />
                       {new Date(act.start_at).toLocaleString('vi-VN', {
                         weekday: 'short',
                         day: '2-digit',
@@ -408,7 +408,7 @@ export function ClubActivitiesTab({
               </p>
             ) : (
               <div className="space-y-3 text-center">
-                <p className="text-sm font-semibold text-[#0068FF]">{defaultChannel.label}</p>
+                <p className="text-sm font-semibold text-[#0F3D2E]">{defaultChannel.label}</p>
                 {defaultChannel.decoded_bank_bin && defaultChannel.decoded_account_no && (
                   <img
                     src={`https://img.vietqr.io/image/${defaultChannel.decoded_bank_bin}-${defaultChannel.decoded_account_no}-compact2.png?addInfo=${encodeURIComponent(`Quy ${clubName}`)}`}

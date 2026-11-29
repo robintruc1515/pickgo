@@ -348,7 +348,7 @@ export function ZaloFeedPanel({
             onClick={() => setFilterTab(t.key as typeof filterTab)}
             className={`min-h-[44px] rounded-xl text-xs font-semibold transition px-2 truncate ${
               filterTab === t.key
-                ? 'bg-[#E5F1FF] text-[#0068FF]'
+                ? 'bg-[#E5F1FF] text-[#0F3D2E]'
                 : 'text-gray-600 hover:bg-gray-50'
             }`}
           >
@@ -362,7 +362,7 @@ export function ZaloFeedPanel({
         <CardContent className="p-3.5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 flex-1 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-blue-100 text-[#0068FF] font-bold flex items-center justify-center overflow-hidden shrink-0">
+              <div className="w-10 h-10 rounded-full bg-blue-100 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
                 {myAvatar ? (
                   <img src={myAvatar} alt="" className="w-full h-full object-cover" />
                 ) : (
@@ -429,7 +429,7 @@ export function ZaloFeedPanel({
               onClick={() => setShowPollModal(true)}
               className="min-h-[44px] rounded-xl hover:bg-gray-50 text-xs font-semibold text-gray-700 flex items-center justify-center gap-1.5"
             >
-              <BarChart3 className="w-4 h-4 text-[#0068FF]" />
+              <BarChart3 className="w-4 h-4 text-[#0F3D2E]" />
               Bình chọn
             </button>
           </div>
@@ -439,7 +439,7 @@ export function ZaloFeedPanel({
       {/* Lời mời giải đấu đang chờ */}
       {pendingInvites.length > 0 && (filterTab === 'invites' || filterTab === 'club') && (
         <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-3.5 space-y-2.5">
-          <p className="text-xs font-bold text-[#0068FF] uppercase tracking-wide">
+          <p className="text-xs font-bold text-[#0F3D2E] uppercase tracking-wide">
             🏆 Bạn có {pendingInvites.length} lời mời tham gia giải đấu
           </p>
           {pendingInvites.map((inv) => (
@@ -453,7 +453,7 @@ export function ZaloFeedPanel({
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <Link href={`/register/${inv.tournament_slug}`}>
-                  <Button className="w-full min-h-[44px] bg-[#0068FF] hover:bg-[#0057D9] text-xs">
+                  <Button className="w-full min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43] text-xs">
                     <CheckCircle2 className="w-4 h-4" />
                     Xem giải & Đăng ký
                   </Button>

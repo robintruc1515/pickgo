@@ -267,7 +267,7 @@ export function FeedPostCard({
         <div className="flex items-start gap-2.5 min-w-0">
           <Link
             href={`/clubs/${post.club_id}/members/${post.author_user_id}`}
-            className="w-10 h-10 rounded-full bg-blue-100 text-[#0068FF] font-bold flex items-center justify-center overflow-hidden shrink-0"
+            className="w-10 h-10 rounded-full bg-blue-100 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0"
           >
             {post.author_avatar ? (
               <img src={post.author_avatar} alt="" className="w-full h-full object-cover" />
@@ -294,7 +294,7 @@ export function FeedPostCard({
               <span>{new Date(post.created_at).toLocaleString('vi-VN')}</span>
               <span>•</span>
               {post.visibility === 'public_community' ? (
-                <span className="inline-flex items-center gap-0.5 text-[#0068FF]">
+                <span className="inline-flex items-center gap-0.5 text-[#0F3D2E]">
                   <Globe className="w-3 h-3" /> Cộng đồng
                 </span>
               ) : (
@@ -335,7 +335,7 @@ export function FeedPostCard({
                 }}
                 className="w-full px-3.5 min-h-[40px] flex items-center gap-2 hover:bg-gray-50"
               >
-                <Bookmark className="w-4 h-4 text-[#0068FF]" />
+                <Bookmark className="w-4 h-4 text-[#0F3D2E]" />
                 {post.isBookmarked ? 'Bỏ lưu bài' : 'Lưu bài viết'}
               </button>
               {(post.author_user_id === currentUserId || isStaff) && (
@@ -370,7 +370,7 @@ export function FeedPostCard({
         <div className="mx-3.5 mb-3 rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white p-3.5 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0068FF] uppercase">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0F3D2E] uppercase">
                 <Trophy className="w-3.5 h-3.5" />
                 Thẻ Mời Giải Đấu
               </span>
@@ -380,7 +380,7 @@ export function FeedPostCard({
           </div>
           <div className="flex flex-wrap gap-3 text-xs text-gray-600">
             <span className="inline-flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-[#0068FF]" />
+              <Calendar className="w-3.5 h-3.5 text-[#0F3D2E]" />
               {new Date(post.tournament.start_date).toLocaleDateString('vi-VN')}
             </span>
             {post.tournament.location && (
@@ -392,7 +392,7 @@ export function FeedPostCard({
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Link href={`/register/${post.tournament.slug}`}>
-              <Button className="w-full min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9] text-xs font-semibold">
+              <Button className="w-full min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43] text-xs font-semibold">
                 Đăng ký tham gia
               </Button>
             </Link>
@@ -400,7 +400,7 @@ export function FeedPostCard({
               type="button"
               variant="outline"
               onClick={() => setInviteOpen(true)}
-              className="w-full min-h-[48px] text-xs font-semibold border-[#0068FF]/40 text-[#0068FF]"
+              className="w-full min-h-[48px] text-xs font-semibold border-[#0F3D2E]/40 text-[#0F3D2E]"
             >
               <Users className="w-4 h-4" />
               Mời đồng đội
@@ -437,7 +437,7 @@ export function FeedPostCard({
                       key={tg.id}
                       href={tg.tagged_user_id ? `/clubs/${post.club_id}/members/${tg.tagged_user_id}` : '#'}
                       style={{ left: `${tg.pos_x}%`, top: `${tg.pos_y}%` }}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 bg-black/80 text-white text-xs px-2.5 py-1 rounded-full font-semibold shadow-lg hover:bg-[#0068FF]"
+                      className="absolute -translate-x-1/2 -translate-y-1/2 bg-black/80 text-white text-xs px-2.5 py-1 rounded-full font-semibold shadow-lg hover:bg-[#0F3D2E]"
                     >
                       {tg.display_name}
                     </Link>
@@ -477,7 +477,7 @@ export function FeedPostCard({
             <span
               key={m.id}
               className={`w-1.5 h-1.5 rounded-full ${
-                i === activeSlide ? 'bg-[#0068FF]' : 'bg-gray-300'
+                i === activeSlide ? 'bg-[#0F3D2E]' : 'bg-gray-300'
               }`}
             />
           ))}
@@ -527,7 +527,7 @@ export function FeedPostCard({
               setReactPickerOpen((v) => !v);
             }}
             className={`flex-1 min-h-[48px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-gray-50 ${
-              myReaction ? 'text-[#0068FF]' : 'text-gray-600'
+              myReaction ? 'text-[#0F3D2E]' : 'text-gray-600'
             }`}
           >
             {myReaction ? (
@@ -543,7 +543,7 @@ export function FeedPostCard({
           <button
             type="button"
             onClick={() => setReactPickerOpen((v) => !v)}
-            className="min-h-[48px] px-1.5 text-xs text-gray-400 hover:text-[#0068FF]"
+            className="min-h-[48px] px-1.5 text-xs text-gray-400 hover:text-[#0F3D2E]"
             title="Chọn cảm xúc"
           >
             ▾
@@ -572,7 +572,7 @@ export function FeedPostCard({
           type="button"
           onClick={() => void handleToggleBookmark()}
           className={`min-w-[44px] min-h-[48px] rounded-xl flex items-center justify-center hover:bg-gray-50 ${
-            post.isBookmarked ? 'text-[#0068FF]' : 'text-gray-500'
+            post.isBookmarked ? 'text-[#0F3D2E]' : 'text-gray-500'
           }`}
           title="Lưu bài viết"
         >
@@ -599,7 +599,7 @@ export function FeedPostCard({
                     <button
                       type="button"
                       onClick={() => setReplyParentId(c.id)}
-                      className="text-[11px] text-[#0068FF] font-semibold"
+                      className="text-[11px] text-[#0F3D2E] font-semibold"
                     >
                       Trả lời
                     </button>
@@ -611,7 +611,7 @@ export function FeedPostCard({
           )}
 
           {replyParentId && (
-            <div className="flex items-center justify-between text-[11px] text-[#0068FF] bg-blue-50 px-2.5 py-1 rounded-lg">
+            <div className="flex items-center justify-between text-[11px] text-[#0F3D2E] bg-blue-50 px-2.5 py-1 rounded-lg">
               <span>Đang trả lời bình luận</span>
               <button type="button" onClick={() => setReplyParentId(null)}>
                 Hủy
@@ -629,7 +629,7 @@ export function FeedPostCard({
             <Button
               type="submit"
               disabled={postingComment || !commentText.trim()}
-              className="min-h-[44px] bg-[#0068FF] hover:bg-[#0057D9]"
+              className="min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43]"
             >
               {postingComment ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             </Button>
@@ -651,7 +651,7 @@ export function FeedPostCard({
             </div>
 
             {inviteResult && (
-              <div className="rounded-xl bg-blue-50 border border-blue-200 p-2.5 text-xs font-semibold text-[#0068FF]">
+              <div className="rounded-xl bg-blue-50 border border-blue-200 p-2.5 text-xs font-semibold text-[#0F3D2E]">
                 {inviteResult}
               </div>
             )}
@@ -683,7 +683,7 @@ export function FeedPostCard({
                               : [...prev, m.user_id],
                           )
                         }
-                        className="w-5 h-5 rounded accent-[#0068FF]"
+                        className="w-5 h-5 rounded accent-[#0F3D2E]"
                       />
                     </label>
                   );
@@ -694,7 +694,7 @@ export function FeedPostCard({
               type="button"
               disabled={sendingInvites || selectedInvitees.length === 0}
               onClick={() => void handleSendInvites()}
-              className="w-full min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]"
+              className="w-full min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43]"
             >
               {sendingInvites && <Loader2 className="w-4 h-4 animate-spin" />}
               Gửi lời mời ({selectedInvitees.length})

@@ -715,7 +715,7 @@ export function ZaloChatRoom({
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="text-xs text-[#0068FF] font-semibold"
+              className="text-xs text-[#0F3D2E] font-semibold"
             >
               Xóa
             </button>
@@ -841,7 +841,7 @@ export function ZaloChatRoom({
                       <button
                         type="button"
                         onClick={() => scrollToOriginal(parentMsg.id)}
-                        className="w-full text-left text-xs px-2.5 py-1.5 rounded-lg bg-black/5 border-l-2 border-[#0068FF] truncate block"
+                        className="w-full text-left text-xs px-2.5 py-1.5 rounded-lg bg-black/5 border-l-2 border-[#0F3D2E] truncate block"
                       >
                         Trả lời: {parentMsg.content ?? 'Tin nhắn'}
                       </button>
@@ -860,7 +860,7 @@ export function ZaloChatRoom({
                       <div className="rounded-xl border border-blue-200 bg-white p-3 space-y-2 shadow-sm">
                         {m.card_payload.type === 'live_match' && (
                           <>
-                            <div className="flex items-center gap-2 text-xs font-bold text-[#0068FF]">
+                            <div className="flex items-center gap-2 text-xs font-bold text-[#0F3D2E]">
                               <Tv className="w-4 h-4" />
                               TRẬN ĐẤU LIVE
                             </div>
@@ -871,7 +871,7 @@ export function ZaloChatRoom({
                             {m.card_payload.slug && (
                               <Link
                                 href={`/live/${m.card_payload.slug}`}
-                                className="inline-flex items-center justify-center w-full min-h-[44px] rounded-lg bg-[#0068FF] text-white text-xs font-semibold hover:bg-[#0057D9]"
+                                className="inline-flex items-center justify-center w-full min-h-[44px] rounded-lg bg-[#0F3D2E] text-white text-xs font-semibold hover:bg-[#165B43]"
                               >
                                 Xem sân Live & BXH →
                               </Link>
@@ -1088,7 +1088,7 @@ export function ZaloChatRoom({
               setUtilityOpen(false);
               setPollModalOpen(true);
             }}
-            className="min-h-[48px] rounded-xl border bg-blue-50/60 hover:bg-blue-50 px-3 flex items-center gap-2 text-xs font-semibold text-[#0068FF]"
+            className="min-h-[48px] rounded-xl border bg-blue-50/60 hover:bg-blue-50 px-3 flex items-center gap-2 text-xs font-semibold text-[#0F3D2E]"
           >
             <BarChart3 className="w-4 h-4 shrink-0" />
             Tạo Bình chọn
@@ -1127,7 +1127,7 @@ export function ZaloChatRoom({
           variant="outline"
           onClick={() => setUtilityOpen((v) => !v)}
           className={`min-w-[44px] min-h-[48px] px-2.5 shrink-0 ${
-            utilityOpen ? 'bg-blue-50 border-[#0068FF] text-[#0068FF]' : ''
+            utilityOpen ? 'bg-blue-50 border-[#0F3D2E] text-[#0F3D2E]' : ''
           }`}
           title="Khay tiện ích"
         >
@@ -1148,7 +1148,7 @@ export function ZaloChatRoom({
 
         <label className="min-w-[44px] min-h-[48px] rounded-xl border bg-gray-50 hover:bg-gray-100 flex items-center justify-center cursor-pointer shrink-0">
           {uploadingImgs ? (
-            <Loader2 className="w-5 h-5 animate-spin text-[#0068FF]" />
+            <Loader2 className="w-5 h-5 animate-spin text-[#0F3D2E]" />
           ) : (
             <ImagePlus className="w-5 h-5 text-gray-700" />
           )}
@@ -1167,7 +1167,7 @@ export function ZaloChatRoom({
         <Button
           type="submit"
           disabled={sending || !text.trim()}
-          className="min-h-[48px] px-4 shrink-0 bg-[#0068FF] hover:bg-[#0057D9] text-white"
+          className="min-h-[48px] px-4 shrink-0 bg-[#0F3D2E] hover:bg-[#165B43] text-white"
         >
           <Send className="w-4 h-4" />
         </Button>
@@ -1222,7 +1222,7 @@ export function ZaloChatRoom({
                 type="button"
                 onClick={() => void handleToggleChannelPref('is_pinned')}
                 className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
-                  isPinnedConv ? 'bg-blue-50 border-[#0068FF] text-[#0068FF]' : 'bg-white text-gray-700'
+                  isPinnedConv ? 'bg-blue-50 border-[#0F3D2E] text-[#0F3D2E]' : 'bg-white text-gray-700'
                 }`}
               >
                 <Pin className="w-4 h-4" />
@@ -1232,14 +1232,14 @@ export function ZaloChatRoom({
                 href={`/clubs/${clubId}/members`}
                 className="min-h-[44px] rounded-xl border bg-white text-gray-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-gray-50"
               >
-                <Users className="w-4 h-4 text-[#0068FF]" />
+                <Users className="w-4 h-4 text-[#0F3D2E]" />
                 Thành viên
               </Link>
               <Link
                 href={`/clubs/${clubId}/settings`}
                 className="min-h-[44px] rounded-xl border bg-white text-gray-700 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-gray-50"
               >
-                <MoreHorizontal className="w-4 h-4 text-[#0068FF]" />
+                <MoreHorizontal className="w-4 h-4 text-[#0F3D2E]" />
                 Tuỳ chọn CLB
               </Link>
             </div>

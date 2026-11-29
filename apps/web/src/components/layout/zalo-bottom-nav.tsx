@@ -123,14 +123,14 @@ export function ZaloBottomNav({ activeClubId, unreadCount = 0 }: ZaloBottomNavPr
               className={cn(
                 'relative flex flex-col items-center justify-center min-h-[52px] pt-1.5 pb-1 px-0.5 text-[11px] leading-tight transition-colors select-none active:scale-95',
                 isTabActive
-                  ? 'text-[#0068FF] font-semibold'
+                  ? 'text-[#0F3D2E] font-semibold'
                   : 'text-slate-500 font-medium hover:text-slate-800',
               )}
             >
               <div
                 className={cn(
                   'relative flex items-center justify-center w-12 h-7 rounded-full transition-colors',
-                  isTabActive ? 'bg-blue-50 text-[#0068FF]' : '',
+                  isTabActive ? 'bg-[#ECFDF5] text-[#0F3D2E]' : '',
                 )}
               >
                 <Icon
@@ -138,7 +138,7 @@ export function ZaloBottomNav({ activeClubId, unreadCount = 0 }: ZaloBottomNavPr
                   className="w-5 h-5"
                 />
                 {tab.badge && (
-                  <span className="absolute -top-1 right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-sm">
+                  <span className="absolute -top-1 right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#C81E3A] text-white text-[10px] font-bold flex items-center justify-center leading-none shadow-sm">
                     {tab.badge}
                   </span>
                 )}

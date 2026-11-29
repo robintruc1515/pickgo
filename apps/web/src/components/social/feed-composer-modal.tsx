@@ -314,7 +314,7 @@ export function FeedComposerModal({
                   onClick={() => setPostType(t.key as typeof postType)}
                   className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1 ${
                     postType === t.key
-                      ? 'border-[#0068FF] bg-blue-50 text-[#0068FF]'
+                      ? 'border-[#0F3D2E] bg-blue-50 text-[#0F3D2E]'
                       : 'text-gray-600'
                   }`}
                 >
@@ -385,7 +385,7 @@ export function FeedComposerModal({
 
           {/* Media Picker + Coordinate Tagging */}
           <div className="space-y-2">
-            <label className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl border border-dashed border-[#0068FF] bg-blue-50/40 text-[#0068FF] text-xs font-semibold cursor-pointer">
+            <label className="inline-flex items-center gap-2 px-4 min-h-[44px] rounded-xl border border-dashed border-[#0F3D2E] bg-blue-50/40 text-[#0F3D2E] text-xs font-semibold cursor-pointer">
               <ImagePlus className="w-4 h-4" />
               Thêm ảnh / video ≤ 15s ({draftMedia.length}/10)
               <input
@@ -443,7 +443,7 @@ export function FeedComposerModal({
             {pendingCoord && (
               <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-2.5 space-y-1.5 max-h-40 overflow-y-auto">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#0068FF] flex items-center gap-1">
+                  <span className="text-xs font-bold text-[#0F3D2E] flex items-center gap-1">
                     <UserPlus className="w-3.5 h-3.5" />
                     Chọn đồng đội gắn thẻ tại ({pendingCoord.x}%, {pendingCoord.y}%):
                   </span>
@@ -477,7 +477,7 @@ export function FeedComposerModal({
               type="button"
               onClick={() => setVisibility('club_only')}
               className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
-                visibility === 'club_only' ? 'border-[#0068FF] bg-blue-50 text-[#0068FF]' : 'text-gray-600'
+                visibility === 'club_only' ? 'border-[#0F3D2E] bg-blue-50 text-[#0F3D2E]' : 'text-gray-600'
               }`}
             >
               <Lock className="w-3.5 h-3.5" />
@@ -488,7 +488,7 @@ export function FeedComposerModal({
               onClick={() => setVisibility('public_community')}
               className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
                 visibility === 'public_community'
-                  ? 'border-[#0068FF] bg-blue-50 text-[#0068FF]'
+                  ? 'border-[#0F3D2E] bg-blue-50 text-[#0F3D2E]'
                   : 'text-gray-600'
               }`}
             >
@@ -500,7 +500,7 @@ export function FeedComposerModal({
           <Button
             type="submit"
             disabled={submitting}
-            className="w-full min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9] font-semibold"
+            className="w-full min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43] font-semibold"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
             Đăng bài viết

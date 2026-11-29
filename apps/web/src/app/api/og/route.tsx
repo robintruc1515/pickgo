@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
           flexDirection: 'column',
           justifyContent: 'space-between',
           padding: '64px',
-          background: 'linear-gradient(135deg, #0052CC 0%, #0068FF 55%, #0091FF 100%)',
+          background: 'linear-gradient(135deg, #0F3D2E 0%, #165B43 100%)',
           color: '#ffffff',
           fontFamily: 'sans-serif',
         }}
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
           <div
             style={{
-              background: '#A3E635',
+              background: '#C9A227',
               color: '#0F172A',
               padding: '10px 22px',
               borderRadius: '999px',
@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
           >
             {club}
           </div>
-          <div style={{ fontSize: '26px', color: '#DBEAFE', fontWeight: 700 }}>
+          <div style={{ fontSize: '26px', color: '#FEF3C7', fontWeight: 700 }}>
             {BRAND_NAME}
           </div>
         </div>

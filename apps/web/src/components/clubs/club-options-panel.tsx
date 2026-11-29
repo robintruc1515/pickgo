@@ -160,7 +160,7 @@ export function ClubOptionsPanel({
       </div>
 
       {notice && (
-        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-[#0068FF]">
+        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-[#0F3D2E]">
           {notice}
         </div>
       )}
@@ -171,7 +171,7 @@ export function ClubOptionsPanel({
         className="flex items-center justify-between rounded-2xl border bg-white p-4 shadow-sm hover:bg-gray-50 transition-colors"
       >
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-full bg-blue-50 text-[#0068FF] flex items-center justify-center">
+          <div className="w-11 h-11 rounded-full bg-blue-50 text-[#0F3D2E] flex items-center justify-center">
             <Users className="w-5 h-5" />
           </div>
           <div>
@@ -190,7 +190,7 @@ export function ClubOptionsPanel({
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base flex items-center gap-2">
-            <Link2 className="w-4 h-4 text-[#0068FF]" />
+            <Link2 className="w-4 h-4 text-[#0F3D2E]" />
             Link mời & QR tham gia CLB
           </CardTitle>
           <CardDescription>
@@ -219,7 +219,7 @@ export function ClubOptionsPanel({
                       type="checkbox"
                       checked={inviteEnabled}
                       onChange={(e) => setInviteEnabled(e.target.checked)}
-                      className="w-5 h-5 rounded accent-[#0068FF]"
+                      className="w-5 h-5 rounded accent-[#0F3D2E]"
                     />
                     Cho phép tham gia bằng Link nhóm
                   </label>
@@ -248,7 +248,7 @@ export function ClubOptionsPanel({
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-2">
-              <ImageIcon className="w-4 h-4 text-[#0068FF]" />
+              <ImageIcon className="w-4 h-4 text-[#0F3D2E]" />
               Thông tin CLB & Hình nền phòng chat
             </CardTitle>
           </CardHeader>
@@ -287,7 +287,7 @@ export function ClubOptionsPanel({
                     onClick={() => setWallpaper(wp.value)}
                     className={`min-h-[48px] rounded-xl border p-2 text-xs font-semibold transition ${
                       wallpaper === wp.value
-                        ? 'border-[#0068FF] ring-2 ring-[#0068FF]/30 text-[#0068FF]'
+                        ? 'border-[#0F3D2E] ring-2 ring-[#0F3D2E]/30 text-[#0F3D2E]'
                         : 'border-gray-200 text-gray-700'
                     }`}
                     style={wp.value ? { background: wp.value } : { background: '#E4EBF1' }}
@@ -305,7 +305,7 @@ export function ClubOptionsPanel({
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-base flex items-center gap-2">
-                <Shield className="w-4 h-4 text-[#0068FF]" />
+                <Shield className="w-4 h-4 text-[#0F3D2E]" />
                 Cài đặt nhóm & Phân quyền chi tiết
               </CardTitle>
               <CardDescription>
@@ -324,7 +324,7 @@ export function ClubOptionsPanel({
                   type="checkbox"
                   checked={requireApproval}
                   onChange={(e) => setRequireApproval(e.target.checked)}
-                  className="w-5 h-5 rounded accent-[#0068FF] shrink-0"
+                  className="w-5 h-5 rounded accent-[#0F3D2E] shrink-0"
                 />
               </label>
 
@@ -341,7 +341,7 @@ export function ClubOptionsPanel({
                         onClick={() => setPerms((p) => ({ ...p, [item.key]: 'all_members' }))}
                         className={`min-h-[40px] px-2.5 rounded-lg text-xs font-semibold border ${
                           perms[item.key] === 'all_members'
-                            ? 'bg-[#0068FF] text-white border-[#0068FF]'
+                            ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
                             : 'bg-white text-gray-600 border-gray-200'
                         }`}
                       >
@@ -370,7 +370,7 @@ export function ClubOptionsPanel({
           <Button
             type="submit"
             disabled={saving}
-            className="w-full min-h-[52px] bg-[#0068FF] hover:bg-[#0057D9] text-base font-semibold"
+            className="w-full min-h-[52px] bg-[#0F3D2E] hover:bg-[#165B43] text-base font-semibold"
           >
             {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Save className="w-5 h-5" />}
             Lưu thay đổi

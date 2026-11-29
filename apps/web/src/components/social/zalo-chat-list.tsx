@@ -39,6 +39,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PollCreatorModal } from '@/components/social/poll-creator-modal';
 import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
+import { HeaderSnowfall } from '@/components/layout/header-snowfall';
 
 interface ClubOption {
   id: string;
@@ -286,7 +287,7 @@ export function ZaloChatList({
 
   const getChannelIcon = (type: string) => {
     if (type === 'announcement') return <Megaphone className="w-5 h-5 text-amber-600" />;
-    if (type === 'tournament') return <Trophy className="w-5 h-5 text-[#0068FF]" />;
+    if (type === 'tournament') return <Trophy className="w-5 h-5 text-[#0F3D2E]" />;
     return <Users className="w-5 h-5 text-emerald-600" />;
   };
 
@@ -310,9 +311,10 @@ export function ZaloChatList({
 
   return (
     <div className="bg-white lg:rounded-2xl lg:border lg:border-gray-200 lg:shadow-sm overflow-hidden flex flex-col">
-      {/* Native Edge-to-Edge Zalo Blue Header */}
-      <div className="bg-gradient-to-r from-[#0068FF] to-[#0091FF] px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 text-white space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
+      {/* Native Edge-to-Edge Nordic Pine Header */}
+      <div className="relative overflow-hidden zalo-header-gradient px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 text-white space-y-2.5">
+        <HeaderSnowfall />
+        <div className="relative z-10 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setSwitcherOpen(true)}
@@ -355,7 +357,7 @@ export function ZaloChatList({
                   }}
                   className="w-full px-4 min-h-[48px] flex items-center gap-2.5 hover:bg-gray-50 text-left font-semibold"
                 >
-                  <BarChart3 className="w-4 h-4 text-[#0068FF] shrink-0" />
+                  <BarChart3 className="w-4 h-4 text-[#0F3D2E] shrink-0" />
                   <span>📊 Tạo bình chọn nhanh</span>
                 </button>
                 <Link
@@ -435,7 +437,7 @@ export function ZaloChatList({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       {(isAnnouncement || ch.is_pinned || ch.is_pinned_default) && (
-                        <Pin className="w-3.5 h-3.5 text-[#0068FF] shrink-0" />
+                        <Pin className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
                       )}
                       <span
                         className={`text-[15px] truncate ${
@@ -464,12 +466,12 @@ export function ZaloChatList({
                     <div className="flex items-center gap-1.5 shrink-0">
                       {ch.is_muted && <BellOff className="w-3.5 h-3.5 text-slate-400" />}
                       {ch.has_mention && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-[#0068FF] text-white text-[10px] font-bold leading-none">
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#0F3D2E] text-white text-[10px] font-bold leading-none">
                           @
                         </span>
                       )}
                       {badgeText && (
-                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center leading-none">
+                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#C81E3A] text-white text-xs font-bold flex items-center justify-center leading-none">
                           {badgeText}
                         </span>
                       )}
@@ -491,7 +493,7 @@ export function ZaloChatList({
             </h2>
             <Link
               href={`/clubs/${clubId}/feed`}
-              className="text-xs font-semibold text-[#0068FF] inline-flex items-center gap-1 min-h-[36px]"
+              className="text-xs font-semibold text-[#0F3D2E] inline-flex items-center gap-1 min-h-[36px]"
             >
               Xem Tường nhà <ArrowRight className="w-3.5 h-3.5" />
             </Link>
@@ -502,7 +504,7 @@ export function ZaloChatList({
             <div className="rounded-xl bg-white border border-slate-200/80 p-3.5 space-y-3 shadow-xs">
               <div className="flex items-start justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0068FF] flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0F3D2E] flex items-center justify-center shrink-0">
                     <Trophy className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
@@ -540,7 +542,7 @@ export function ZaloChatList({
                       ? `/live/${quickFeed.activeTournament.slug}`
                       : `/register/${quickFeed.activeTournament.slug}`
                   }
-                  className="min-h-[48px] px-3 rounded-xl bg-[#0068FF] hover:bg-[#0057D9] text-white text-xs font-bold flex items-center justify-center text-center transition active:scale-[0.98]"
+                  className="min-h-[48px] px-3 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold flex items-center justify-center text-center transition active:scale-[0.98]"
                 >
                   {quickFeed.activeTournament.status === 'in_progress' ? 'Xem tỷ số Live' : 'Đăng ký ngay'}
                 </Link>
@@ -549,7 +551,7 @@ export function ZaloChatList({
                   onClick={() => setTourInviteOpen(true)}
                   className="min-h-[48px] px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
                 >
-                  <Share2 className="w-4 h-4 text-[#0068FF]" />
+                  <Share2 className="w-4 h-4 text-[#0F3D2E]" />
                   Mời đồng đội
                 </button>
               </div>
@@ -595,7 +597,7 @@ export function ZaloChatList({
               href={`/clubs/${clubId}/feed`}
               className="flex items-start gap-3 rounded-xl bg-white border border-slate-200/80 p-3 hover:bg-slate-50 transition"
             >
-              <div className="w-9 h-9 rounded-lg bg-blue-50 text-[#0068FF] flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-lg bg-blue-50 text-[#0F3D2E] flex items-center justify-center shrink-0">
                 <Newspaper className="w-4 h-4" />
               </div>
               <div className="min-w-0 flex-1">
@@ -613,7 +615,7 @@ export function ZaloChatList({
           {showInlinePwa && (
             <div className="rounded-xl bg-blue-50/90 border border-blue-200/80 px-3 py-2.5 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <Smartphone className="w-4 h-4 text-[#0068FF] shrink-0" />
+                <Smartphone className="w-4 h-4 text-[#0F3D2E] shrink-0" />
                 <p className="text-xs text-slate-700 leading-snug line-clamp-2">
                   Cài PickGo ra Màn hình chính để mở toàn màn hình & nhận thông báo
                 </p>
@@ -622,7 +624,7 @@ export function ZaloChatList({
                 <button
                   type="button"
                   onClick={() => setPwaForceSignal((n) => n + 1)}
-                  className="min-h-[36px] px-2.5 rounded-lg bg-[#0068FF] text-white text-xs font-semibold hover:bg-[#0057D9]"
+                  className="min-h-[36px] px-2.5 rounded-lg bg-[#0F3D2E] text-white text-xs font-semibold hover:bg-[#165B43]"
                 >
                   Hướng dẫn
                 </button>
@@ -669,11 +671,11 @@ export function ZaloChatList({
                     router.push(`/clubs/${c.id}/chat`);
                   }}
                   className={`w-full min-h-[52px] px-3.5 rounded-xl border flex items-center justify-between text-left ${
-                    c.id === clubId ? 'border-[#0068FF] bg-blue-50/70' : 'border-gray-200 hover:bg-gray-50'
+                    c.id === clubId ? 'border-[#0F3D2E] bg-blue-50/70' : 'border-gray-200 hover:bg-gray-50'
                   }`}
                 >
                   <span className="font-semibold text-sm text-gray-900 truncate">{c.name}</span>
-                  {c.id === clubId && <Check className="w-4 h-4 text-[#0068FF] shrink-0" />}
+                  {c.id === clubId && <Check className="w-4 h-4 text-[#0F3D2E] shrink-0" />}
                 </button>
               ))}
             </div>
@@ -691,7 +693,7 @@ export function ZaloChatList({
               <Link
                 href="/clubs/new"
                 onClick={() => setSwitcherOpen(false)}
-                className="min-h-[48px] rounded-xl bg-[#0068FF] text-white text-xs font-semibold flex items-center justify-center"
+                className="min-h-[48px] rounded-xl bg-[#0F3D2E] text-white text-xs font-semibold flex items-center justify-center"
               >
                 + Tạo CLB mới
               </Link>
@@ -726,7 +728,7 @@ export function ZaloChatList({
                   <Button
                     type="button"
                     onClick={() => void handleCopyInvite()}
-                    className="min-h-[48px] bg-[#0068FF] shrink-0"
+                    className="min-h-[48px] bg-[#0F3D2E] shrink-0"
                   >
                     {copiedInvite ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                   </Button>
@@ -762,7 +764,7 @@ export function ZaloChatList({
                 onChange={(e) => setQrInput(e.target.value)}
                 required
               />
-              <Button type="submit" className="w-full min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]">
+              <Button type="submit" className="w-full min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43]">
                 Mở ngay
               </Button>
             </form>
@@ -820,7 +822,7 @@ export function ZaloChatList({
                 setCopiedTourInvite(true);
                 setTimeout(() => setCopiedTourInvite(false), 2000);
               }}
-              className="w-full min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]"
+              className="w-full min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43]"
             >
               {copiedTourInvite ? (
                 <>
@@ -858,14 +860,14 @@ export function ZaloChatList({
                 <Link
                   href={`/clubs/${clubId}/activities`}
                   onClick={() => setFundQrOpen(false)}
-                  className="inline-flex items-center justify-center w-full min-h-[48px] rounded-xl bg-[#0068FF] text-white text-sm font-semibold"
+                  className="inline-flex items-center justify-center w-full min-h-[48px] rounded-xl bg-[#0F3D2E] text-white text-sm font-semibold"
                 >
                   Mở Lịch sân & Quỹ CLB
                 </Link>
               </div>
             ) : (
               <div className="space-y-3">
-                <p className="text-sm font-semibold text-[#0068FF]">{quickFeed.paymentChannel.label}</p>
+                <p className="text-sm font-semibold text-[#0F3D2E]">{quickFeed.paymentChannel.label}</p>
                 {quickFeed.paymentChannel.decoded_bank_bin &&
                   quickFeed.paymentChannel.decoded_account_no && (
                     // eslint-disable-next-line @next/next/no-img-element

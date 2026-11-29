@@ -28,7 +28,7 @@ export const BADGE_RARITY_META: Record<
   },
   rare: {
     label: 'Hiếm',
-    badgeClass: 'bg-blue-50 text-[#0068FF] border-blue-200',
+    badgeClass: 'bg-blue-50 text-[#0F3D2E] border-blue-200',
     cardClass: 'border-blue-200/80 bg-blue-50/20',
   },
   epic: {

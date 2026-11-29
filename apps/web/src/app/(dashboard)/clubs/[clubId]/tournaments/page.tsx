@@ -54,7 +54,7 @@ export default async function ClubTournamentsPage({
         </div>
         {isStaff && (
           <Link href={`/clubs/${clubId}/tournaments/new`}>
-            <Button className="min-h-[48px] bg-white text-[#0068FF] hover:bg-blue-50 font-semibold">
+            <Button className="min-h-[48px] bg-white text-[#0F3D2E] hover:bg-blue-50 font-semibold">
               <Plus className="w-4 h-4" />
               Tạo giải
             </Button>
@@ -69,7 +69,7 @@ export default async function ClubTournamentsPage({
             <p className="text-sm text-gray-600">CLB chưa có giải đấu nào.</p>
             {isStaff && (
               <Link href={`/clubs/${clubId}/tournaments/new`}>
-                <Button className="min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]">
+                <Button className="min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43]">
                   <Plus className="w-4 h-4" />
                   Tạo giải đấu đầu tiên
                 </Button>
@@ -108,12 +108,12 @@ export default async function ClubTournamentsPage({
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
                   <Link href={`/live/${t.slug}`} target="_blank">
                     <Button variant="outline" className="w-full min-h-[48px] text-xs font-semibold">
-                      <Tv className="w-4 h-4 text-[#0068FF]" />
+                      <Tv className="w-4 h-4 text-[#0F3D2E]" />
                       Sân Live & BXH
                     </Button>
                   </Link>
                   <Link href={`/tournaments/${t.id}`}>
-                    <Button className="w-full min-h-[48px] text-xs font-semibold bg-[#0068FF] hover:bg-[#0057D9]">
+                    <Button className="w-full min-h-[48px] text-xs font-semibold bg-[#0F3D2E] hover:bg-[#165B43]">
                       <ShieldCheck className="w-4 h-4" />
                       {isStaff ? 'Điều hành BTC' : 'Xem giải đấu'}
                       <ArrowRight className="w-3.5 h-3.5" />

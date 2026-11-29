@@ -29,11 +29,11 @@ const VARIANT_META: Record<
   { label: string; bgClass: string; textClass: string; hexTop: string; hexBottom: string }
 > = {
   classic: {
-    label: 'Zalo Blue',
-    bgClass: 'bg-gradient-to-br from-[#0068FF] to-[#0091FF]',
+    label: 'Nordic Pine',
+    bgClass: 'bg-gradient-to-br from-[#0F3D2E] to-[#165B43]',
     textClass: 'text-white',
-    hexTop: '#0068FF',
-    hexBottom: '#003C9E',
+    hexTop: '#0F3D2E',
+    hexBottom: '#165B43',
   },
   neon: {
     label: 'Neon Court',
@@ -121,6 +121,15 @@ export function PlayerCardPanel({
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 1080, 1920);
 
+    // Subtle Champagne Gold Pickleball court lines
+    ctx.strokeStyle = 'rgba(201, 162, 39, 0.28)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(52, 52, 976, 1816);
+    ctx.beginPath();
+    ctx.moveTo(52, 960);
+    ctx.lineTo(1028, 960);
+    ctx.stroke();
+
     const isDark = variant !== 'minimal';
     ctx.fillStyle = isDark ? '#FFFFFF' : '#0F172A';
     ctx.font = 'bold 42px system-ui, sans-serif';
@@ -136,7 +145,7 @@ export function PlayerCardPanel({
     // Rank Pill
     ctx.fillStyle = isDark ? 'rgba(255,255,255,0.18)' : 'rgba(0,104,255,0.12)';
     ctx.fillRect(84, 520, 912, 160);
-    ctx.fillStyle = isDark ? '#FFFFFF' : '#0068FF';
+    ctx.fillStyle = isDark ? '#FFFFFF' : '#0F3D2E';
     ctx.font = 'bold 52px system-ui, sans-serif';
     ctx.fillText(`Lv.${rankInfo.level} • ${rankInfo.label}`, 124, 615);
 
@@ -164,7 +173,7 @@ export function PlayerCardPanel({
     <div className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 shadow-xs">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-[#0068FF]" />
+          <Sparkles className="w-4 h-4 text-[#0F3D2E]" />
           <h2 className="text-sm font-bold text-slate-900">Player Card (5 biến thể)</h2>
         </div>
         {savedFlag && (
@@ -214,7 +223,7 @@ export function PlayerCardPanel({
             className={cn(
               'min-h-[36px] px-3 rounded-full text-xs font-semibold shrink-0 border transition',
               variant === v
-                ? 'bg-[#0068FF] text-white border-[#0068FF]'
+                ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
                 : 'bg-slate-50 text-slate-600 border-slate-200',
             )}
           >
@@ -241,7 +250,7 @@ export function PlayerCardPanel({
                 className={cn(
                   'min-h-[38px] px-2.5 rounded-xl text-xs font-medium inline-flex items-center gap-1 border',
                   privacy === p.key
-                    ? 'bg-blue-50 text-[#0068FF] border-blue-200 font-semibold'
+                    ? 'bg-blue-50 text-[#0F3D2E] border-blue-200 font-semibold'
                     : 'bg-white text-slate-600 border-slate-200',
                 )}
               >
@@ -255,7 +264,7 @@ export function PlayerCardPanel({
         <Button
           type="button"
           onClick={handleExport9x16Png}
-          className="min-h-[44px] bg-[#0068FF] hover:bg-[#0057D9] text-xs font-bold"
+          className="min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43] text-xs font-bold"
         >
           <Download className="w-4 h-4" />
           Xuất PNG 9:16

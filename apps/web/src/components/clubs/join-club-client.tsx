@@ -49,7 +49,7 @@ export function JoinClubClient({
               Link tham gia CLB này không tồn tại hoặc đã bị thay đổi bởi Ban điều hành.
             </p>
             <Link href="/dashboard">
-              <Button className="min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]">Về trang chủ</Button>
+              <Button className="min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43]">Về trang chủ</Button>
             </Link>
           </CardContent>
         </Card>
@@ -127,7 +127,7 @@ export function JoinClubClient({
             </div>
           ) : !isLoggedIn ? (
             <Link href={`/login?next=${encodeURIComponent(`/join/${inviteCode}`)}`}>
-              <Button className="w-full min-h-[52px] bg-[#0068FF] hover:bg-[#0057D9] text-base font-semibold">
+              <Button className="w-full min-h-[52px] bg-[#0F3D2E] hover:bg-[#165B43] text-base font-semibold">
                 <LogIn className="w-5 h-5" />
                 Đăng nhập để tham gia CLB
               </Button>
@@ -156,7 +156,7 @@ export function JoinClubClient({
               type="button"
               disabled={joining}
               onClick={() => void handleJoin()}
-              className="w-full min-h-[52px] bg-[#0068FF] hover:bg-[#0057D9] text-base font-semibold"
+              className="w-full min-h-[52px] bg-[#0F3D2E] hover:bg-[#165B43] text-base font-semibold"
             >
               {joining && <Loader2 className="w-5 h-5 animate-spin" />}
               {club.require_member_approval ? 'Gửi yêu cầu tham gia CLB' : 'Tham gia CLB ngay'}

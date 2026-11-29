@@ -281,7 +281,7 @@ export function StoryViewerModal({
                 className="block bg-white text-gray-900 px-3.5 py-2 rounded-2xl shadow-xl text-center space-y-1 border border-amber-200"
               >
                 <div className="text-xs font-bold">{st.label}</div>
-                <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#0068FF] text-white text-[11px] font-semibold">
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#0F3D2E] text-white text-[11px] font-semibold">
                   {st.sublabel || 'Đăng ký ngay'}
                 </span>
               </Link>
@@ -358,7 +358,7 @@ export function StoryViewerModal({
                 className="bg-white/15 border-white/20 text-white placeholder:text-white/70 h-11"
               />
               {replyText.trim() && (
-                <Button type="submit" className="min-h-[44px] bg-[#0068FF]">
+                <Button type="submit" className="min-h-[44px] bg-[#0F3D2E]">
                   <Send className="w-4 h-4" />
                 </Button>
               )}

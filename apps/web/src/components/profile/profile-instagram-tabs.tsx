@@ -163,7 +163,7 @@ export function ProfileInstagramTabs({
               onClick={() => setActiveTab(t.key as typeof activeTab)}
               className={`min-h-[48px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
                 activeTab === t.key
-                  ? 'bg-[#E5F1FF] text-[#0068FF]'
+                  ? 'bg-[#E5F1FF] text-[#0F3D2E]'
                   : 'text-gray-600 hover:bg-gray-50'
               }`}
             >
@@ -229,7 +229,7 @@ export function ProfileInstagramTabs({
           {inviteList.length > 0 && (
             <Card className="border-blue-200 bg-blue-50/40">
               <CardContent className="p-4 space-y-3">
-                <h3 className="text-sm font-bold text-[#0068FF]">
+                <h3 className="text-sm font-bold text-[#0F3D2E]">
                   Lời mời tham gia giải đấu ({inviteList.length})
                 </h3>
                 {inviteList.map((inv) => (
@@ -243,7 +243,7 @@ export function ProfileInstagramTabs({
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <Link href={`/register/${inv.tournamentSlug}`}>
-                        <Button className="w-full min-h-[44px] bg-[#0068FF] hover:bg-[#0057D9] text-xs">
+                        <Button className="w-full min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43] text-xs">
                           <CheckCircle2 className="w-4 h-4" />
                           Xem & Đăng ký
                         </Button>
@@ -335,7 +335,7 @@ export function ProfileInstagramTabs({
                     (rivals ?? []).map((r) => (
                       <div key={r.id} className="flex justify-between text-xs">
                         <span className="truncate font-medium">{r.opponentName}</span>
-                        <span className="font-bold text-[#0068FF] shrink-0">
+                        <span className="font-bold text-[#0F3D2E] shrink-0">
                           {r.myWins} - {r.opponentWins}
                         </span>
                       </div>

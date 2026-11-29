@@ -278,7 +278,7 @@ export default async function MyProfilePage() {
   return (
     <div className="max-w-3xl mx-auto space-y-4 pb-10">
       <Card className="overflow-hidden">
-        <div className="aspect-[16/6] w-full bg-gradient-to-r from-[#0068FF] to-[#0091FF]">
+        <div className="aspect-[16/6] w-full bg-gradient-to-r from-[#0F3D2E] to-[#165B43]">
           {profile?.cover_url && (
             <img src={profile.cover_url} alt="Ảnh bìa" className="w-full h-full object-cover" />
           )}
@@ -289,7 +289,7 @@ export default async function MyProfilePage() {
               {profile?.avatar_url ? (
                 <img src={profile.avatar_url} alt={displayName} className="w-full h-full object-cover" />
               ) : (
-                <span className="text-3xl font-bold text-[#0068FF]">
+                <span className="text-3xl font-bold text-[#0F3D2E]">
                   {displayName.charAt(0).toUpperCase()}
                 </span>
               )}
@@ -327,7 +327,7 @@ export default async function MyProfilePage() {
               <p className="text-[11px] text-gray-500">Số trận</p>
             </div>
             <div>
-              <p className="text-base font-bold text-[#0068FF]">{overallWinRate}%</p>
+              <p className="text-base font-bold text-[#0F3D2E]">{overallWinRate}%</p>
               <p className="text-[11px] text-gray-500">Tỷ lệ thắng</p>
             </div>
           </div>

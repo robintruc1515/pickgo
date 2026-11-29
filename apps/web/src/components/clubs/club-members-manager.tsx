@@ -207,7 +207,7 @@ export function ClubMembersManager({
       </div>
 
       {notice && (
-        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-[#0068FF]">
+        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-[#0F3D2E]">
           {notice}
         </div>
       )}
@@ -273,7 +273,7 @@ export function ClubMembersManager({
             type="button"
             onClick={() => setTab(t.key as typeof tab)}
             className={`min-h-[44px] rounded-lg text-xs font-semibold transition ${
-              tab === t.key ? 'bg-white text-[#0068FF] shadow-sm' : 'text-gray-600'
+              tab === t.key ? 'bg-white text-[#0F3D2E] shadow-sm' : 'text-gray-600'
             }`}
           >
             {t.label}
@@ -304,7 +304,7 @@ export function ClubMembersManager({
                   href={`/clubs/${clubId}/members/${m.user_id}`}
                   className="flex items-center gap-3 min-w-0 flex-1"
                 >
-                  <div className="w-11 h-11 rounded-full bg-blue-100 text-[#0068FF] font-bold flex items-center justify-center overflow-hidden shrink-0">
+                  <div className="w-11 h-11 rounded-full bg-blue-100 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
                     {m.avatar_url ? (
                       <img src={m.avatar_url} alt="" className="w-11 h-11 object-cover" />
                     ) : (
@@ -342,7 +342,7 @@ export function ClubMembersManager({
                           }
                           className="min-h-[40px] text-xs"
                         >
-                          <ShieldCheck className="w-3.5 h-3.5 text-[#0068FF]" />
+                          <ShieldCheck className="w-3.5 h-3.5 text-[#0F3D2E]" />
                           {m.role === 'admin' ? 'Gỡ Phó' : 'Bổ nhiệm Phó'}
                         </Button>
                         <Button

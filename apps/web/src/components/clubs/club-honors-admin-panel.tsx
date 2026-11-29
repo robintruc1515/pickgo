@@ -161,7 +161,7 @@ export function ClubHonorsAdminPanel({
   return (
     <div className="max-w-3xl mx-auto mt-6 space-y-4">
       {notice && (
-        <div className="rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-2.5 text-xs font-semibold text-[#0068FF] flex items-center gap-2">
+        <div className="rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-2.5 text-xs font-semibold text-[#0F3D2E] flex items-center gap-2">
           <Check className="w-4 h-4 shrink-0" />
           <span>{notice}</span>
         </div>
@@ -171,7 +171,7 @@ export function ClubHonorsAdminPanel({
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[#0068FF]" />
+            <Sparkles className="w-4 h-4 text-[#0F3D2E]" />
             Khẩu hiệu Hero Wall CLB
           </CardTitle>
         </CardHeader>
@@ -182,7 +182,7 @@ export function ClubHonorsAdminPanel({
               value={motto}
               onChange={(e) => setMotto(e.target.value)}
             />
-            <Button type="submit" disabled={savingMotto} className="min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]">
+            <Button type="submit" disabled={savingMotto} className="min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43]">
               {savingMotto && <Loader2 className="w-4 h-4 animate-spin" />}
               Lưu khẩu hiệu
             </Button>
@@ -230,7 +230,7 @@ export function ClubHonorsAdminPanel({
             <Button
               type="submit"
               disabled={awarding || !selectedPlayerId || !selectedBadgeId}
-              className="sm:col-span-3 min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]"
+              className="sm:col-span-3 min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43]"
             >
               {awarding && <Loader2 className="w-4 h-4 animate-spin" />}
               Trao Huy hiệu
@@ -328,7 +328,7 @@ export function ClubHonorsAdminPanel({
               type="button"
               disabled={syncingTrophies}
               onClick={handleSyncTrophies}
-              className="min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]"
+              className="min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43]"
             >
               {syncingTrophies && <Loader2 className="w-4 h-4 animate-spin" />}
               Đồng bộ Tủ Cúp

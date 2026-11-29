@@ -103,7 +103,7 @@ export function Sidebar({ userName, userAvatar, clubs, activeClubId }: SidebarPr
             className={cn(
               'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
               isActive(item.href)
-                ? 'bg-blue-50 text-[#0068FF]'
+                ? 'bg-blue-50 text-[#0F3D2E]'
                 : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900',
             )}
           >

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Camera, Trophy, Sparkles, Newspaper, Award, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { compressImageToWebP } from '@/lib/image-compress';
+import { HeaderSnowfall } from '@/components/layout/header-snowfall';
 import { cn } from '@/lib/utils';
 
 export interface HeroTrophyBanner {
@@ -70,7 +71,8 @@ export function ClubHeroWall({
   return (
     <div className="-mx-3 -mt-3 sm:mx-0 sm:mt-0 overflow-hidden sm:rounded-2xl shadow-sm bg-white border-b sm:border border-slate-200/80">
       {/* Compact Hero Cover (~140px on mobile) */}
-      <div className="relative zalo-header-gradient text-white px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5">
+      <div className="relative overflow-hidden zalo-header-gradient text-white px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5">
+        <HeaderSnowfall />
         {coverSignedUrl && (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -158,7 +160,7 @@ export function ClubHeroWall({
               className={cn(
                 'min-h-[44px] rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 transition',
                 active
-                  ? 'bg-white text-[#0068FF] font-bold shadow-xs border border-slate-200/70'
+                  ? 'bg-white text-[#0F3D2E] font-bold shadow-xs border border-slate-200/70'
                   : 'text-slate-600 font-medium hover:text-slate-900',
               )}
             >
@@ -183,7 +185,7 @@ export function ClubHeroWall({
             <Link
               key={qa.label}
               href={qa.href}
-              className="shrink-0 min-h-[36px] px-3 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-[#0068FF] text-slate-700 text-xs font-semibold inline-flex items-center transition active:scale-95"
+              className="shrink-0 min-h-[36px] px-3 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-[#0F3D2E] text-slate-700 text-xs font-semibold inline-flex items-center transition active:scale-95"
             >
               {qa.label}
             </Link>

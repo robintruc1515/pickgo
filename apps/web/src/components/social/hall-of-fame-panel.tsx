@@ -200,7 +200,7 @@ export function HallOfFamePanel({
             className={cn(
               'min-h-[38px] px-3 rounded-full text-xs font-semibold shrink-0 transition border',
               activeWall === w.key
-                ? 'bg-[#0068FF] text-white border-[#0068FF] shadow-xs'
+                ? 'bg-[#0F3D2E] text-white border-[#0F3D2E] shadow-xs'
                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
             )}
           >
@@ -233,7 +233,7 @@ export function HallOfFamePanel({
                     className={cn(
                       'min-h-[36px] px-2.5 rounded-full text-xs font-semibold transition shrink-0',
                       selectedSeason === s
-                        ? 'bg-[#0068FF] text-white'
+                        ? 'bg-[#0F3D2E] text-white'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
                     )}
                   >
@@ -252,7 +252,7 @@ export function HallOfFamePanel({
               </p>
               <Link
                 href={`/clubs/${clubId}/tournaments`}
-                className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-xl bg-[#0068FF] text-white text-xs font-semibold"
+                className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-xl bg-[#0F3D2E] text-white text-xs font-semibold"
               >
                 Xem Giải đấu CLB
               </Link>
@@ -266,7 +266,7 @@ export function HallOfFamePanel({
                       🏆 {group.tournament_name}
                     </h3>
                     {group.season_label && (
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-[#0068FF] shrink-0">
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-[#0F3D2E] shrink-0">
                         {group.season_label}
                       </span>
                     )}
@@ -321,7 +321,7 @@ export function HallOfFamePanel({
         <section className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#0068FF] flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#0F3D2E] flex items-center justify-center shrink-0">
                 <Crown className="w-5 h-5" />
               </div>
               <div>
@@ -333,7 +333,7 @@ export function HallOfFamePanel({
             </div>
             <Link
               href={`/clubs/${clubId}/stats`}
-              className="text-xs font-semibold text-[#0068FF] min-h-[36px] inline-flex items-center"
+              className="text-xs font-semibold text-[#0F3D2E] min-h-[36px] inline-flex items-center"
             >
               Xem BXH
             </Link>
@@ -370,7 +370,7 @@ export function HallOfFamePanel({
                           {l.matches_won}/{l.matches_played} trận ({l.win_rate}%)
                         </span>
                         {l.badge_count > 0 && (
-                          <span className="inline-flex items-center gap-0.5 text-[#0068FF]">
+                          <span className="inline-flex items-center gap-0.5 text-[#0F3D2E]">
                             <Award className="w-3 h-3" /> {l.badge_count}
                           </span>
                         )}
@@ -494,7 +494,7 @@ export function HallOfFamePanel({
               className={cn(
                 'min-h-[36px] px-3 rounded-full text-xs font-semibold shrink-0 transition',
                 selectedGroup === 'all'
-                  ? 'bg-[#0068FF] text-white'
+                  ? 'bg-[#0F3D2E] text-white'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
               )}
             >
@@ -508,7 +508,7 @@ export function HallOfFamePanel({
                 className={cn(
                   'min-h-[36px] px-3 rounded-full text-xs font-semibold shrink-0 transition',
                   selectedGroup === g
-                    ? 'bg-[#0068FF] text-white'
+                    ? 'bg-[#0F3D2E] text-white'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
                 )}
               >
@@ -586,7 +586,7 @@ export function HallOfFamePanel({
             </div>
             <Link
               href={`/clubs/${clubId}/memories`}
-              className="text-xs font-semibold text-[#0068FF] min-h-[36px] inline-flex items-center"
+              className="text-xs font-semibold text-[#0F3D2E] min-h-[36px] inline-flex items-center"
             >
               Mở Bảo tàng
             </Link>
@@ -643,7 +643,7 @@ export function HallOfFamePanel({
                 <div key={rec.id} className="rounded-xl bg-slate-50 border border-slate-200/80 p-3">
                   <p className="text-[11px] font-semibold text-slate-500">{rec.title}</p>
                   <p className="text-sm font-bold text-slate-900 mt-0.5">{rec.holder_name}</p>
-                  <p className="text-xs font-semibold text-[#0068FF] mt-0.5">{rec.metric_value}</p>
+                  <p className="text-xs font-semibold text-[#0F3D2E] mt-0.5">{rec.metric_value}</p>
                 </div>
               ))}
             </div>
@@ -654,13 +654,13 @@ export function HallOfFamePanel({
             <div className="mt-3 pt-3 border-t border-slate-100 space-y-2.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-slate-900">🎟️ {rankPass.seasonName}</span>
-                <span className="font-bold text-[#0068FF]">
+                <span className="font-bold text-[#0F3D2E]">
                   Cấp {computePassLevel(rankPass.passXp, rankPass.maxLevel).level}/{rankPass.maxLevel} • {rankPass.passXp} Pass XP
                 </span>
               </div>
               <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
                 <div
-                  className="h-full bg-gradient-to-r from-[#0068FF] to-[#0091FF] transition-all"
+                  className="h-full bg-gradient-to-r from-[#0F3D2E] to-[#165B43] transition-all"
                   style={{
                     width: `${computePassLevel(rankPass.passXp, rankPass.maxLevel).currentLevelXp}%`,
                   }}
@@ -683,7 +683,7 @@ export function HallOfFamePanel({
                       Tiến độ: {ch.current_value}/{ch.target_value}
                     </p>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-[#0068FF] text-white text-[10px] font-bold shrink-0">
+                  <span className="px-2 py-0.5 rounded-full bg-[#0F3D2E] text-white text-[10px] font-bold shrink-0">
                     +{ch.reward_pass_xp} Pass XP
                   </span>
                 </div>

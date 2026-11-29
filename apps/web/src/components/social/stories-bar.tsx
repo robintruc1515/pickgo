@@ -94,13 +94,13 @@ export function StoriesBar({ clubId }: { clubId: string }) {
             onClick={() => setComposerOpen(true)}
             className="flex flex-col items-center gap-1.5 shrink-0 w-16"
           >
-            <div className="relative w-14 h-14 rounded-full p-0.5 border-2 border-dashed border-[#0068FF] flex items-center justify-center bg-blue-50 overflow-hidden">
+            <div className="relative w-14 h-14 rounded-full p-0.5 border-2 border-dashed border-[#0F3D2E] flex items-center justify-center bg-blue-50 overflow-hidden">
               {myAvatar ? (
                 <img src={myAvatar} alt="Tạo tin" className="w-full h-full rounded-full object-cover" />
               ) : (
-                <span className="text-base font-bold text-[#0068FF]">+</span>
+                <span className="text-base font-bold text-[#0F3D2E]">+</span>
               )}
-              <span className="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-[#0068FF] text-white border-2 border-white flex items-center justify-center">
+              <span className="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-[#0F3D2E] text-white border-2 border-white flex items-center justify-center">
                 <Plus className="w-3.5 h-3.5" />
               </span>
             </div>
@@ -122,8 +122,8 @@ export function StoriesBar({ clubId }: { clubId: string }) {
                 <div
                   className={`w-14 h-14 rounded-full p-[2.5px] ${
                     isViewed
-                      ? 'bg-gray-300'
-                      : 'bg-gradient-to-tr from-[#0068FF] via-purple-500 to-orange-500'
+                      ? 'bg-slate-300'
+                      : 'bg-gradient-to-tr from-[#0F3D2E] via-[#C9A227] to-[#C81E3A]'
                   }`}
                 >
                   <div className="w-full h-full rounded-full border-2 border-white bg-gray-100 overflow-hidden flex items-center justify-center">

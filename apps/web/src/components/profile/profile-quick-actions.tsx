@@ -1,14 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Wallet, ArrowRightLeft, LogOut, ChevronRight } from 'lucide-react';
+import { Wallet, ArrowRightLeft, LogOut, ChevronRight, Snowflake } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PwaInstallGuide, PwaInstallTriggerButton } from '@/components/pwa/pwa-install-guide';
+import { HEADER_SNOW_STORAGE_KEY } from '@/components/layout/header-snowfall';
 
 interface ClubItem {
   id: string;
@@ -18,8 +19,22 @@ interface ClubItem {
 
 export function ProfileQuickActions({ clubs }: { clubs: ClubItem[] }) {
   const [pwaSignal, setPwaSignal] = useState(0);
+  const [snowEnabled, setSnowEnabled] = useState(true);
   const router = useRouter();
   const supabase = createClient();
+
+  useEffect(() => {
+    const val = localStorage.getItem(HEADER_SNOW_STORAGE_KEY) ?? 'on';
+    setSnowEnabled(val !== 'off');
+  }, []);
+
+  const toggleSnow = () => {
+    const next = !snowEnabled;
+    setSnowEnabled(next);
+    localStorage.setItem(HEADER_SNOW_STORAGE_KEY, next ? 'on' : 'off');
+    document.documentElement.setAttribute('data-snow', next ? 'on' : 'off');
+    window.dispatchEvent(new CustomEvent('pickgo:snow-toggle'));
+  };
 
   const primaryClub = clubs[0] ?? null;
 
@@ -42,7 +57,7 @@ export function ProfileQuickActions({ clubs }: { clubs: ClubItem[] }) {
               className="flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50/60 px-4 min-h-[52px] hover:bg-blue-50 transition-colors"
             >
               <div className="flex items-center gap-3">
-                <Wallet className="w-5 h-5 text-[#0068FF]" />
+                <Wallet className="w-5 h-5 text-[#0F3D2E]" />
                 <div>
                   <p className="text-sm font-semibold text-gray-900">
                     Quỹ Nhóm MoMo QR / Sổ quỹ CLB
@@ -75,7 +90,7 @@ export function ProfileQuickActions({ clubs }: { clubs: ClubItem[] }) {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base flex items-center gap-2">
-            <ArrowRightLeft className="w-4 h-4 text-[#0068FF]" />
+            <ArrowRightLeft className="w-4 h-4 text-[#0F3D2E]" />
             Chuyển CLB ({clubs.length})
           </CardTitle>
         </CardHeader>
@@ -84,7 +99,7 @@ export function ProfileQuickActions({ clubs }: { clubs: ClubItem[] }) {
             <div className="text-sm text-gray-500 space-y-2">
               <p>Bạn chưa tham gia CLB nào.</p>
               <Link href="/clubs/new">
-                <Button className="min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9]">
+                <Button className="min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43]">
                   Tạo CLB mới
                 </Button>
               </Link>
@@ -103,7 +118,7 @@ export function ProfileQuickActions({ clubs }: { clubs: ClubItem[] }) {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <Link href={`/clubs/${c.id}/chat`}>
-                    <Button size="sm" className="min-h-[44px] bg-[#0068FF] hover:bg-[#0057D9]">
+                    <Button size="sm" className="min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43]">
                       Mở Chat
                     </Button>
                   </Link>
@@ -116,6 +131,35 @@ export function ProfileQuickActions({ clubs }: { clubs: ClubItem[] }) {
               </div>
             ))
           )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#0F3D2E] flex items-center justify-center shrink-0">
+              <Snowflake className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-slate-900">Hiệu ứng tuyết rơi Header</p>
+              <p className="text-xs text-slate-500">Siêu nhẹ, chỉ hiển thị trên thanh tiêu đề</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={snowEnabled}
+            onClick={toggleSnow}
+            className={`min-h-[32px] w-12 rounded-full transition-colors p-0.5 shrink-0 ${
+              snowEnabled ? 'bg-[#0F3D2E]' : 'bg-slate-300'
+            }`}
+          >
+            <span
+              className={`block w-6 h-6 rounded-full bg-white shadow transition-transform ${
+                snowEnabled ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
         </CardContent>
       </Card>
 

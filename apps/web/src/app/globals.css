@@ -3,33 +3,55 @@
 @tailwind utilities;
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-  --zalo-blue-start: #0068ff;
-  --zalo-blue-end: #0091ff;
-  --zalo-chat-bg: #e4ebf1;
-  --zalo-bubble-other: #ffffff;
-  --zalo-bubble-other-border: #d7e2ec;
-  --zalo-bubble-self: #e5f1ff;
-  --zalo-bubble-self-border: #c6dfff;
-  --zalo-badge-red: #ef4444;
+  --background: #F8F9FA;
+  --foreground: #0F172A;
+  --bg-canvas: #F8F9FA;
+  --bg-surface: #FFFFFF;
+  --border-subtle: #E5E7EB;
+  --brand-primary: #0F3D2E;
+  --brand-primary-light: #165B43;
+  --brand-gradient-from: #0F3D2E;
+  --brand-gradient-to: #165B43;
+  --tab-active-bg: #ECFDF5;
+  --brand-accent: #C81E3A;
+  --brand-gold: #C9A227;
+  --brand-gold-soft: #FEF3C7;
+  --text-primary: #0F172A;
+  --text-secondary: #64748B;
+  --status-live: #16A34A;
+  --status-error: #DC2626;
+  --zalo-blue-start: var(--brand-gradient-from);
+  --zalo-blue-end: var(--brand-gradient-to);
+  --zalo-chat-bg: #EEF2F1;
+  --zalo-bubble-other: #FFFFFF;
+  --zalo-bubble-other-border: #E5E7EB;
+  --zalo-bubble-self: #ECFDF5;
+  --zalo-bubble-self-border: #A7F3D0;
+  --zalo-badge-red: var(--brand-accent);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+[data-theme='classic-blue'] {
+  --brand-primary: #0068FF;
+  --brand-primary-light: #0091FF;
+  --brand-gradient-from: #0068FF;
+  --brand-gradient-to: #0091FF;
+  --tab-active-bg: #EFF6FF;
+  --brand-accent: #EF4444;
+  --brand-gold: #22C55E;
+  --brand-gold-soft: #DCFCE7;
+  --zalo-chat-bg: #E4EBF1;
+  --zalo-bubble-self: #E5F1FF;
+  --zalo-bubble-self-border: #C6DFFF;
 }
 
 body {
-  color: var(--foreground);
-  background: var(--background);
+  color: var(--text-primary);
+  background: var(--bg-canvas);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
 }
 
 .zalo-header-gradient {
-  background: linear-gradient(135deg, var(--zalo-blue-start) 0%, var(--zalo-blue-end) 100%);
+  background: linear-gradient(135deg, var(--brand-gradient-from) 0%, var(--brand-gradient-to) 100%);
 }
 
 .zalo-chat-surface {
@@ -38,4 +60,50 @@ body {
 
 .safe-area-pb {
   padding-bottom: max(env(safe-area-inset-bottom), 0.25rem);
+}
+
+/* Header-Only Ultra-Light Snowfall (100% CSS, zero overlay on content) */
+.header-snow-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+html[data-snow='off'] .header-snow-layer {
+  display: none;
+}
+
+.snow-dot {
+  position: absolute;
+  top: -8px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.8);
+  animation: headerSnowFall linear infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes headerSnowFall {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.78;
+  }
+  82% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(12px, 165px, 0);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snow-dot {
+    animation: none !important;
+    opacity: 0 !important;
+  }
 }

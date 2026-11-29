@@ -250,7 +250,7 @@ export function StoryComposerModal({
             <button
               type="button"
               onClick={() => setActiveTool(activeTool === 'act' ? 'none' : 'act')}
-              className="min-h-[44px] rounded-xl border bg-blue-50 text-[#0068FF] text-[11px] font-semibold flex flex-col items-center justify-center p-1"
+              className="min-h-[44px] rounded-xl border bg-blue-50 text-[#0F3D2E] text-[11px] font-semibold flex flex-col items-center justify-center p-1"
             >
               <CalendarDays className="w-4 h-4" />
               Rủ kèo
@@ -376,7 +376,7 @@ export function StoryComposerModal({
               type="button"
               onClick={() => setVisibility('club_only')}
               className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
-                visibility === 'club_only' ? 'border-[#0068FF] bg-blue-50 text-[#0068FF]' : 'text-gray-600'
+                visibility === 'club_only' ? 'border-[#0F3D2E] bg-blue-50 text-[#0F3D2E]' : 'text-gray-600'
               }`}
             >
               <Lock className="w-3.5 h-3.5" />
@@ -387,7 +387,7 @@ export function StoryComposerModal({
               onClick={() => setVisibility('public_community')}
               className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
                 visibility === 'public_community'
-                  ? 'border-[#0068FF] bg-blue-50 text-[#0068FF]'
+                  ? 'border-[#0F3D2E] bg-blue-50 text-[#0F3D2E]'
                   : 'text-gray-600'
               }`}
             >
@@ -399,7 +399,7 @@ export function StoryComposerModal({
           <Button
             type="submit"
             disabled={submitting || !file}
-            className="w-full min-h-[48px] bg-[#0068FF] hover:bg-[#0057D9] font-semibold"
+            className="w-full min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43] font-semibold"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
             Đăng Tin 24h
