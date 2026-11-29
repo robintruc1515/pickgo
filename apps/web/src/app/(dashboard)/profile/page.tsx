@@ -8,9 +8,17 @@ import { Badge } from '@/components/ui/badge';
 import { ProfileQuickActions } from '@/components/profile/profile-quick-actions';
 import {
   ProfileInstagramTabs,
+  type LegacyTimelineItem,
+  type PartnerSummaryItem,
   type ProfilePostGridItem,
   type ProfileInviteItem,
+  type RivalSummaryItem,
 } from '@/components/profile/profile-instagram-tabs';
+import {
+  PlayerCardPanel,
+  type CardPrivacy,
+  type CardVariant,
+} from '@/components/profile/player-card-panel';
 import type { StoryItem } from '@/components/social/story-viewer-modal';
 import type { StorySticker } from '@/components/social/story-composer-modal';
 
@@ -30,6 +38,9 @@ export default async function MyProfilePage() {
     { data: myPosts },
     { data: mediaTagRows },
     { data: inviteRows },
+    { data: cardRow },
+    { data: careerRankRows },
+    { data: legacyRows },
   ] = await Promise.all([
     supabase
       .from('profiles')
@@ -69,6 +80,22 @@ export default async function MyProfilePage() {
       .eq('invitee_user_id', user.id)
       .eq('status', 'pending')
       .order('created_at', { ascending: false }),
+    supabase
+      .from('player_cards')
+      .select('variant, privacy_level, featured_title')
+      .eq('profile_id', user.id)
+      .maybeSingle(),
+    supabase
+      .from('member_ranks')
+      .select('branch, total_xp')
+      .eq('profile_id', user.id)
+      .eq('scope', 'career'),
+    supabase
+      .from('legacy_entries')
+      .select('id, entry_type, title, subtitle, occurred_at')
+      .eq('profile_id', user.id)
+      .order('occurred_at', { ascending: false })
+      .limit(20),
   ]);
 
   const clubs = (memberships ?? [])
@@ -196,6 +223,61 @@ export default async function MyProfilePage() {
   const totalWins = (careerRows ?? []).reduce((s, r) => s + (r.matches_won ?? 0), 0);
   const overallWinRate = totalMatches > 0 ? Math.round((totalWins / totalMatches) * 100) : 0;
 
+  const careerXp = (careerRankRows ?? []).reduce((s, r) => s + (r.total_xp ?? 0), 0);
+  const primaryClubName = clubs[0]?.name ?? 'PickGo Pickleball';
+
+  let rivals: RivalSummaryItem[] = [];
+  let partners: PartnerSummaryItem[] = [];
+  if (playerIds.length > 0) {
+    const mySet = new Set(playerIds);
+    const orCond = playerIds.flatMap((id) => [`player_a_id.eq.${id}`, `player_b_id.eq.${id}`]).join(',');
+    const [{ data: rivRows }, { data: partRows }, { data: clubPlayers }] = await Promise.all([
+      supabase.from('rivalry_pair_stats').select('*').or(orCond).limit(20),
+      supabase.from('partnership_stats').select('*').or(orCond).limit(20),
+      supabase.from('v_public_players').select('id, name').in('club_id', clubs.map((c) => c.id)),
+    ]);
+    const pNameMap = new Map((clubPlayers ?? []).map((p) => [p.id, p.name]));
+
+    rivals = (rivRows ?? []).map((r) => {
+      const iAmA = mySet.has(r.player_a_id);
+      const opponentId = iAmA ? r.player_b_id : r.player_a_id;
+      return {
+        id: r.id,
+        opponentName: pNameMap.get(opponentId) || 'Đối thủ',
+        matchesPlayed: r.matches_played,
+        myWins: iAmA ? r.wins_a : r.wins_b,
+        opponentWins: iAmA ? r.wins_b : r.wins_a,
+      };
+    });
+
+    partners = (partRows ?? []).map((p) => {
+      const partnerId = mySet.has(p.player_a_id) ? p.player_b_id : p.player_a_id;
+      return {
+        id: p.id,
+        partnerName: pNameMap.get(partnerId) || 'Đồng đội',
+        matchesTogether: p.matches_together,
+        winsTogether: p.wins_together,
+      };
+    });
+  }
+
+  const legacyTimeline: LegacyTimelineItem[] = [
+    ...(legacyRows ?? []).map((l) => ({
+      id: l.id,
+      entryType: l.entry_type,
+      title: l.title,
+      subtitle: l.subtitle,
+      occurredAt: l.occurred_at,
+    })),
+    ...clubs.map((c) => ({
+      id: `club-${c.id}`,
+      entryType: 'club_joined',
+      title: `Gia nhập ${c.name}`,
+      subtitle: `Vai trò: ${c.role}`,
+      occurredAt: new Date().toISOString(),
+    })),
+  ];
+
   return (
     <div className="max-w-3xl mx-auto space-y-4 pb-10">
       <Card className="overflow-hidden">
@@ -255,6 +337,20 @@ export default async function MyProfilePage() {
         </CardContent>
       </Card>
 
+      <PlayerCardPanel
+        profileId={user.id}
+        displayName={displayName}
+        clubName={primaryClubName}
+        careerXp={careerXp}
+        matchesWon={totalWins}
+        matchesPlayed={totalMatches}
+        winRate={overallWinRate}
+        badgeCount={badges.length}
+        initialVariant={(cardRow?.variant as CardVariant) || 'classic'}
+        initialPrivacy={(cardRow?.privacy_level as CardPrivacy) || 'club_only'}
+        featuredTitle={cardRow?.featured_title}
+      />
+
       <ProfileInstagramTabs
         currentUserId={user.id}
         highlights={highlights}
@@ -263,6 +359,9 @@ export default async function MyProfilePage() {
         careerRows={careerRows ?? []}
         badges={badges}
         invitations={invitations}
+        rivals={rivals}
+        partners={partners}
+        legacyTimeline={legacyTimeline}
       />
 
       <ProfileQuickActions clubs={clubs} />

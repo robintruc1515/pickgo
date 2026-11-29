@@ -36,6 +36,29 @@ export interface ProfileInviteItem {
   status: string;
 }
 
+export interface RivalSummaryItem {
+  id: string;
+  opponentName: string;
+  matchesPlayed: number;
+  myWins: number;
+  opponentWins: number;
+}
+
+export interface PartnerSummaryItem {
+  id: string;
+  partnerName: string;
+  matchesTogether: number;
+  winsTogether: number;
+}
+
+export interface LegacyTimelineItem {
+  id: string;
+  entryType: string;
+  title: string;
+  subtitle: string | null;
+  occurredAt: string;
+}
+
 export function ProfileInstagramTabs({
   currentUserId,
   highlights,
@@ -44,6 +67,9 @@ export function ProfileInstagramTabs({
   careerRows,
   badges,
   invitations,
+  rivals = [],
+  partners = [],
+  legacyTimeline = [],
 }: {
   currentUserId: string;
   highlights: StoryItem[];
@@ -65,6 +91,9 @@ export function ProfileInstagramTabs({
     rarity?: string;
   }>;
   invitations: ProfileInviteItem[];
+  rivals?: RivalSummaryItem[];
+  partners?: PartnerSummaryItem[];
+  legacyTimeline?: LegacyTimelineItem[];
 }) {
   const supabase = createClient();
   const [activeTab, setActiveTab] = useState<'posts' | 'tagged' | 'achievements'>('posts');
@@ -285,6 +314,67 @@ export function ProfileInstagramTabs({
                       </span>
                     );
                   })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Rival & Partnership (tách rõ đối thủ vs đồng đội) */}
+          <Card>
+            <CardContent className="p-4 space-y-3">
+              <h3 className="text-sm font-bold text-gray-900">Đối thủ (H2H) & Đồng đội ăn ý</h3>
+              <p className="text-[11px] text-gray-500">
+                Thống kê H2H tổng hợp từ các trận đấu đối đầu trực tiếp (bao gồm trận đôi), tách biệt với thành tích đánh cặp.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-xl border border-slate-200 p-3 space-y-1.5">
+                  <p className="text-xs font-bold text-slate-800">⚔️ Đối thủ (H2H)</p>
+                  {(rivals ?? []).length === 0 ? (
+                    <p className="text-xs text-slate-400">Chưa có dữ liệu đối đầu.</p>
+                  ) : (
+                    (rivals ?? []).map((r) => (
+                      <div key={r.id} className="flex justify-between text-xs">
+                        <span className="truncate font-medium">{r.opponentName}</span>
+                        <span className="font-bold text-[#0068FF] shrink-0">
+                          {r.myWins} - {r.opponentWins}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="rounded-xl border border-slate-200 p-3 space-y-1.5">
+                  <p className="text-xs font-bold text-slate-800">🤝 Đồng đội ăn ý</p>
+                  {(partners ?? []).length === 0 ? (
+                    <p className="text-xs text-slate-400">Chưa có dữ liệu đánh cặp.</p>
+                  ) : (
+                    (partners ?? []).map((p) => (
+                      <div key={p.id} className="flex justify-between text-xs">
+                        <span className="truncate font-medium">{p.partnerName}</span>
+                        <span className="font-bold text-emerald-600 shrink-0">
+                          {p.winsTogether}/{p.matchesTogether} thắng
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* PickGo Legacy Timeline */}
+          <Card>
+            <CardContent className="p-4 space-y-2.5">
+              <h3 className="text-sm font-bold text-gray-900">PickGo Legacy — Hành trình Sự nghiệp</h3>
+              {(legacyTimeline ?? []).length === 0 ? (
+                <p className="text-xs text-gray-500">Chưa có cột mốc sự nghiệp nào.</p>
+              ) : (
+                <div className="space-y-2 border-l-2 border-blue-200 pl-3">
+                  {(legacyTimeline ?? []).map((item) => (
+                    <div key={item.id} className="text-xs">
+                      <p className="font-bold text-slate-900">{item.title}</p>
+                      {item.subtitle && <p className="text-slate-500">{item.subtitle}</p>}
+                    </div>
+                  ))}
                 </div>
               )}
             </CardContent>

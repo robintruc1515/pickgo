@@ -112,3 +112,18 @@ export {
   computeActivityLevel,
   type ActivityLevelInfo,
 } from './gamification.js';
+export {
+  INITIAL_MMR,
+  PROVISIONAL_MATCH_THRESHOLD,
+  getEloKFactor,
+  computeMarginMultiplier,
+  computeDoublesMmrDelta,
+  computeCompetitiveScore,
+  minXpForRankLevel,
+  resolveRankFromXp,
+  computePassLevel,
+  type RankBranch,
+  type DoublesMmrInput,
+  type DoublesMmrResult,
+  type RankLevelInfo,
+} from './rank-engine.js';

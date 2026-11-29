@@ -168,6 +168,28 @@ export function ClubHeroWall({
           );
         })}
       </div>
+
+      {/* 6 Quick Actions (1 compact scrollable row on /feed so Stories & Newsfeed stay above the fold) */}
+      {activeTab === 'feed' && (
+        <div className="flex items-center gap-2 px-3 py-2 bg-white border-t border-slate-100 overflow-x-auto no-scrollbar">
+          {[
+            { label: '🏆 Tủ Cúp', href: `/clubs/${clubId}/hall-of-fame?wall=champions` },
+            { label: '🎖️ Rank CLB', href: `/clubs/${clubId}/hall-of-fame?wall=rank` },
+            { label: '📸 Bảo tàng', href: `/clubs/${clubId}/memories` },
+            { label: '📅 Lịch sân', href: `/clubs/${clubId}/activities` },
+            { label: '⚔️ Giải đấu', href: `/clubs/${clubId}/tournaments` },
+            { label: '🪪 Thẻ VĐV', href: '/profile' },
+          ].map((qa) => (
+            <Link
+              key={qa.label}
+              href={qa.href}
+              className="shrink-0 min-h-[36px] px-3 rounded-full bg-slate-100 hover:bg-blue-50 hover:text-[#0068FF] text-slate-700 text-xs font-semibold inline-flex items-center transition active:scale-95"
+            >
+              {qa.label}
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

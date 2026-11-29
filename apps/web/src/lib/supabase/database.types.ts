@@ -121,6 +121,7 @@ export type Database = {
           approved_by: string | null;
           blocked_by: string | null;
           blocked_reason: string | null;
+          left_at: string | null;
           joined_at: string;
           updated_at: string;
         };
@@ -490,6 +491,8 @@ export type Database = {
           gender: Database['public']['Enums']['gender_type'] | null;
           phone: string | null;
           dupr_rating: number | null;
+          skill_tier: string | null;
+          pvna_rating: number | null;
           notes: string | null;
           created_at: string;
           updated_at: string;
@@ -502,6 +505,8 @@ export type Database = {
           gender?: Database['public']['Enums']['gender_type'] | null;
           phone?: string | null;
           dupr_rating?: number | null;
+          skill_tier?: string | null;
+          pvna_rating?: number | null;
           notes?: string | null;
         };
         Update: {
@@ -509,6 +514,8 @@ export type Database = {
           gender?: Database['public']['Enums']['gender_type'] | null;
           phone?: string | null;
           dupr_rating?: number | null;
+          skill_tier?: string | null;
+          pvna_rating?: number | null;
           notes?: string | null;
         };
         Relationships: [];
@@ -1789,8 +1796,572 @@ export type Database = {
         };
         Relationships: [];
       };
+      club_membership_history: {
+        Row: {
+          id: string;
+          club_id: string;
+          user_id: string;
+          role: string;
+          functional_role: string;
+          joined_at: string;
+          left_at: string | null;
+          reason: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          user_id: string;
+          role: string;
+          functional_role?: string;
+          joined_at: string;
+          left_at?: string | null;
+          reason?: string | null;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      match_score_revisions: {
+        Row: {
+          id: string;
+          match_id: string;
+          tournament_id: string;
+          version: number;
+          previous_scores: Json;
+          new_scores: Json;
+          previous_winner_id: string | null;
+          new_winner_id: string | null;
+          reason: string;
+          revised_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          match_id: string;
+          tournament_id: string;
+          version: number;
+          previous_scores?: Json;
+          new_scores?: Json;
+          previous_winner_id?: string | null;
+          new_winner_id?: string | null;
+          reason: string;
+          revised_by?: string | null;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      rank_seasons: {
+        Row: {
+          id: string;
+          code: string;
+          name: string;
+          start_at: string;
+          end_at: string;
+          timezone: string;
+          status: string;
+          config_version: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          code: string;
+          name: string;
+          start_at: string;
+          end_at: string;
+          timezone?: string;
+          status?: string;
+          config_version?: number;
+        };
+        Update: {
+          status?: string;
+        };
+        Relationships: [];
+      };
+      rank_definitions: {
+        Row: {
+          id: string;
+          config_version: number;
+          branch: string;
+          level_number: number;
+          tier_name: string;
+          division: string;
+          min_xp: number;
+        };
+        Insert: {
+          id?: string;
+          config_version?: number;
+          branch: string;
+          level_number: number;
+          tier_name: string;
+          division: string;
+          min_xp: number;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      member_ranks: {
+        Row: {
+          id: string;
+          profile_id: string;
+          club_id: string | null;
+          season_id: string | null;
+          scope: string;
+          branch: string;
+          total_xp: number;
+          current_level: number;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          profile_id: string;
+          club_id?: string | null;
+          season_id?: string | null;
+          scope: string;
+          branch: string;
+          total_xp?: number;
+          current_level?: number;
+        };
+        Update: {
+          total_xp?: number;
+          current_level?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      rank_xp_ledger: {
+        Row: {
+          id: string;
+          profile_id: string;
+          club_id: string | null;
+          season_id: string | null;
+          branch: string;
+          xp_delta: number;
+          event_id: string | null;
+          idempotency_key: string;
+          metadata: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          profile_id: string;
+          club_id?: string | null;
+          season_id?: string | null;
+          branch: string;
+          xp_delta: number;
+          event_id?: string | null;
+          idempotency_key: string;
+          metadata?: Json;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      rank_event_outbox: {
+        Row: {
+          id: string;
+          event_type: string;
+          aggregate_type: string;
+          aggregate_id: string;
+          club_id: string | null;
+          tournament_id: string | null;
+          payload: Json;
+          status: string;
+          retry_count: number;
+          last_error: string | null;
+          idempotency_key: string;
+          created_at: string;
+          processed_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          event_type: string;
+          aggregate_type: string;
+          aggregate_id: string;
+          club_id?: string | null;
+          tournament_id?: string | null;
+          payload?: Json;
+          status?: string;
+          idempotency_key: string;
+        };
+        Update: {
+          status?: string;
+          retry_count?: number;
+          last_error?: string | null;
+          processed_at?: string | null;
+        };
+        Relationships: [];
+      };
+      rank_processed_events: {
+        Row: {
+          event_id: string;
+          subscriber_name: string;
+          processed_at: string;
+        };
+        Insert: {
+          event_id: string;
+          subscriber_name: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      achievement_rules: {
+        Row: {
+          id: string;
+          club_id: string;
+          badge_id: string;
+          rule_type: string;
+          threshold: number;
+          is_active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          badge_id: string;
+          rule_type: string;
+          threshold?: number;
+          is_active?: boolean;
+        };
+        Update: {
+          is_active?: boolean;
+        };
+        Relationships: [];
+      };
+      achievement_progress: {
+        Row: {
+          id: string;
+          club_id: string;
+          player_id: string;
+          badge_id: string;
+          current_value: number;
+          target_value: number;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          player_id: string;
+          badge_id: string;
+          current_value?: number;
+          target_value?: number;
+        };
+        Update: {
+          current_value?: number;
+          target_value?: number;
+        };
+        Relationships: [];
+      };
+      member_titles: {
+        Row: {
+          id: string;
+          club_id: string;
+          profile_id: string;
+          title_text: string;
+          source_badge_id: string | null;
+          is_equipped: boolean;
+          granted_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          profile_id: string;
+          title_text: string;
+          source_badge_id?: string | null;
+          is_equipped?: boolean;
+        };
+        Update: {
+          is_equipped?: boolean;
+        };
+        Relationships: [];
+      };
+      hall_records: {
+        Row: {
+          id: string;
+          club_id: string;
+          record_key: string;
+          title: string;
+          holder_name: string;
+          holder_player_id: string | null;
+          metric_value: string;
+          tournament_id: string | null;
+          recorded_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          record_key: string;
+          title: string;
+          holder_name: string;
+          holder_player_id?: string | null;
+          metric_value: string;
+          tournament_id?: string | null;
+        };
+        Update: {
+          holder_name?: string;
+          metric_value?: string;
+        };
+        Relationships: [];
+      };
+      hall_nominations: {
+        Row: {
+          id: string;
+          club_id: string;
+          nominee_player_id: string;
+          nominated_by: string;
+          title: string;
+          reason: string;
+          status: string;
+          reviewed_by: string | null;
+          reviewed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          nominee_player_id: string;
+          nominated_by: string;
+          title: string;
+          reason: string;
+          status?: string;
+        };
+        Update: {
+          status?: string;
+          reviewed_by?: string | null;
+          reviewed_at?: string | null;
+        };
+        Relationships: [];
+      };
+      player_ratings: {
+        Row: {
+          player_id: string;
+          profile_id: string | null;
+          club_id: string;
+          season_mmr: number;
+          career_mmr: number;
+          matches_counted: number;
+          is_shadow_mode: boolean;
+          updated_at: string;
+        };
+        Insert: {
+          player_id: string;
+          profile_id?: string | null;
+          club_id: string;
+          season_mmr?: number;
+          career_mmr?: number;
+          matches_counted?: number;
+          is_shadow_mode?: boolean;
+        };
+        Update: {
+          season_mmr?: number;
+          career_mmr?: number;
+          matches_counted?: number;
+          is_shadow_mode?: boolean;
+        };
+        Relationships: [];
+      };
+      rivalry_pair_stats: {
+        Row: {
+          id: string;
+          club_id: string;
+          player_a_id: string;
+          player_b_id: string;
+          matches_played: number;
+          wins_a: number;
+          wins_b: number;
+          last_match_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          player_a_id: string;
+          player_b_id: string;
+          matches_played?: number;
+          wins_a?: number;
+          wins_b?: number;
+          last_match_at?: string | null;
+        };
+        Update: {
+          matches_played?: number;
+          wins_a?: number;
+          wins_b?: number;
+          last_match_at?: string | null;
+        };
+        Relationships: [];
+      };
+      partnership_stats: {
+        Row: {
+          id: string;
+          club_id: string;
+          player_a_id: string;
+          player_b_id: string;
+          matches_together: number;
+          wins_together: number;
+          last_match_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          player_a_id: string;
+          player_b_id: string;
+          matches_together?: number;
+          wins_together?: number;
+          last_match_at?: string | null;
+        };
+        Update: {
+          matches_together?: number;
+          wins_together?: number;
+          last_match_at?: string | null;
+        };
+        Relationships: [];
+      };
+      legacy_entries: {
+        Row: {
+          id: string;
+          profile_id: string;
+          club_id: string | null;
+          entry_type: string;
+          title: string;
+          subtitle: string | null;
+          occurred_at: string;
+          metadata: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          profile_id: string;
+          club_id?: string | null;
+          entry_type: string;
+          title: string;
+          subtitle?: string | null;
+          occurred_at?: string;
+          metadata?: Json;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      player_cards: {
+        Row: {
+          profile_id: string;
+          variant: string;
+          privacy_level: string;
+          featured_title: string | null;
+          share_slug: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          profile_id: string;
+          variant?: string;
+          privacy_level?: string;
+          featured_title?: string | null;
+          share_slug?: string | null;
+        };
+        Update: {
+          variant?: string;
+          privacy_level?: string;
+          featured_title?: string | null;
+          share_slug?: string | null;
+        };
+        Relationships: [];
+      };
+      rank_pass_seasons: {
+        Row: {
+          id: string;
+          code: string;
+          name: string;
+          max_level: number;
+          start_at: string;
+          end_at: string;
+          timezone: string;
+          status: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          code: string;
+          name: string;
+          max_level?: number;
+          start_at: string;
+          end_at: string;
+          timezone?: string;
+          status?: string;
+        };
+        Update: {
+          status?: string;
+        };
+        Relationships: [];
+      };
+      rank_pass_progress: {
+        Row: {
+          pass_season_id: string;
+          profile_id: string;
+          pass_xp: number;
+          current_level: number;
+          claimed_levels: number[];
+          updated_at: string;
+        };
+        Insert: {
+          pass_season_id: string;
+          profile_id: string;
+          pass_xp?: number;
+          current_level?: number;
+          claimed_levels?: number[];
+        };
+        Update: {
+          pass_xp?: number;
+          current_level?: number;
+          claimed_levels?: number[];
+        };
+        Relationships: [];
+      };
+      club_challenges: {
+        Row: {
+          id: string;
+          club_id: string;
+          title: string;
+          description: string | null;
+          metric_type: string;
+          target_value: number;
+          current_value: number;
+          reward_pass_xp: number;
+          start_at: string;
+          end_at: string;
+          status: string;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          title: string;
+          description?: string | null;
+          metric_type?: string;
+          target_value?: number;
+          current_value?: number;
+          reward_pass_xp?: number;
+          status?: string;
+          created_by?: string | null;
+        };
+        Update: {
+          current_value?: number;
+          status?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
+      v_public_players: {
+        Row: {
+          id: string;
+          club_id: string;
+          profile_id: string | null;
+          name: string;
+          gender: Database['public']['Enums']['gender_type'] | null;
+          skill_tier: string | null;
+          pvna_rating: number | null;
+          dupr_rating: number | null;
+          created_at: string;
+        };
+        Relationships: [];
+      };
       v_player_career_stats: {
         Row: {
           player_id: string;
@@ -1984,6 +2555,12 @@ export type Database = {
           p_description?: string | null;
           p_name?: string | null;
           p_logo_url?: string | null;
+        };
+        Returns: Json;
+      };
+      process_rank_outbox_batch: {
+        Args: {
+          p_limit?: number;
         };
         Returns: Json;
       };

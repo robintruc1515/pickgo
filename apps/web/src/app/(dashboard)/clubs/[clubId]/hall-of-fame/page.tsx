@@ -1,71 +1,111 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import type { RankBranch } from '@tournament-os/engine';
 import { ClubHeroWall } from '@/components/social/club-hero-wall';
 import { loadClubHeroData } from '@/components/social/load-club-hero-data';
 import {
   HallOfFamePanel,
-  type ActivityPointLeaderRow,
   type ClubBadgeCatalogItem,
   type HallLegendRow,
+  type HallMemoryPreview,
+  type HallRecordItem,
+  type HallWallKey,
+  type RankLeaderRow,
   type TrophyItem,
 } from '@/components/social/hall-of-fame-panel';
 
 export default async function ClubHallOfFamePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ clubId: string }>;
+  searchParams: Promise<{ wall?: string }>;
 }) {
   const { clubId } = await params;
+  const { wall } = await searchParams;
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) redirect('/login');
 
-  const [{ data: membership }, hero, { data: trophyRows }, { data: careerRows }, { data: badgeRows }, { data: playerRows }, { data: catalogRows }, { data: gamificationRows }, { data: memberProfiles }] =
-    await Promise.all([
-      supabase
-        .from('club_members')
-        .select('role, functional_role')
-        .eq('club_id', clubId)
-        .eq('user_id', user.id)
-        .maybeSingle(),
-      loadClubHeroData(clubId),
-      supabase
-        .from('club_trophies')
-        .select('id, tournament_id, placement, team_name, player_ids, season_label, awarded_at, tournaments(name), categories(name)')
-        .eq('club_id', clubId)
-        .order('awarded_at', { ascending: false })
-        .limit(60),
-      supabase
-        .from('v_player_career_stats')
-        .select('player_id, player_name, matches_won, matches_played, win_rate')
-        .eq('club_id', clubId)
-        .limit(60),
-      supabase
-        .from('player_badges')
-        .select('player_id, badge_id')
-        .eq('club_id', clubId),
-      supabase
-        .from('players')
-        .select('id, name, profile_id')
-        .eq('club_id', clubId),
-      supabase
-        .from('club_badges')
-        .select('id, code, name, icon, description, badge_group, rarity')
-        .eq('club_id', clubId)
-        .order('is_system', { ascending: false }),
-      supabase
-        .from('club_member_gamification')
-        .select('user_id, total_points, current_level')
-        .eq('club_id', clubId)
-        .order('total_points', { ascending: false })
-        .limit(15),
-      supabase
-        .from('v_club_member_profiles')
-        .select('user_id, display_name')
-        .eq('club_id', clubId),
-    ]);
+  const [
+    { data: membership },
+    hero,
+    { data: trophyRows },
+    { data: careerRows },
+    { data: badgeRows },
+    { data: playerRows },
+    { data: catalogRows },
+    { data: rankRows },
+    { data: memberProfiles },
+    { data: memoryRows },
+    { data: recordRows },
+    { data: passSeason },
+    { data: challengeRows },
+  ] = await Promise.all([
+    supabase
+      .from('club_members')
+      .select('role, functional_role')
+      .eq('club_id', clubId)
+      .eq('user_id', user.id)
+      .maybeSingle(),
+    loadClubHeroData(clubId),
+    supabase
+      .from('club_trophies')
+      .select('id, tournament_id, placement, team_name, player_ids, season_label, awarded_at, tournaments(name), categories(name)')
+      .eq('club_id', clubId)
+      .order('awarded_at', { ascending: false })
+      .limit(60),
+    supabase
+      .from('v_player_career_stats')
+      .select('player_id, player_name, matches_won, matches_played, win_rate')
+      .eq('club_id', clubId)
+      .limit(60),
+    supabase.from('player_badges').select('player_id, badge_id').eq('club_id', clubId),
+    supabase.from('players').select('id, name, profile_id').eq('club_id', clubId),
+    supabase
+      .from('club_badges')
+      .select('id, code, name, icon, description, badge_group, rarity')
+      .eq('club_id', clubId)
+      .order('is_system', { ascending: false }),
+    supabase
+      .from('member_ranks')
+      .select('profile_id, branch, total_xp, current_level')
+      .eq('club_id', clubId)
+      .eq('scope', 'season')
+      .order('total_xp', { ascending: false })
+      .limit(60),
+    supabase
+      .from('v_club_member_profiles')
+      .select('user_id, display_name')
+      .eq('club_id', clubId),
+    supabase
+      .from('memory_photos')
+      .select('id, storage_path, caption, category')
+      .eq('club_id', clubId)
+      .order('created_at', { ascending: false })
+      .limit(6),
+    supabase
+      .from('hall_records')
+      .select('id, title, holder_name, metric_value')
+      .eq('club_id', clubId)
+      .order('recorded_at', { ascending: false })
+      .limit(12),
+    supabase
+      .from('rank_pass_seasons')
+      .select('id, name, max_level')
+      .eq('status', 'active')
+      .order('start_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from('club_challenges')
+      .select('id, title, description, target_value, current_value, reward_pass_xp')
+      .eq('club_id', clubId)
+      .eq('status', 'active')
+      .limit(6),
+  ]);
 
   if (!hero.club || !membership) redirect('/dashboard');
 
@@ -79,6 +119,7 @@ export default async function ClubHallOfFamePage({
       .order('is_system', { ascending: false });
     finalCatalog = reseeded ?? finalCatalog;
   }
+
   const isStaff =
     ['owner', 'admin', 'staff'].includes(membership.role) ||
     ['owner', 'admin', 'organizer', 'moderator'].includes(membership.functional_role);
@@ -172,12 +213,54 @@ export default async function ClubHallOfFamePage({
   const memberNameMap = new Map(
     (memberProfiles ?? []).map((m) => [m.user_id, m.display_name || 'Thành viên']),
   );
-  const activityLeaders: ActivityPointLeaderRow[] = (gamificationRows ?? []).map((g) => ({
-    user_id: g.user_id,
-    display_name: memberNameMap.get(g.user_id) || 'Thành viên CLB',
-    total_points: g.total_points,
-    current_level: g.current_level,
+  const rankLeaders: RankLeaderRow[] = (rankRows ?? []).map((r) => ({
+    profile_id: r.profile_id,
+    display_name: memberNameMap.get(r.profile_id) || 'Thành viên CLB',
+    branch: r.branch as RankBranch,
+    total_xp: r.total_xp,
+    current_level: r.current_level,
   }));
+
+  const memoryPreviews: HallMemoryPreview[] = await Promise.all(
+    (memoryRows ?? []).map(async (m) => {
+      const { data: signed } = await supabase.storage
+        .from('club-media')
+        .createSignedUrl(m.storage_path, 3600);
+      return {
+        id: m.id,
+        caption: m.caption,
+        category: m.category,
+        signedUrl: signed?.signedUrl ?? null,
+      };
+    }),
+  );
+
+  const clubRecords: HallRecordItem[] = (recordRows ?? []).map((r) => ({
+    id: r.id,
+    title: r.title,
+    holder_name: r.holder_name,
+    metric_value: r.metric_value,
+  }));
+
+  const validWalls: HallWallKey[] = ['all', 'champions', 'legends', 'rank', 'achievement', 'memory', 'club'];
+  const initialWall: HallWallKey = validWalls.includes(wall as HallWallKey)
+    ? (wall as HallWallKey)
+    : 'all';
+
+  let rankPassSummary = null;
+  if (passSeason) {
+    const { data: passProg } = await supabase
+      .from('rank_pass_progress')
+      .select('pass_xp')
+      .eq('pass_season_id', passSeason.id)
+      .eq('profile_id', user.id)
+      .maybeSingle();
+    rankPassSummary = {
+      seasonName: passSeason.name,
+      maxLevel: passSeason.max_level,
+      passXp: passProg?.pass_xp ?? 0,
+    };
+  }
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
@@ -194,10 +277,15 @@ export default async function ClubHallOfFamePage({
 
       <HallOfFamePanel
         clubId={clubId}
+        initialWall={initialWall}
         trophies={trophies}
         legends={legends}
         badges={badges}
-        activityLeaders={activityLeaders}
+        rankLeaders={rankLeaders}
+        memoryPreviews={memoryPreviews}
+        clubRecords={clubRecords}
+        rankPass={rankPassSummary}
+        challenges={challengeRows ?? []}
       />
     </div>
   );
