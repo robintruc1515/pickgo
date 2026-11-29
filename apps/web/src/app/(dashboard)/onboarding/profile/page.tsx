@@ -245,7 +245,7 @@ export default function OnboardingProfilePage() {
     ]);
 
     setSaving(false);
-    router.push('/feed');
+    router.push('/dashboard');
     router.refresh();
   };
 
