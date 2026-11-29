@@ -833,6 +833,7 @@ export type Database = {
           id: string;
           tournament_id: string;
           category_id: string | null;
+          user_id: string | null;
           player_name: string;
           phone: string | null;
           gender: Database['public']['Enums']['gender_type'] | null;
@@ -847,6 +848,7 @@ export type Database = {
           id?: string;
           tournament_id: string;
           category_id?: string | null;
+          user_id?: string | null;
           player_name: string;
           phone?: string | null;
           gender?: Database['public']['Enums']['gender_type'] | null;
@@ -858,6 +860,7 @@ export type Database = {
         };
         Update: {
           category_id?: string | null;
+          user_id?: string | null;
           player_name?: string;
           phone?: string | null;
           gender?: Database['public']['Enums']['gender_type'] | null;
@@ -2940,6 +2943,26 @@ export type Database = {
       feeder_slot: 'winner' | 'loser';
     };
     Functions: {
+      find_ghost_players_by_phone: {
+        Args: {
+          p_phone: string;
+        };
+        Returns: {
+          id: string;
+          club_id: string;
+          name: string;
+          club_name: string;
+        }[];
+      };
+      get_tournament_registrant_private_contacts: {
+        Args: {
+          p_tournament_id: string;
+        };
+        Returns: {
+          user_id: string;
+          phone_number: string | null;
+        }[];
+      };
       get_club_member_private_contacts: {
         Args: {
           p_club_id: string;

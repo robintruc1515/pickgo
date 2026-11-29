@@ -64,7 +64,7 @@ export default async function TournamentPage({
       .order('match_index', { ascending: true }),
     supabase
       .from('registrations')
-      .select('id, category_id, player_name, phone, partner_name, bill_image_url, status, notes, created_at')
+      .select('id, category_id, user_id, player_name, phone, partner_name, bill_image_url, status, notes, created_at')
       .eq('tournament_id', tournamentId)
       .order('created_at', { ascending: false }),
     isAdmin
@@ -75,6 +75,29 @@ export default async function TournamentPage({
           .order('created_at', { ascending: false })
       : Promise.resolve({ data: [] }),
   ]);
+
+  const registrantPhoneMap = new Map<string, string>();
+  if (isAdmin) {
+    const { data: privateContacts } = await supabase.rpc(
+      'get_tournament_registrant_private_contacts',
+      { p_tournament_id: tournamentId },
+    );
+    for (const c of privateContacts ?? []) {
+      if (c.phone_number) registrantPhoneMap.set(c.user_id, c.phone_number);
+    }
+  }
+
+  const safeRegistrations = (registrations ?? []).map((r) => ({
+    id: r.id,
+    category_id: r.category_id,
+    player_name: r.player_name,
+    phone: isAdmin ? (r.phone || (r.user_id ? (registrantPhoneMap.get(r.user_id) ?? null) : null)) : null,
+    partner_name: r.partner_name,
+    bill_image_url: r.bill_image_url,
+    status: r.status,
+    notes: r.notes,
+    created_at: r.created_at,
+  }));
 
   const categoryIds = (categories ?? []).map((c) => c.id);
   let groupsData: Array<{ id: string; category_id: string; name: string; teamIds: string[] }> = [];
@@ -174,7 +197,7 @@ export default async function TournamentPage({
       teams={teams ?? []}
       groups={groupsData}
       matches={formattedMatches}
-      registrations={registrations ?? []}
+      registrations={safeRegistrations}
       refereeTokens={refereeTokens ?? []}
     />
   );

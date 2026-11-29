@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Calendar, CheckCircle2, Loader2, MapPin, Trophy, Upload } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { CATEGORY_TYPE_LABELS, FORMAT_LABELS } from '@/lib/utils';
@@ -37,10 +37,11 @@ export function RegistrationForm({
 }) {
   const supabase = createClient();
 
+  const [userId, setUserId] = useState<string | null>(null);
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? '');
   const [playerName, setPlayerName] = useState('');
   const [phone, setPhone] = useState('');
-  const [gender, setGender] = useState<'male' | 'female'>('male');
+  const [gender, setGender] = useState<'male' | 'female' | 'other'>('male');
   const [partnerName, setPartnerName] = useState('');
   const [partnerPhone, setPartnerPhone] = useState('');
   const [notes, setNotes] = useState('');
@@ -49,6 +50,41 @@ export function RegistrationForm({
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const prefillLoggedInUser = async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+      setUserId(user.id);
+
+      const [{ data: prof }, { data: contact }] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('display_name, name, gender')
+          .eq('id', user.id)
+          .maybeSingle(),
+        supabase
+          .from('profile_private_contacts')
+          .select('phone_number')
+          .eq('user_id', user.id)
+          .maybeSingle(),
+      ]);
+
+      if (prof) {
+        const defaultName = prof.display_name || prof.name;
+        if (defaultName) setPlayerName((prev) => prev || defaultName);
+        if (prof.gender === 'male' || prof.gender === 'female' || prof.gender === 'other') {
+          setGender(prof.gender);
+        }
+      }
+      if (contact?.phone_number) {
+        setPhone((prev) => prev || contact.phone_number || '');
+      }
+    };
+    void prefillLoggedInUser();
+  }, [supabase]);
 
   const selectedCategory = categories.find((c) => c.id === categoryId);
   const isDoubles = selectedCategory
@@ -92,6 +128,7 @@ export function RegistrationForm({
     const { error: insertErr } = await supabase.from('registrations').insert({
       tournament_id: tournament.id,
       category_id: categoryId || null,
+      user_id: userId,
       player_name: playerName.trim(),
       phone: phone.trim() || null,
       gender,

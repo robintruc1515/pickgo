@@ -26,6 +26,7 @@ interface GhostCandidate {
   club_id: string;
   name: string;
   clubName: string;
+  matchedBy: 'phone' | 'name';
 }
 
 type SkillTierValue = 'so_cap' | 'trung_cap' | 'nang_cao';
@@ -137,50 +138,77 @@ export default function OnboardingProfilePage() {
     void init();
   }, [supabase, router]);
 
-  // Auto-suggest Ghost Players when typing display_name
+  // Auto-suggest Ghost Players when typing display_name or phoneNumber
   useEffect(() => {
     const q = displayName.trim();
-    if (!userId || q.length < 2) {
+    const digits = phoneNumber.replace(/\D/g, '');
+    if (!userId || (q.length < 2 && digits.length < 9)) {
       setGhostCandidates([]);
       return;
     }
 
     const timer = setTimeout(async () => {
-      const { data: memberships } = await supabase
-        .from('club_members')
-        .select('club_id, clubs(name)')
-        .eq('user_id', userId);
+      const merged = new Map<string, GhostCandidate>();
 
-      const clubIds = (memberships ?? []).map((m) => m.club_id);
-      if (clubIds.length === 0) return;
+      // 1. Phone-based exact/last-9-digit match (highest confidence)
+      if (digits.length >= 9) {
+        const { data: phoneMatches } = await supabase.rpc('find_ghost_players_by_phone', {
+          p_phone: phoneNumber,
+        });
+        for (const pm of phoneMatches ?? []) {
+          merged.set(pm.id, {
+            id: pm.id,
+            club_id: pm.club_id,
+            name: pm.name,
+            clubName: pm.club_name,
+            matchedBy: 'phone',
+          });
+        }
+      }
 
-      const clubMap = new Map(
-        (memberships ?? []).map((m) => [
-          m.club_id,
-          (m.clubs as unknown as { name: string } | null)?.name ?? 'CLB',
-        ]),
-      );
+      // 2. Display name match within user's clubs
+      if (q.length >= 2) {
+        const { data: memberships } = await supabase
+          .from('club_members')
+          .select('club_id, clubs(name)')
+          .eq('user_id', userId);
 
-      const { data: players } = await supabase
-        .from('players')
-        .select('id, club_id, name')
-        .in('club_id', clubIds)
-        .is('profile_id', null)
-        .ilike('name', `%${q}%`)
-        .limit(3);
+        const clubIds = (memberships ?? []).map((m) => m.club_id);
+        if (clubIds.length > 0) {
+          const clubMap = new Map(
+            (memberships ?? []).map((m) => [
+              m.club_id,
+              (m.clubs as unknown as { name: string } | null)?.name ?? 'CLB',
+            ]),
+          );
 
-      setGhostCandidates(
-        (players ?? []).map((p) => ({
-          id: p.id,
-          club_id: p.club_id,
-          name: p.name,
-          clubName: clubMap.get(p.club_id) ?? 'CLB',
-        })),
-      );
+          const { data: players } = await supabase
+            .from('players')
+            .select('id, club_id, name')
+            .in('club_id', clubIds)
+            .is('profile_id', null)
+            .ilike('name', `%${q}%`)
+            .limit(3);
+
+          for (const p of players ?? []) {
+            if (!merged.has(p.id)) {
+              merged.set(p.id, {
+                id: p.id,
+                club_id: p.club_id,
+                name: p.name,
+                clubName: clubMap.get(p.club_id) ?? 'CLB',
+                matchedBy: 'name',
+              });
+            }
+          }
+        }
+      }
+
+      setGhostCandidates(Array.from(merged.values()).slice(0, 5));
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [displayName, userId, supabase]);
+  }, [displayName, phoneNumber, userId, supabase]);
 
   const handleImageSelect = async (mode: 'avatar' | 'cover', file: File) => {
     if (!userId) return;
@@ -230,8 +258,16 @@ export default function OnboardingProfilePage() {
       setMsg({ type: 'err', text: 'Vui lòng nhập tên gọi trên sân của bạn.' });
       return;
     }
+    if (!gender) {
+      setMsg({ type: 'err', text: 'Vui lòng chọn giới tính của bạn.' });
+      return;
+    }
     const normalizedPhone = phoneNumber.trim();
-    if (normalizedPhone && !/^[0-9+\-\s().]{8,20}$/.test(normalizedPhone)) {
+    if (!normalizedPhone) {
+      setMsg({ type: 'err', text: 'Vui lòng nhập số điện thoại liên hệ.' });
+      return;
+    }
+    if (!/^[0-9+\-\s().]{8,20}$/.test(normalizedPhone)) {
       setMsg({ type: 'err', text: 'Số điện thoại không hợp lệ (8-20 ký tự số).' });
       return;
     }
@@ -421,7 +457,7 @@ export default function OnboardingProfilePage() {
           <div className="space-y-2 rounded-2xl border border-[#C9A227] bg-[#FEF3C7] p-3.5 shadow-sm">
             <div className="flex items-center gap-2 text-xs font-bold text-[#92400E]">
               <UserCheck className="h-4 w-4 shrink-0 text-[#0F3D2E]" />
-              <span>Phát hiện hồ sơ VĐV trùng tên trong CLB của bạn!</span>
+              <span>Phát hiện hồ sơ VĐV trùng khớp trong CLB của bạn!</span>
             </div>
             {visibleGhosts.map((g) => (
               <div
@@ -429,7 +465,19 @@ export default function OnboardingProfilePage() {
                 className="flex items-center justify-between gap-2 rounded-xl bg-white/90 p-2.5"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-bold text-[#0F172A]">{g.name}</p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-sm font-bold text-[#0F172A]">{g.name}</p>
+                    <span
+                      className={cn(
+                        'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold',
+                        g.matchedBy === 'phone'
+                          ? 'bg-emerald-100 text-[#0F3D2E]'
+                          : 'bg-amber-100 text-amber-800',
+                      )}
+                    >
+                      {g.matchedBy === 'phone' ? 'Trùng SĐT' : 'Trùng tên'}
+                    </span>
+                  </div>
                   <p className="truncate text-[11px] text-[#64748B]">{g.clubName}</p>
                 </div>
                 <Button
@@ -463,7 +511,7 @@ export default function OnboardingProfilePage() {
         {/* Step 2: Gender */}
         <div className="space-y-2 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
           <span className="block text-xs font-bold uppercase tracking-wider text-[#0F3D2E]">
-            2. Giới tính
+            2. Giới tính *
           </span>
           <div className="grid grid-cols-3 gap-2.5">
             {[
@@ -476,7 +524,7 @@ export default function OnboardingProfilePage() {
                 <button
                   key={g.value}
                   type="button"
-                  onClick={() => setGender((prev) => (prev === g.value ? null : g.value))}
+                  onClick={() => setGender(g.value)}
                   className={cn(
                     'flex min-h-[44px] items-center justify-center rounded-xl border text-xs font-bold transition-all',
                     active
@@ -498,7 +546,7 @@ export default function OnboardingProfilePage() {
             className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0F3D2E]"
           >
             <Lock className="h-3.5 w-3.5 text-[#C9A227]" />
-            3. Số điện thoại liên hệ (Bảo mật)
+            3. Số điện thoại liên hệ (Bảo mật) *
           </label>
           <div className="relative">
             <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -506,6 +554,7 @@ export default function OnboardingProfilePage() {
               id="private_phone"
               type="tel"
               inputMode="tel"
+              required
               value={phoneNumber}
               onChange={(e) => setPhoneNumber(e.target.value)}
               placeholder="VD: 0912 345 678"
@@ -513,7 +562,7 @@ export default function OnboardingProfilePage() {
             />
           </div>
           <p className="text-[11px] leading-relaxed text-[#64748B]">
-            Bảo mật tuyệt đối: Thành viên khác không thể thấy SĐT này. Chỉ Chủ CLB &amp; Phó nhóm nơi bạn tham gia hoặc xin vào mới được xem để liên hệ xếp lịch.
+            Bảo mật tuyệt đối: Thành viên khác không thể thấy SĐT này. Chỉ Chủ CLB, Phó nhóm &amp; BTC giải nơi bạn tham gia/đăng ký mới được xem để liên hệ xếp lịch.
           </p>
         </div>
 

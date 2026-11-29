@@ -772,7 +772,18 @@ export function RegistrationsPanel({
                   </div>
                   <p className="text-xs text-gray-500">
                     Nội dung: {catMap.get(r.category_id ?? '') ?? 'Chưa chọn'}
-                    {r.phone ? ` • SĐT: ${r.phone}` : ''}
+                    {isAdmin && r.phone ? (
+                      <>
+                        {' • '}
+                        <a
+                          href={`tel:${r.phone}`}
+                          className="font-semibold text-amber-800 hover:underline"
+                          title="Số điện thoại bảo mật (chỉ BTC Giải nhìn thấy)"
+                        >
+                          SĐT: {r.phone}
+                        </a>
+                      </>
+                    ) : null}
                     {r.notes ? ` • Ghi chú: ${r.notes}` : ''}
                   </p>
                 </div>
