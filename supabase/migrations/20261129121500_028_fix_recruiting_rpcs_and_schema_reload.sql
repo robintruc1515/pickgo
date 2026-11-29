@@ -1,6 +1,8 @@
 -- Migration 028: Ensure recruiting clubs RPCs, accurate member_count, explicit grants, and PostgREST schema cache reload
 
 ALTER TABLE public.clubs
+  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS deleted_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS is_recruiting BOOLEAN NOT NULL DEFAULT true,
   ADD COLUMN IF NOT EXISTS location_label TEXT,
   ADD COLUMN IF NOT EXISTS recruiting_note TEXT;
