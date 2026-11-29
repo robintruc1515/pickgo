@@ -8,6 +8,24 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type Database = {
   public: {
     Tables: {
+      profile_private_contacts: {
+        Row: {
+          user_id: string;
+          phone_number: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          phone_number?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          phone_number?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       profiles: {
         Row: {
           id: string;
@@ -2912,7 +2930,7 @@ export type Database = {
       };
     };
     Enums: {
-      gender_type: 'male' | 'female';
+      gender_type: 'male' | 'female' | 'other';
       club_role: 'owner' | 'admin' | 'member';
       tournament_status: 'draft' | 'registration' | 'in_progress' | 'completed' | 'cancelled';
       category_type: 'mens_singles' | 'womens_singles' | 'mens_doubles' | 'womens_doubles' | 'mixed_doubles';
@@ -2922,6 +2940,15 @@ export type Database = {
       feeder_slot: 'winner' | 'loser';
     };
     Functions: {
+      get_club_member_private_contacts: {
+        Args: {
+          p_club_id: string;
+        };
+        Returns: {
+          user_id: string;
+          phone_number: string | null;
+        }[];
+      };
       leave_club: {
         Args: {
           p_club_id: string;

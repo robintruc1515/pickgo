@@ -59,7 +59,7 @@ export default async function ClubDetailPage({
     supabase
       .from('club_members')
       .select(
-        'id, user_id, role, status, blocked_reason, joined_at, profiles!club_members_user_id_fkey(display_name, name, avatar_url)',
+        'id, user_id, role, status, blocked_reason, joined_at, profiles!club_members_user_id_fkey(display_name, name, avatar_url, gender)',
       )
       .eq('club_id', clubId)
       .in('status', ['active', 'pending', 'blocked'])
@@ -72,11 +72,23 @@ export default async function ClubDetailPage({
     redirect('/dashboard');
   }
 
+  const isStaff = myMembership.role === 'owner' || myMembership.role === 'admin';
+  const privatePhoneMap = new Map<string, string>();
+  if (isStaff) {
+    const { data: contacts } = await supabase.rpc('get_club_member_private_contacts', {
+      p_club_id: clubId,
+    });
+    for (const c of contacts ?? []) {
+      if (c.phone_number) privatePhoneMap.set(c.user_id, c.phone_number);
+    }
+  }
+
   const formattedMembers = (members ?? []).map((m) => {
     const p = m.profiles as unknown as {
       display_name: string | null;
       name: string;
       avatar_url: string | null;
+      gender: 'male' | 'female' | 'other' | null;
     } | null;
     return {
       membershipId: m.id,
@@ -87,6 +99,8 @@ export default async function ClubDetailPage({
       joinedAt: m.joined_at,
       name: p?.display_name || p?.name || 'Thành viên PickGo',
       avatarUrl: p?.avatar_url ?? null,
+      gender: p?.gender ?? null,
+      phoneNumber: isStaff ? (privatePhoneMap.get(m.user_id) ?? null) : null,
     };
   });
 

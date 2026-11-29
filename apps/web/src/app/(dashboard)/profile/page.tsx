@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { Edit, Hand } from 'lucide-react';
+import { Edit, Hand, Lock, Phone } from 'lucide-react';
 import { createClient, getServerUser } from '@/lib/supabase/server';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -31,6 +31,7 @@ export default async function MyProfilePage() {
 
   const [
     { data: profile },
+    { data: privateContact },
     { data: myPlayers },
     { data: memberships },
     { data: highlightRows },
@@ -43,9 +44,14 @@ export default async function MyProfilePage() {
   ] = await Promise.all([
     supabase
       .from('profiles')
-      .select('id, name, display_name, full_name, bio, avatar_url, cover_url, dominant_hand, play_style')
+      .select('id, name, display_name, full_name, bio, avatar_url, cover_url, dominant_hand, play_style, gender')
       .eq('id', user.id)
       .single(),
+    supabase
+      .from('profile_private_contacts')
+      .select('phone_number')
+      .eq('user_id', user.id)
+      .maybeSingle(),
     supabase.from('players').select('id, club_id').eq('profile_id', user.id),
     supabase
       .from('club_members')
@@ -309,6 +315,15 @@ export default async function MyProfilePage() {
           {profile?.bio && <p className="text-sm text-gray-700 mt-2">{profile.bio}</p>}
 
           <div className="flex flex-wrap gap-2 mt-2.5">
+            {profile?.gender && (
+              <Badge variant="default">
+                {profile.gender === 'male'
+                  ? 'Nam'
+                  : profile.gender === 'female'
+                    ? 'Nữ'
+                    : 'Khác'}
+              </Badge>
+            )}
             {profile?.dominant_hand && (
               <Badge variant="info">
                 <Hand className="w-3 h-3 mr-1" />
@@ -316,6 +331,13 @@ export default async function MyProfilePage() {
               </Badge>
             )}
             {profile?.play_style && <Badge variant="success">{profile.play_style}</Badge>}
+            {privateContact?.phone_number && (
+              <Badge variant="warning" title="Bảo mật: Chỉ bạn & Chủ/Phó CLB nhìn thấy">
+                <Lock className="w-3 h-3 mr-1" />
+                <Phone className="w-3 h-3 mr-1" />
+                {privateContact.phone_number}
+              </Badge>
+            )}
           </div>
 
           {/* Thanh thống kê nhanh kiểu Instagram + Thể thao */}

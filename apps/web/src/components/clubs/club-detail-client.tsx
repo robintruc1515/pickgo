@@ -15,9 +15,11 @@ import {
   KeyRound,
   Link2,
   Loader2,
+  Lock,
   Mail,
   MapPin,
   MoreHorizontal,
+  Phone,
   Plus,
   QrCode,
   RefreshCw,
@@ -79,7 +81,15 @@ export interface ClubMemberRow {
   joinedAt: string;
   name: string;
   avatarUrl: string | null;
+  gender?: 'male' | 'female' | 'other' | null;
+  phoneNumber?: string | null;
 }
+
+const GENDER_LABELS: Record<'male' | 'female' | 'other', string> = {
+  male: 'Nam',
+  female: 'Nữ',
+  other: 'Khác',
+};
 
 const DEFAULT_PERMS: ClubPermissions = {
   edit_club_info: 'staff_only',
@@ -475,8 +485,13 @@ export function ClubDetailClient({
             </div>
           )}
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="truncate text-sm font-bold text-[#0F172A]">{m.name}</span>
+              {m.gender && (
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                  {GENDER_LABELS[m.gender]}
+                </span>
+              )}
               {m.role === 'owner' && (
                 <span className="inline-flex items-center gap-0.5 rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-bold text-[#92400E]">
                   <KeyRound className="h-3 w-3 text-[#C9A227]" /> Chủ CLB
@@ -493,6 +508,17 @@ export function ClubDetailClient({
                 ? `Đã chặn${m.blockedReason ? ` • ${m.blockedReason}` : ''}`
                 : `Tham gia ${new Date(m.joinedAt).toLocaleDateString('vi-VN')}`}
             </p>
+            {isStaff && m.phoneNumber && (
+              <a
+                href={`tel:${m.phoneNumber}`}
+                className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200/80 hover:bg-amber-100"
+                title="Số điện thoại bảo mật (chỉ Chủ CLB / Phó nhóm nhìn thấy)"
+              >
+                <Lock className="h-3 w-3 text-amber-600" />
+                <Phone className="h-3 w-3 text-amber-700" />
+                <span>{m.phoneNumber}</span>
+              </a>
+            )}
           </div>
         </div>
 
@@ -751,9 +777,28 @@ export function ClubDetailClient({
                       key={pm.membershipId}
                       className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-[#F8F9FA] p-2.5"
                     >
-                      <span className="truncate text-sm font-semibold text-[#0F172A]">
-                        {pm.name}
-                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-sm font-semibold text-[#0F172A]">
+                            {pm.name}
+                          </span>
+                          {pm.gender && (
+                            <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                              {GENDER_LABELS[pm.gender]}
+                            </span>
+                          )}
+                        </div>
+                        {pm.phoneNumber && (
+                          <a
+                            href={`tel:${pm.phoneNumber}`}
+                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 hover:underline"
+                          >
+                            <Lock className="h-3 w-3 text-amber-600" />
+                            <Phone className="h-3 w-3 text-amber-700" />
+                            <span>{pm.phoneNumber}</span>
+                          </a>
+                        )}
+                      </div>
                       <div className="flex shrink-0 gap-1.5">
                         <Button
                           type="button"

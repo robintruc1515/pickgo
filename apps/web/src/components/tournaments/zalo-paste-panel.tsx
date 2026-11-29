@@ -42,7 +42,7 @@ export function ZaloPastePanel({
     try {
       for (const entry of parsed.entries) {
         // 1. Ensure each player exists in club `players` directory
-        const resolvedPlayers: Array<{ id: string | null; name: string; gender: 'male' | 'female' | null }> = [];
+        const resolvedPlayers: Array<{ id: string | null; name: string; gender: 'male' | 'female' | 'other' | null }> = [];
         for (const p of entry.players) {
           if (p.matchedPlayerId) {
             resolvedPlayers.push({ id: p.matchedPlayerId, name: p.matchedPlayerName ?? p.cleanName, gender: p.gender });

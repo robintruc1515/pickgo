@@ -10,6 +10,8 @@ import {
   ChevronUp,
   ImagePlus,
   Loader2,
+  Lock,
+  Phone,
   Sparkles,
   UserCheck,
 } from 'lucide-react';
@@ -57,6 +59,8 @@ export default function OnboardingProfilePage() {
   const [hasProfileRow, setHasProfileRow] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [metaFullName, setMetaFullName] = useState<string | null>(null);
+  const [gender, setGender] = useState<'male' | 'female' | 'other' | null>(null);
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [skillTier, setSkillTier] = useState<SkillTierValue>('trung_cap');
   const [dominantHand, setDominantHand] = useState<'right' | 'left'>('right');
   const [courtPosition, setCourtPosition] = useState<CourtPosition | null>(null);
@@ -93,16 +97,30 @@ export default function OnboardingProfilePage() {
         setSkillTier(metaSkill);
       }
 
-      const { data: prof } = await supabase
-        .from('profiles')
-        .select('name, display_name, full_name, bio, avatar_url, cover_url, dominant_hand, play_style')
-        .eq('id', user.id)
-        .maybeSingle();
+      const [{ data: prof }, { data: privateContact }] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('name, display_name, full_name, bio, avatar_url, cover_url, dominant_hand, play_style, gender')
+          .eq('id', user.id)
+          .maybeSingle(),
+        supabase
+          .from('profile_private_contacts')
+          .select('phone_number')
+          .eq('user_id', user.id)
+          .maybeSingle(),
+      ]);
+
+      if (privateContact?.phone_number) {
+        setPhoneNumber(privateContact.phone_number);
+      }
 
       if (prof) {
         setHasProfileRow(true);
         setDisplayName(prof.display_name || prof.name || metaName || '');
         if (prof.full_name) setMetaFullName(prof.full_name);
+        if (prof.gender === 'male' || prof.gender === 'female' || prof.gender === 'other') {
+          setGender(prof.gender);
+        }
         setBio(prof.bio || '');
         setAvatarUrl(prof.avatar_url || null);
         setCoverUrl(prof.cover_url || null);
@@ -212,6 +230,12 @@ export default function OnboardingProfilePage() {
       setMsg({ type: 'err', text: 'Vui lòng nhập tên gọi trên sân của bạn.' });
       return;
     }
+    const normalizedPhone = phoneNumber.trim();
+    if (normalizedPhone && !/^[0-9+\-\s().]{8,20}$/.test(normalizedPhone)) {
+      setMsg({ type: 'err', text: 'Số điện thoại không hợp lệ (8-20 ký tự số).' });
+      return;
+    }
+
     setSaving(true);
     setMsg(null);
 
@@ -220,6 +244,7 @@ export default function OnboardingProfilePage() {
       name: trimmedName,
       display_name: trimmedName,
       full_name: metaFullName || trimmedName,
+      gender,
       bio: bio.trim() || null,
       avatar_url: avatarUrl,
       cover_url: coverUrl,
@@ -238,11 +263,28 @@ export default function OnboardingProfilePage() {
       return;
     }
 
-    // Persist skill_tier on user_metadata and any linked players rows (no schema changes)
-    await Promise.all([
+    // Persist private phone contact in RLS-locked table + sync skill_tier/gender to linked players
+    const [{ error: contactErr }] = await Promise.all([
+      supabase.from('profile_private_contacts').upsert(
+        {
+          user_id: userId,
+          phone_number: normalizedPhone || null,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' },
+      ),
       supabase.auth.updateUser({ data: { skill_tier: skillTier } }),
-      supabase.from('players').update({ skill_tier: skillTier }).eq('profile_id', userId),
+      supabase
+        .from('players')
+        .update({ skill_tier: skillTier, ...(gender ? { gender } : {}) })
+        .eq('profile_id', userId),
     ]);
+
+    if (contactErr) {
+      setSaving(false);
+      setMsg({ type: 'err', text: `Đã lưu hồ sơ nhưng lỗi lưu SĐT: ${contactErr.message}` });
+      return;
+    }
 
     setSaving(false);
     router.push('/dashboard');
@@ -418,10 +460,67 @@ export default function OnboardingProfilePage() {
           />
         </div>
 
-        {/* Step 2: Skill Tier (3 cards in 1 row) */}
+        {/* Step 2: Gender */}
         <div className="space-y-2 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
           <span className="block text-xs font-bold uppercase tracking-wider text-[#0F3D2E]">
-            2. Trình độ hiện tại
+            2. Giới tính
+          </span>
+          <div className="grid grid-cols-3 gap-2.5">
+            {[
+              { value: 'male' as const, label: 'Nam' },
+              { value: 'female' as const, label: 'Nữ' },
+              { value: 'other' as const, label: 'Khác' },
+            ].map((g) => {
+              const active = gender === g.value;
+              return (
+                <button
+                  key={g.value}
+                  type="button"
+                  onClick={() => setGender((prev) => (prev === g.value ? null : g.value))}
+                  className={cn(
+                    'flex min-h-[44px] items-center justify-center rounded-xl border text-xs font-bold transition-all',
+                    active
+                      ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E] ring-1 ring-[#0F3D2E]'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
+                  )}
+                >
+                  {g.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Step 3: Private Phone Number */}
+        <div className="space-y-1.5 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
+          <label
+            htmlFor="private_phone"
+            className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0F3D2E]"
+          >
+            <Lock className="h-3.5 w-3.5 text-[#C9A227]" />
+            3. Số điện thoại liên hệ (Bảo mật)
+          </label>
+          <div className="relative">
+            <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              id="private_phone"
+              type="tel"
+              inputMode="tel"
+              value={phoneNumber}
+              onChange={(e) => setPhoneNumber(e.target.value)}
+              placeholder="VD: 0912 345 678"
+              className="h-[48px] rounded-[12px] border-slate-200 pl-10 text-base font-medium focus-visible:ring-[#0F3D2E]"
+            />
+          </div>
+          <p className="text-[11px] leading-relaxed text-[#64748B]">
+            Bảo mật tuyệt đối: Thành viên khác không thể thấy SĐT này. Chỉ Chủ CLB &amp; Phó nhóm nơi bạn tham gia hoặc xin vào mới được xem để liên hệ xếp lịch.
+          </p>
+        </div>
+
+        {/* Step 4: Skill Tier (3 cards in 1 row) */}
+        <div className="space-y-2 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
+          <span className="block text-xs font-bold uppercase tracking-wider text-[#0F3D2E]">
+            4. Trình độ hiện tại
           </span>
           <div className="grid grid-cols-3 gap-2.5">
             {SKILL_TIERS.map((tier) => {

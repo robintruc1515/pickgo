@@ -12,6 +12,8 @@ import {
   Ban,
   Crown,
   Loader2,
+  Lock,
+  Phone,
   Check,
   X,
 } from 'lucide-react';
@@ -29,7 +31,15 @@ export interface ManagedMember {
   joined_at: string;
   display_name: string;
   avatar_url: string | null;
+  gender?: 'male' | 'female' | 'other' | null;
+  phone_number?: string | null;
 }
+
+const GENDER_LABELS: Record<'male' | 'female' | 'other', string> = {
+  male: 'Nam',
+  female: 'Nữ',
+  other: 'Khác',
+};
 
 export function ClubMembersManager({
   clubId,
@@ -82,9 +92,19 @@ export function ClubMembersManager({
   const reloadMembers = async () => {
     const { data: rows } = await supabase
       .from('club_members')
-      .select('user_id, role, status, blocked_reason, joined_at, profiles!club_members_user_id_fkey(display_name, name, avatar_url)')
+      .select('user_id, role, status, blocked_reason, joined_at, profiles!club_members_user_id_fkey(display_name, name, avatar_url, gender)')
       .eq('club_id', clubId)
       .in('status', ['active', 'pending', 'blocked']);
+
+    const privatePhoneMap = new Map<string, string>();
+    if (isStaff) {
+      const { data: contacts } = await supabase.rpc('get_club_member_private_contacts', {
+        p_club_id: clubId,
+      });
+      for (const c of contacts ?? []) {
+        if (c.phone_number) privatePhoneMap.set(c.user_id, c.phone_number);
+      }
+    }
 
     if (rows) {
       const mapped: ManagedMember[] = rows.map((r) => {
@@ -92,6 +112,7 @@ export function ClubMembersManager({
           display_name: string | null;
           name: string;
           avatar_url: string | null;
+          gender: 'male' | 'female' | 'other' | null;
         } | null;
         return {
           user_id: r.user_id,
@@ -101,6 +122,8 @@ export function ClubMembersManager({
           joined_at: r.joined_at,
           display_name: p?.display_name || p?.name || 'Thành viên',
           avatar_url: p?.avatar_url ?? null,
+          gender: p?.gender ?? null,
+          phone_number: isStaff ? (privatePhoneMap.get(r.user_id) ?? null) : null,
         };
       });
       setMembers(mapped);
@@ -231,7 +254,24 @@ export function ClubMembersManager({
                   <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-800 font-bold flex items-center justify-center shrink-0">
                     {m.display_name.charAt(0).toUpperCase()}
                   </div>
-                  <p className="text-sm font-semibold text-gray-900 truncate">{m.display_name}</p>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-sm font-semibold text-gray-900 truncate">{m.display_name}</p>
+                      {m.gender && (
+                        <Badge variant="default">{GENDER_LABELS[m.gender]}</Badge>
+                      )}
+                    </div>
+                    {m.phone_number && (
+                      <a
+                        href={`tel:${m.phone_number}`}
+                        className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-800 hover:underline"
+                      >
+                        <Lock className="w-3 h-3 text-amber-600" />
+                        <Phone className="w-3 h-3 text-amber-700" />
+                        <span>{m.phone_number}</span>
+                      </a>
+                    )}
+                  </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <Button
@@ -312,16 +352,28 @@ export function ClubMembersManager({
                     )}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-gray-900 truncate">
-                      {m.display_name} {m.user_id === myUserId ? '(Bạn)' : ''}
-                    </p>
-                    <div className="flex items-center gap-1.5 mt-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-sm font-semibold text-gray-900 truncate">
+                        {m.display_name} {m.user_id === myUserId ? '(Bạn)' : ''}
+                      </p>
+                      {m.gender && (
+                        <Badge variant="default">{GENDER_LABELS[m.gender]}</Badge>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                       {m.role === 'owner' && <Badge variant="warning">Trưởng nhóm</Badge>}
                       {m.role === 'admin' && <Badge variant="info">Phó nhóm</Badge>}
                       {m.status === 'blocked' && (
                         <Badge variant="danger">
                           Đã chặn{m.blocked_reason ? `: ${m.blocked_reason}` : ''}
                         </Badge>
+                      )}
+                      {isStaff && m.phone_number && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200/80">
+                          <Lock className="w-3 h-3 text-amber-600" />
+                          <Phone className="w-3 h-3 text-amber-700" />
+                          {m.phone_number}
+                        </span>
                       )}
                     </div>
                   </div>
