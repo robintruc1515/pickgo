@@ -1,13 +1,6 @@
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { Edit, Hand, Lock, Phone } from 'lucide-react';
 import { createClient, getServerUser } from '@/lib/supabase/server';
-import { Card, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { ProfileQuickActions } from '@/components/profile/profile-quick-actions';
-import { ClubHistoryPanel } from '@/components/profile/club-history-panel';
-import { PushNotificationSetting } from '@/components/notifications/push-notification-banner';
+import { ProfileHeaderActions } from '@/components/profile/profile-header-actions';
 import {
   ProfileInstagramTabs,
   type LegacyTimelineItem,
@@ -16,11 +9,7 @@ import {
   type ProfileInviteItem,
   type RivalSummaryItem,
 } from '@/components/profile/profile-instagram-tabs';
-import {
-  PlayerCardPanel,
-  type CardPrivacy,
-  type CardVariant,
-} from '@/components/profile/player-card-panel';
+import type { CardPrivacy } from '@/components/profile/player-card-panel';
 import type { StoryItem } from '@/components/social/story-viewer-modal';
 import type { StorySticker } from '@/components/social/story-composer-modal';
 
@@ -283,101 +272,41 @@ export default async function MyProfilePage() {
     })),
   ];
 
+  const skillTierRaw = user.user_metadata?.skill_tier as string | undefined;
+  const skillTierLabel =
+    skillTierRaw === 'so_cap'
+      ? 'Sơ cấp'
+      : skillTierRaw === 'nang_cao'
+        ? 'Nâng cao'
+        : skillTierRaw === 'trung_cap'
+          ? 'Trung cấp'
+          : null;
+
   return (
-    <div className="max-w-3xl mx-auto space-y-4 pb-10">
-      <Card className="overflow-hidden">
-        <div className="aspect-[16/6] w-full bg-gradient-to-r from-[#0F3D2E] to-[#165B43]">
-          {profile?.cover_url && (
-            <img src={profile.cover_url} alt="Ảnh bìa" className="w-full h-full object-cover" />
-          )}
-        </div>
-        <CardContent className="p-4 sm:p-5">
-          <div className="flex flex-wrap items-end justify-between gap-4 -mt-12 mb-3">
-            <div className="w-24 h-24 rounded-full border-4 border-white shadow bg-blue-100 overflow-hidden flex items-center justify-center">
-              {profile?.avatar_url ? (
-                <img src={profile.avatar_url} alt={displayName} className="w-full h-full object-cover" />
-              ) : (
-                <span className="text-3xl font-bold text-[#0F3D2E]">
-                  {displayName.charAt(0).toUpperCase()}
-                </span>
-              )}
-            </div>
-            <Link href="/onboarding/profile">
-              <Button variant="outline" className="min-h-[48px]">
-                <Edit className="w-4 h-4" />
-                Chỉnh sửa hồ sơ
-              </Button>
-            </Link>
-          </div>
-
-          <h1 className="text-xl font-bold text-gray-900">{displayName}</h1>
-          {profile?.full_name && <p className="text-xs text-gray-500">{profile.full_name}</p>}
-          {profile?.bio && <p className="text-sm text-gray-700 mt-2">{profile.bio}</p>}
-
-          <div className="flex flex-wrap gap-2 mt-2.5">
-            {profile?.gender && (
-              <Badge variant="default">
-                {profile.gender === 'male'
-                  ? 'Nam'
-                  : profile.gender === 'female'
-                    ? 'Nữ'
-                    : 'Khác'}
-              </Badge>
-            )}
-            {profile?.dominant_hand && (
-              <Badge variant="info">
-                <Hand className="w-3 h-3 mr-1" />
-                {profile.dominant_hand === 'left' ? 'Tay trái' : 'Tay phải'}
-              </Badge>
-            )}
-            {profile?.play_style && <Badge variant="success">{profile.play_style}</Badge>}
-            {privateContact?.phone_number && (
-              <Badge variant="warning" title="Bảo mật: Chỉ bạn & Chủ/Phó CLB nhìn thấy">
-                <Lock className="w-3 h-3 mr-1" />
-                <Phone className="w-3 h-3 mr-1" />
-                {privateContact.phone_number}
-              </Badge>
-            )}
-          </div>
-
-          {/* Thanh thống kê nhanh kiểu Instagram + Thể thao */}
-          <div className="grid grid-cols-3 gap-2 mt-4 pt-3 border-t text-center">
-            <div>
-              <p className="text-base font-bold text-gray-900">{totalTours}</p>
-              <p className="text-[11px] text-gray-500">Số giải</p>
-            </div>
-            <div>
-              <p className="text-base font-bold text-gray-900">{totalMatches}</p>
-              <p className="text-[11px] text-gray-500">Số trận</p>
-            </div>
-            <div>
-              <p className="text-base font-bold text-[#0F3D2E]">{overallWinRate}%</p>
-              <p className="text-[11px] text-gray-500">Tỷ lệ thắng</p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <PlayerCardPanel
+    <div className="max-w-xl mx-auto space-y-4 pb-10">
+      <ProfileHeaderActions
         profileId={user.id}
         displayName={displayName}
+        fullName={profile?.full_name ?? null}
+        bio={profile?.bio ?? null}
         avatarUrl={profile?.avatar_url ?? null}
-        clubName={primaryClubName}
-        clubSlug={clubs[0]?.id ?? null}
-        careerXp={careerXp}
+        coverUrl={profile?.cover_url ?? null}
+        gender={(profile?.gender as 'male' | 'female' | 'other' | null) ?? null}
+        dominantHand={profile?.dominant_hand ?? null}
+        playStyle={profile?.play_style ?? null}
+        skillTierLabel={skillTierLabel}
         tournamentsPlayed={totalTours}
-        matchesWon={totalWins}
-        matchesPlayed={totalMatches}
+        totalMatches={totalMatches}
         winRate={overallWinRate}
-        badgeCount={badges.length}
+        clubName={primaryClubName}
+        careerXp={careerXp}
+        matchesWon={totalWins}
         badges={badges.map((b) => ({
           id: b.id,
           name: b.name,
           icon: b.icon,
           rarity: b.rarity,
         }))}
-        dominantHand={profile?.dominant_hand ?? null}
-        playStyle={profile?.play_style ?? null}
         isVerified={totalMatches > 0 || badges.length > 0}
         initialVariant={cardRow?.variant || 'classic'}
         initialPrivacy={(cardRow?.privacy_level as CardPrivacy) || 'club_only'}
@@ -395,13 +324,8 @@ export default async function MyProfilePage() {
         rivals={rivals}
         partners={partners}
         legacyTimeline={legacyTimeline}
+        activeClubs={clubs}
       />
-
-      <ClubHistoryPanel />
-
-      <PushNotificationSetting />
-
-      <ProfileQuickActions clubs={clubs} />
     </div>
   );
 }

@@ -19,20 +19,26 @@ export function PushNotificationBanner() {
   }
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-blue-100 bg-gradient-to-r from-blue-50 via-indigo-50 to-white p-4 shadow-sm mb-6">
+    <div className="relative overflow-hidden rounded-2xl border border-[#0F3D2E]/15 bg-gradient-to-r from-[#ECFDF5] via-emerald-50/40 to-white p-4 shadow-sm mb-4">
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F3D2E] text-[#C9A227] shadow-sm">
             <Bell className="h-5 w-5" />
           </div>
           <div>
-            <h4 className="font-semibold text-slate-900 text-sm">
+            <h4 className="font-semibold text-[#0F172A] text-sm">
               Bật thông báo tức thì PickGo
             </h4>
             <p className="text-xs text-slate-600 mt-0.5">
               Nhận thông báo giải đấu, kết quả trận đấu, xác nhận tham gia CLB và điểm danh theo thời gian thực.
             </p>
-            {error && <p className="text-xs text-red-500 mt-1">{error}</p>}
+            {permission === 'denied' ? (
+              <p className="text-xs text-slate-600 mt-1">
+                Trình duyệt đang tắt quyền thông báo. Bạn có thể bật lại trong phần Cài đặt trang web của trình duyệt.
+              </p>
+            ) : error ? (
+              <p className="text-xs text-amber-800 mt-1">{error}</p>
+            ) : null}
           </div>
         </div>
 
@@ -47,8 +53,8 @@ export function PushNotificationBanner() {
           <button
             type="button"
             onClick={subscribe}
-            disabled={isLoading}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700 transition disabled:opacity-50"
+            disabled={isLoading || permission === 'denied'}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#165B43] transition disabled:opacity-50"
           >
             {isLoading ? (
               <>
@@ -57,7 +63,7 @@ export function PushNotificationBanner() {
               </>
             ) : (
               <>
-                <Bell className="h-3.5 w-3.5" />
+                <Bell className="h-3.5 w-3.5 text-[#C9A227]" />
                 Bật thông báo
               </>
             )}
@@ -104,11 +110,11 @@ export function PushNotificationSetting() {
         <button
           type="button"
           onClick={isSubscribed ? unsubscribe : subscribe}
-          disabled={isLoading}
+          disabled={isLoading || (!isSubscribed && permission === 'denied')}
           className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition disabled:opacity-50 ${
             isSubscribed
               ? 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              : 'bg-blue-600 text-white hover:bg-blue-700 shadow-sm'
+              : 'bg-[#0F3D2E] text-white hover:bg-[#165B43] shadow-sm'
           }`}
         >
           {isLoading ? (
@@ -120,7 +126,13 @@ export function PushNotificationSetting() {
           )}
         </button>
       </div>
-      {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
+      {permission === 'denied' ? (
+        <p className="mt-2 rounded-lg bg-amber-50/70 px-2.5 py-1.5 text-xs text-slate-600 border border-amber-200/70">
+          Trình duyệt đang từ chối quyền thông báo. Vui lòng mở Cài đặt trang web trên trình duyệt để cho phép lại.
+        </p>
+      ) : error ? (
+        <p className="mt-2 text-xs text-amber-800">{error}</p>
+      ) : null}
     </div>
   );
 }

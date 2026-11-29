@@ -11,12 +11,15 @@ import {
   CheckCircle2,
   XCircle,
   X,
+  History,
+  Plus,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { StoryViewerModal, type StoryItem } from '@/components/social/story-viewer-modal';
+import { ClubHistoryPanel } from '@/components/profile/club-history-panel';
 import { BADGE_RARITY_META, type BadgeRarity } from '@/lib/club-badges';
 
 export interface ProfilePostGridItem {
@@ -70,6 +73,7 @@ export function ProfileInstagramTabs({
   rivals = [],
   partners = [],
   legacyTimeline = [],
+  activeClubs = [],
 }: {
   currentUserId: string;
   highlights: StoryItem[];
@@ -94,9 +98,10 @@ export function ProfileInstagramTabs({
   rivals?: RivalSummaryItem[];
   partners?: PartnerSummaryItem[];
   legacyTimeline?: LegacyTimelineItem[];
+  activeClubs?: Array<{ id: string; name: string; role: string }>;
 }) {
   const supabase = createClient();
-  const [activeTab, setActiveTab] = useState<'posts' | 'tagged' | 'achievements'>('posts');
+  const [activeTab, setActiveTab] = useState<'posts' | 'tagged' | 'achievements' | 'club_history'>('posts');
   const [highlightIndex, setHighlightIndex] = useState<number | null>(null);
   const [selectedPost, setSelectedPost] = useState<ProfilePostGridItem | null>(null);
   const [inviteList, setInviteList] = useState(invitations);
@@ -144,8 +149,8 @@ export function ProfileInstagramTabs({
         </div>
       )}
 
-      {/* 3 Tab Instagram-style */}
-      <div className="grid grid-cols-3 bg-white rounded-xl border p-1">
+      {/* 1 Thanh 4 Tab duy nhất (1 dòng gọn, Nordic Pine) */}
+      <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap rounded-2xl border border-[#E5E7EB] bg-white p-1.5 shadow-sm">
         {[
           { key: 'posts', label: 'Bài viết', icon: Grid3X3 },
           { key: 'tagged', label: 'Được gắn thẻ', icon: Tag },
@@ -154,21 +159,23 @@ export function ProfileInstagramTabs({
             label: `Thành tích${inviteList.length > 0 ? ` (${inviteList.length})` : ''}`,
             icon: Trophy,
           },
+          { key: 'club_history', label: 'Lịch sử CLB', icon: History },
         ].map((t) => {
           const Icon = t.icon;
+          const isActive = activeTab === t.key;
           return (
             <button
               key={t.key}
               type="button"
               onClick={() => setActiveTab(t.key as typeof activeTab)}
-              className={`min-h-[48px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-                activeTab === t.key
-                  ? 'bg-[#E5F1FF] text-[#0F3D2E]'
-                  : 'text-gray-600 hover:bg-gray-50'
+              className={`min-h-[42px] flex-1 shrink-0 rounded-xl px-3 text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+                isActive
+                  ? 'bg-[#0F3D2E] text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-[#0F3D2E]'
               }`}
             >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate">{t.label}</span>
+              <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#C9A227]' : ''}`} />
+              <span>{t.label}</span>
             </button>
           );
         })}
@@ -177,9 +184,18 @@ export function ProfileInstagramTabs({
       {/* Tab 1: Lưới ảnh 3 cột */}
       {activeTab === 'posts' && (
         postGrid.length === 0 ? (
-          <Card>
-            <CardContent className="py-10 text-center text-sm text-gray-500">
-              Bạn chưa đăng khoảnh khắc nào lên Tường nhà CLB.
+          <Card className="border-[#E5E7EB]">
+            <CardContent className="py-6 px-4 flex flex-col items-center gap-2.5 text-center">
+              <p className="text-xs text-[#64748B]">
+                Bạn chưa đăng khoảnh khắc nào lên Tường nhà CLB.
+              </p>
+              <Link
+                href="/feed"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-semibold text-white hover:bg-[#165B43] transition"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#C9A227]" />
+                Đăng khoảnh khắc đầu tiên
+              </Link>
             </CardContent>
           </Card>
         ) : (
@@ -189,12 +205,12 @@ export function ProfileInstagramTabs({
                 key={item.postId}
                 type="button"
                 onClick={() => setSelectedPost(item)}
-                className="aspect-square rounded-lg overflow-hidden bg-gray-100 border relative group"
+                className="aspect-square rounded-lg overflow-hidden bg-slate-100 border relative group"
               >
                 {item.imageUrl ? (
                   <img src={item.imageUrl} alt="" className="w-full h-full object-cover" />
                 ) : (
-                  <div className="w-full h-full p-2 flex items-center justify-center bg-blue-50 text-[11px] text-gray-700 line-clamp-4 text-left">
+                  <div className="w-full h-full p-2 flex items-center justify-center bg-[#ECFDF5] text-[11px] text-[#0F172A] line-clamp-4 text-left">
                     {item.content}
                   </div>
                 )}
@@ -207,15 +223,15 @@ export function ProfileInstagramTabs({
       {/* Tab 2: Được gắn thẻ */}
       {activeTab === 'tagged' && (
         taggedImages.length === 0 ? (
-          <Card>
-            <CardContent className="py-10 text-center text-sm text-gray-500">
+          <Card className="border-[#E5E7EB]">
+            <CardContent className="py-8 text-center text-xs text-[#64748B]">
               Chưa có ảnh nào gắn thẻ bạn.
             </CardContent>
           </Card>
         ) : (
           <div className="grid grid-cols-3 gap-1 sm:gap-2">
             {taggedImages.map((img) => (
-              <div key={img.id} className="aspect-square rounded-lg overflow-hidden bg-gray-100 border">
+              <div key={img.id} className="aspect-square rounded-lg overflow-hidden bg-slate-100 border">
                 <img src={img.url} alt="" className="w-full h-full object-cover" />
               </div>
             ))}
@@ -227,7 +243,7 @@ export function ProfileInstagramTabs({
       {activeTab === 'achievements' && (
         <div className="space-y-4">
           {inviteList.length > 0 && (
-            <Card className="border-blue-200 bg-blue-50/40">
+            <Card className="border-[#0F3D2E]/25 bg-[#ECFDF5]/60">
               <CardContent className="p-4 space-y-3">
                 <h3 className="text-sm font-bold text-[#0F3D2E]">
                   Lời mời tham gia giải đấu ({inviteList.length})
@@ -368,7 +384,7 @@ export function ProfileInstagramTabs({
               {(legacyTimeline ?? []).length === 0 ? (
                 <p className="text-xs text-gray-500">Chưa có cột mốc sự nghiệp nào.</p>
               ) : (
-                <div className="space-y-2 border-l-2 border-blue-200 pl-3">
+                <div className="space-y-2 border-l-2 border-[#0F3D2E]/30 pl-3">
                   {(legacyTimeline ?? []).map((item) => (
                     <div key={item.id} className="text-xs">
                       <p className="font-bold text-slate-900">{item.title}</p>
@@ -380,6 +396,11 @@ export function ProfileInstagramTabs({
             </CardContent>
           </Card>
         </div>
+      )}
+
+      {/* Tab 4: Lịch sử CLB */}
+      {activeTab === 'club_history' && (
+        <ClubHistoryPanel activeClubs={activeClubs} />
       )}
 
       {highlightIndex !== null && highlights.length > 0 && (
