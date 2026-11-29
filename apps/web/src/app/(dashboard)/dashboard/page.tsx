@@ -6,6 +6,7 @@ import {
   type MyClubItem,
   type RecruitingClubItem,
 } from '@/components/dashboard/dashboard-client';
+import type { PendingJoinRequestItem } from '@/components/dashboard/club-action-center';
 
 export default async function DashboardPage() {
   const supabase = await createClient();
@@ -95,17 +96,51 @@ export default async function DashboardPage() {
   }
 
   const clubIds = myClubs.map((c) => c.id);
-  let tournaments: DashboardTournamentItem[] = [];
+  const staffClubIds = myClubs
+    .filter((c) => c.role === 'owner' || c.role === 'admin')
+    .map((c) => c.id);
+  const clubNameMap = new Map(myClubs.map((c) => [c.id, c.name]));
 
-  if (clubIds.length > 0) {
-    const { data } = await supabase
-      .from('tournaments')
-      .select('id, name, slug, status, start_date, location, court_count, club_id')
-      .in('club_id', clubIds)
-      .order('start_date', { ascending: false })
-      .limit(10);
-    tournaments = data ?? [];
-  }
+  let tournaments: DashboardTournamentItem[] = [];
+  let pendingJoinRequests: PendingJoinRequestItem[] = [];
+
+  const [tournamentsRes, pendingRes] = await Promise.all([
+    clubIds.length > 0
+      ? supabase
+          .from('tournaments')
+          .select('id, name, slug, status, start_date, location, court_count, club_id')
+          .in('club_id', clubIds)
+          .order('start_date', { ascending: false })
+          .limit(10)
+      : Promise.resolve({ data: [] as DashboardTournamentItem[] }),
+    staffClubIds.length > 0
+      ? supabase
+          .from('club_members')
+          .select(
+            'id, club_id, user_id, joined_at, profiles!club_members_user_id_fkey(display_name, name)',
+          )
+          .in('club_id', staffClubIds)
+          .eq('status', 'pending')
+          .order('joined_at', { ascending: false })
+          .limit(20)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  tournaments = tournamentsRes.data ?? [];
+  pendingJoinRequests = (pendingRes.data ?? []).map((row) => {
+    const p = row.profiles as unknown as {
+      display_name: string | null;
+      name: string | null;
+    } | null;
+    return {
+      membershipId: row.id,
+      clubId: row.club_id,
+      clubName: clubNameMap.get(row.club_id) ?? 'CLB',
+      userId: row.user_id,
+      applicantName: p?.display_name || p?.name || 'Thành viên mới',
+      joinedAt: row.joined_at,
+    };
+  });
 
   const userName =
     profile?.display_name ||
@@ -115,10 +150,12 @@ export default async function DashboardPage() {
 
   return (
     <DashboardClient
+      currentUserId={user.id}
       userName={userName}
       myClubs={myClubs}
       recruitingClubs={recruitingClubs}
       tournaments={tournaments}
+      pendingJoinRequests={pendingJoinRequests}
     />
   );
 }

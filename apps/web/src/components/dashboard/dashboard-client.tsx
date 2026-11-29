@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Badge, statusVariant } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { cn, ROLE_LABELS, STATUS_LABELS } from '@/lib/utils';
+import { ClubActionCenter, type PendingJoinRequestItem } from './club-action-center';
 
 export interface MyClubItem {
   id: string;
@@ -58,17 +59,21 @@ export interface DashboardTournamentItem {
 }
 
 interface DashboardClientProps {
+  currentUserId: string;
   userName: string;
   myClubs: MyClubItem[];
   recruitingClubs: RecruitingClubItem[];
   tournaments: DashboardTournamentItem[];
+  pendingJoinRequests: PendingJoinRequestItem[];
 }
 
 export function DashboardClient({
+  currentUserId,
   userName,
   myClubs,
   recruitingClubs: initialRecruiting,
   tournaments,
+  pendingJoinRequests,
 }: DashboardClientProps) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -214,6 +219,13 @@ export function DashboardClient({
           <span>{toast.text}</span>
         </div>
       )}
+
+      {/* Action Center: Hộp duyệt đơn gia nhập (Owner/Admin) */}
+      <ClubActionCenter
+        currentUserId={currentUserId}
+        initialPendingRequests={pendingJoinRequests}
+        onToast={showToast}
+      />
 
       {/* Section 1: CLB đang tuyển thành viên */}
       <section className="space-y-4">

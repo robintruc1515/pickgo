@@ -525,6 +525,28 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      club_tournament_links: {
+        Row: {
+          id: string;
+          club_id: string;
+          tournament_id: string;
+          relation_type: string;
+          linked_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          tournament_id: string;
+          relation_type: string;
+          linked_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          relation_type?: string;
+        };
+        Relationships: [];
+      };
       tournaments: {
         Row: {
           id: string;
@@ -3132,6 +3154,25 @@ export type Database = {
       get_club_finance_summary: {
         Args: {
           p_club_id: string;
+        };
+        Returns: Json;
+      };
+      link_club_tournament: {
+        Args: {
+          p_club_id: string;
+          p_tournament_id: string;
+          p_relation_type?: string;
+        };
+        Returns: Json;
+      };
+      sync_tournament_fee_to_dues: {
+        Args: {
+          p_club_id: string;
+          p_tournament_id: string;
+          p_registration_id: string;
+          p_membership_id?: string | null;
+          p_player_id?: string | null;
+          p_amount_due?: number;
         };
         Returns: Json;
       };
