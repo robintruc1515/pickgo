@@ -54,6 +54,7 @@ export default function OnboardingProfilePage() {
   const supabase = createClient();
 
   const [userId, setUserId] = useState<string | null>(null);
+  const [hasProfileRow, setHasProfileRow] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [metaFullName, setMetaFullName] = useState<string | null>(null);
   const [skillTier, setSkillTier] = useState<SkillTierValue>('trung_cap');
@@ -99,6 +100,7 @@ export default function OnboardingProfilePage() {
         .maybeSingle();
 
       if (prof) {
+        setHasProfileRow(true);
         setDisplayName(prof.display_name || prof.name || metaName || '');
         if (prof.full_name) setMetaFullName(prof.full_name);
         setBio(prof.bio || '');
@@ -214,24 +216,21 @@ export default function OnboardingProfilePage() {
     setMsg(null);
 
     const trimmedName = displayName.trim();
+    const payload = {
+      name: trimmedName,
+      display_name: trimmedName,
+      full_name: metaFullName || trimmedName,
+      bio: bio.trim() || null,
+      avatar_url: avatarUrl,
+      cover_url: coverUrl,
+      dominant_hand: dominantHand,
+      play_style: courtPosition,
+      onboarding_completed_at: new Date().toISOString(),
+    };
 
-    const { error } = await supabase
-      .from('profiles')
-      .upsert(
-        {
-          id: userId,
-          name: trimmedName,
-          display_name: trimmedName,
-          full_name: metaFullName || trimmedName,
-          bio: bio.trim() || null,
-          avatar_url: avatarUrl,
-          cover_url: coverUrl,
-          dominant_hand: dominantHand,
-          play_style: courtPosition,
-          onboarding_completed_at: new Date().toISOString(),
-        },
-        { onConflict: 'id' },
-      );
+    const { error } = hasProfileRow
+      ? await supabase.from('profiles').update(payload).eq('id', userId)
+      : await supabase.from('profiles').upsert({ id: userId, ...payload }, { onConflict: 'id' });
 
     if (error) {
       setSaving(false);
