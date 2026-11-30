@@ -2,6 +2,7 @@
 
 import { useState, useRef } from 'react';
 import Link from 'next/link';
+import { UserProfileLink } from '@/components/UserProfileLink';
 import {
   ThumbsUp,
   MessageCircle,
@@ -269,7 +270,7 @@ export function FeedPostCard({
       <div className="p-3.5 flex items-start justify-between gap-2">
         <div className="flex items-start gap-2.5 min-w-0">
           <Link
-            href={`/clubs/${post.club_id}/members/${post.author_user_id}`}
+            href={`/members/${post.author_user_id}`}
             className="w-11 h-11 rounded-full bg-[#ECFDF5] border border-[#C9A227]/50 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0"
           >
             {post.author_avatar ? (
@@ -281,7 +282,7 @@ export function FeedPostCard({
           <div className="min-w-0">
             <div className="text-[15px] sm:text-base leading-snug flex flex-wrap items-center gap-x-1">
               <Link
-                href={`/clubs/${post.club_id}/members/${post.author_user_id}`}
+                href={`/members/${post.author_user_id}`}
                 className="font-bold text-[#0F172A] hover:underline"
               >
                 {post.author_name}
@@ -457,14 +458,19 @@ export function FeedPostCard({
 
                 {showTags &&
                   m.tags.map((tg) => (
-                    <Link
+                    <UserProfileLink
                       key={tg.id}
-                      href={tg.tagged_user_id ? `/clubs/${post.club_id}/members/${tg.tagged_user_id}` : '#'}
-                      style={{ left: `${tg.pos_x}%`, top: `${tg.pos_y}%` }}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 bg-black/80 text-white text-xs px-2.5 py-1 rounded-full font-semibold shadow-lg hover:bg-[#0F3D2E]"
+                      userId={tg.tagged_user_id}
+                      stopPropagation
+                      className="inline-block"
                     >
-                      {tg.display_name}
-                    </Link>
+                      <span
+                        style={{ left: `${tg.pos_x}%`, top: `${tg.pos_y}%` }}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 bg-black/80 text-white text-xs px-2.5 py-1 rounded-full font-semibold shadow-lg hover:bg-[#0F3D2E]"
+                      >
+                        {tg.display_name}
+                      </span>
+                    </UserProfileLink>
                   ))}
               </div>
             ))}
@@ -619,7 +625,9 @@ export function FeedPostCard({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-gray-900">{c.author_name}</span>
+                    <UserProfileLink userId={c.user_id} className="font-bold text-gray-900 hover:underline">
+                      {c.author_name}
+                    </UserProfileLink>
                     <button
                       type="button"
                       onClick={() => setReplyParentId(c.id)}

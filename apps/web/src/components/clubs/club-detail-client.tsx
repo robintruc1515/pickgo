@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { UserProfileLink } from '@/components/UserProfileLink';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
@@ -477,7 +478,7 @@ export function ClubDetailClient({
         key={m.membershipId}
         className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-3.5 shadow-sm"
       >
-        <div className="flex min-w-0 items-center gap-3">
+        <UserProfileLink userId={m.userId} className="flex min-w-0 flex-1 items-center gap-3">
           {m.avatarUrl ? (
             <img
               src={m.avatarUrl}
@@ -491,7 +492,7 @@ export function ClubDetailClient({
           )}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="truncate text-sm font-bold text-[#0F172A]">{m.name}</span>
+              <span className="truncate text-sm font-bold text-[#0F172A] hover:underline">{m.name}</span>
               {m.gender && (
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
                   {GENDER_LABELS[m.gender]}
@@ -516,6 +517,7 @@ export function ClubDetailClient({
             {isStaff && m.phoneNumber && (
               <a
                 href={`tel:${m.phoneNumber}`}
+                onClick={(e) => e.stopPropagation()}
                 className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200/80 hover:bg-amber-100"
                 title="Số điện thoại bảo mật (chỉ Chủ CLB / Phó nhóm nhìn thấy)"
               >
@@ -525,7 +527,7 @@ export function ClubDetailClient({
               </a>
             )}
           </div>
-        </div>
+        </UserProfileLink>
 
         {m.status === 'blocked' && isStaff ? (
           <Button
@@ -533,7 +535,10 @@ export function ClubDetailClient({
             size="sm"
             variant="outline"
             disabled={memberBusy}
-            onClick={() => void handleMemberAction('unblock', m)}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleMemberAction('unblock', m);
+            }}
             className="min-h-[40px] shrink-0 rounded-xl border-[#0F3D2E] text-xs font-semibold text-[#0F3D2E]"
           >
             Bỏ chặn
@@ -543,7 +548,8 @@ export function ClubDetailClient({
             <button
               type="button"
               aria-label={`Quản lý ${m.name}`}
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 setSelectedMember(m);
                 setActionMode('menu');
                 setActionReason('');
@@ -806,9 +812,9 @@ export function ClubDetailClient({
                       key={pm.membershipId}
                       className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-[#F8F9FA] p-2.5"
                     >
-                      <div className="min-w-0">
+                      <UserProfileLink userId={pm.userId} className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="truncate text-sm font-semibold text-[#0F172A]">
+                          <span className="truncate text-sm font-semibold text-[#0F172A] hover:underline">
                             {pm.name}
                           </span>
                           {pm.gender && (
@@ -820,6 +826,7 @@ export function ClubDetailClient({
                         {pm.phoneNumber && (
                           <a
                             href={`tel:${pm.phoneNumber}`}
+                            onClick={(e) => e.stopPropagation()}
                             className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-800 hover:underline"
                           >
                             <Lock className="h-3 w-3 text-amber-600" />
@@ -827,7 +834,7 @@ export function ClubDetailClient({
                             <span>{pm.phoneNumber}</span>
                           </a>
                         )}
-                      </div>
+                      </UserProfileLink>
                       <div className="flex shrink-0 gap-1.5">
                         <Button
                           type="button"

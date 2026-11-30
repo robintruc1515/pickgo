@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { UserProfileLink } from '@/components/UserProfileLink';
 
 export interface ManagedMember {
   user_id: string;
@@ -250,13 +251,13 @@ export function ClubMembersManager({
                 key={m.user_id}
                 className="flex items-center justify-between gap-2 bg-white rounded-xl border p-3"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
+                <UserProfileLink userId={m.user_id} className="flex items-center gap-2.5 min-w-0 flex-1">
                   <div className="w-10 h-10 rounded-full bg-amber-100 text-amber-800 font-bold flex items-center justify-center shrink-0">
                     {m.display_name.charAt(0).toUpperCase()}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-semibold text-gray-900 truncate">{m.display_name}</p>
+                      <p className="text-sm font-semibold text-gray-900 truncate hover:underline">{m.display_name}</p>
                       {m.gender && (
                         <Badge variant="default">{GENDER_LABELS[m.gender]}</Badge>
                       )}
@@ -264,6 +265,7 @@ export function ClubMembersManager({
                     {m.phone_number && (
                       <a
                         href={`tel:${m.phone_number}`}
+                        onClick={(e) => e.stopPropagation()}
                         className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-amber-800 hover:underline"
                       >
                         <Lock className="w-3 h-3 text-amber-600" />
@@ -272,7 +274,7 @@ export function ClubMembersManager({
                       </a>
                     )}
                   </div>
-                </div>
+                </UserProfileLink>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <Button
                     type="button"
@@ -340,8 +342,8 @@ export function ClubMembersManager({
           ) : (
             displayedList.map((m) => (
               <div key={m.user_id} className="p-3.5 flex flex-wrap items-center justify-between gap-3">
-                <Link
-                  href={`/clubs/${clubId}/members/${m.user_id}`}
+                <UserProfileLink
+                  userId={m.user_id}
                   className="flex items-center gap-3 min-w-0 flex-1"
                 >
                   <div className="w-11 h-11 rounded-full bg-blue-100 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
@@ -377,7 +379,7 @@ export function ClubMembersManager({
                       )}
                     </div>
                   </div>
-                </Link>
+                </UserProfileLink>
 
                 {/* Hành động quản trị */}
                 {m.user_id !== myUserId && m.role !== 'owner' && (

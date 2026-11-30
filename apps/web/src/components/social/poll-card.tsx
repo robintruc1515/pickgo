@@ -5,6 +5,7 @@ import { BarChart3, Lock, Pin, Plus, CheckCircle2, EyeOff } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { UserProfileLink } from '@/components/UserProfileLink';
 import { Badge } from '@/components/ui/badge';
 
 interface PollSummary {
@@ -216,12 +217,14 @@ export function PollCard({
               {!poll.is_anonymous && c.voters.length > 0 && (
                 <div className="relative flex flex-wrap gap-1 mt-1.5">
                   {c.voters.slice(0, 6).map((v) => (
-                    <span
+                    <UserProfileLink
                       key={v.user_id}
-                      className="inline-flex items-center gap-1 text-[11px] bg-white/90 border rounded-full px-2 py-0.5 text-gray-700"
+                      userId={v.user_id}
+                      stopPropagation
+                      className="inline-flex items-center gap-1 text-[11px] bg-white/90 border rounded-full px-2 py-0.5 text-gray-700 hover:border-[#0F3D2E] hover:text-[#0F3D2E]"
                     >
                       {v.display_name}
-                    </span>
+                    </UserProfileLink>
                   ))}
                   {c.voters.length > 6 && (
                     <span className="text-[11px] text-gray-500">+{c.voters.length - 6}</span>

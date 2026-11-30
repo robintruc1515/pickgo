@@ -5,6 +5,8 @@ import { Award, Loader2, RefreshCw, Trophy } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { UserProfileLink } from '@/components/UserProfileLink';
+import { GhostPlayerSheet, type GhostPlayerSummary } from '@/components/social/ghost-player-sheet';
 
 interface LeaderboardEntry {
   id: string;
@@ -37,6 +39,7 @@ export function ClubLeaderboardPanel({ clubId, isStaff }: ClubLeaderboardPanelPr
   const [periodLabel, setPeriodLabel] = useState<string>('Toàn thời gian');
   const [loading, setLoading] = useState(true);
   const [rebuilding, setRebuilding] = useState(false);
+  const [ghostPlayer, setGhostPlayer] = useState<GhostPlayerSummary | null>(null);
 
   const loadLeaderboard = useCallback(async (p: PeriodType) => {
     setLoading(true);
@@ -125,39 +128,64 @@ export function ClubLeaderboardPanel({ clubId, isStaff }: ClubLeaderboardPanelPr
           </div>
         ) : (
           <div className="divide-y divide-[#F1F5F9]">
-            {entries.map((entry) => (
-              <div key={entry.id} className="flex items-center justify-between gap-3 py-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <div
-                    className={cn(
-                      'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-black',
-                      entry.rank_position === 1
-                        ? 'bg-[#FEF3C7] text-[#92400E]'
-                        : entry.rank_position === 2
-                          ? 'bg-slate-200 text-slate-700'
-                          : entry.rank_position === 3
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-slate-100 text-slate-600',
-                    )}
-                  >
-                    #{entry.rank_position}
+            {entries.map((entry) => {
+              const inner = (
+                <div className="flex items-center justify-between gap-3 py-3 w-full text-left">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div
+                      className={cn(
+                        'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-black',
+                        entry.rank_position === 1
+                          ? 'bg-[#FEF3C7] text-[#92400E]'
+                          : entry.rank_position === 2
+                            ? 'bg-slate-200 text-slate-700'
+                            : entry.rank_position === 3
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-slate-100 text-slate-600',
+                      )}
+                    >
+                      #{entry.rank_position}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-[#0F172A] hover:underline">{entry.display_name}</p>
+                      <p className="text-[11px] text-[#64748B]">
+                        {entry.attendance_count} buổi • {entry.matches_won}/{entry.matches_played} trận thắng
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-[#0F172A]">{entry.display_name}</p>
-                    <p className="text-[11px] text-[#64748B]">
-                      {entry.attendance_count} buổi • {entry.matches_won}/{entry.matches_played} trận thắng
-                    </p>
+                  <div className="flex shrink-0 items-center gap-1 rounded-full bg-[#ECFDF5] px-3 py-1 text-xs font-extrabold text-[#0F3D2E]">
+                    <Award className="h-3.5 w-3.5 text-[#C9A227]" />
+                    {entry.club_points} đ
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1 rounded-full bg-[#ECFDF5] px-3 py-1 text-xs font-extrabold text-[#0F3D2E]">
-                  <Award className="h-3.5 w-3.5 text-[#C9A227]" />
-                  {entry.club_points} đ
-                </div>
-              </div>
-            ))}
+              );
+
+              return entry.user_id ? (
+                <UserProfileLink key={entry.id} userId={entry.user_id} className="block">
+                  {inner}
+                </UserProfileLink>
+              ) : (
+                <button
+                  key={entry.id}
+                  type="button"
+                  onClick={() =>
+                    setGhostPlayer({
+                      name: entry.display_name,
+                      matchesPlayed: entry.matches_played,
+                      matchesWon: entry.matches_won,
+                      clubPoints: entry.club_points,
+                    })
+                  }
+                  className="block w-full cursor-pointer hover:bg-slate-50/70"
+                >
+                  {inner}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
+      <GhostPlayerSheet player={ghostPlayer} onClose={() => setGhostPlayer(null)} />
     </div>
   );
 }

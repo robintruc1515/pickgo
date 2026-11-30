@@ -799,7 +799,10 @@ export function ZaloChatRoom({
               }`}
             >
               {!isMine && (
-                <div className="relative w-8 h-8 rounded-full bg-green-100 text-green-800 font-bold text-xs flex items-center justify-center shrink-0">
+                <Link
+                  href={`/members/${m.sender_user_id}`}
+                  className="relative w-8 h-8 rounded-full bg-green-100 text-green-800 font-bold text-xs flex items-center justify-center shrink-0 hover:opacity-80"
+                >
                   {sender?.avatar_url ? (
                     <img src={sender.avatar_url} alt="" className="w-8 h-8 rounded-full object-cover" />
                   ) : (
@@ -808,14 +811,17 @@ export function ZaloChatRoom({
                   {isOnline && (
                     <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-green-500 border-2 border-white" />
                   )}
-                </div>
+                </Link>
               )}
 
               <div className={`max-w-[82%] space-y-1 ${isMine ? 'items-end flex flex-col' : ''}`}>
                 {!isMine && (
-                  <span className="text-[11px] font-semibold text-gray-600 px-1">
+                  <Link
+                    href={`/members/${m.sender_user_id}`}
+                    className="text-[11px] font-semibold text-gray-600 px-1 hover:underline hover:text-[#0F3D2E]"
+                  >
                     {sender?.display_name ?? 'Thành viên'}
-                  </span>
+                  </Link>
                 )}
 
                 {m.poll_id ? (
@@ -1295,7 +1301,7 @@ export function ZaloChatRoom({
                   {members.map((m) => (
                     <Link
                       key={m.user_id}
-                      href={`/clubs/${clubId}/members/${m.user_id}`}
+                      href={`/members/${m.user_id}`}
                       className="py-2.5 flex items-center justify-between hover:bg-gray-50 px-1 rounded"
                     >
                       <span className="text-sm font-medium text-gray-900 flex items-center gap-2">

@@ -11,5 +11,9 @@ export default async function GlobalMemberProfilePage({
   if (!user) redirect('/login');
 
   const { userId } = await params;
-  return <VisitorTrophyProfile targetUserId={userId} backHref="/feed" backLabel="Quay lại Tường nhà" />;
+  if (userId === user.id) {
+    redirect('/profile');
+  }
+
+  return <VisitorTrophyProfile targetUserId={userId} backHref="/feed" backLabel="Quay lại" />;
 }

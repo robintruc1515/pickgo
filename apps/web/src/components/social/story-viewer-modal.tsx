@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import type { StorySticker } from '@/components/social/story-composer-modal';
+import { UserProfileLink } from '@/components/UserProfileLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
@@ -197,7 +198,11 @@ export function StoryViewerModal({
         </div>
 
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <UserProfileLink
+            userId={story.author_user_id}
+            onClick={onClose}
+            className="flex items-center gap-2.5 min-w-0"
+          >
             <div className="w-9 h-9 rounded-full bg-white/20 overflow-hidden flex items-center justify-center font-bold text-sm">
               {story.author_avatar ? (
                 <img src={story.author_avatar} alt="" className="w-full h-full object-cover" />
@@ -207,7 +212,7 @@ export function StoryViewerModal({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
-                <p className="text-sm font-bold truncate">{story.author_name}</p>
+                <p className="text-sm font-bold truncate hover:underline">{story.author_name}</p>
                 {story.club_name && (
                   <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 text-xs font-semibold text-emerald-200">
                     {story.club_name}
@@ -221,7 +226,7 @@ export function StoryViewerModal({
                 })}
               </p>
             </div>
-          </div>
+          </UserProfileLink>
 
           <button
             type="button"
@@ -400,12 +405,17 @@ export function StoryViewerModal({
             <p className="text-xs text-gray-500 py-4 text-center">Chưa có ai xem tin này.</p>
           ) : (
             viewersList.map((v) => (
-              <div key={v.viewer_user_id} className="text-xs py-1.5 flex justify-between">
-                <span className="font-medium">Thành viên CLB</span>
+              <UserProfileLink
+                key={v.viewer_user_id}
+                userId={v.viewer_user_id}
+                onClick={onClose}
+                className="text-xs py-1.5 flex justify-between hover:text-[#0F3D2E]"
+              >
+                <span className="font-medium hover:underline">Thành viên CLB</span>
                 <span className="text-gray-400">
                   {new Date(v.viewed_at).toLocaleTimeString('vi-VN')}
                 </span>
-              </div>
+              </UserProfileLink>
             ))
           )}
         </div>
