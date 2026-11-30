@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="g-frame_club_legend" x1="120" y1="120" x2="904" y2="904" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C9A227"/>
+      <stop offset="50%" stop-color="#0F3D2E"/>
+      <stop offset="100%" stop-color="#FEF3C7"/>
+    </linearGradient>
+    <mask id="aperture-frame_club_legend">
+      <rect width="1024" height="1024" fill="white"/>
+      <circle cx="512" cy="512" r="378" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#aperture-frame_club_legend)">
+    <circle cx="512" cy="512" r="446" stroke="url(#g-frame_club_legend)" stroke-width="58"/>
+    <circle cx="512" cy="512" r="402" stroke="#FEF3C7" stroke-width="10" stroke-opacity="0.85"/>
+    <circle cx="512" cy="512" r="482" stroke="#C9A227" stroke-width="6" stroke-dasharray="22 14" stroke-opacity="0.75"/>
+    <path d="M472 52L512 18L552 52L512 86Z" fill="#FEF3C7"/>
+    <path d="M482 972L512 946L542 972L512 998Z" fill="#C9A227"/>
+  </g>
+</svg>

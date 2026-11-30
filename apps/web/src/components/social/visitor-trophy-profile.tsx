@@ -71,6 +71,19 @@ interface VisitorCabinetPayload {
     event_name: string | null;
     result: string | null;
   }>;
+  trophies?: Array<{
+    id: string;
+    tournament_id: string;
+    tournament_name: string;
+    tier_key: string;
+    tier_name: string;
+    placement: number;
+    asset_key: string;
+    asset_name: string;
+    asset_url: string;
+    rarity: string;
+    awarded_at: string;
+  }>;
 }
 
 interface SharedClubBadge {
@@ -673,6 +686,26 @@ export function VisitorTrophyProfile({
                               {g.event_name ? `${g.event_name}${g.result ? ` (${g.result})` : ''}` : g.note}
                             </p>
                           )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {(data.trophies?.length ?? 0) > 0 && (
+                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                      <Trophy className="h-3.5 w-3.5 text-[#C9A227]" />
+                      Cúp Giải đấu Prestige ({data.trophies?.length ?? 0})
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {(data.trophies ?? []).map((tr) => (
+                        <div key={tr.id} className="rounded-xl border border-[#C9A227]/30 bg-[#FFFDF5] p-2.5 text-center">
+                          <img src={tr.asset_url} alt={tr.asset_name} className="mx-auto h-14 w-14 object-contain" />
+                          <p className="mt-1 text-xs font-bold text-[#0F172A] truncate">{tr.asset_name}</p>
+                          <p className="text-[10px] text-slate-500 truncate">
+                            {tr.tournament_name} ({tr.tier_key})
+                          </p>
                         </div>
                       ))}
                     </div>

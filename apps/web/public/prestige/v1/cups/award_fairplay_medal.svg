@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="mg-award_fairplay_medal" x1="180" y1="140" x2="844" y2="884" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C9A227"/>
+      <stop offset="60%" stop-color="#0F3D2E"/>
+      <stop offset="100%" stop-color="#C9A227"/>
+    </linearGradient>
+  </defs>
+  <path d="M512 110L824 240V515C824 715 686 855 512 918C338 855 200 715 200 515V240L512 110Z" fill="url(#mg-award_fairplay_medal)" stroke="#C9A227" stroke-width="22"/>
+  <path d="M512 315L556 410L660 424L584 496L602 598L512 548L422 598L440 496L364 424L468 410L512 315Z" fill="#C9A227"/>
+</svg>

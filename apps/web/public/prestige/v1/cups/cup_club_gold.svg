@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1408" fill="none">
+  <defs>
+    <linearGradient id="cg-cup_club_gold" x1="220" y1="160" x2="804" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="55%" stop-color="#B45309"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+  </defs>
+  <path d="M270 220H754L710 610C694 745 608 825 512 825C416 825 330 745 314 610L270 220Z" fill="url(#cg-cup_club_gold)" stroke="#FDE68A" stroke-width="16"/>
+  <path d="M274 285H168C148 425 198 530 308 555" stroke="#FDE68A" stroke-width="28" stroke-linecap="round"/>
+  <path d="M750 285H856C876 425 826 530 716 555" stroke="#FDE68A" stroke-width="28" stroke-linecap="round"/>
+  <rect x="466" y="820" width="92" height="220" rx="18" fill="url(#cg-cup_club_gold)"/>
+  <path d="M312 1040H712L748 1190H276L312 1040Z" fill="#0F3D2E" stroke="#FDE68A" stroke-width="14"/>
+  <rect x="240" y="1190" width="544" height="72" rx="18" fill="url(#cg-cup_club_gold)"/>
+</svg>

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="g-frame_mythic_prestige" x1="120" y1="120" x2="904" y2="904" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="50%" stop-color="#9F1239"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+    <mask id="aperture-frame_mythic_prestige">
+      <rect width="1024" height="1024" fill="white"/>
+      <circle cx="512" cy="512" r="378" fill="black"/>
+    </mask>
+  </defs>
+  <g mask="url(#aperture-frame_mythic_prestige)">
+    <circle cx="512" cy="512" r="446" stroke="url(#g-frame_mythic_prestige)" stroke-width="58"/>
+    <circle cx="512" cy="512" r="402" stroke="#FDE68A" stroke-width="10" stroke-opacity="0.85"/>
+    <circle cx="512" cy="512" r="482" stroke="#F59E0B" stroke-width="6" stroke-dasharray="22 14" stroke-opacity="0.75"/>
+    <path d="M472 52L512 18L552 52L512 86Z" fill="#FDE68A"/>
+    <path d="M482 972L512 946L542 972L512 998Z" fill="#F59E0B"/>
+  </g>
+</svg>

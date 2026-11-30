@@ -282,7 +282,12 @@ export default async function MyProfilePage() {
           ? 'Trung cấp'
           : null;
 
-  const [{ data: equippedFrameRow }, { data: featuredTitleRow }] = await Promise.all([
+  const [{ data: activePrestigeRow }, { data: equippedFrameRow }, { data: featuredTitleRow }] = await Promise.all([
+    supabase
+      .from('player_active_frame')
+      .select('asset_key, prestige_asset_definitions(asset_key, name, rarity, asset_url, css_fallback_ring)')
+      .eq('user_id', user.id)
+      .maybeSingle(),
     profile?.equipped_frame_id
       ? supabase
           .from('avatar_frame_definitions')
@@ -299,6 +304,24 @@ export default async function MyProfilePage() {
           .maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
+
+  const prestigeAsset = activePrestigeRow?.prestige_asset_definitions as unknown as {
+    asset_key: string;
+    name: string;
+    rarity: string;
+    asset_url: string;
+    css_fallback_ring: string | null;
+  } | null;
+
+  const resolvedEquippedFrame = prestigeAsset
+    ? {
+        key: prestigeAsset.asset_key,
+        name: prestigeAsset.name,
+        rarity: prestigeAsset.rarity,
+        asset_url: prestigeAsset.asset_url,
+        css_ring_class: prestigeAsset.css_fallback_ring,
+      }
+    : equippedFrameRow;
 
   const resolvedFeaturedTitle =
     (featuredTitleRow?.title_definitions as unknown as { name?: string } | null)?.name ??
@@ -333,7 +356,7 @@ export default async function MyProfilePage() {
         initialVariant={cardRow?.variant || 'classic'}
         initialPrivacy={(cardRow?.privacy_level as CardPrivacy) || 'club_only'}
         featuredTitle={resolvedFeaturedTitle}
-        equippedFrame={equippedFrameRow}
+        equippedFrame={resolvedEquippedFrame}
       />
 
       <ProfileInstagramTabs

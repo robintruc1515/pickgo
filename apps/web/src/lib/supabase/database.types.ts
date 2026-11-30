@@ -579,6 +579,121 @@ export type Database = {
         };
         Relationships: [];
       };
+      tournament_tiers: {
+        Row: {
+          tier_key: string;
+          tier_level: number;
+          name: string;
+          scope_label: string;
+          weight: number;
+          requires_global: boolean;
+          description: string | null;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      prestige_asset_definitions: {
+        Row: {
+          asset_key: string;
+          asset_kind: 'avatar_frame' | 'trophy_cup' | 'medal_shield';
+          name: string;
+          description: string | null;
+          rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
+          asset_url: string;
+          css_fallback_ring: string | null;
+          dimensions: string;
+          alt_text: string;
+          asset_version: number;
+          checksum: string | null;
+          active: boolean;
+          created_at: string;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      title_frame_mappings: {
+        Row: {
+          id: string;
+          title_definition_id: string;
+          asset_key: string;
+          created_at: string;
+        };
+        Insert: {
+          title_definition_id: string;
+          asset_key: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      player_asset_ownership: {
+        Row: {
+          id: string;
+          player_id: string;
+          asset_key: string;
+          source_title_award_id: string | null;
+          status: 'active' | 'revoked';
+          idempotency_key: string | null;
+          granted_at: string;
+          revoked_at: string | null;
+        };
+        Insert: {
+          player_id: string;
+          asset_key: string;
+          source_title_award_id?: string | null;
+          idempotency_key?: string | null;
+        };
+        Update: {
+          status?: 'active' | 'revoked';
+        };
+        Relationships: [];
+      };
+      player_active_frame: {
+        Row: {
+          user_id: string;
+          asset_key: string;
+          equipped_at: string;
+        };
+        Insert: {
+          user_id: string;
+          asset_key: string;
+        };
+        Update: {
+          asset_key?: string;
+        };
+        Relationships: [];
+      };
+      trophy_awards: {
+        Row: {
+          id: string;
+          tournament_id: string;
+          club_id: string | null;
+          player_id: string;
+          tier_key: string;
+          placement: number;
+          asset_key: string;
+          visibility: 'inherit' | 'public' | 'club_only' | 'private';
+          status: 'granted' | 'revoked';
+          idempotency_key: string | null;
+          awarded_by: string | null;
+          awarded_at: string;
+        };
+        Insert: {
+          tournament_id: string;
+          club_id?: string | null;
+          player_id: string;
+          tier_key?: string;
+          placement: number;
+          asset_key: string;
+          visibility?: 'inherit' | 'public' | 'club_only' | 'private';
+        };
+        Update: {
+          visibility?: 'inherit' | 'public' | 'club_only' | 'private';
+          status?: 'granted' | 'revoked';
+        };
+        Relationships: [];
+      };
       profile_private_contacts: {
         Row: {
           user_id: string;
@@ -3694,6 +3809,28 @@ export type Database = {
       get_player_h2h_summary: {
         Args: {
           p_target_user_id: string;
+        };
+        Returns: Json;
+      };
+      equip_prestige_frame: {
+        Args: {
+          p_asset_key?: string | null;
+        };
+        Returns: Json;
+      };
+      verify_tournament_tier: {
+        Args: {
+          p_tournament_id: string;
+          p_tier_key: string;
+        };
+        Returns: Json;
+      };
+      grant_trophy_award: {
+        Args: {
+          p_tournament_id: string;
+          p_player_id: string;
+          p_placement: number;
+          p_asset_key?: string | null;
         };
         Returns: Json;
       };
