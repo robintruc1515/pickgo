@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { PrestigeFrameSvg } from '@/components/ui/prestige-frame-svg';
 
 export interface AvatarFrameInfo {
   id?: string;
@@ -17,18 +18,35 @@ const SIZE_CLASSES = {
   xs: 'w-7 h-7 text-[11px]',
   sm: 'w-9 h-9 text-xs',
   md: 'w-11 h-11 text-sm',
+  preview: 'w-14 h-14 text-base',
   lg: 'w-16 h-16 text-lg',
   xl: 'w-20 h-20 text-xl',
 };
 
-const RARITY_FALLBACK_RING: Record<string, string> = {
-  common: 'ring-2 ring-[#165B43] ring-offset-2 ring-offset-white',
-  uncommon: 'ring-[3px] ring-[#165B43] shadow-[0_0_10px_rgba(22,91,67,0.35)]',
-  rare: 'ring-[3px] ring-sky-500 shadow-[0_0_14px_rgba(14,165,233,0.4)]',
-  epic: 'ring-[3px] ring-purple-600 shadow-[0_0_16px_rgba(147,51,234,0.45)]',
-  legendary: 'ring-4 ring-[#C9A227] shadow-[0_0_20px_rgba(201,162,39,0.65)]',
-  mythic: 'ring-4 ring-[#C81E3A] shadow-[0_0_24px_rgba(200,30,58,0.65)]',
-};
+const KNOWN_PRESTIGE_KEYS = new Set([
+  'frame_uncommon_rising',
+  'frame_rare_elite',
+  'frame_epic_mvp',
+  'frame_legendary_champion',
+  'frame_club_legend',
+  'frame_mythic_prestige',
+]);
+
+export function resolvePrestigeFrameCandidates(
+  frame?: AvatarFrameInfo | null,
+): string[] {
+  const key = frame?.key;
+  if (!key || key === 'frame_default' || key === 'frame_common_pine') {
+    return [];
+  }
+
+  const candidates: string[] = [];
+  const rawUrl = frame?.asset_url?.trim();
+  if (rawUrl && /\.(png|webp)(\?.*)?$/i.test(rawUrl)) {
+    candidates.push(rawUrl);
+  }
+  return candidates;
+}
 
 export function AvatarWithFrame({
   src,
@@ -43,49 +61,76 @@ export function AvatarWithFrame({
   frame?: AvatarFrameInfo | null;
   className?: string;
 }) {
-  const [imgErr, setImgErr] = useState(false);
+  const candidates = useMemo(() => resolvePrestigeFrameCandidates(frame), [frame]);
+  const [candidateIdx, setCandidateIdx] = useState(0);
+
+  useEffect(() => {
+    setCandidateIdx(0);
+  }, [frame?.key, frame?.asset_url]);
+
   const initials = (name?.trim() || 'P').slice(0, 2).toUpperCase();
-  const hasOverlayAsset = Boolean(frame?.asset_url) && !imgErr;
-  const ringClass = hasOverlayAsset
-    ? ''
-    : frame?.css_ring_class ||
-      (frame?.rarity ? RARITY_FALLBACK_RING[frame.rarity] : undefined) ||
-      'ring-2 ring-[#C9A227]/40';
+  const activeKey = frame?.key;
+  const isDefault =
+    !activeKey || activeKey === 'frame_default' || activeKey === 'frame_common_pine';
+  const currentImgUrl =
+    !isDefault && candidateIdx < candidates.length ? candidates[candidateIdx] : null;
+  const hasPrestigeFrame = !isDefault && Boolean(activeKey);
+  const showSvgFallback =
+    hasPrestigeFrame &&
+    !currentImgUrl &&
+    (KNOWN_PRESTIGE_KEYS.has(activeKey!) || Boolean(frame?.rarity));
+
+  const resolvedSvgKey = KNOWN_PRESTIGE_KEYS.has(activeKey ?? '')
+    ? activeKey
+    : frame?.rarity === 'mythic'
+      ? 'frame_mythic_prestige'
+      : frame?.rarity === 'legendary'
+        ? 'frame_legendary_champion'
+        : frame?.rarity === 'epic'
+          ? 'frame_epic_mvp'
+          : frame?.rarity === 'rare'
+            ? 'frame_rare_elite'
+            : 'frame_uncommon_rising';
 
   return (
-    <div className={cn('relative inline-flex shrink-0 items-center justify-center', className)}>
+    <div
+      className={cn(
+        'relative inline-flex shrink-0 items-center justify-center overflow-visible',
+        SIZE_CLASSES[size],
+        className,
+      )}
+      title={frame?.name ? `Khung: ${frame.name}` : undefined}
+    >
+      {/* Inner layer (z-0): circular avatar */}
       <div
         className={cn(
-          'rounded-full overflow-hidden bg-[#ECFDF5] text-[#0F3D2E] font-bold flex items-center justify-center',
-          SIZE_CLASSES[size],
-          ringClass,
+          'relative z-0 h-full w-full rounded-full overflow-hidden bg-[#ECFDF5] text-[#0F3D2E] font-bold flex items-center justify-center',
+          !hasPrestigeFrame && 'ring-2 ring-slate-200',
         )}
-        title={frame?.name ? `Khung: ${frame.name}` : undefined}
       >
         {src ? (
-          <img src={src} alt={name ?? 'Avatar'} className="w-full h-full object-cover" />
+          <img src={src} alt={name ?? 'Avatar'} className="h-full w-full object-cover" />
         ) : (
           <span>{initials}</span>
         )}
       </div>
 
-      {hasOverlayAsset && (
+      {/* Outer layer (z-10): concentric hollow Prestige ring */}
+      {currentImgUrl && (
         <img
-          src={frame!.asset_url!}
+          src={currentImgUrl}
           alt=""
           aria-hidden="true"
-          onError={() => setImgErr(true)}
-          className="pointer-events-none absolute -inset-[16%] h-[132%] w-[132%] max-w-none object-contain"
+          onError={() => setCandidateIdx((i) => i + 1)}
+          className="pointer-events-none select-none absolute -inset-[12%] z-10 h-[124%] w-[124%] max-w-none object-contain"
         />
       )}
 
-      {!hasOverlayAsset && frame?.badge_icon && (size === 'lg' || size === 'xl' || size === 'md') && (
-        <span
-          aria-hidden="true"
-          className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border border-white bg-[#0F3D2E] text-[11px] shadow-sm"
-        >
-          {frame.badge_icon}
-        </span>
+      {showSvgFallback && (
+        <PrestigeFrameSvg
+          assetKey={resolvedSvgKey}
+          className="pointer-events-none select-none absolute -inset-[12%] z-10 h-[124%] w-[124%] max-w-none object-contain"
+        />
       )}
     </div>
   );

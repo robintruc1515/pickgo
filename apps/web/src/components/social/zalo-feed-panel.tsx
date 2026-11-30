@@ -19,6 +19,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import type { ActiveClubSummary } from '@/components/clubs/active-club-context';
 import { PollCreatorModal } from '@/components/social/poll-creator-modal';
 import { FeedComposerModal } from '@/components/social/feed-composer-modal';
+import type { AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 import {
   FeedPostCard,
   type FeedPostData,
@@ -285,18 +286,48 @@ export function ZaloFeedPanel({
 
     const missingUserIds = Array.from(missingUserIdsSet);
     const missingClubIds = Array.from(missingClubIdsSet);
+    const allAuthorIds = Array.from(
+      new Set(postRows.map((p) => p.author_user_id).filter(Boolean)),
+    );
 
-    const [{ data: extraProfiles }, { data: extraClubs }] = await Promise.all([
-      missingUserIds.length > 0
-        ? supabase
-            .from('profiles')
-            .select('id, display_name, full_name, name, avatar_url')
-            .in('id', missingUserIds)
-        : Promise.resolve({ data: [] }),
-      missingClubIds.length > 0
-        ? supabase.from('clubs').select('id, name').in('id', missingClubIds)
-        : Promise.resolve({ data: [] }),
-    ]);
+    const [{ data: extraProfiles }, { data: extraClubs }, { data: activeFrameRows }] =
+      await Promise.all([
+        missingUserIds.length > 0
+          ? supabase
+              .from('profiles')
+              .select('id, display_name, full_name, name, avatar_url')
+              .in('id', missingUserIds)
+          : Promise.resolve({ data: [] }),
+        missingClubIds.length > 0
+          ? supabase.from('clubs').select('id, name').in('id', missingClubIds)
+          : Promise.resolve({ data: [] }),
+        allAuthorIds.length > 0
+          ? supabase
+              .from('player_active_frame')
+              .select(
+                'user_id, asset_key, prestige_asset_definitions(asset_key, name, rarity, asset_url)',
+              )
+              .in('user_id', allAuthorIds)
+          : Promise.resolve({ data: [] }),
+      ]);
+
+    const activeFrameMap = new Map<string, AvatarFrameInfo>();
+    for (const row of activeFrameRows ?? []) {
+      const def = row.prestige_asset_definitions as unknown as {
+        asset_key: string;
+        name: string;
+        rarity: string;
+        asset_url: string | null;
+      } | null;
+      if (def) {
+        activeFrameMap.set(row.user_id, {
+          key: def.asset_key,
+          name: def.name,
+          rarity: def.rarity,
+          asset_url: def.asset_url,
+        });
+      }
+    }
 
     const extraProfileMap = new Map(
       (extraProfiles ?? []).map((pr) => [
@@ -386,6 +417,7 @@ export function ZaloFeedPanel({
         author_user_id: p.author_user_id,
         author_name: author.display_name,
         author_avatar: author.avatar_url,
+        author_frame: activeFrameMap.get(p.author_user_id) ?? null,
         post_type: p.post_type,
         content: p.content,
         is_pinned: p.is_pinned,

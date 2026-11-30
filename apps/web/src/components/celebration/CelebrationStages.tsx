@@ -1,7 +1,8 @@
 'use client';
 
-import { Award, CheckCircle2, Crown, LockOpen, ShieldCheck, Sparkles, Trophy } from 'lucide-react';
+import { CheckCircle2, Crown, LockOpen, ShieldCheck, Trophy } from 'lucide-react';
 import type { ResolvedCelebrationReward } from '@tournament-os/engine';
+import { AvatarWithFrame } from '@/components/ui/avatar-with-frame';
 
 export function TrophyStage({ reward, reducedMotion }: { reward: ResolvedCelebrationReward; reducedMotion: boolean }) {
   return (
@@ -39,21 +40,19 @@ export function TitleStage({ reward, reducedMotion }: { reward: ResolvedCelebrat
 
 export function FrameStage({ reward, reducedMotion }: { reward: ResolvedCelebrationReward; reducedMotion: boolean }) {
   return (
-    <div className="relative mx-auto flex h-36 w-36 items-center justify-center">
+    <div className="relative mx-auto flex h-40 w-40 items-center justify-center overflow-visible">
       <div className="absolute inset-0 rounded-full bg-sky-400/20 blur-2xl" />
-      <div className="relative flex h-28 w-28 items-center justify-center rounded-full bg-white/10">
-        {reward.assetUrl ? (
-          <img
-            src={reward.assetUrl}
-            alt={reward.headline}
-            className={`h-32 w-32 object-contain ${reducedMotion ? '' : 'animate-[spin_12s_linear_infinite]'}`}
-          />
-        ) : (
-          <Sparkles className="h-12 w-12 text-[#C9A227]" />
-        )}
-        <div className="absolute inset-5 rounded-full border border-white/30 bg-[#0F3D2E]/80 flex items-center justify-center">
-          <Award className="h-8 w-8 text-[#C9A227]" />
-        </div>
+      <div className={reducedMotion ? '' : 'animate-[pulse_2.2s_ease-in-out_infinite]'}>
+        <AvatarWithFrame
+          name={reward.headline}
+          size="xl"
+          frame={{
+            key: reward.assetKey ?? undefined,
+            name: reward.headline,
+            rarity: reward.rarity,
+            asset_url: reward.assetUrl,
+          }}
+        />
       </div>
     </div>
   );

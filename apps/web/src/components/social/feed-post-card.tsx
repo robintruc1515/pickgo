@@ -3,6 +3,7 @@
 import { useState, useRef } from 'react';
 import Link from 'next/link';
 import { UserProfileLink } from '@/components/UserProfileLink';
+import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 import {
   ThumbsUp,
   MessageCircle,
@@ -69,6 +70,7 @@ export interface FeedPostData {
   author_user_id: string;
   author_name: string;
   author_avatar: string | null;
+  author_frame?: AvatarFrameInfo | null;
   post_type: string;
   content: string;
   is_pinned: boolean;
@@ -287,13 +289,14 @@ export function FeedPostCard({
         <div className="flex items-start gap-2.5 min-w-0">
           <Link
             href={`/members/${post.author_user_id}`}
-            className="w-11 h-11 rounded-full bg-[#ECFDF5] border border-[#C9A227]/50 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0"
+            className="shrink-0 p-0.5 overflow-visible"
           >
-            {post.author_avatar ? (
-              <img src={post.author_avatar} alt="" className="w-full h-full object-cover" />
-            ) : (
-              post.author_name.charAt(0).toUpperCase()
-            )}
+            <AvatarWithFrame
+              src={post.author_avatar}
+              name={post.author_name}
+              size="md"
+              frame={post.author_frame}
+            />
           </Link>
           <div className="min-w-0">
             <div className="text-[15px] sm:text-base leading-snug flex flex-wrap items-center gap-x-1">
