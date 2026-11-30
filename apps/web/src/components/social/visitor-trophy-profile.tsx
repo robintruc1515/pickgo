@@ -28,6 +28,7 @@ interface VisitorCabinetPayload {
   } | null;
   can_view_cabinet: boolean;
   is_owner: boolean;
+  is_super_admin?: boolean;
   shares_club: boolean;
   titles: Array<{
     id: string;
@@ -159,6 +160,11 @@ export function VisitorTrophyProfile({
             {profile.play_style && (
               <Badge variant="success" className="text-xs">
                 {profile.play_style}
+              </Badge>
+            )}
+            {data.is_super_admin && !data.is_owner && (
+              <Badge variant="purple" className="text-xs">
+                Quyền Coder / Super Admin
               </Badge>
             )}
           </div>
