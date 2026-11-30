@@ -41,6 +41,14 @@ interface ClubPlayerOption {
   profile_id: string | null;
 }
 
+interface RecipientOption {
+  key: string;
+  playerId: string | null;
+  profileId: string | null;
+  name: string;
+  isGhost: boolean;
+}
+
 export function ClubAwardsManager({
   clubId,
   isStaff,
@@ -52,7 +60,7 @@ export function ClubAwardsManager({
   const [catalog, setCatalog] = useState<CatalogAward[]>([]);
   const [achievements, setAchievements] = useState<ClubAchievementRow[]>([]);
   const [grants, setGrants] = useState<ClubGrantRow[]>([]);
-  const [players, setPlayers] = useState<ClubPlayerOption[]>([]);
+  const [recipients, setRecipients] = useState<RecipientOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -80,7 +88,7 @@ export function ClubAwardsManager({
   const [selectedCatalogByAch, setSelectedCatalogByAch] = useState<Record<string, string>>({});
 
   const loadAll = useCallback(async () => {
-    const [{ data: catRows }, { data: playerRows }, { data: grantRows }] = await Promise.all([
+    const [{ data: catRows }, { data: playerRows }, { data: memberRows }, { data: grantRows }] = await Promise.all([
       supabase
         .from('club_award_catalog')
         .select('id, award_type, name, description, visibility')
@@ -93,6 +101,11 @@ export function ClubAwardsManager({
         .eq('club_id', clubId)
         .order('name', { ascending: true }),
       supabase
+        .from('club_members')
+        .select('user_id, profiles!club_members_user_id_fkey(display_name, name)')
+        .eq('club_id', clubId)
+        .eq('status', 'active'),
+      supabase
         .from('club_award_grants')
         .select('id, grant_status, granted_at, note, players(name), club_award_catalog(name, award_type)')
         .eq('club_id', clubId)
@@ -101,10 +114,36 @@ export function ClubAwardsManager({
     ]);
 
     const pList = (playerRows ?? []) as ClubPlayerOption[];
-    setPlayers(pList);
-    if (pList.length > 0) {
-      if (!targetPlayerId) setTargetPlayerId(pList[0]!.id);
-      if (!grantPlayerId) setGrantPlayerId(pList[0]!.id);
+    const linkedProfileIds = new Set(
+      pList.map((p) => p.profile_id).filter((id): id is string => Boolean(id)),
+    );
+
+    const mergedRecipients: RecipientOption[] = pList.map((p) => ({
+      key: `player:${p.id}`,
+      playerId: p.id,
+      profileId: p.profile_id,
+      name: p.name,
+      isGhost: !p.profile_id,
+    }));
+
+    for (const m of memberRows ?? []) {
+      if (linkedProfileIds.has(m.user_id)) continue;
+      const prof = m.profiles as unknown as { display_name: string | null; name: string } | null;
+      const displayName = prof?.display_name || prof?.name || 'Thành viên CLB';
+      mergedRecipients.push({
+        key: `member:${m.user_id}`,
+        playerId: null,
+        profileId: m.user_id,
+        name: displayName,
+        isGhost: false,
+      });
+    }
+
+    mergedRecipients.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+    setRecipients(mergedRecipients);
+    if (mergedRecipients.length > 0) {
+      if (!targetPlayerId) setTargetPlayerId(mergedRecipients[0]!.key);
+      if (!grantPlayerId) setGrantPlayerId(mergedRecipients[0]!.key);
     }
 
     const cList = (catRows ?? []) as CatalogAward[];
@@ -175,13 +214,50 @@ export function ClubAwardsManager({
     }
   };
 
+  const resolveOrCreatePlayerId = async (recipientKey: string): Promise<string | null> => {
+    const recipient = recipients.find((r) => r.key === recipientKey);
+    if (!recipient) return null;
+    if (recipient.playerId) return recipient.playerId;
+    if (!recipient.profileId) return null;
+
+    const { data: existing } = await supabase
+      .from('players')
+      .select('id')
+      .eq('club_id', clubId)
+      .eq('profile_id', recipient.profileId)
+      .maybeSingle();
+
+    if (existing?.id) return existing.id;
+
+    const { data: created, error } = await supabase
+      .from('players')
+      .insert({
+        club_id: clubId,
+        profile_id: recipient.profileId,
+        name: recipient.name,
+      })
+      .select('id')
+      .single();
+
+    if (error || !created?.id) {
+      setMsg(`Không thể khởi tạo hồ sơ VĐV trong CLB: ${error?.message ?? 'Không rõ lỗi'}`);
+      return null;
+    }
+    return created.id;
+  };
+
   const handleAdminCreateAch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetPlayerId || !achEvent.trim() || !achResult.trim()) return;
     setBusyId('admin-ach');
     setMsg(null);
+    const resolvedPlayerId = await resolveOrCreatePlayerId(targetPlayerId);
+    if (!resolvedPlayerId) {
+      setBusyId(null);
+      return;
+    }
     const { error } = await supabase.rpc('submit_external_achievement', {
-      p_player_id: targetPlayerId,
+      p_player_id: resolvedPlayerId,
       p_event_name: achEvent.trim(),
       p_event_date: achDate,
       p_result: achResult.trim(),
@@ -248,9 +324,15 @@ export function ClubAwardsManager({
     setBusyId('direct-grant');
     setMsg(null);
 
+    const resolvedPlayerId = await resolveOrCreatePlayerId(grantPlayerId);
+    if (!resolvedPlayerId) {
+      setBusyId(null);
+      return;
+    }
+
     // 1. Tạo hồ sơ thành tích giải ngoài CLB thay VĐV
     const { data: achId, error: achErr } = await supabase.rpc('submit_external_achievement', {
-      p_player_id: grantPlayerId,
+      p_player_id: resolvedPlayerId,
       p_event_name: grantEventName.trim(),
       p_event_date: grantEventDate,
       p_result: grantResult.trim(),
@@ -417,9 +499,9 @@ export function ClubAwardsManager({
               onChange={(e) => setTargetPlayerId(e.target.value)}
               className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold"
             >
-              {players.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} {p.profile_id ? '' : '(Ghost Player)'}
+              {recipients.map((r) => (
+                <option key={r.key} value={r.key}>
+                  {r.name} {r.isGhost ? '(Ghost Player)' : ''}
                 </option>
               ))}
             </select>
@@ -488,9 +570,9 @@ export function ClubAwardsManager({
                     className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold"
                     required
                   >
-                    {players.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} {p.profile_id ? '' : '(Ghost Player)'}
+                    {recipients.map((r) => (
+                      <option key={r.key} value={r.key}>
+                        {r.name} {r.isGhost ? '(Ghost Player)' : ''}
                       </option>
                     ))}
                   </select>
