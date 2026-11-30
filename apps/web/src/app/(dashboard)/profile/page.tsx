@@ -33,7 +33,7 @@ export default async function MyProfilePage() {
   ] = await Promise.all([
     supabase
       .from('profiles')
-      .select('id, name, display_name, full_name, bio, avatar_url, cover_url, dominant_hand, play_style, gender')
+      .select('id, name, display_name, full_name, bio, avatar_url, cover_url, dominant_hand, play_style, gender, equipped_frame_id, featured_title_award_id')
       .eq('id', user.id)
       .single(),
     supabase
@@ -282,6 +282,28 @@ export default async function MyProfilePage() {
           ? 'Trung cấp'
           : null;
 
+  const [{ data: equippedFrameRow }, { data: featuredTitleRow }] = await Promise.all([
+    profile?.equipped_frame_id
+      ? supabase
+          .from('avatar_frame_definitions')
+          .select('id, key, name, rarity, css_ring_class, badge_icon')
+          .eq('id', profile.equipped_frame_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    profile?.featured_title_award_id
+      ? supabase
+          .from('title_awards')
+          .select('id, title_definitions(name)')
+          .eq('id', profile.featured_title_award_id)
+          .eq('status', 'approved')
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+
+  const resolvedFeaturedTitle =
+    (featuredTitleRow?.title_definitions as unknown as { name?: string } | null)?.name ??
+    cardRow?.featured_title;
+
   return (
     <div className="max-w-xl mx-auto space-y-4 pb-10">
       <ProfileHeaderActions
@@ -310,7 +332,8 @@ export default async function MyProfilePage() {
         isVerified={totalMatches > 0 || badges.length > 0}
         initialVariant={cardRow?.variant || 'classic'}
         initialPrivacy={(cardRow?.privacy_level as CardPrivacy) || 'club_only'}
-        featuredTitle={cardRow?.featured_title}
+        featuredTitle={resolvedFeaturedTitle}
+        equippedFrame={equippedFrameRow}
       />
 
       <ProfileInstagramTabs

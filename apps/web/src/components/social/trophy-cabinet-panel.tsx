@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { TitlesAndFramesSection } from '@/components/social/titles-and-frames-section';
 
 interface PlayerOption {
   id: string;
@@ -311,6 +312,11 @@ export function TrophyCabinetPanel({
             {msg}
           </p>
         )}
+
+        <TitlesAndFramesSection
+          currentUserId={currentUserId}
+          playerIds={players.map((p) => p.id)}
+        />
 
         {activeClubs.length > 1 && grants.length > 0 && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">

@@ -4,6 +4,7 @@ import type { RankBranch } from '@tournament-os/engine';
 import { ClubHeroWall } from '@/components/social/club-hero-wall';
 import { loadClubHeroData } from '@/components/social/load-club-hero-data';
 import { ClubAwardsManager } from '@/components/social/club-awards-manager';
+import { ClubTitlesPanel } from '@/components/social/club-titles-panel';
 import {
   HallOfFamePanel,
   type ClubBadgeCatalogItem,
@@ -290,6 +291,7 @@ export default async function ClubHallOfFamePage({
       />
 
       <ClubAwardsManager clubId={clubId} isStaff={isStaff} />
+      <ClubTitlesPanel clubId={clubId} isStaff={isStaff} />
     </div>
   );
 }

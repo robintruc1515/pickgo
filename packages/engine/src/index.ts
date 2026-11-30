@@ -127,3 +127,4 @@ export {
   type DoublesMmrResult,
   type RankLevelInfo,
 } from './rank-engine.js';
+export * from './titles-evaluator.js';

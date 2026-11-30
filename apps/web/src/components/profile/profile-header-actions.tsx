@@ -28,6 +28,7 @@ import {
   type CardPrivacy,
 } from '@/components/profile/player-card-panel';
 import type { PlayerCardBadgeItem } from '@/lib/player-card-export';
+import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 
 interface ProfileHeaderActionsProps {
   profileId: string;
@@ -51,6 +52,7 @@ interface ProfileHeaderActionsProps {
   initialVariant: string;
   initialPrivacy: CardPrivacy;
   featuredTitle?: string | null;
+  equippedFrame?: AvatarFrameInfo | null;
 }
 
 const GENDER_LABEL: Record<'male' | 'female' | 'other', string> = {
@@ -81,6 +83,7 @@ export function ProfileHeaderActions({
   initialVariant,
   initialPrivacy,
   featuredTitle,
+  equippedFrame,
 }: ProfileHeaderActionsProps) {
   const router = useRouter();
   const supabase = createClient();
@@ -185,15 +188,15 @@ export function ProfileHeaderActions({
         <div className="bg-white px-4 pb-4">
           {/* Overlapping Avatar */}
           <div className="relative z-10 -mt-11 mb-2.5 flex items-end justify-between">
-            <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#C9A227] bg-[#ECFDF5] text-2xl font-black text-[#0F3D2E] ring-4 ring-white shadow-md">
-              {avatarUrl ? (
-                <img src={avatarUrl} alt={displayName} className="h-full w-full object-cover" />
-              ) : (
-                <span>{displayName.charAt(0).toUpperCase()}</span>
-              )}
-            </div>
+            <AvatarWithFrame
+              src={avatarUrl}
+              name={displayName}
+              size="xl"
+              frame={equippedFrame}
+              className="ring-4 ring-white rounded-full shadow-md"
+            />
             <span className="pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#C9A227]">
-              VĐV PickGo
+              {featuredTitle || 'VĐV PickGo'}
             </span>
           </div>
 

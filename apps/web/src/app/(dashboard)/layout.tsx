@@ -4,6 +4,7 @@ import { createClient, getServerUser } from '@/lib/supabase/server';
 import { Sidebar } from '@/components/layout/sidebar';
 import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 import { PushNotificationBanner } from '@/components/notifications/push-notification-banner';
+import { HonorRevealOverlay } from '@/components/social/honor-reveal-overlay';
 
 export default async function DashboardLayout({
   children,
@@ -68,6 +69,7 @@ export default async function DashboardLayout({
       <Suspense fallback={null}>
         <ZaloBottomNav activeClubId={activeClubId} />
       </Suspense>
+      <HonorRevealOverlay currentUserId={user.id} />
     </div>
   );
 }

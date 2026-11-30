@@ -1,9 +1,8 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Trophy, Hand } from 'lucide-react';
+import { Trophy } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { VisitorTrophyProfile } from '@/components/social/visitor-trophy-profile';
 
 export default async function ClubMemberProfilePage({
   params,
@@ -39,45 +38,12 @@ export default async function ClubMemberProfilePage({
     : { data: null };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6 pb-10">
-      <Link
-        href={`/clubs/${clubId}`}
-        className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        Quay lại CLB
-      </Link>
-
-      <Card className="overflow-hidden">
-        <div className="aspect-[16/6] w-full bg-gradient-to-r from-green-700 to-emerald-500">
-          {member.cover_url && (
-            <img src={member.cover_url} alt="Ảnh bìa" className="w-full h-full object-cover" />
-          )}
-        </div>
-        <CardContent className="p-5">
-          <div className="w-20 h-20 rounded-full border-4 border-white shadow -mt-14 mb-3 bg-green-100 overflow-hidden flex items-center justify-center">
-            {member.avatar_url ? (
-              <img src={member.avatar_url} alt={member.display_name} className="w-full h-full object-cover" />
-            ) : (
-              <span className="text-2xl font-bold text-green-700">
-                {member.display_name.charAt(0).toUpperCase()}
-              </span>
-            )}
-          </div>
-          <h1 className="text-xl font-bold text-gray-900">{member.display_name}</h1>
-          {member.bio && <p className="text-sm text-gray-700 mt-1.5">{member.bio}</p>}
-          <div className="flex flex-wrap gap-2 mt-3">
-            <Badge variant="default">{member.role}</Badge>
-            {member.dominant_hand && (
-              <Badge variant="info">
-                <Hand className="w-3 h-3 mr-1" />
-                {member.dominant_hand === 'left' ? 'Tay trái' : 'Tay phải'}
-              </Badge>
-            )}
-            {member.play_style && <Badge variant="success">{member.play_style}</Badge>}
-          </div>
-        </CardContent>
-      </Card>
+    <div className="max-w-xl mx-auto space-y-4 pb-10">
+      <VisitorTrophyProfile
+        targetUserId={userId}
+        backHref={`/clubs/${clubId}`}
+        backLabel="Quay lại CLB"
+      />
 
       <Card>
         <CardHeader className="pb-2">

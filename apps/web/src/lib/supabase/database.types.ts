@@ -187,6 +187,7 @@ export type Database = {
           granted_by: string | null;
           granted_at: string | null;
           grant_status: 'planned' | 'granted' | 'revoked';
+          visibility: 'inherit' | 'public' | 'club_only' | 'private';
           note: string | null;
           evidence_ref: string | null;
           revoked_by: string | null;
@@ -209,6 +210,302 @@ export type Database = {
           note?: string | null;
           evidence_ref?: string | null;
         };
+        Relationships: [];
+      };
+      avatar_frame_definitions: {
+        Row: {
+          id: string;
+          key: string;
+          name: string;
+          description: string | null;
+          rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
+          theme_style: string;
+          css_ring_class: string;
+          badge_icon: string | null;
+          active: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          key: string;
+          name: string;
+          description?: string | null;
+          rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
+          theme_style?: string;
+          css_ring_class: string;
+          badge_icon?: string | null;
+          active?: boolean;
+        };
+        Update: {
+          name?: string;
+          description?: string | null;
+          css_ring_class?: string;
+          active?: boolean;
+        };
+        Relationships: [];
+      };
+      title_definitions: {
+        Row: {
+          id: string;
+          key: string;
+          club_id: string | null;
+          scope_type: 'global' | 'club';
+          name: string;
+          description: string | null;
+          category: 'champion' | 'tournament' | 'performance' | 'milestone' | 'social_club' | 'legacy';
+          rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
+          progression_type: 'progressive' | 'unique' | 'seasonal_permanent' | 'legacy';
+          unlock_mode: 'automatic' | 'manual' | 'hybrid';
+          icon_asset: string | null;
+          reward_frame_id: string | null;
+          dual_control_required: boolean;
+          active: boolean;
+          definition_version: number;
+          legacy_club_badge_id: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          key: string;
+          club_id?: string | null;
+          scope_type: 'global' | 'club';
+          name: string;
+          description?: string | null;
+          category: 'champion' | 'tournament' | 'performance' | 'milestone' | 'social_club' | 'legacy';
+          rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
+          progression_type?: 'progressive' | 'unique' | 'seasonal_permanent' | 'legacy';
+          unlock_mode?: 'automatic' | 'manual' | 'hybrid';
+          icon_asset?: string | null;
+          reward_frame_id?: string | null;
+          dual_control_required?: boolean;
+          active?: boolean;
+          created_by?: string | null;
+        };
+        Update: {
+          name?: string;
+          description?: string | null;
+          rarity?: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic';
+          icon_asset?: string | null;
+          reward_frame_id?: string | null;
+          active?: boolean;
+        };
+        Relationships: [];
+      };
+      title_levels: {
+        Row: {
+          id: string;
+          title_definition_id: string;
+          level_key: string;
+          level_order: number;
+          threshold_config: Json;
+          rarity_override: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic' | null;
+        };
+        Insert: {
+          id?: string;
+          title_definition_id: string;
+          level_key: string;
+          level_order: number;
+          threshold_config?: Json;
+          rarity_override?: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic' | null;
+        };
+        Update: {
+          threshold_config?: Json;
+          rarity_override?: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic' | null;
+        };
+        Relationships: [];
+      };
+      title_rule_versions: {
+        Row: {
+          id: string;
+          title_definition_id: string;
+          version: number;
+          rule_json: Json;
+          effective_from: string;
+          effective_to: string | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          title_definition_id: string;
+          version?: number;
+          rule_json: Json;
+          effective_from?: string;
+          effective_to?: string | null;
+          created_by?: string | null;
+        };
+        Update: {
+          effective_to?: string | null;
+        };
+        Relationships: [];
+      };
+      title_awards: {
+        Row: {
+          id: string;
+          player_id: string;
+          title_definition_id: string;
+          title_level_id: string | null;
+          scope_type: 'global' | 'club';
+          club_id: string | null;
+          status: 'pending' | 'needs_evidence' | 'approved' | 'rejected' | 'revoked' | 'superseded';
+          visibility: 'inherit' | 'public' | 'club_only' | 'private';
+          reason: string | null;
+          awarded_at: string | null;
+          source_event_id: string | null;
+          evidence_ref: string | null;
+          idempotency_key: string | null;
+          awarded_by: string | null;
+          approved_by: string | null;
+          membership_snapshot: Json | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          player_id: string;
+          title_definition_id: string;
+          title_level_id?: string | null;
+          scope_type: 'global' | 'club';
+          club_id?: string | null;
+          status?: 'pending' | 'needs_evidence' | 'approved' | 'rejected' | 'revoked' | 'superseded';
+          visibility?: 'inherit' | 'public' | 'club_only' | 'private';
+          reason?: string | null;
+          idempotency_key?: string | null;
+        };
+        Update: {
+          status?: 'pending' | 'needs_evidence' | 'approved' | 'rejected' | 'revoked' | 'superseded';
+          visibility?: 'inherit' | 'public' | 'club_only' | 'private';
+        };
+        Relationships: [];
+      };
+      title_award_history: {
+        Row: {
+          id: string;
+          title_award_id: string;
+          action: 'nominated' | 'approved' | 'rejected' | 'needs_evidence' | 'revoked' | 'superseded' | 'upgraded';
+          previous_state: string | null;
+          new_state: string;
+          reason: string | null;
+          actor_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          title_award_id: string;
+          action: 'nominated' | 'approved' | 'rejected' | 'needs_evidence' | 'revoked' | 'superseded' | 'upgraded';
+          previous_state?: string | null;
+          new_state: string;
+          reason?: string | null;
+          actor_id?: string | null;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      title_evidence_links: {
+        Row: {
+          id: string;
+          title_award_id: string;
+          storage_bucket: string;
+          evidence_ref: string;
+          evidence_type: string;
+          visibility: 'private' | 'club_only' | 'public';
+          uploaded_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          title_award_id: string;
+          storage_bucket?: string;
+          evidence_ref: string;
+          evidence_type?: string;
+          visibility?: 'private' | 'club_only' | 'public';
+          uploaded_by?: string | null;
+        };
+        Update: {
+          visibility?: 'private' | 'club_only' | 'public';
+        };
+        Relationships: [];
+      };
+      title_progress: {
+        Row: {
+          id: string;
+          player_id: string;
+          title_definition_id: string;
+          current_value: number;
+          target_value: number;
+          projection_version: number;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          player_id: string;
+          title_definition_id: string;
+          current_value?: number;
+          target_value?: number;
+          projection_version?: number;
+        };
+        Update: {
+          current_value?: number;
+          target_value?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      title_notifications: {
+        Row: {
+          id: string;
+          player_id: string;
+          title_award_id: string;
+          channel: string;
+          delivered_at: string;
+          celebrated_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          player_id: string;
+          title_award_id: string;
+          channel?: string;
+          celebrated_at?: string | null;
+        };
+        Update: {
+          celebrated_at?: string | null;
+        };
+        Relationships: [];
+      };
+      title_club_links: {
+        Row: {
+          id: string;
+          title_award_id: string;
+          club_id: string;
+          club_recognition_id: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          title_award_id: string;
+          club_id: string;
+          club_recognition_id?: string | null;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      player_unlocked_frames: {
+        Row: {
+          id: string;
+          player_id: string;
+          frame_id: string;
+          source_award_id: string | null;
+          unlocked_at: string;
+        };
+        Insert: {
+          id?: string;
+          player_id: string;
+          frame_id: string;
+          source_award_id?: string | null;
+        };
+        Update: Record<string, never>;
         Relationships: [];
       };
       profile_private_contacts: {
@@ -243,6 +540,9 @@ export type Database = {
           gender: Database['public']['Enums']['gender_type'] | null;
           phone: string | null;
           avatar_url: string | null;
+          equipped_frame_id: string | null;
+          featured_title_award_id: string | null;
+          trophy_cabinet_visibility: 'public' | 'club_only' | 'private';
           created_at: string;
           updated_at: string;
         };
@@ -3200,6 +3500,65 @@ export type Database = {
         Args: {
           p_grant_id: string;
           p_reason: string;
+        };
+        Returns: Json;
+      };
+      nominate_club_title: {
+        Args: {
+          p_club_id: string;
+          p_player_id: string;
+          p_title_definition_id: string;
+          p_reason?: string | null;
+          p_evidence_ref?: string | null;
+          p_grant_immediately?: boolean;
+        };
+        Returns: Json;
+      };
+      verify_title_award: {
+        Args: {
+          p_award_id: string;
+          p_status: 'approved' | 'rejected' | 'needs_evidence';
+          p_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      revoke_title_award: {
+        Args: {
+          p_award_id: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
+      equip_avatar_frame: {
+        Args: {
+          p_frame_id?: string | null;
+        };
+        Returns: Json;
+      };
+      set_featured_title: {
+        Args: {
+          p_award_id?: string | null;
+        };
+        Returns: Json;
+      };
+      mark_title_celebrated: {
+        Args: {
+          p_notification_id: string;
+        };
+        Returns: boolean;
+      };
+      update_trophy_privacy: {
+        Args: {
+          p_cabinet_visibility?: 'public' | 'club_only' | 'private' | null;
+          p_item_type?: 'title_award' | 'club_award_grant' | null;
+          p_item_id?: string | null;
+          p_item_visibility?: 'inherit' | 'public' | 'club_only' | 'private' | null;
+        };
+        Returns: Json;
+      };
+      get_visitor_trophy_cabinet: {
+        Args: {
+          p_target_user_id: string;
         };
         Returns: Json;
       };
