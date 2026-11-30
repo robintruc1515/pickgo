@@ -117,9 +117,11 @@ export function FeedPostCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const [reactPickerOpen, setReactPickerOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [replyParentId, setReplyParentId] = useState<string | null>(null);
   const [postingComment, setPostingComment] = useState(false);
+  const [interactionError, setInteractionError] = useState<string | null>(null);
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [selectedInvitees, setSelectedInvitees] = useState<string[]>([]);
@@ -141,17 +143,26 @@ export function FeedPostCard({
   const handleReact = async (emoji: string) => {
     if (!currentUserId) return;
     setReactPickerOpen(false);
+    setInteractionError(null);
     if (myReaction === emoji) {
-      await supabase
+      const { error } = await supabase
         .from('club_post_reactions')
         .delete()
         .eq('post_id', post.id)
         .eq('user_id', currentUserId);
+      if (error) {
+        setInteractionError('Không thể bỏ cảm xúc lúc này.');
+        return;
+      }
     } else {
-      await supabase.from('club_post_reactions').upsert(
+      const { error } = await supabase.from('club_post_reactions').upsert(
         { post_id: post.id, user_id: currentUserId, emoji },
         { onConflict: 'post_id,user_id' },
       );
+      if (error) {
+        setInteractionError('Bạn không thể thả cảm xúc cho bài viết này.');
+        return;
+      }
     }
     void onReload();
   };
@@ -204,13 +215,18 @@ export function FeedPostCard({
     e.preventDefault();
     if (!commentText.trim() || !currentUserId) return;
     setPostingComment(true);
+    setInteractionError(null);
     try {
-      await supabase.from('club_post_comments').insert({
+      const { error } = await supabase.from('club_post_comments').insert({
         post_id: post.id,
         user_id: currentUserId,
         parent_comment_id: replyParentId,
         content: commentText.trim(),
       });
+      if (error) {
+        setInteractionError('Bạn không thể bình luận bài viết này.');
+        return;
+      }
       setCommentText('');
       setReplyParentId(null);
       await onReload();
@@ -342,6 +358,17 @@ export function FeedPostCard({
           </button>
           {menuOpen && (
             <div className="absolute right-0 top-10 z-20 w-44 rounded-xl bg-white border shadow-xl py-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setDetailOpen(true);
+                }}
+                className="w-full px-3.5 min-h-[40px] flex items-center gap-2 hover:bg-gray-50"
+              >
+                <MessageCircle className="w-4 h-4 text-[#0F3D2E]" />
+                Xem chi tiết
+              </button>
               {isStaff && (
                 <button
                   type="button"
@@ -524,8 +551,23 @@ export function FeedPostCard({
             {post.reactions.length > 0 && <span className="ml-0.5">{post.reactions.length}</span>}
           </div>
           <div className="flex items-center gap-3">
-            {post.comments.length > 0 && <span>{post.comments.length} bình luận</span>}
+            {post.comments.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setCommentsOpen(true)}
+                className="hover:underline"
+              >
+                {post.comments.length} bình luận
+              </button>
+            )}
             {post.share_count > 0 && <span>{post.share_count} chia sẻ</span>}
+            <button
+              type="button"
+              onClick={() => setDetailOpen(true)}
+              className="font-semibold text-[#0F3D2E] hover:underline"
+            >
+              Xem chi tiết
+            </button>
           </div>
         </div>
       )}
@@ -610,7 +652,13 @@ export function FeedPostCard({
         </button>
       </div>
 
-      {/* Comments Drawer */}
+      {interactionError && (
+        <div className="px-3.5 py-2 text-xs font-medium text-red-600 bg-red-50 border-t border-red-100">
+          {interactionError}
+        </div>
+      )}
+
+      {/* Comments Bottom Sheet / Drawer */}
       {commentsOpen && (
         <div className="border-t bg-gray-50 p-3 space-y-2.5">
           {post.comments.length === 0 ? (
@@ -666,6 +714,123 @@ export function FeedPostCard({
               {postingComment ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             </Button>
           </form>
+        </div>
+      )}
+
+      {/* Post Detail Modal */}
+      {detailOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center sm:p-4"
+          onClick={() => setDetailOpen(false)}
+        >
+          <div
+            className="bg-white rounded-t-3xl sm:rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white/95 backdrop-blur px-4 py-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Link
+                  href={`/members/${post.author_user_id}`}
+                  className="font-bold text-sm text-[#0F172A] hover:underline truncate"
+                >
+                  {post.author_name}
+                </Link>
+                {post.club_name && (
+                  <>
+                    <span className="text-slate-400">›</span>
+                    <span className="font-semibold text-xs text-[#0F3D2E] truncate">
+                      {post.club_name}
+                    </span>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailOpen(false)}
+                className="min-w-[40px] min-h-[40px] rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-500"
+                aria-label="Đóng chi tiết bài viết"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3">
+              <p className="text-[15px] text-[#0F172A] whitespace-pre-wrap leading-relaxed">
+                {renderMentionText(post.content)}
+              </p>
+
+              {post.media.length > 0 && (
+                <div className="space-y-2">
+                  {post.media.map((m) => (
+                    <div key={m.id} className="overflow-hidden rounded-xl bg-black">
+                      {m.media_type === 'video' ? (
+                        <video
+                          src={m.signedUrl}
+                          controls
+                          playsInline
+                          className="w-full max-h-[60vh] object-contain"
+                        />
+                      ) : (
+                        <img
+                          src={m.signedUrl}
+                          alt=""
+                          className="w-full max-h-[60vh] object-contain"
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="border-t pt-3 space-y-2.5">
+                <p className="text-xs font-bold text-slate-700">
+                  Bình luận ({post.comments.length})
+                </p>
+                {post.comments.length === 0 ? (
+                  <p className="text-xs text-gray-500 py-2">Chưa có bình luận nào.</p>
+                ) : (
+                  <div className="space-y-2 max-h-60 overflow-y-auto">
+                    {post.comments.map((c) => (
+                      <div
+                        key={c.id}
+                        className={`rounded-xl bg-slate-50 border p-2.5 text-xs ${
+                          c.parent_comment_id ? 'ml-6 border-blue-100' : ''
+                        }`}
+                      >
+                        <UserProfileLink
+                          userId={c.user_id}
+                          className="font-bold text-gray-900 hover:underline"
+                        >
+                          {c.author_name}
+                        </UserProfileLink>
+                        <p className="text-gray-800 mt-1">{renderMentionText(c.content)}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <form onSubmit={handleAddComment} className="flex gap-2 pt-1">
+                  <Input
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    placeholder="Viết bình luận..."
+                    className="bg-white"
+                  />
+                  <Button
+                    type="submit"
+                    disabled={postingComment || !commentText.trim()}
+                    className="min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43]"
+                  >
+                    {postingComment ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Send className="w-4 h-4" />
+                    )}
+                  </Button>
+                </form>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

@@ -68,6 +68,9 @@ export function ZaloFeedPanel({
   const [filterTab, setFilterTab] = useState<'club' | 'invites' | 'community'>('club');
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerMode, setComposerMode] = useState<'post' | 'media' | 'invite'>('post');
+  const [composerInitialVisibility, setComposerInitialVisibility] = useState<
+    'club_only' | 'public_community'
+  >('club_only');
   const [showPollModal, setShowPollModal] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -87,18 +90,12 @@ export function ZaloFeedPanel({
   const targetClubId = defaultTargetClubId ?? clubId ?? effectiveClubIds[0] ?? '';
 
   const loadFeed = useCallback(async () => {
+    const postSelect =
+      'id, club_id, author_user_id, tournament_id, post_type, content, is_pinned, visibility, location_label, feeling_tag, share_count, created_at, metadata, tournaments(id, name, slug, status, start_date, location)';
+
     const memberQuery = supabase
       .from('v_club_member_profiles')
       .select('user_id, display_name, avatar_url, role');
-    const postQuery = supabase
-      .from('club_posts')
-      .select(
-        'id, club_id, author_user_id, tournament_id, post_type, content, is_pinned, visibility, location_label, feeling_tag, share_count, created_at, metadata, tournaments(id, name, slug, status, start_date, location)',
-      )
-      .is('deleted_at', null)
-      .order('is_pinned', { ascending: false })
-      .order('created_at', { ascending: false })
-      .limit(pageLimit);
     const pollQuery = supabase
       .from('club_polls')
       .select('id, post_id')
@@ -107,31 +104,67 @@ export function ZaloFeedPanel({
     if (effectiveClubIds.length === 1) {
       const singleId = effectiveClubIds[0]!;
       memberQuery.eq('club_id', singleId);
-      postQuery.or(`club_id.eq.${singleId},visibility.eq.public_community`);
       pollQuery.eq('club_id', singleId);
     } else if (effectiveClubIds.length > 1) {
       memberQuery.in('club_id', effectiveClubIds);
-      postQuery.or(`club_id.in.(${effectiveClubIds.join(',')}),visibility.eq.public_community`);
       pollQuery.in('club_id', effectiveClubIds);
-    } else {
-      postQuery.eq('visibility', 'public_community');
     }
+
+    const communityPostQuery = supabase
+      .from('club_posts')
+      .select(postSelect)
+      .eq('visibility', 'public_community')
+      .is('deleted_at', null)
+      .order('is_pinned', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(pageLimit);
+
+    const clubOnlyPostQuery =
+      filterTab !== 'community' && effectiveClubIds.length > 0
+        ? supabase
+            .from('club_posts')
+            .select(postSelect)
+            .in('club_id', effectiveClubIds)
+            .is('deleted_at', null)
+            .order('is_pinned', { ascending: false })
+            .order('created_at', { ascending: false })
+            .limit(pageLimit)
+        : null;
 
     const [
       {
         data: { session },
       },
       { data: memberRows },
-      { data: postRows },
+      { data: communityPostRows },
+      clubPostRes,
       { data: pollRows },
     ] = await Promise.all([
       supabase.auth.getSession(),
       effectiveClubIds.length > 0 ? memberQuery : Promise.resolve({ data: [] }),
-      postQuery,
+      communityPostQuery,
+      clubOnlyPostQuery ?? Promise.resolve({ data: [] }),
       effectiveClubIds.length > 0 ? pollQuery : Promise.resolve({ data: [] }),
     ]);
 
-    setHasMore((postRows?.length ?? 0) >= pageLimit);
+    const mergedPostMap = new Map<string, NonNullable<typeof communityPostRows>[number]>();
+    for (const row of clubPostRes.data ?? []) {
+      mergedPostMap.set(row.id, row);
+    }
+    for (const row of communityPostRows ?? []) {
+      if (!mergedPostMap.has(row.id)) {
+        mergedPostMap.set(row.id, row);
+      }
+    }
+    const postRows = Array.from(mergedPostMap.values()).sort((a, b) => {
+      if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+
+    setHasMore(
+      (communityPostRows?.length ?? 0) >= pageLimit ||
+        (clubPostRes.data?.length ?? 0) >= pageLimit,
+    );
     const user = session?.user ?? null;
     if (user) {
       setCurrentUserId(user.id);
@@ -224,6 +257,65 @@ export function ZaloFeedPanel({
       }),
     );
 
+    // Fetch missing public profiles & source club names for cross-club / public_community posts
+    const missingUserIdsSet = new Set<string>();
+    const missingClubIdsSet = new Set<string>();
+    for (const p of postRows) {
+      if (p.author_user_id && !memberMap.has(p.author_user_id)) {
+        missingUserIdsSet.add(p.author_user_id);
+      }
+      if (p.club_id && !clubNameMap.has(p.club_id)) {
+        missingClubIdsSet.add(p.club_id);
+      }
+    }
+    for (const c of commentRows ?? []) {
+      if (c.user_id && !memberMap.has(c.user_id)) {
+        missingUserIdsSet.add(c.user_id);
+      }
+    }
+    for (const m of mediaRows ?? []) {
+      const rawTags =
+        (m.club_post_media_tags as unknown as Array<{ tagged_user_id: string | null }>) ?? [];
+      for (const tg of rawTags) {
+        if (tg.tagged_user_id && !memberMap.has(tg.tagged_user_id)) {
+          missingUserIdsSet.add(tg.tagged_user_id);
+        }
+      }
+    }
+
+    const missingUserIds = Array.from(missingUserIdsSet);
+    const missingClubIds = Array.from(missingClubIdsSet);
+
+    const [{ data: extraProfiles }, { data: extraClubs }] = await Promise.all([
+      missingUserIds.length > 0
+        ? supabase
+            .from('profiles')
+            .select('id, display_name, full_name, name, avatar_url')
+            .in('id', missingUserIds)
+        : Promise.resolve({ data: [] }),
+      missingClubIds.length > 0
+        ? supabase.from('clubs').select('id, name').in('id', missingClubIds)
+        : Promise.resolve({ data: [] }),
+    ]);
+
+    const extraProfileMap = new Map(
+      (extraProfiles ?? []).map((pr) => [
+        pr.id,
+        {
+          display_name: pr.display_name || pr.full_name || pr.name || 'Thành viên CLB',
+          avatar_url: pr.avatar_url ?? null,
+        },
+      ]),
+    );
+    const extraClubMap = new Map((extraClubs ?? []).map((cl) => [cl.id, cl.name]));
+
+    const resolvePerson = (uid: string | null | undefined) => {
+      if (!uid) return { display_name: 'Thành viên CLB', avatar_url: null as string | null };
+      const m = memberMap.get(uid);
+      if (m) return { display_name: m.display_name, avatar_url: m.avatar_url };
+      return extraProfileMap.get(uid) ?? { display_name: 'Thành viên CLB', avatar_url: null };
+    };
+
     // Resolve signed URLs for feed media
     const mediaByPost: Record<string, FeedMediaItem[]> = {};
     await Promise.all(
@@ -247,7 +339,7 @@ export function ZaloFeedPanel({
             id: tg.id,
             tagged_user_id: tg.tagged_user_id,
             display_name: tg.tagged_user_id
-              ? memberMap.get(tg.tagged_user_id)?.display_name || 'Thành viên'
+              ? resolvePerson(tg.tagged_user_id).display_name
               : 'Thành viên',
             pos_x: Number(tg.pos_x),
             pos_y: Number(tg.pos_y),
@@ -273,12 +365,12 @@ export function ZaloFeedPanel({
         parent_comment_id: c.parent_comment_id,
         content: c.content,
         created_at: c.created_at,
-        author_name: memberMap.get(c.user_id)?.display_name || 'Thành viên',
+        author_name: resolvePerson(c.user_id).display_name,
       });
     }
 
     const hydratedPosts: FeedPostData[] = (postRows ?? []).map((p) => {
-      const author = memberMap.get(p.author_user_id);
+      const author = resolvePerson(p.author_user_id);
       const tour = p.tournaments as unknown as FeedPostData['tournament'];
       const metaPollId =
         p.metadata && typeof (p.metadata as Record<string, unknown>).poll_id === 'string'
@@ -287,10 +379,13 @@ export function ZaloFeedPanel({
       return {
         id: p.id,
         club_id: p.club_id,
-        club_name: clubNameMap.get(p.club_id) ?? (p.visibility === 'public_community' ? 'Cộng đồng PickGo' : null),
+        club_name:
+          clubNameMap.get(p.club_id) ??
+          extraClubMap.get(p.club_id) ??
+          (p.visibility === 'public_community' ? 'Cộng đồng PickGo' : null),
         author_user_id: p.author_user_id,
-        author_name: author?.display_name || 'Thành viên CLB',
-        author_avatar: author?.avatar_url ?? null,
+        author_name: author.display_name,
+        author_avatar: author.avatar_url,
         post_type: p.post_type,
         content: p.content,
         is_pinned: p.is_pinned,
@@ -311,7 +406,7 @@ export function ZaloFeedPanel({
 
     setPosts(hydratedPosts);
     setLoading(false);
-  }, [effectiveClubIds, clubNameMap, pageLimit, supabase]);
+  }, [effectiveClubIds, clubNameMap, pageLimit, filterTab, supabase]);
 
   useEffect(() => {
     void loadFeed();
@@ -336,7 +431,7 @@ export function ZaloFeedPanel({
         return posts.filter((p) => p.visibility === 'public_community');
       }
       const idSet = new Set(effectiveClubIds);
-      return posts.filter((p) => idSet.has(p.club_id));
+      return posts.filter((p) => idSet.has(p.club_id) || p.visibility === 'public_community');
     }
     if (filterTab === 'invites') {
       return posts.filter(
@@ -430,6 +525,9 @@ export function ZaloFeedPanel({
                   type="button"
                   onClick={() => {
                     setComposerMode('post');
+                    setComposerInitialVisibility(
+                      filterTab === 'community' ? 'public_community' : 'club_only',
+                    );
                     setComposerOpen(true);
                   }}
                   className="flex-1 min-h-[44px] rounded-full bg-[#F8F9FA] hover:bg-slate-200/70 px-4 text-left text-[15px] text-slate-500 truncate transition"
@@ -539,8 +637,33 @@ export function ZaloFeedPanel({
         </div>
       ) : filteredPosts.length === 0 ? (
         <Card className="border-[#E5E7EB]">
-          <CardContent className="py-12 text-center text-sm text-slate-500">
-            Chưa có bài viết nào trong mục này.
+          <CardContent className="py-12 px-4 text-center space-y-3">
+            <p className="text-sm font-medium text-slate-600">
+              {filterTab === 'community'
+                ? 'Chưa có bài viết Cộng đồng mở nào.'
+                : 'Chưa có bài viết nào trong mục này.'}
+            </p>
+            {filterTab === 'community' && targetClubId && (
+              <Button
+                type="button"
+                onClick={() => {
+                  setComposerMode('post');
+                  setComposerInitialVisibility('public_community');
+                  setComposerOpen(true);
+                }}
+                className="min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-sm font-semibold text-white"
+              >
+                + Chia sẻ ra cộng đồng
+              </Button>
+            )}
+            {filterTab === 'community' && !targetClubId && (
+              <Link
+                href="/clubs"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#0F3D2E] px-4 text-sm font-semibold text-white hover:bg-[#165B43]"
+              >
+                + Tham gia CLB để chia sẻ ra cộng đồng
+              </Link>
+            )}
           </CardContent>
         </Card>
       ) : (
@@ -580,6 +703,7 @@ export function ZaloFeedPanel({
             isStaff={isStaff}
             members={members}
             initialMode={composerMode}
+            initialVisibility={composerInitialVisibility}
             onClose={() => setComposerOpen(false)}
             onCreated={loadFeed}
             onClubPosted={onClubPosted}

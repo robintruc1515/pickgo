@@ -49,6 +49,7 @@ export function FeedComposerModal({
   isStaff,
   members,
   initialMode = 'post',
+  initialVisibility = 'club_only',
   onClose,
   onCreated,
   onClubPosted,
@@ -59,6 +60,7 @@ export function FeedComposerModal({
   isStaff: boolean;
   members: MentionMember[];
   initialMode?: 'post' | 'media' | 'invite';
+  initialVisibility?: 'club_only' | 'public_community';
   onClose: () => void;
   onCreated: () => void | Promise<void>;
   onClubPosted?: (clubId: string) => void;
@@ -88,8 +90,9 @@ export function FeedComposerModal({
   useEffect(() => {
     if (open) {
       setTargetClubId(clubId);
+      setVisibility(initialVisibility);
     }
-  }, [open, clubId]);
+  }, [open, clubId, initialVisibility]);
 
   useEffect(() => {
     if (!open || !targetClubId) return;

@@ -298,7 +298,11 @@ function UnifiedFeedInner({
         clubs={sortedClubs}
         defaultTargetClubId={defaultTargetClubId ?? undefined}
         isStaff={isStaff}
-        onSelectClub={(cid) => setFeedScope(cid)}
+        onSelectClub={(cid) => {
+          if (clubs.some((c) => c.id === cid)) {
+            setFeedScope(cid);
+          }
+        }}
         onClubPosted={setLastPostedClubId}
       />
 
