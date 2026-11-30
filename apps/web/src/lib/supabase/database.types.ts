@@ -508,6 +508,77 @@ export type Database = {
         Update: Record<string, never>;
         Relationships: [];
       };
+      user_friendships: {
+        Row: {
+          id: string;
+          user_a_id: string;
+          user_b_id: string;
+          requester_id: string;
+          status: 'pending' | 'accepted' | 'declined' | 'blocked';
+          blocked_by: string | null;
+          responded_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_a_id: string;
+          user_b_id: string;
+          requester_id: string;
+          status?: 'pending' | 'accepted' | 'declined' | 'blocked';
+        };
+        Update: {
+          status?: 'pending' | 'accepted' | 'declined' | 'blocked';
+          blocked_by?: string | null;
+        };
+        Relationships: [];
+      };
+      dm_threads: {
+        Row: {
+          id: string;
+          user_a_id: string;
+          user_b_id: string;
+          status: 'active' | 'request' | 'declined' | 'blocked';
+          initiated_by: string;
+          last_message_at: string | null;
+          last_message_preview: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_a_id: string;
+          user_b_id: string;
+          status?: 'active' | 'request' | 'declined' | 'blocked';
+          initiated_by: string;
+        };
+        Update: {
+          status?: 'active' | 'request' | 'declined' | 'blocked';
+          last_message_at?: string | null;
+          last_message_preview?: string | null;
+        };
+        Relationships: [];
+      };
+      dm_messages: {
+        Row: {
+          id: string;
+          thread_id: string;
+          sender_id: string;
+          content: string;
+          is_read: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          thread_id: string;
+          sender_id: string;
+          content: string;
+          is_read?: boolean;
+        };
+        Update: {
+          is_read?: boolean;
+        };
+        Relationships: [];
+      };
       profile_private_contacts: {
         Row: {
           user_id: string;
@@ -3557,6 +3628,70 @@ export type Database = {
         Returns: Json;
       };
       get_visitor_trophy_cabinet: {
+        Args: {
+          p_target_user_id: string;
+        };
+        Returns: Json;
+      };
+      get_friendship_status: {
+        Args: {
+          p_other_user_id: string;
+        };
+        Returns: Json;
+      };
+      send_friend_request: {
+        Args: {
+          p_target_user_id: string;
+        };
+        Returns: Json;
+      };
+      respond_friend_request: {
+        Args: {
+          p_target_user_id: string;
+          p_accept: boolean;
+        };
+        Returns: Json;
+      };
+      cancel_or_unfriend: {
+        Args: {
+          p_target_user_id: string;
+        };
+        Returns: Json;
+      };
+      block_or_unblock_user: {
+        Args: {
+          p_target_user_id: string;
+          p_block: boolean;
+        };
+        Returns: Json;
+      };
+      get_or_create_dm_thread: {
+        Args: {
+          p_other_user_id: string;
+        };
+        Returns: string;
+      };
+      send_dm_message: {
+        Args: {
+          p_thread_id: string;
+          p_content: string;
+        };
+        Returns: string;
+      };
+      respond_dm_request: {
+        Args: {
+          p_thread_id: string;
+          p_accept: boolean;
+        };
+        Returns: Json;
+      };
+      mark_dm_thread_read: {
+        Args: {
+          p_thread_id: string;
+        };
+        Returns: undefined;
+      };
+      get_player_h2h_summary: {
         Args: {
           p_target_user_id: string;
         };

@@ -358,6 +358,14 @@ export function ZaloChatList({
           </button>
 
           <div className="flex items-center gap-1 relative shrink-0">
+            <Link
+              href="/chat/dm"
+              className="min-h-[40px] rounded-xl bg-white/15 px-2.5 text-xs font-bold text-white hover:bg-white/25 flex items-center gap-1"
+              title="Tin nhắn riêng 1-1 & Bạn bè"
+            >
+              <Users className="w-4 h-4" />
+              <span>Tin riêng</span>
+            </Link>
             <button
               type="button"
               onClick={() => setQrOpen(true)}

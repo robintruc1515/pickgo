@@ -10,16 +10,20 @@ import {
   Hand,
   Image as ImageIcon,
   Lock,
+  MessageCircle,
   ShieldCheck,
   Sparkles,
   Tag,
   Trophy,
+  UserCheck,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { MemberH2HCard } from '@/components/social/member-h2h-card';
 
 interface VisitorCabinetPayload {
   profile: {
@@ -111,6 +115,13 @@ export function VisitorTrophyProfile({
   const [filter, setFilter] = useState<'all' | 'global' | 'club'>('all');
   const [selectedTitle, setSelectedTitle] = useState<VisitorCabinetPayload['titles'][number] | null>(null);
   const [coverLightbox, setCoverLightbox] = useState(false);
+  const [myUserId, setMyUserId] = useState<string | null>(null);
+  const [friendState, setFriendState] = useState<{
+    status: 'none' | 'pending' | 'accepted' | 'declined' | 'blocked';
+    requester_id?: string;
+    blocked_by?: string | null;
+  }>({ status: 'none' });
+  const [socialBusy, setSocialBusy] = useState(false);
 
   const handleBack = () => {
     if (typeof window !== 'undefined' && window.history.length > 1) {
@@ -123,9 +134,11 @@ export function VisitorTrophyProfile({
   useEffect(() => {
     let mounted = true;
     const load = async () => {
-      const [{ data: res, error }, { data: profExtra }, { data: memberClubs }, { data: playerRows }, { data: postRows }, { count: tagCount }] =
+      const [{ data: authData }, { data: res, error }, { data: friendRes }, { data: profExtra }, { data: memberClubs }, { data: playerRows }, { data: postRows }, { count: tagCount }] =
         await Promise.all([
+          supabase.auth.getUser(),
           supabase.rpc('get_visitor_trophy_cabinet', { p_target_user_id: targetUserId }),
+          supabase.rpc('get_friendship_status', { p_other_user_id: targetUserId }),
           supabase.from('profiles').select('gender').eq('id', targetUserId).maybeSingle(),
           supabase
             .from('club_members')
@@ -147,6 +160,10 @@ export function VisitorTrophyProfile({
 
       if (!mounted) return;
       if (error) setErrorMsg(error.message);
+      setMyUserId(authData.user?.id ?? null);
+      if (friendRes && typeof friendRes === 'object') {
+        setFriendState(friendRes as typeof friendState);
+      }
       setData((res as unknown as VisitorCabinetPayload | null) ?? null);
       setGender(profExtra?.gender ?? null);
 
@@ -195,6 +212,51 @@ export function VisitorTrophyProfile({
       mounted = false;
     };
   }, [targetUserId, supabase]);
+
+  const handleFriendAction = async (
+    action: 'send' | 'accept' | 'decline' | 'cancel_or_unfriend' | 'unblock',
+  ) => {
+    setSocialBusy(true);
+    try {
+      if (action === 'send') {
+        const { data: res } = await supabase.rpc('send_friend_request', { p_target_user_id: targetUserId });
+        if (res && typeof res === 'object') {
+          setFriendState({
+            ...(res as typeof friendState),
+            requester_id: myUserId ?? undefined,
+          });
+        }
+      } else if (action === 'accept' || action === 'decline') {
+        const { data: res } = await supabase.rpc('respond_friend_request', {
+          p_target_user_id: targetUserId,
+          p_accept: action === 'accept',
+        });
+        if (res && typeof res === 'object') setFriendState(res as typeof friendState);
+      } else if (action === 'cancel_or_unfriend') {
+        const { data: res } = await supabase.rpc('cancel_or_unfriend', { p_target_user_id: targetUserId });
+        if (res && typeof res === 'object') setFriendState(res as typeof friendState);
+      } else if (action === 'unblock') {
+        const { data: res } = await supabase.rpc('block_or_unblock_user', {
+          p_target_user_id: targetUserId,
+          p_block: false,
+        });
+        if (res && typeof res === 'object') setFriendState(res as typeof friendState);
+      }
+    } finally {
+      setSocialBusy(false);
+    }
+  };
+
+  const handleOpenDm = async () => {
+    setSocialBusy(true);
+    const { data: threadId, error } = await supabase.rpc('get_or_create_dm_thread', {
+      p_other_user_id: targetUserId,
+    });
+    setSocialBusy(false);
+    if (!error && threadId) {
+      router.push(`/chat/dm/${threadId}`);
+    }
+  };
 
   const filteredTitles = useMemo(() => {
     if (!data) return [];
@@ -338,6 +400,89 @@ export function VisitorTrophyProfile({
             </div>
           )}
 
+          {/* Kết bạn 2 chiều + Nhắn tin riêng (1-1 DM) */}
+          {!data.is_owner && (
+            <div className="mt-3.5 flex flex-wrap gap-2">
+              {friendState.status === 'blocked' ? (
+                friendState.blocked_by === myUserId ? (
+                  <button
+                    type="button"
+                    disabled={socialBusy}
+                    onClick={() => void handleFriendAction('unblock')}
+                    className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 text-sm font-bold text-red-700"
+                  >
+                    Bỏ chặn
+                  </button>
+                ) : (
+                  <span className="flex-1 min-h-[44px] inline-flex items-center justify-center rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-500">
+                    Không khả dụng
+                  </span>
+                )
+              ) : friendState.status === 'accepted' ? (
+                <button
+                  type="button"
+                  disabled={socialBusy}
+                  onClick={() => void handleFriendAction('cancel_or_unfriend')}
+                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E]/30 bg-[#ECFDF5] px-4 text-sm font-bold text-[#0F3D2E]"
+                >
+                  <UserCheck className="w-4 h-4" />
+                  Bạn bè
+                </button>
+              ) : friendState.status === 'pending' && friendState.requester_id === myUserId ? (
+                <button
+                  type="button"
+                  disabled={socialBusy}
+                  onClick={() => void handleFriendAction('cancel_or_unfriend')}
+                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-100 px-4 text-sm font-bold text-slate-700"
+                >
+                  Đã gửi lời mời (Hủy)
+                </button>
+              ) : friendState.status === 'pending' ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={socialBusy}
+                    onClick={() => void handleFriendAction('accept')}
+                    className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 text-sm font-bold text-white"
+                  >
+                    <UserCheck className="w-4 h-4" />
+                    Chấp nhận kết bạn
+                  </button>
+                  <button
+                    type="button"
+                    disabled={socialBusy}
+                    onClick={() => void handleFriendAction('decline')}
+                    className="min-h-[44px] rounded-xl border border-red-200 px-3 text-sm font-semibold text-red-600"
+                  >
+                    Từ chối
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={socialBusy}
+                  onClick={() => void handleFriendAction('send')}
+                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 text-sm font-bold text-white hover:bg-[#165B43]"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  Kết bạn
+                </button>
+              )}
+
+              {friendState.status !== 'blocked' && (
+                <button
+                  type="button"
+                  disabled={socialBusy}
+                  onClick={() => void handleOpenDm()}
+                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E] bg-white px-4 text-sm font-bold text-[#0F3D2E] hover:bg-[#ECFDF5]"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Nhắn tin
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Thanh 3 chỉ số sự nghiệp */}
           <div className="mt-4 grid grid-cols-3 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 text-center">
             <div>
@@ -416,9 +561,13 @@ export function VisitorTrophyProfile({
         </Card>
       )}
 
-      {/* TAB 3: Thành tích & Tủ Cúp */}
+      {/* TAB 3: Thành tích & Tủ Cúp + H2H */}
       {activeTab === 'awards' && (
-        !can_view_cabinet ? (
+        <div className="space-y-4">
+          {!data.is_owner && (
+            <MemberH2HCard targetUserId={targetUserId} targetName={profile.display_name} />
+          )}
+          {!can_view_cabinet ? (
           <Card className="border-[#E5E7EB]">
             <CardContent className="p-6 text-center space-y-2">
               <Lock className="w-7 h-7 mx-auto text-slate-400" />
@@ -532,7 +681,8 @@ export function VisitorTrophyProfile({
               </CardContent>
             </Card>
           </div>
-        )
+          )}
+        </div>
       )}
 
       {/* Cover Lightbox */}
