@@ -12,6 +12,7 @@ import {
 import type { CardPrivacy } from '@/components/profile/player-card-panel';
 import type { StoryItem } from '@/components/social/story-viewer-modal';
 import type { StorySticker } from '@/components/social/story-composer-modal';
+import { getClubRoleLabel } from '@/lib/prestige-labels';
 
 export default async function MyProfilePage() {
   const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
@@ -267,7 +268,7 @@ export default async function MyProfilePage() {
       id: `club-${c.id}`,
       entryType: 'club_joined',
       title: `Gia nhập ${c.name}`,
-      subtitle: `Vai trò: ${c.role}`,
+      subtitle: `Vai trò: ${getClubRoleLabel(c.role)}`,
       occurredAt: new Date().toISOString(),
     })),
   ];
@@ -328,7 +329,11 @@ export default async function MyProfilePage() {
     cardRow?.featured_title;
 
   return (
-    <div className="max-w-xl mx-auto space-y-4 pb-10">
+    <div className="max-w-xl mx-auto space-y-4 pb-10 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <div
+        aria-hidden="true"
+        className="sticky top-0 z-30 -mx-3 h-[env(safe-area-inset-top)] bg-[#F8F9FA]/95 backdrop-blur sm:hidden"
+      />
       <ProfileHeaderActions
         profileId={user.id}
         displayName={displayName}

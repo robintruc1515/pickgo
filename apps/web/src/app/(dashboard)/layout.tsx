@@ -60,7 +60,7 @@ export default async function DashboardLayout({
         clubs={clubs}
         activeClubId={activeClubId}
       />
-      <main className="flex-1 min-w-0 p-3 pb-24 sm:p-5 sm:pb-24 lg:p-8 lg:pb-8">
+      <main className="flex-1 min-w-0 px-3 pb-24 pt-[max(0.75rem,env(safe-area-inset-top))] sm:p-5 sm:pb-24 lg:p-8 lg:pb-8">
         <div className="mx-auto max-w-6xl">
           <PushNotificationBanner />
           {children}

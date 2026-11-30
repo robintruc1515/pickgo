@@ -5,6 +5,11 @@ import { History } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+  getCelebrationEventLabel,
+  getCelebrationStatusMeta,
+  getRarityMeta,
+} from '@/lib/prestige-labels';
 
 interface HistoryItem {
   id: string;
@@ -43,21 +48,34 @@ export function CelebrationHistoryPanel({ currentUserId }: { currentUserId: stri
           <p className="text-xs text-slate-500">Chưa có sự kiện vinh danh nào.</p>
         ) : (
           <div className="divide-y divide-slate-100">
-            {rows.map((r) => (
-              <div key={r.id} className="py-2 flex items-center justify-between gap-2 text-xs">
-                <div className="min-w-0">
-                  <p className="font-bold text-[#0F172A] truncate">
-                    {r.payload?.title || r.event_type}
-                  </p>
-                  <p className="text-[11px] text-slate-500">
-                    {r.event_type} • {r.rarity} • {new Date(r.created_at).toLocaleDateString('vi-VN')}
-                  </p>
+            {rows.map((r) => {
+              const eventLabel = getCelebrationEventLabel(r.event_type);
+              const rarityMeta = getRarityMeta(r.rarity);
+              const statusMeta = getCelebrationStatusMeta(r.status);
+              return (
+                <div key={r.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-bold text-[#0F172A] truncate">
+                      {r.payload?.title || eventLabel}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                      <span>{eventLabel}</span>
+                      <span>•</span>
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold ${rarityMeta.badgeClass}`}
+                      >
+                        {rarityMeta.label}
+                      </span>
+                      <span>•</span>
+                      <span>{new Date(r.created_at).toLocaleDateString('vi-VN')}</span>
+                    </div>
+                  </div>
+                  <Badge variant={statusMeta.variant} className="shrink-0">
+                    {statusMeta.label}
+                  </Badge>
                 </div>
-                <Badge variant={r.status === 'failed' ? 'danger' : r.status === 'acknowledged' ? 'success' : 'warning'}>
-                  {r.status}
-                </Badge>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </CardContent>

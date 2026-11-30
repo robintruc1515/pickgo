@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Award, CheckCircle2, Loader2, Plus, RotateCcw, ShieldCheck, Trophy, XCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -63,6 +63,8 @@ export function ClubAwardsManager({
   const [recipients, setRecipients] = useState<RecipientOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   // Add catalog award form
@@ -294,105 +296,126 @@ export function ClubAwardsManager({
   };
 
   const handleRecognizeAndGrant = async (achId: string) => {
+    if (submitLockRef.current || isSubmitting || busyId !== null) return;
     const selectedId = selectedCatalogByAch[achId] || catalog[0]?.id;
     const chosenCatalog = catalog.find((c) => c.id === selectedId) ?? catalog[0];
     if (!chosenCatalog) {
       setMsg('Vui lòng tạo ít nhất 1 Cup/Huy chương trong Danh mục CLB trước.');
       return;
     }
+    submitLockRef.current = true;
+    setIsSubmitting(true);
     setBusyId(achId);
     setMsg(null);
-    const { error } = await supabase.rpc('create_club_recognition', {
-      p_club_id: clubId,
-      p_achievement_id: achId,
-      p_catalog_award_id: chosenCatalog.id,
-      p_reason: 'Vinh danh thành tích giải ngoài cùng CLB',
-      p_grant_immediately: true,
-    });
-    setBusyId(null);
-    if (error) {
-      setMsg(`Lỗi vinh danh: ${error.message}`);
-    } else {
-      setMsg(`Đã vinh danh & trao "${chosenCatalog.name}" thành công!`);
-      await loadAll();
+    try {
+      const { error } = await supabase.rpc('create_club_recognition', {
+        p_club_id: clubId,
+        p_achievement_id: achId,
+        p_catalog_award_id: chosenCatalog.id,
+        p_reason: 'Vinh danh thành tích giải ngoài cùng CLB',
+        p_grant_immediately: true,
+      });
+      if (error) {
+        setMsg(`Lỗi vinh danh: ${error.message}`);
+      } else {
+        setMsg(`Đã vinh danh & trao "${chosenCatalog.name}" thành công!`);
+        await loadAll();
+      }
+    } finally {
+      submitLockRef.current = false;
+      setIsSubmitting(false);
+      setBusyId(null);
     }
   };
 
   const handleDirectExternalGrant = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current || isSubmitting || busyId !== null) return;
     if (!grantPlayerId || !grantCatalogId || !grantEventName.trim() || !grantResult.trim()) return;
+    submitLockRef.current = true;
+    setIsSubmitting(true);
     setBusyId('direct-grant');
     setMsg(null);
 
-    const resolvedPlayerId = await resolveOrCreatePlayerId(grantPlayerId);
-    if (!resolvedPlayerId) {
+    try {
+      const resolvedPlayerId = await resolveOrCreatePlayerId(grantPlayerId);
+      if (!resolvedPlayerId) return;
+
+      // 1. Tạo hồ sơ thành tích giải ngoài CLB thay VĐV
+      const { data: achId, error: achErr } = await supabase.rpc('submit_external_achievement', {
+        p_player_id: resolvedPlayerId,
+        p_event_name: grantEventName.trim(),
+        p_event_date: grantEventDate,
+        p_result: grantResult.trim(),
+        p_club_id: clubId,
+        p_created_via: 'admin',
+      });
+      if (achErr || !achId) {
+        setMsg(`Lỗi tạo thành tích giải ngoài CLB: ${achErr?.message ?? 'Không rõ lỗi'}`);
+        return;
+      }
+
+      // 2. Xác minh tự động bởi Chủ CLB / Quản trị viên
+      const { error: verErr } = await supabase.rpc('verify_external_achievement', {
+        p_achievement_id: achId,
+        p_club_id: clubId,
+        p_status: 'verified',
+        p_note: 'Chủ CLB xác nhận thành tích tham gia giải ngoài CLB',
+      });
+      if (verErr) {
+        setMsg(`Lỗi xác minh thành tích: ${verErr.message}`);
+        return;
+      }
+
+      // 3. Tạo vinh danh & trao Cup/Danh hiệu ngay
+      const chosenCatalog = catalog.find((c) => c.id === grantCatalogId);
+      const { error: grantErr } = await supabase.rpc('create_club_recognition', {
+        p_club_id: clubId,
+        p_achievement_id: achId,
+        p_catalog_award_id: grantCatalogId,
+        p_reason:
+          grantReason.trim() ||
+          `Vinh danh thành tích tại ${grantEventName.trim()} (${grantResult.trim()})`,
+        p_grant_immediately: true,
+      });
+
+      if (grantErr) {
+        setMsg(`Lỗi trao thưởng: ${grantErr.message}`);
+      } else {
+        setGrantEventName('');
+        setGrantResult('');
+        setGrantReason('');
+        setShowDirectGrant(false);
+        setMsg(`Đã trao "${chosenCatalog?.name ?? 'Cup / Danh hiệu'}" cho thành viên thành công!`);
+        await loadAll();
+      }
+    } finally {
+      submitLockRef.current = false;
+      setIsSubmitting(false);
       setBusyId(null);
-      return;
-    }
-
-    // 1. Tạo hồ sơ thành tích giải ngoài CLB thay VĐV
-    const { data: achId, error: achErr } = await supabase.rpc('submit_external_achievement', {
-      p_player_id: resolvedPlayerId,
-      p_event_name: grantEventName.trim(),
-      p_event_date: grantEventDate,
-      p_result: grantResult.trim(),
-      p_club_id: clubId,
-      p_created_via: 'admin',
-    });
-    if (achErr || !achId) {
-      setBusyId(null);
-      setMsg(`Lỗi tạo thành tích giải ngoài CLB: ${achErr?.message ?? 'Không rõ lỗi'}`);
-      return;
-    }
-
-    // 2. Xác minh tự động bởi Chủ CLB / Quản trị viên
-    const { error: verErr } = await supabase.rpc('verify_external_achievement', {
-      p_achievement_id: achId,
-      p_club_id: clubId,
-      p_status: 'verified',
-      p_note: 'Chủ CLB xác nhận thành tích tham gia giải ngoài CLB',
-    });
-    if (verErr) {
-      setBusyId(null);
-      setMsg(`Lỗi xác minh thành tích: ${verErr.message}`);
-      return;
-    }
-
-    // 3. Tạo vinh danh & trao Cup/Danh hiệu ngay
-    const chosenCatalog = catalog.find((c) => c.id === grantCatalogId);
-    const { error: grantErr } = await supabase.rpc('create_club_recognition', {
-      p_club_id: clubId,
-      p_achievement_id: achId,
-      p_catalog_award_id: grantCatalogId,
-      p_reason: grantReason.trim() || `Vinh danh thành tích tại ${grantEventName.trim()} (${grantResult.trim()})`,
-      p_grant_immediately: true,
-    });
-    setBusyId(null);
-
-    if (grantErr) {
-      setMsg(`Lỗi trao thưởng: ${grantErr.message}`);
-    } else {
-      setGrantEventName('');
-      setGrantResult('');
-      setGrantReason('');
-      setShowDirectGrant(false);
-      setMsg(`Đã trao "${chosenCatalog?.name ?? 'Cup / Danh hiệu'}" cho thành viên thành công!`);
-      await loadAll();
     }
   };
 
   const handleConfirmPlannedGrant = async (grantId: string) => {
+    if (submitLockRef.current || isSubmitting || busyId !== null) return;
+    submitLockRef.current = true;
+    setIsSubmitting(true);
     setBusyId(grantId);
     setMsg(null);
-    const { error } = await supabase.rpc('confirm_award_grant', {
-      p_grant_id: grantId,
-    });
-    setBusyId(null);
-    if (error) {
-      setMsg(`Lỗi xác nhận trao thưởng: ${error.message}`);
-    } else {
-      setMsg('Đã xác nhận trao phần thưởng!');
-      await loadAll();
+    try {
+      const { error } = await supabase.rpc('confirm_award_grant', {
+        p_grant_id: grantId,
+      });
+      if (error) {
+        setMsg(`Lỗi xác nhận trao thưởng: ${error.message}`);
+      } else {
+        setMsg('Đã xác nhận trao phần thưởng!');
+        await loadAll();
+      }
+    } finally {
+      submitLockRef.current = false;
+      setIsSubmitting(false);
+      setBusyId(null);
     }
   };
 

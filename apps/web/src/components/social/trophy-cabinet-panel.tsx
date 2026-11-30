@@ -117,9 +117,17 @@ export function TrophyCabinetPanel({
         .order('created_at', { ascending: false }),
     ]);
 
-    setAchievements((achRows ?? []) as ExternalAchievementItem[]);
-    setGrants(
-      (grantRows ?? []).map((g) => ({
+    const uniqueAchievements = Array.from(
+      new Map(((achRows ?? []) as ExternalAchievementItem[]).map((a) => [a.id, a])).values(),
+    );
+    setAchievements(uniqueAchievements);
+
+    const seenGrantIds = new Set<string>();
+    const uniqueGrants: AwardGrantItem[] = [];
+    for (const g of grantRows ?? []) {
+      if (seenGrantIds.has(g.id)) continue;
+      seenGrantIds.add(g.id);
+      uniqueGrants.push({
         id: g.id,
         club_id: g.club_id,
         grant_status: g.grant_status,
@@ -127,8 +135,9 @@ export function TrophyCabinetPanel({
         note: g.note,
         catalog: g.club_award_catalog as unknown as AwardGrantItem['catalog'],
         club: g.clubs as unknown as AwardGrantItem['club'],
-      })),
-    );
+      });
+    }
+    setGrants(uniqueGrants);
     setLoading(false);
   }, [currentUserId, selectedPlayerId, supabase]);
 
@@ -211,103 +220,7 @@ export function TrophyCabinetPanel({
               Khai báo thành tích giải ngoài &amp; lưu giữ Cup/Huy chương được CLB vinh danh
             </p>
           </div>
-          {players.length > 0 && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setShowForm((v) => !v)}
-              className="min-h-[38px] rounded-xl bg-[#0F3D2E] text-xs font-bold text-white hover:bg-[#165B43]"
-            >
-              <Plus className="w-3.5 h-3.5 mr-1 text-[#C9A227]" />
-              Khai báo thành tích
-            </Button>
-          )}
         </div>
-
-        {showForm && (
-          <form onSubmit={handleSubmitAchievement} className="space-y-2.5 rounded-2xl border border-[#0F3D2E]/20 bg-[#F8F9FA] p-3">
-            <Input
-              placeholder="Tên giải đấu (VD: Giải Pickleball Mở rộng Q7) *"
-              value={eventName}
-              onChange={(e) => setEventName(e.target.value)}
-              required
-              className="h-10 rounded-xl bg-white"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <Input
-                placeholder="Kết quả (VD: Vô địch / Á quân) *"
-                value={result}
-                onChange={(e) => setResult(e.target.value)}
-                required
-                className="h-10 rounded-xl bg-white"
-              />
-              <Input
-                type="date"
-                value={eventDate}
-                onChange={(e) => setEventDate(e.target.value)}
-                required
-                className="h-10 rounded-xl bg-white"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <Input
-                placeholder="Đơn vị tổ chức"
-                value={organizer}
-                onChange={(e) => setOrganizer(e.target.value)}
-                className="h-10 rounded-xl bg-white"
-              />
-              <Input
-                placeholder="Nội dung (VD: Đôi Nam 6.0)"
-                value={discipline}
-                onChange={(e) => setDiscipline(e.target.value)}
-                className="h-10 rounded-xl bg-white"
-              />
-            </div>
-            <Input
-              placeholder="Link kết quả / bài viết (tùy chọn)"
-              value={sourceUrl}
-              onChange={(e) => setSourceUrl(e.target.value)}
-              className="h-10 rounded-xl bg-white"
-            />
-
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                <Upload className="w-3.5 h-3.5 text-[#0F3D2E]" />
-                {evidenceFile ? evidenceFile.name : 'Đính kèm ảnh minh chứng'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => setEvidenceFile(e.target.files?.[0] ?? null)}
-                />
-              </label>
-              <select
-                value={evidenceVis}
-                onChange={(e) => setEvidenceVis(e.target.value as typeof evidenceVis)}
-                className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700"
-              >
-                <option value="club_only">Minh chứng: Nội bộ CLB</option>
-                <option value="private">Minh chứng: Riêng tư</option>
-                <option value="public">Minh chứng: Công khai</option>
-              </select>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-1">
-              <Button type="button" variant="outline" size="sm" onClick={() => setShowForm(false)}>
-                Hủy
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={submitting}
-                className="bg-[#0F3D2E] text-white hover:bg-[#165B43]"
-              >
-                {submitting && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
-                Gửi xác minh
-              </Button>
-            </div>
-          </form>
-        )}
 
         {msg && (
           <p className="rounded-xl bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#0F3D2E]">
@@ -390,10 +303,107 @@ export function TrophyCabinetPanel({
             )}
 
             {/* Thành tích tự khai báo / Ban quản trị tạo */}
-            <div className="space-y-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Thành tích giải đấu ngoài ({achievements.length})
-              </p>
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Thành tích giải đấu ngoài ({achievements.length})
+                </p>
+                {players.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setShowForm((v) => !v)}
+                    className="min-h-[44px] shrink-0 rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-bold text-white hover:bg-[#165B43]"
+                  >
+                    <Plus className="w-4 h-4 mr-1 text-[#C9A227]" />
+                    Khai báo thành tích
+                  </Button>
+                )}
+              </div>
+              {showForm && (
+                <form onSubmit={handleSubmitAchievement} className="space-y-2.5 rounded-2xl border border-[#0F3D2E]/20 bg-[#F8F9FA] p-3">
+                  <Input
+                    placeholder="Tên giải đấu (VD: Giải Pickleball Mở rộng Q7) *"
+                    value={eventName}
+                    onChange={(e) => setEventName(e.target.value)}
+                    required
+                    className="h-10 rounded-xl bg-white"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      placeholder="Kết quả (VD: Vô địch / Á quân) *"
+                      value={result}
+                      onChange={(e) => setResult(e.target.value)}
+                      required
+                      className="h-10 rounded-xl bg-white"
+                    />
+                    <Input
+                      type="date"
+                      value={eventDate}
+                      onChange={(e) => setEventDate(e.target.value)}
+                      required
+                      className="h-10 rounded-xl bg-white"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      placeholder="Đơn vị tổ chức"
+                      value={organizer}
+                      onChange={(e) => setOrganizer(e.target.value)}
+                      className="h-10 rounded-xl bg-white"
+                    />
+                    <Input
+                      placeholder="Nội dung (VD: Đôi Nam 6.0)"
+                      value={discipline}
+                      onChange={(e) => setDiscipline(e.target.value)}
+                      className="h-10 rounded-xl bg-white"
+                    />
+                  </div>
+                  <Input
+                    placeholder="Link kết quả / bài viết (tùy chọn)"
+                    value={sourceUrl}
+                    onChange={(e) => setSourceUrl(e.target.value)}
+                    className="h-10 rounded-xl bg-white"
+                  />
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                      <Upload className="w-3.5 h-3.5 text-[#0F3D2E]" />
+                      {evidenceFile ? evidenceFile.name : 'Đính kèm ảnh minh chứng'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => setEvidenceFile(e.target.files?.[0] ?? null)}
+                      />
+                    </label>
+                    <select
+                      value={evidenceVis}
+                      onChange={(e) => setEvidenceVis(e.target.value as typeof evidenceVis)}
+                      className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700"
+                    >
+                      <option value="club_only">Minh chứng: Nội bộ CLB</option>
+                      <option value="private">Minh chứng: Riêng tư</option>
+                      <option value="public">Minh chứng: Công khai</option>
+                    </select>
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-1">
+                    <Button type="button" variant="outline" size="sm" onClick={() => setShowForm(false)}>
+                      Hủy
+                    </Button>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={submitting}
+                      className="bg-[#0F3D2E] text-white hover:bg-[#165B43]"
+                    >
+                      {submitting && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+                      Gửi xác minh
+                    </Button>
+                  </div>
+                </form>
+              )}
               {achievements.length === 0 ? (
                 <p className="text-xs text-slate-500">
                   Chưa có thành tích nào được khai báo.
