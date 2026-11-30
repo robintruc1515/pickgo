@@ -69,6 +69,16 @@ export function ClubAwardsManager({
   const [achResult, setAchResult] = useState('');
   const [achDate, setAchDate] = useState(() => new Date().toISOString().slice(0, 10));
 
+  // Direct grant Cup / Danh hiệu for external tournament participation
+  const [showDirectGrant, setShowDirectGrant] = useState(false);
+  const [grantPlayerId, setGrantPlayerId] = useState('');
+  const [grantCatalogId, setGrantCatalogId] = useState('');
+  const [grantEventName, setGrantEventName] = useState('');
+  const [grantResult, setGrantResult] = useState('');
+  const [grantEventDate, setGrantEventDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [grantReason, setGrantReason] = useState('');
+  const [selectedCatalogByAch, setSelectedCatalogByAch] = useState<Record<string, string>>({});
+
   const loadAll = useCallback(async () => {
     const [{ data: catRows }, { data: playerRows }, { data: grantRows }] = await Promise.all([
       supabase
@@ -92,11 +102,16 @@ export function ClubAwardsManager({
 
     const pList = (playerRows ?? []) as ClubPlayerOption[];
     setPlayers(pList);
-    if (pList.length > 0 && !targetPlayerId) {
-      setTargetPlayerId(pList[0]!.id);
+    if (pList.length > 0) {
+      if (!targetPlayerId) setTargetPlayerId(pList[0]!.id);
+      if (!grantPlayerId) setGrantPlayerId(pList[0]!.id);
     }
 
-    setCatalog((catRows ?? []) as CatalogAward[]);
+    const cList = (catRows ?? []) as CatalogAward[];
+    setCatalog(cList);
+    if (cList.length > 0 && !grantCatalogId) {
+      setGrantCatalogId(cList[0]!.id);
+    }
     setGrants(
       (grantRows ?? []).map((g) => ({
         id: g.id,
@@ -132,7 +147,7 @@ export function ClubAwardsManager({
     }
 
     setLoading(false);
-  }, [clubId, targetPlayerId, supabase]);
+  }, [clubId, targetPlayerId, grantPlayerId, grantCatalogId, supabase]);
 
   useEffect(() => {
     void loadAll();
@@ -203,8 +218,9 @@ export function ClubAwardsManager({
   };
 
   const handleRecognizeAndGrant = async (achId: string) => {
-    const firstCatalog = catalog[0];
-    if (!firstCatalog) {
+    const selectedId = selectedCatalogByAch[achId] || catalog[0]?.id;
+    const chosenCatalog = catalog.find((c) => c.id === selectedId) ?? catalog[0];
+    if (!chosenCatalog) {
       setMsg('Vui lòng tạo ít nhất 1 Cup/Huy chương trong Danh mục CLB trước.');
       return;
     }
@@ -213,15 +229,87 @@ export function ClubAwardsManager({
     const { error } = await supabase.rpc('create_club_recognition', {
       p_club_id: clubId,
       p_achievement_id: achId,
-      p_catalog_award_id: firstCatalog.id,
-      p_reason: 'Vinh danh thành tích xuất sắc cùng CLB',
+      p_catalog_award_id: chosenCatalog.id,
+      p_reason: 'Vinh danh thành tích giải ngoài cùng CLB',
       p_grant_immediately: true,
     });
     setBusyId(null);
     if (error) {
       setMsg(`Lỗi vinh danh: ${error.message}`);
     } else {
-      setMsg(`Đã vinh danh & trao "${firstCatalog.name}" thành công!`);
+      setMsg(`Đã vinh danh & trao "${chosenCatalog.name}" thành công!`);
+      await loadAll();
+    }
+  };
+
+  const handleDirectExternalGrant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!grantPlayerId || !grantCatalogId || !grantEventName.trim() || !grantResult.trim()) return;
+    setBusyId('direct-grant');
+    setMsg(null);
+
+    // 1. Tạo hồ sơ thành tích giải ngoài CLB thay VĐV
+    const { data: achId, error: achErr } = await supabase.rpc('submit_external_achievement', {
+      p_player_id: grantPlayerId,
+      p_event_name: grantEventName.trim(),
+      p_event_date: grantEventDate,
+      p_result: grantResult.trim(),
+      p_club_id: clubId,
+      p_created_via: 'admin',
+    });
+    if (achErr || !achId) {
+      setBusyId(null);
+      setMsg(`Lỗi tạo thành tích giải ngoài CLB: ${achErr?.message ?? 'Không rõ lỗi'}`);
+      return;
+    }
+
+    // 2. Xác minh tự động bởi Chủ CLB / Quản trị viên
+    const { error: verErr } = await supabase.rpc('verify_external_achievement', {
+      p_achievement_id: achId,
+      p_club_id: clubId,
+      p_status: 'verified',
+      p_note: 'Chủ CLB xác nhận thành tích tham gia giải ngoài CLB',
+    });
+    if (verErr) {
+      setBusyId(null);
+      setMsg(`Lỗi xác minh thành tích: ${verErr.message}`);
+      return;
+    }
+
+    // 3. Tạo vinh danh & trao Cup/Danh hiệu ngay
+    const chosenCatalog = catalog.find((c) => c.id === grantCatalogId);
+    const { error: grantErr } = await supabase.rpc('create_club_recognition', {
+      p_club_id: clubId,
+      p_achievement_id: achId,
+      p_catalog_award_id: grantCatalogId,
+      p_reason: grantReason.trim() || `Vinh danh thành tích tại ${grantEventName.trim()} (${grantResult.trim()})`,
+      p_grant_immediately: true,
+    });
+    setBusyId(null);
+
+    if (grantErr) {
+      setMsg(`Lỗi trao thưởng: ${grantErr.message}`);
+    } else {
+      setGrantEventName('');
+      setGrantResult('');
+      setGrantReason('');
+      setShowDirectGrant(false);
+      setMsg(`Đã trao "${chosenCatalog?.name ?? 'Cup / Danh hiệu'}" cho thành viên thành công!`);
+      await loadAll();
+    }
+  };
+
+  const handleConfirmPlannedGrant = async (grantId: string) => {
+    setBusyId(grantId);
+    setMsg(null);
+    const { error } = await supabase.rpc('confirm_award_grant', {
+      p_grant_id: grantId,
+    });
+    setBusyId(null);
+    if (error) {
+      setMsg(`Lỗi xác nhận trao thưởng: ${error.message}`);
+    } else {
+      setMsg('Đã xác nhận trao phần thưởng!');
       await loadAll();
     }
   };
@@ -261,11 +349,21 @@ export function ClubAwardsManager({
             <Button
               type="button"
               size="sm"
+              variant="outline"
               onClick={() => setShowAdminAch((v) => !v)}
+              className="min-h-[36px] rounded-xl text-xs font-semibold"
+            >
+              <Plus className="w-3.5 h-3.5 mr-1" />
+              Tạo thành tích VĐV
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setShowDirectGrant((v) => !v)}
               className="min-h-[36px] rounded-xl bg-[#0F3D2E] text-xs font-bold text-white hover:bg-[#165B43]"
             >
-              <Plus className="w-3.5 h-3.5 mr-1 text-[#C9A227]" />
-              Tạo thành tích VĐV
+              <Trophy className="w-3.5 h-3.5 mr-1 text-[#C9A227]" />
+              Trao Cup / Danh hiệu
             </Button>
           </div>
         )}
@@ -359,6 +457,103 @@ export function ClubAwardsManager({
           </form>
         )}
 
+        {showDirectGrant && isStaff && (
+          <form onSubmit={handleDirectExternalGrant} className="space-y-2.5 rounded-2xl border border-[#C9A227]/50 bg-[#FFFDF5] p-3">
+            <p className="text-xs font-bold text-[#0F3D2E] flex items-center gap-1.5">
+              <Trophy className="w-3.5 h-3.5 text-[#C9A227]" />
+              Trao Cup / Danh hiệu cho thành viên tham gia giải ngoài CLB
+            </p>
+            {catalog.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                <span>CLB chưa có Cup / Danh hiệu nào trong danh mục. Hãy tạo ít nhất 1 mục trước khi trao.</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setShowDirectGrant(false);
+                    setShowAddCatalog(true);
+                  }}
+                  className="h-8 rounded-lg border-amber-300 bg-white text-xs font-semibold text-amber-900"
+                >
+                  + Thêm Cup/Danh hiệu
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={grantPlayerId}
+                    onChange={(e) => setGrantPlayerId(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold"
+                    required
+                  >
+                    {players.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} {p.profile_id ? '' : '(Ghost Player)'}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={grantCatalogId}
+                    onChange={(e) => setGrantCatalogId(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold"
+                    required
+                  >
+                    {catalog.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.award_type === 'trophy' ? 'Cup' : c.award_type === 'medal' ? 'Huy chương' : 'Danh hiệu'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <Input
+                    placeholder="Tên giải ngoài CLB *"
+                    value={grantEventName}
+                    onChange={(e) => setGrantEventName(e.target.value)}
+                    required
+                    className="h-10 rounded-xl bg-white"
+                  />
+                  <Input
+                    placeholder="Thành tích / Kết quả *"
+                    value={grantResult}
+                    onChange={(e) => setGrantResult(e.target.value)}
+                    required
+                    className="h-10 rounded-xl bg-white"
+                  />
+                  <Input
+                    type="date"
+                    value={grantEventDate}
+                    onChange={(e) => setGrantEventDate(e.target.value)}
+                    required
+                    className="h-10 rounded-xl bg-white"
+                  />
+                </div>
+                <Input
+                  placeholder="Lời chúc / Ghi chú vinh danh (không bắt buộc)"
+                  value={grantReason}
+                  onChange={(e) => setGrantReason(e.target.value)}
+                  className="h-10 rounded-xl bg-white"
+                />
+                <div className="flex justify-end gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => setShowDirectGrant(false)}>
+                    Hủy
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={busyId === 'direct-grant'}
+                    className="bg-[#0F3D2E] text-white hover:bg-[#165B43]"
+                  >
+                    {busyId === 'direct-grant' ? 'Đang trao...' : 'Xác nhận trao ngay'}
+                  </Button>
+                </div>
+              </>
+            )}
+          </form>
+        )}
+
         {loading ? (
           <div className="flex items-center justify-center py-4 text-xs text-slate-500">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Đang tải dữ liệu vinh danh...
@@ -398,8 +593,8 @@ export function ClubAwardsManager({
                           <strong>{a.verification_status}</strong>
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {a.verification_status === 'pending' && (
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {(a.verification_status === 'pending' || a.verification_status === 'needs_info') && (
                           <>
                             <Button
                               type="button"
@@ -423,17 +618,50 @@ export function ClubAwardsManager({
                             </Button>
                           </>
                         )}
-                        {a.verification_status === 'verified' && (
+                        {a.verification_status === 'rejected' && (
                           <Button
                             type="button"
                             size="sm"
+                            variant="outline"
                             disabled={busyId === a.id}
-                            onClick={() => void handleRecognizeAndGrant(a.id)}
-                            className="h-8 rounded-lg bg-[#C9A227] px-2.5 text-[11px] font-bold text-[#0F172A] hover:bg-[#b5901f]"
+                            onClick={() => void handleVerify(a.id, 'verified')}
+                            className="h-8 rounded-lg border-slate-200 px-2.5 text-[11px] font-semibold text-[#0F3D2E]"
                           >
-                            <ShieldCheck className="w-3.5 h-3.5 mr-1" />
-                            Vinh danh &amp; Trao
+                            <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
+                            Xác minh lại
                           </Button>
+                        )}
+                        {a.verification_status === 'verified' && (
+                          <>
+                            {catalog.length > 0 && (
+                              <select
+                                value={selectedCatalogByAch[a.id] ?? catalog[0]?.id ?? ''}
+                                onChange={(e) =>
+                                  setSelectedCatalogByAch((prev) => ({
+                                    ...prev,
+                                    [a.id]: e.target.value,
+                                  }))
+                                }
+                                className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700"
+                              >
+                                {catalog.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.name}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={busyId === a.id}
+                              onClick={() => void handleRecognizeAndGrant(a.id)}
+                              className="h-8 rounded-lg bg-[#C9A227] px-2.5 text-[11px] font-bold text-[#0F172A] hover:bg-[#b5901f]"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5 mr-1" />
+                              Vinh danh &amp; Trao
+                            </Button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -459,6 +687,7 @@ export function ClubAwardsManager({
                         </p>
                         <p className="text-[11px] text-slate-500">
                           {g.granted_at ? new Date(g.granted_at).toLocaleDateString('vi-VN') : 'Dự kiến'}
+                          {g.note ? ` • ${g.note}` : ''}
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -471,8 +700,19 @@ export function ClubAwardsManager({
                                 : 'warning'
                           }
                         >
-                          {g.grant_status}
+                          {g.grant_status === 'granted' ? 'Đã trao' : g.grant_status === 'revoked' ? 'Đã thu hồi' : 'Dự kiến'}
                         </Badge>
+                        {isStaff && g.grant_status === 'planned' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={busyId === g.id}
+                            onClick={() => void handleConfirmPlannedGrant(g.id)}
+                            className="h-7 rounded-lg bg-[#0F3D2E] px-2 text-[11px] font-bold text-white"
+                          >
+                            Xác nhận trao
+                          </Button>
+                        )}
                         {isStaff && g.grant_status === 'granted' && (
                           <button
                             type="button"
