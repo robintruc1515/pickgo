@@ -8,6 +8,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { TitlesAndFramesSection } from '@/components/social/titles-and-frames-section';
+import { CelebrationSettingsPanel } from '@/components/celebration/CelebrationSettingsPanel';
+import { CelebrationHistoryPanel } from '@/components/celebration/CelebrationHistoryPanel';
 
 interface PlayerOption {
   id: string;
@@ -434,6 +436,8 @@ export function TrophyCabinetPanel({
             </div>
           </div>
         )}
+        <CelebrationSettingsPanel currentUserId={currentUserId} />
+        <CelebrationHistoryPanel currentUserId={currentUserId} />
       </CardContent>
     </Card>
   );

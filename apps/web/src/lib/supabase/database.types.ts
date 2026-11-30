@@ -694,6 +694,82 @@ export type Database = {
         };
         Relationships: [];
       };
+      celebration_config: {
+        Row: {
+          id: string;
+          enabled: boolean;
+          rarity_durations: Json;
+          event_priorities: Json;
+          updated_by: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          enabled?: boolean;
+          rarity_durations?: Json;
+          event_priorities?: Json;
+        };
+        Update: {
+          enabled?: boolean;
+          rarity_durations?: Json;
+          event_priorities?: Json;
+        };
+        Relationships: [];
+      };
+      user_celebration_preferences: {
+        Row: {
+          user_id: string;
+          muted: boolean;
+          volume: number;
+          reduced_motion: boolean;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          muted?: boolean;
+          volume?: number;
+          reduced_motion?: boolean;
+        };
+        Update: {
+          muted?: boolean;
+          volume?: number;
+          reduced_motion?: boolean;
+        };
+        Relationships: [];
+      };
+      celebration_events: {
+        Row: {
+          id: string;
+          player_id: string;
+          user_id: string | null;
+          event_type: 'CHAMPION_MOMENT' | 'TROPHY_AWARDED' | 'TITLE_UNLOCKED' | 'FRAME_UNLOCKED' | 'ACHIEVEMENT_APPROVED';
+          reward_id: string | null;
+          source_type: string;
+          source_id: string;
+          rarity: 'COMMON' | 'RARE' | 'EPIC' | 'LEGENDARY' | 'MYTHIC';
+          tournament_tier: 'INTERNAL' | 'CLUB' | 'CITY' | 'NATIONAL' | 'INTERNATIONAL' | null;
+          title_level: 'BRONZE' | 'SILVER' | 'GOLD' | 'DIAMOND' | null;
+          payload: Json;
+          idempotency_key: string;
+          status: 'pending' | 'delivered' | 'acknowledged' | 'skipped' | 'failed';
+          retry_count: number;
+          last_error: string | null;
+          created_at: string;
+          delivered_at: string | null;
+          acknowledged_at: string | null;
+        };
+        Insert: {
+          player_id: string;
+          event_type: 'CHAMPION_MOMENT' | 'TROPHY_AWARDED' | 'TITLE_UNLOCKED' | 'FRAME_UNLOCKED' | 'ACHIEVEMENT_APPROVED';
+          source_type: string;
+          source_id: string;
+          idempotency_key: string;
+        };
+        Update: {
+          status?: 'pending' | 'delivered' | 'acknowledged' | 'skipped' | 'failed';
+        };
+        Relationships: [];
+      };
       profile_private_contacts: {
         Row: {
           user_id: string;
@@ -3833,6 +3909,35 @@ export type Database = {
           p_asset_key?: string | null;
         };
         Returns: Json;
+      };
+      acknowledge_celebration_event: {
+        Args: {
+          p_event_id: string;
+          p_status?: 'delivered' | 'acknowledged' | 'skipped';
+        };
+        Returns: boolean;
+      };
+      update_user_celebration_preferences: {
+        Args: {
+          p_muted?: boolean | null;
+          p_volume?: number | null;
+          p_reduced_motion?: boolean | null;
+        };
+        Returns: Json;
+      };
+      update_celebration_config: {
+        Args: {
+          p_enabled?: boolean | null;
+          p_rarity_durations?: Json | null;
+          p_event_priorities?: Json | null;
+        };
+        Returns: Json;
+      };
+      retry_failed_celebration_event: {
+        Args: {
+          p_event_id: string;
+        };
+        Returns: boolean;
       };
       update_club_logo: {
         Args: {

@@ -58,5 +58,17 @@ export default async function SuperAdminSaasPage() {
     has_pass: passSet.has(t.id),
   }));
 
-  return <SaasAdminClient clubs={clubItems} tournaments={tourItems} />;
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <Link
+          href="/admin/celebrations"
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 text-xs font-bold text-white hover:bg-[#165B43]"
+        >
+          ✨ Celebration Control Center (AAA)
+        </Link>
+      </div>
+      <SaasAdminClient clubs={clubItems} tournaments={tourItems} />
+    </div>
+  );
 }
