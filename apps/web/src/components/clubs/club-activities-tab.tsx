@@ -13,6 +13,8 @@ import {
   CheckCircle2,
   Hourglass,
   XCircle,
+  Lock,
+  ScanLine,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -30,6 +32,7 @@ interface ActivityRow {
   max_participants: number | null;
   estimated_fee: number | null;
   status: string;
+  attendance_locked_at?: string | null;
 }
 
 interface RsvpRow {
@@ -76,6 +79,15 @@ export function ClubActivitiesTab({
   const [savingId, setSavingId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [checkinModal, setCheckinModal] = useState<{
+    activityId: string;
+    title: string;
+    qrToken: string | null;
+    isStaffMode: boolean;
+  } | null>(null);
+  const [qrInput, setQrInput] = useState('');
+  const [attendanceBusy, setAttendanceBusy] = useState(false);
+  const [attendanceMsg, setAttendanceMsg] = useState<string | null>(null);
 
   // Create form
   const [title, setTitle] = useState('');
@@ -89,7 +101,7 @@ export function ClubActivitiesTab({
     const [{ data: actRows }, { data: payRows }] = await Promise.all([
       supabase
         .from('club_activities')
-        .select('id, activity_type, title, description, venue_name, start_at, max_participants, estimated_fee, status')
+        .select('id, activity_type, title, description, venue_name, start_at, max_participants, estimated_fee, status, attendance_locked_at')
         .eq('club_id', clubId)
         .order('start_at', { ascending: true }),
       supabase
@@ -193,6 +205,64 @@ export function ClubActivitiesTab({
   };
 
   const defaultChannel = paymentChannels[0] ?? null;
+
+  const handleGenerateQr = async (act: ActivityRow) => {
+    setAttendanceBusy(true);
+    setAttendanceMsg(null);
+    const { data, error } = await supabase.rpc('generate_activity_qr_token', {
+      p_activity_id: act.id,
+      p_ttl_minutes: 30,
+    });
+    setAttendanceBusy(false);
+    if (error) {
+      setAttendanceMsg(`Lỗi tạo QR: ${error.message}`);
+      return;
+    }
+    const token =
+      data && typeof data === 'object' && 'token' in data
+        ? String((data as { token: unknown }).token)
+        : null;
+    setCheckinModal({
+      activityId: act.id,
+      title: act.title,
+      qrToken: token,
+      isStaffMode: true,
+    });
+  };
+
+  const handleQrCheckInSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!checkinModal || !qrInput.trim()) return;
+    setAttendanceBusy(true);
+    setAttendanceMsg(null);
+    const { error } = await supabase.rpc('check_in_activity_qr', {
+      p_activity_id: checkinModal.activityId,
+      p_qr_nonce: qrInput.trim(),
+    });
+    setAttendanceBusy(false);
+    if (error) {
+      setAttendanceMsg(`Check-in thất bại: ${error.message}`);
+    } else {
+      setAttendanceMsg('Check-in thành công!');
+      setQrInput('');
+      await loadData();
+    }
+  };
+
+  const handleCloseAttendance = async (actId: string) => {
+    setSavingId(actId);
+    setAttendanceMsg(null);
+    const { error } = await supabase.rpc('close_activity_attendance', {
+      p_activity_id: actId,
+    });
+    setSavingId(null);
+    if (error) {
+      setAttendanceMsg(`Lỗi khóa điểm danh: ${error.message}`);
+    } else {
+      setAttendanceMsg('Đã khóa điểm danh và đẩy sự kiện hợp lệ sang hàng đợi Rank!');
+      await loadData();
+    }
+  };
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
@@ -381,10 +451,133 @@ export function ClubActivitiesTab({
                       Vắng
                     </Button>
                   </div>
+
+                  {/* Điểm danh QR & Khóa buổi (v1.1) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                    {act.attendance_locked_at ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#0F3D2E]">
+                        <Lock className="w-3.5 h-3.5 text-[#C9A227]" />
+                        Đã khóa điểm danh
+                      </span>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setAttendanceMsg(null);
+                          setQrInput('');
+                          setCheckinModal({
+                            activityId: act.id,
+                            title: act.title,
+                            qrToken: null,
+                            isStaffMode: false,
+                          });
+                        }}
+                        className="min-h-[40px] rounded-xl border-[#0F3D2E]/30 text-xs font-semibold text-[#0F3D2E] hover:bg-[#ECFDF5]"
+                      >
+                        <ScanLine className="w-3.5 h-3.5 mr-1" />
+                        Check-in QR
+                      </Button>
+                    )}
+
+                    {isStaff && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {!act.attendance_locked_at && (
+                          <>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={attendanceBusy}
+                              onClick={() => void handleGenerateQr(act)}
+                              className="min-h-[40px] rounded-xl text-xs font-semibold"
+                            >
+                              <QrCode className="w-3.5 h-3.5 mr-1 text-[#0F3D2E]" />
+                              Tạo QR điểm danh
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={savingId === act.id}
+                              onClick={() => void handleCloseAttendance(act.id)}
+                              className="min-h-[40px] rounded-xl bg-[#0F3D2E] text-xs font-semibold text-white hover:bg-[#165B43]"
+                            >
+                              <Lock className="w-3.5 h-3.5 mr-1 text-[#C9A227]" />
+                              Khóa điểm danh
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </CardContent>
               </Card>
             );
           })}
+        </div>
+      )}
+
+      {/* Modal QR Điểm danh / Check-in */}
+      {checkinModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setCheckinModal(null)}
+        >
+          <div
+            className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[#0F172A]">
+                {checkinModal.isStaffMode ? 'Mã QR Điểm danh (30 phút)' : 'Check-in buổi chơi'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCheckinModal(null)}
+                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-sm font-semibold text-[#0F3D2E]">{checkinModal.title}</p>
+
+            {checkinModal.isStaffMode && checkinModal.qrToken ? (
+              <div className="space-y-3 text-center">
+                <img
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(checkinModal.qrToken)}`}
+                  alt="QR Điểm danh"
+                  className="mx-auto h-52 w-52 rounded-xl border bg-white p-2"
+                />
+                <div className="rounded-xl bg-[#ECFDF5] px-3 py-2 text-xs font-mono font-bold text-[#0F3D2E] break-all">
+                  {checkinModal.qrToken}
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleQrCheckInSubmit} className="space-y-3">
+                <Input
+                  value={qrInput}
+                  onChange={(e) => setQrInput(e.target.value)}
+                  placeholder="Nhập mã token QR từ BTC..."
+                  required
+                  className="h-11 rounded-xl"
+                />
+                <Button
+                  type="submit"
+                  disabled={attendanceBusy}
+                  className="min-h-[46px] w-full rounded-xl bg-[#0F3D2E] text-sm font-bold text-white hover:bg-[#165B43]"
+                >
+                  {attendanceBusy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Xác nhận Check-in
+                </Button>
+              </form>
+            )}
+
+            {attendanceMsg && (
+              <p className="text-center text-xs font-semibold text-[#0F3D2E]">{attendanceMsg}</p>
+            )}
+          </div>
         </div>
       )}
 

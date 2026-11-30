@@ -8,6 +8,209 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 export type Database = {
   public: {
     Tables: {
+      club_membership_permissions: {
+        Row: {
+          id: string;
+          membership_id: string;
+          club_id: string;
+          permission_key: 'create_achievement_on_behalf' | 'verify_achievement' | 'configure_award_catalog' | 'approve_recognition' | 'confirm_award_grant';
+          granted_by: string | null;
+          granted_at: string;
+          revoked_by: string | null;
+          revoked_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          membership_id: string;
+          club_id: string;
+          permission_key: 'create_achievement_on_behalf' | 'verify_achievement' | 'configure_award_catalog' | 'approve_recognition' | 'confirm_award_grant';
+          granted_by?: string | null;
+          granted_at?: string;
+          revoked_by?: string | null;
+          revoked_at?: string | null;
+        };
+        Update: {
+          revoked_by?: string | null;
+          revoked_at?: string | null;
+        };
+        Relationships: [];
+      };
+      external_achievements: {
+        Row: {
+          id: string;
+          player_id: string;
+          event_name: string;
+          organizer: string | null;
+          event_date: string;
+          discipline: string | null;
+          result: string;
+          placement: number | null;
+          source_url: string | null;
+          submitted_by: string;
+          created_via: 'self' | 'admin';
+          verification_status: 'pending' | 'needs_info' | 'verified' | 'rejected';
+          verified_by: string | null;
+          verified_at: string | null;
+          verification_note: string | null;
+          policy_version: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          player_id: string;
+          event_name: string;
+          organizer?: string | null;
+          event_date: string;
+          discipline?: string | null;
+          result: string;
+          placement?: number | null;
+          source_url?: string | null;
+          submitted_by: string;
+          created_via?: 'self' | 'admin';
+          verification_status?: 'pending' | 'needs_info' | 'verified' | 'rejected';
+        };
+        Update: {
+          event_name?: string;
+          organizer?: string | null;
+          event_date?: string;
+          discipline?: string | null;
+          result?: string;
+          placement?: number | null;
+          source_url?: string | null;
+          verification_status?: 'pending' | 'needs_info' | 'verified' | 'rejected';
+          verification_note?: string | null;
+        };
+        Relationships: [];
+      };
+      achievement_evidence: {
+        Row: {
+          id: string;
+          achievement_id: string;
+          storage_bucket: string;
+          storage_path: string;
+          evidence_type: 'trophy_photo' | 'certificate' | 'result_sheet' | 'external_link';
+          visibility: 'private' | 'club_only' | 'public';
+          uploaded_by: string;
+          metadata: Json;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          achievement_id: string;
+          storage_bucket?: string;
+          storage_path: string;
+          evidence_type?: 'trophy_photo' | 'certificate' | 'result_sheet' | 'external_link';
+          visibility?: 'private' | 'club_only' | 'public';
+          uploaded_by: string;
+          metadata?: Json;
+        };
+        Update: {
+          visibility?: 'private' | 'club_only' | 'public';
+        };
+        Relationships: [];
+      };
+      club_award_catalog: {
+        Row: {
+          id: string;
+          club_id: string;
+          award_type: 'trophy' | 'medal' | 'special_title';
+          name: string;
+          description: string | null;
+          image_asset: string | null;
+          criteria: string | null;
+          active: boolean;
+          visibility: 'club_only' | 'public';
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          award_type: 'trophy' | 'medal' | 'special_title';
+          name: string;
+          description?: string | null;
+          image_asset?: string | null;
+          criteria?: string | null;
+          active?: boolean;
+          visibility?: 'club_only' | 'public';
+          created_by?: string | null;
+        };
+        Update: {
+          award_type?: 'trophy' | 'medal' | 'special_title';
+          name?: string;
+          description?: string | null;
+          image_asset?: string | null;
+          criteria?: string | null;
+          active?: boolean;
+          visibility?: 'club_only' | 'public';
+        };
+        Relationships: [];
+      };
+      club_recognitions: {
+        Row: {
+          id: string;
+          club_id: string;
+          achievement_id: string;
+          player_id: string;
+          recognition_reason: string | null;
+          status: 'pending' | 'approved' | 'revoked';
+          approved_by: string | null;
+          approved_at: string | null;
+          awarded_at: string | null;
+          created_by: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          achievement_id: string;
+          player_id: string;
+          recognition_reason?: string | null;
+          status?: 'pending' | 'approved' | 'revoked';
+          created_by: string;
+        };
+        Update: {
+          status?: 'pending' | 'approved' | 'revoked';
+          recognition_reason?: string | null;
+        };
+        Relationships: [];
+      };
+      club_award_grants: {
+        Row: {
+          id: string;
+          recognition_id: string;
+          catalog_award_id: string;
+          club_id: string;
+          player_id: string;
+          granted_by: string | null;
+          granted_at: string | null;
+          grant_status: 'planned' | 'granted' | 'revoked';
+          note: string | null;
+          evidence_ref: string | null;
+          revoked_by: string | null;
+          revoked_at: string | null;
+          revoke_reason: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          recognition_id: string;
+          catalog_award_id: string;
+          club_id: string;
+          player_id: string;
+          grant_status?: 'planned' | 'granted' | 'revoked';
+          note?: string | null;
+          evidence_ref?: string | null;
+        };
+        Update: {
+          grant_status?: 'planned' | 'granted' | 'revoked';
+          note?: string | null;
+          evidence_ref?: string | null;
+        };
+        Relationships: [];
+      };
       profile_private_contacts: {
         Row: {
           user_id: string;
@@ -1431,6 +1634,7 @@ export type Database = {
           max_participants: number | null;
           estimated_fee: number | null;
           status: string;
+          attendance_locked_at: string | null;
           created_by: string;
           created_at: string;
         };
@@ -2943,6 +3147,62 @@ export type Database = {
       feeder_slot: 'winner' | 'loser';
     };
     Functions: {
+      has_club_permission: {
+        Args: {
+          p_club_id: string;
+          p_permission: string;
+        };
+        Returns: boolean;
+      };
+      submit_external_achievement: {
+        Args: {
+          p_player_id: string;
+          p_event_name: string;
+          p_event_date: string;
+          p_result: string;
+          p_organizer?: string | null;
+          p_discipline?: string | null;
+          p_placement?: number | null;
+          p_source_url?: string | null;
+          p_club_id?: string | null;
+          p_created_via?: string;
+        };
+        Returns: string;
+      };
+      verify_external_achievement: {
+        Args: {
+          p_achievement_id: string;
+          p_club_id: string;
+          p_status: string;
+          p_note?: string | null;
+        };
+        Returns: Json;
+      };
+      create_club_recognition: {
+        Args: {
+          p_club_id: string;
+          p_achievement_id: string;
+          p_catalog_award_id: string;
+          p_reason?: string | null;
+          p_grant_immediately?: boolean;
+        };
+        Returns: Json;
+      };
+      confirm_award_grant: {
+        Args: {
+          p_grant_id: string;
+          p_note?: string | null;
+          p_evidence_ref?: string | null;
+        };
+        Returns: Json;
+      };
+      revoke_award_grant: {
+        Args: {
+          p_grant_id: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
       update_club_logo: {
         Args: {
           p_club_id: string;

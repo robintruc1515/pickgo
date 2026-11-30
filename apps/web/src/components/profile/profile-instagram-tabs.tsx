@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { StoryViewerModal, type StoryItem } from '@/components/social/story-viewer-modal';
 import { ClubHistoryPanel } from '@/components/profile/club-history-panel';
+import { TrophyCabinetPanel } from '@/components/social/trophy-cabinet-panel';
 import { BADGE_RARITY_META, type BadgeRarity } from '@/lib/club-badges';
 
 export interface ProfilePostGridItem {
@@ -376,6 +377,9 @@ export function ProfileInstagramTabs({
               </div>
             </CardContent>
           </Card>
+
+          {/* Trophy Cabinet v1.2 (External Achievements & Club Award Grants) */}
+          <TrophyCabinetPanel currentUserId={currentUserId} activeClubs={activeClubs} />
 
           {/* PickGo Legacy Timeline */}
           <Card>

@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { ClubFinanceV11Panel } from '@/components/clubs/club-finance-v11-panel';
 
 interface ChannelRow {
   id: string;
@@ -639,6 +640,7 @@ export function ClubFundPanel({
           </div>
         </div>
       )}
+      <ClubFinanceV11Panel clubId={clubId} isAdmin={isAdmin} />
     </div>
   );
 }
