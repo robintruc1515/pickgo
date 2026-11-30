@@ -5,6 +5,7 @@ import { Sidebar } from '@/components/layout/sidebar';
 import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 import { PushNotificationBanner } from '@/components/notifications/push-notification-banner';
 import { CelebrationOverlay } from '@/components/celebration/CelebrationOverlay';
+import { HonorRevealOverlay } from '@/components/HonorRevealOverlay';
 
 export default async function DashboardLayout({
   children,
@@ -70,6 +71,7 @@ export default async function DashboardLayout({
         <ZaloBottomNav activeClubId={activeClubId} />
       </Suspense>
       <CelebrationOverlay currentUserId={user.id} />
+      <HonorRevealOverlay currentUserId={user.id} />
     </div>
   );
 }

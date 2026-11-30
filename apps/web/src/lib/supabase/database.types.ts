@@ -3809,6 +3809,16 @@ export type Database = {
         };
         Returns: boolean;
       };
+      get_uncelebrated_honors: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
+      mark_honor_celebrated: {
+        Args: {
+          p_notification_id: string;
+        };
+        Returns: boolean;
+      };
       update_trophy_privacy: {
         Args: {
           p_cabinet_visibility?: 'public' | 'club_only' | 'private' | null;

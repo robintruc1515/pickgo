@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Badge } from '@/components/ui/badge';
 import { AvatarWithFrame } from '@/components/ui/avatar-with-frame';
 import { getRarityMeta } from '@/lib/prestige-labels';
+import { dispatchHonorReplay } from '@/lib/honor-reveal-logic';
 
 interface UnlockedFrameItem {
   assetKey: string;
@@ -245,51 +246,82 @@ export function TitlesAndFramesSection({
                   : activeAssetKey === f.assetKey;
               const rarityMeta = getRarityMeta(f.rarity);
               return (
-                <button
+                <div
                   key={f.assetKey}
-                  type="button"
-                  disabled={busy}
-                  onClick={() =>
-                    void handleEquipFrame(
-                      f.assetKey === 'frame_default'
-                        ? null
-                        : equipped
-                          ? null
-                          : f.assetKey,
-                    )
-                  }
-                  className={`flex min-h-[76px] items-center gap-3 rounded-2xl border p-3 text-left text-xs transition-all overflow-visible ${
+                  className={`flex flex-col justify-between gap-2 rounded-2xl border p-3 text-left text-xs transition-all overflow-visible ${
                     equipped
                       ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E] shadow-sm'
                       : 'border-slate-200 bg-white text-slate-700 hover:border-[#C9A227]'
                   }`}
                 >
-                  <div className="p-1.5 shrink-0 overflow-visible">
-                    <AvatarWithFrame
-                      src={userAvatarUrl}
-                      name={userDisplayName}
-                      size="preview"
-                      frame={{
-                        key: f.assetKey,
-                        name: f.name,
-                        rarity: f.rarity,
-                        asset_url: f.assetUrl,
-                        css_ring_class: f.cssFallbackRing,
-                      }}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <p className="font-bold text-[#0F172A] truncate">{f.name}</p>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${rarityMeta.badgeClass}`}
-                      >
-                        {rarityMeta.label}
-                      </span>
-                      {equipped && <Badge variant="success">Đang đeo</Badge>}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void handleEquipFrame(
+                        f.assetKey === 'frame_default'
+                          ? null
+                          : equipped
+                            ? null
+                            : f.assetKey,
+                      )
+                    }
+                    className="flex min-h-[60px] w-full items-center gap-3 text-left overflow-visible"
+                  >
+                    <div className="p-1.5 shrink-0 overflow-visible">
+                      <AvatarWithFrame
+                        src={userAvatarUrl}
+                        name={userDisplayName}
+                        size="preview"
+                        frame={{
+                          key: f.assetKey,
+                          name: f.name,
+                          rarity: f.rarity,
+                          asset_url: f.assetUrl,
+                          css_ring_class: f.cssFallbackRing,
+                        }}
+                      />
                     </div>
-                  </div>
-                </button>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="font-bold text-[#0F172A] truncate">{f.name}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${rarityMeta.badgeClass}`}
+                        >
+                          {rarityMeta.label}
+                        </span>
+                        {equipped && <Badge variant="success">Đang đeo</Badge>}
+                      </div>
+                    </div>
+                  </button>
+                  {f.assetKey !== 'frame_default' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatchHonorReplay({
+                          notificationId: null,
+                          kind: 'title_award',
+                          awardId: f.assetKey,
+                          titleName: f.name,
+                          rarity: f.rarity,
+                          clubName: 'PickGo Prestige v1.0',
+                          reason: 'Khung Avatar Prestige đã mở khóa vĩnh viễn.',
+                          unlockedFrame: {
+                            assetKey: f.assetKey,
+                            name: f.name,
+                            rarity: f.rarity,
+                            assetUrl: f.assetUrl,
+                          },
+                          isReplay: true,
+                        })
+                      }
+                      className="inline-flex min-h-[36px] w-full items-center justify-center gap-1 rounded-xl border border-[#C9A227]/50 bg-[#FEF3C7]/40 px-2.5 text-[11px] font-bold text-[#0F3D2E] hover:bg-[#FEF3C7]"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-[#C9A227]" />
+                      Xem lại khoảnh khắc vinh danh
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>

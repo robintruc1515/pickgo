@@ -24,6 +24,8 @@ import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-wi
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { MemberH2HCard } from '@/components/social/member-h2h-card';
+import { getRarityMeta } from '@/lib/prestige-labels';
+import { dispatchHonorReplay } from '@/lib/honor-reveal-logic';
 
 interface VisitorCabinetPayload {
   profile: {
@@ -593,28 +595,28 @@ export function VisitorTrophyProfile({
         ) : (
           <div className="space-y-4">
             {pinnedShowcase.length > 0 && (
-              <Card className="border-[#C9A227]/40 bg-[#FFFDF5]">
-                <CardContent className="p-4 space-y-2.5">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#0F3D2E] flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-[#C9A227]" />
-                    Danh hiệu tiêu biểu
-                  </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {pinnedShowcase.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setSelectedTitle(item)}
-                        className="rounded-xl border border-[#C9A227]/30 bg-white p-2.5 text-center hover:border-[#0F3D2E] transition"
-                      >
-                        <div className="text-2xl">{item.icon_asset || '🏆'}</div>
-                        <p className="mt-1 text-xs font-bold text-[#0F172A] truncate">{item.title_name}</p>
-                        <p className="text-[10px] uppercase text-[#C9A227] font-semibold">{item.rarity}</p>
-                      </button>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
+              <div className="rounded-2xl border border-[#C9A227]/60 bg-gradient-to-br from-[#0F3D2E] via-[#165B43] to-[#071D15] p-4 text-white shadow-md space-y-2.5">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#FDE68A] flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-[#FDE68A]" />
+                  Kệ Tủ Cúp &amp; Danh hiệu tiêu biểu
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {pinnedShowcase.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedTitle(item)}
+                      className="rounded-xl border border-[#C9A227]/40 bg-black/25 p-2.5 text-center hover:border-[#FDE68A] transition"
+                    >
+                      <div className="text-2xl">{item.icon_asset || '🏆'}</div>
+                      <p className="mt-1 text-xs font-bold text-white truncate">{item.title_name}</p>
+                      <p className="text-[10px] uppercase text-[#FDE68A] font-semibold">
+                        {getRarityMeta(item.rarity).label}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
 
             <Card className="border-[#E5E7EB]">
@@ -761,8 +763,8 @@ export function VisitorTrophyProfile({
               <div>
                 <h3 className="text-base font-bold text-[#0F172A]">{selectedTitle.title_name}</h3>
                 <p className="text-xs text-slate-500">
-                  {selectedTitle.scope_type === 'global' ? 'Global PickGo' : selectedTitle.club_name ?? 'CLB'} •{' '}
-                  {selectedTitle.rarity}
+                  {selectedTitle.scope_type === 'global' ? 'PickGo Toàn cầu' : selectedTitle.club_name ?? 'CLB'} •{' '}
+                  {getRarityMeta(selectedTitle.rarity).label}
                 </p>
               </div>
             </div>
@@ -772,6 +774,28 @@ export function VisitorTrophyProfile({
                 Đạt ngày {new Date(selectedTitle.awarded_at).toLocaleDateString('vi-VN')}
               </p>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                const st = selectedTitle;
+                setSelectedTitle(null);
+                dispatchHonorReplay({
+                  notificationId: null,
+                  kind: 'title_award',
+                  awardId: st.id,
+                  titleName: st.title_name,
+                  rarity: st.rarity,
+                  clubName: st.club_name ?? 'PickGo Pickleball',
+                  reason: st.reason,
+                  awardedAt: st.awarded_at,
+                  isReplay: true,
+                });
+              }}
+              className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-[#FDE68A] via-[#C9A227] to-[#B48811] text-xs font-extrabold text-[#0F3D2E] flex items-center justify-center gap-1.5"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              ✨ Xem lại khoảnh khắc vinh danh
+            </button>
             <button
               type="button"
               onClick={() => setSelectedTitle(null)}

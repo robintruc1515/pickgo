@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Award, CheckCircle2, Clock, Loader2, Medal, Plus, ShieldAlert, Trophy, Upload } from 'lucide-react';
+import { Award, CheckCircle2, Clock, Loader2, Medal, Plus, ShieldAlert, ShieldCheck, Sparkles, Trophy, Upload, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -10,6 +10,8 @@ import { Badge } from '@/components/ui/badge';
 import { TitlesAndFramesSection } from '@/components/social/titles-and-frames-section';
 import { CelebrationSettingsPanel } from '@/components/celebration/CelebrationSettingsPanel';
 import { CelebrationHistoryPanel } from '@/components/celebration/CelebrationHistoryPanel';
+import { dispatchHonorReplay } from '@/lib/honor-reveal-logic';
+import { getRarityMeta } from '@/lib/prestige-labels';
 
 interface PlayerOption {
   id: string;
@@ -82,6 +84,7 @@ export function TrophyCabinetPanel({
   const [evidenceVis, setEvidenceVis] = useState<'private' | 'club_only' | 'public'>('club_only');
   const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [selectedGrant, setSelectedGrant] = useState<AwardGrantItem | null>(null);
 
   const loadCabinet = useCallback(async () => {
     const { data: myPlayers } = await supabase
@@ -266,38 +269,78 @@ export function TrophyCabinetPanel({
           </div>
         ) : (
           <div className="space-y-3">
-            {/* Cup & Huy chương được CLB trao */}
+            {/* Kệ Tủ Cúp Nổi Bật (Velvet Nordic Pine Showcase Shelf — tối đa 4 Cup/Danh hiệu) */}
             {filteredGrants.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Cup &amp; Danh hiệu được CLB trao ({filteredGrants.length})
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {filteredGrants.map((g) => (
-                    <div
-                      key={g.id}
-                      className="flex items-center gap-2.5 rounded-xl border border-[#C9A227]/40 bg-[#FEF3C7]/40 p-2.5"
-                    >
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0F3D2E] text-[#C9A227]">
-                        {g.catalog?.award_type === 'medal' ? (
-                          <Medal className="h-4 w-4" />
-                        ) : g.catalog?.award_type === 'special_title' ? (
-                          <Award className="h-4 w-4" />
-                        ) : (
-                          <Trophy className="h-4 w-4" />
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-bold text-[#0F172A]">
+              <div className="space-y-3">
+                <div className="rounded-2xl border border-[#C9A227]/60 bg-gradient-to-br from-[#0F3D2E] via-[#165B43] to-[#071D15] p-3.5 text-white shadow-md">
+                  <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <p className="text-xs font-extrabold uppercase tracking-wider text-[#FDE68A] flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-[#FDE68A]" />
+                      Kệ Tủ Cúp Trưng Bày ({Math.min(filteredGrants.length, 4)})
+                    </p>
+                    <span className="text-[11px] text-emerald-100/80">Chạm để xem chứng nhận</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {filteredGrants.slice(0, 4).map((g) => (
+                      <button
+                        key={`shelf-${g.id}`}
+                        type="button"
+                        onClick={() => setSelectedGrant(g)}
+                        className="flex flex-col items-center rounded-xl border border-[#C9A227]/40 bg-black/25 p-2.5 text-center transition hover:border-[#FDE68A] hover:bg-black/35"
+                      >
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#C9A227]/60 bg-[#0F3D2E] text-[#FDE68A] shadow-inner">
+                          {g.catalog?.award_type === 'medal' ? (
+                            <Medal className="h-5 w-5" />
+                          ) : g.catalog?.award_type === 'special_title' ? (
+                            <Award className="h-5 w-5" />
+                          ) : (
+                            <Trophy className="h-5 w-5" />
+                          )}
+                        </div>
+                        <p className="mt-1.5 w-full truncate text-xs font-bold text-white">
                           {g.catalog?.name ?? 'Danh hiệu CLB'}
                         </p>
-                        <p className="truncate text-[11px] text-slate-600">
-                          {g.club?.name ?? 'CLB'} •{' '}
-                          {g.grant_status === 'granted' ? 'Đã trao' : 'Dự kiến trao'}
+                        <p className="w-full truncate text-[10px] text-[#FDE68A]/85">
+                          {g.club?.name ?? 'CLB'}
                         </p>
-                      </div>
-                    </div>
-                  ))}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Cup &amp; Danh hiệu được CLB trao ({filteredGrants.length})
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {filteredGrants.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setSelectedGrant(g)}
+                        className="flex items-center gap-2.5 rounded-xl border border-[#C9A227]/40 bg-[#FEF3C7]/40 p-2.5 text-left transition hover:border-[#0F3D2E]"
+                      >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0F3D2E] text-[#C9A227]">
+                          {g.catalog?.award_type === 'medal' ? (
+                            <Medal className="h-4 w-4" />
+                          ) : g.catalog?.award_type === 'special_title' ? (
+                            <Award className="h-4 w-4" />
+                          ) : (
+                            <Trophy className="h-4 w-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-bold text-[#0F172A]">
+                            {g.catalog?.name ?? 'Danh hiệu CLB'}
+                          </p>
+                          <p className="truncate text-[11px] text-slate-600">
+                            {g.club?.name ?? 'CLB'} •{' '}
+                            {g.grant_status === 'granted' ? 'Đã trao' : 'Dự kiến trao'}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -448,6 +491,126 @@ export function TrophyCabinetPanel({
         )}
         <CelebrationSettingsPanel currentUserId={currentUserId} />
         <CelebrationHistoryPanel currentUserId={currentUserId} />
+
+        {/* Bottom Sheet Chi tiết Chứng nhận Cup / Danh hiệu */}
+        {selectedGrant && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Chi tiết Chứng nhận Cup / Danh hiệu"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-xs sm:p-4"
+            onClick={() => setSelectedGrant(null)}
+          >
+            <div
+              className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border-t sm:border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#C9A227]/50 bg-gradient-to-br from-[#0F3D2E] to-[#071D15] text-[#FDE68A]">
+                    {selectedGrant.catalog?.award_type === 'medal' ? (
+                      <Medal className="h-7 w-7" />
+                    ) : selectedGrant.catalog?.award_type === 'special_title' ? (
+                      <Award className="h-7 w-7" />
+                    ) : (
+                      <Trophy className="h-7 w-7" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <span
+                      className={`inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                        getRarityMeta(
+                          selectedGrant.catalog?.award_type === 'trophy'
+                            ? 'legendary'
+                            : selectedGrant.catalog?.award_type === 'medal'
+                              ? 'rare'
+                              : 'epic',
+                        ).badgeClass
+                      }`}
+                    >
+                      {
+                        getRarityMeta(
+                          selectedGrant.catalog?.award_type === 'trophy'
+                            ? 'legendary'
+                            : selectedGrant.catalog?.award_type === 'medal'
+                              ? 'rare'
+                              : 'epic',
+                        ).label
+                      }
+                    </span>
+                    <h4 className="mt-1 text-base font-extrabold text-[#0F172A]">
+                      {selectedGrant.catalog?.name ?? 'Danh hiệu CLB'}
+                    </h4>
+                    <p className="text-xs text-slate-600">{selectedGrant.club?.name ?? 'CLB PickGo'}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedGrant(null)}
+                  aria-label="Đóng chi tiết chứng nhận"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200/80 bg-[#F8F9FA] p-3.5 space-y-1.5 text-xs">
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Đơn vị trao &amp; xác minh:</span>
+                  <span className="font-bold text-[#0F172A]">{selectedGrant.club?.name ?? 'CLB PickGo'}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Trạng thái:</span>
+                  <span className="font-bold text-[#0F3D2E] flex items-center gap-1">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#C9A227]" />
+                    {selectedGrant.grant_status === 'granted' ? 'Đã trao chính thức' : 'Dự kiến trao'}
+                  </span>
+                </div>
+                {selectedGrant.granted_at && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Ngày ghi nhận:</span>
+                    <span className="font-bold text-[#0F172A]">
+                      {new Date(selectedGrant.granted_at).toLocaleDateString('vi-VN')}
+                    </span>
+                  </div>
+                )}
+                {selectedGrant.note && (
+                  <p className="pt-1 border-t border-slate-200 text-slate-700">{selectedGrant.note}</p>
+                )}
+              </div>
+
+              <Button
+                type="button"
+                onClick={() => {
+                  const g = selectedGrant;
+                  setSelectedGrant(null);
+                  dispatchHonorReplay({
+                    notificationId: null,
+                    kind: 'club_award_grant',
+                    awardId: g.id,
+                    titleName: g.catalog?.name ?? 'Danh hiệu CLB',
+                    rarity:
+                      g.catalog?.award_type === 'trophy'
+                        ? 'legendary'
+                        : g.catalog?.award_type === 'medal'
+                          ? 'rare'
+                          : 'epic',
+                    awardType: g.catalog?.award_type ?? 'trophy',
+                    clubId: g.club_id,
+                    clubName: g.club?.name ?? 'CLB PickGo',
+                    reason: g.note,
+                    awardedAt: g.granted_at,
+                    isReplay: true,
+                  });
+                }}
+                className="min-h-[48px] w-full rounded-2xl bg-gradient-to-r from-[#FDE68A] via-[#C9A227] to-[#B48811] text-sm font-extrabold text-[#0F3D2E] hover:opacity-95"
+              >
+                <Sparkles className="mr-2 h-4 w-4" />
+                ✨ Xem lại khoảnh khắc vinh danh
+              </Button>
+            </div>
+          </div>
+        )}
       </CardContent>
     </Card>
   );
