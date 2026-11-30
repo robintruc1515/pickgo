@@ -68,16 +68,18 @@ export function VisitorTrophyProfile({
   const supabase = createClient();
   const [data, setData] = useState<VisitorCabinetPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'global' | 'club'>('all');
   const [selectedTitle, setSelectedTitle] = useState<VisitorCabinetPayload['titles'][number] | null>(null);
 
   useEffect(() => {
     let mounted = true;
     const load = async () => {
-      const { data: res } = await supabase.rpc('get_visitor_trophy_cabinet', {
+      const { data: res, error } = await supabase.rpc('get_visitor_trophy_cabinet', {
         p_target_user_id: targetUserId,
       });
       if (mounted) {
+        if (error) setErrorMsg(error.message);
         setData((res as unknown as VisitorCabinetPayload | null) ?? null);
         setLoading(false);
       }
@@ -105,7 +107,7 @@ export function VisitorTrophyProfile({
   if (!data) {
     return (
       <div className="max-w-xl mx-auto py-12 text-center text-sm text-slate-500">
-        Không tìm thấy hồ sơ VĐV.
+        {errorMsg ? `Không thể tải hồ sơ: ${errorMsg}` : 'Không tìm thấy hồ sơ VĐV.'}
       </div>
     );
   }
