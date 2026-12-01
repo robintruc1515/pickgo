@@ -23,6 +23,7 @@ export function StoriesBar({
 }) {
   const supabase = createClient();
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [myAvatar, setMyAvatar] = useState<string | null>(null);
   const [stories, setStories] = useState<StoryItem[]>([]);
   const [viewedIds, setViewedIds] = useState<Set<string>>(new Set());
   const [composerOpen, setComposerOpen] = useState(false);
@@ -89,6 +90,12 @@ export function StoriesBar({
     ]);
 
     const memberMap = new Map((memberRows ?? []).map((m) => [m.user_id, m]));
+    if (user) {
+      const me = memberMap.get(user.id);
+      if (me?.avatar_url) {
+        setMyAvatar(me.avatar_url);
+      }
+    }
     const nextViewed = new Set((viewRows ?? []).map((v) => v.story_id));
     setViewedIds(nextViewed);
 
@@ -132,6 +139,17 @@ export function StoriesBar({
     void loadStories();
   }, [loadStories]);
 
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const custom = e as CustomEvent<string>;
+      if (custom.detail === 'story') {
+        setComposerOpen(true);
+      }
+    };
+    window.addEventListener('pickgo:open-composer', handler);
+    return () => window.removeEventListener('pickgo:open-composer', handler);
+  }, []);
+
   const realtimeKey =
     effectiveClubIds.length === 1
       ? `club-stories-${effectiveClubIds[0]}`
@@ -148,26 +166,36 @@ export function StoriesBar({
 
   return (
     <>
-      <div className="bg-white rounded-2xl border border-[#E5E7EB] p-3.5 shadow-sm overflow-x-auto no-scrollbar">
-        <div className="flex items-start gap-3">
-          {/* Ô Tạo tin */}
+      <div className="bg-white py-3 px-4 border-b-4 border-slate-100 overflow-x-auto no-scrollbar">
+        <div className="flex items-stretch gap-2.5">
+          {/* Thẻ Tạo tin dọc 9:16 kiểu Facebook */}
           <button
             type="button"
             onClick={() => setComposerOpen(true)}
-            className="flex flex-col items-center gap-1.5 shrink-0 w-[68px]"
+            className="relative w-[104px] h-[168px] rounded-2xl shrink-0 overflow-hidden border border-slate-200 bg-white flex flex-col text-left group active:scale-[0.98] transition"
           >
-            <div className="relative w-14 h-14 rounded-full p-0.5 border-2 border-dashed border-[#0F3D2E] flex items-center justify-center bg-[#ECFDF5] overflow-hidden">
-              <span className="text-base font-bold text-[#0F3D2E]">+</span>
-              <span className="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-[#0F3D2E] text-white border-2 border-white flex items-center justify-center">
-                <Plus className="w-3.5 h-3.5" />
+            <div className="relative h-[66%] w-full bg-gradient-to-br from-[#0F3D2E] to-[#165B43] overflow-hidden flex items-center justify-center">
+              {myAvatar ? (
+                <img
+                  src={myAvatar}
+                  alt="Tạo tin"
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                />
+              ) : (
+                <span className="text-2xl font-extrabold text-white/80">+</span>
+              )}
+            </div>
+            <div className="relative flex-1 bg-white flex items-end justify-center pb-2.5 px-1.5">
+              <span className="w-8 h-8 rounded-full bg-[#0F3D2E] text-white ring-4 ring-white flex items-center justify-center absolute -top-4 left-1/2 -translate-x-1/2 shadow-sm">
+                <Plus className="w-4 h-4" />
+              </span>
+              <span className="text-xs font-semibold text-slate-900 truncate">
+                Tạo tin
               </span>
             </div>
-            <span className="text-[13px] font-semibold text-[#0F172A] truncate w-full text-center">
-              Tạo tin
-            </span>
           </button>
 
-          {/* Danh sách Stories 24h */}
+          {/* Các thẻ Story 24h dọc 9:16 */}
           {stories.map((st, idx) => {
             const isViewed = viewedIds.has(st.id);
             return (
@@ -175,30 +203,50 @@ export function StoriesBar({
                 key={st.id}
                 type="button"
                 onClick={() => setViewerIndex(idx)}
-                className="flex flex-col items-center gap-1.5 shrink-0 w-[68px]"
+                className="relative w-[104px] h-[168px] rounded-2xl shrink-0 overflow-hidden bg-slate-900 text-left group active:scale-[0.98] transition"
               >
+                {st.signedUrl ? (
+                  st.media_type === 'video' ? (
+                    <video
+                      src={st.signedUrl}
+                      muted
+                      playsInline
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                    />
+                  ) : (
+                    <img
+                      src={st.signedUrl}
+                      alt={st.author_name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                    />
+                  )
+                ) : (
+                  <div className="w-full h-full bg-gradient-to-br from-[#0F3D2E] to-[#165B43]" />
+                )}
+
+                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/25" />
+
+                {/* Top-left author avatar */}
                 <div
-                  className={`w-14 h-14 rounded-full p-[2.5px] ${
-                    isViewed
-                      ? 'bg-slate-300'
-                      : 'bg-gradient-to-tr from-[#0F3D2E] via-[#C9A227] to-[#C81E3A]'
+                  className={`absolute top-2.5 left-2.5 w-8 h-8 rounded-full overflow-hidden flex items-center justify-center bg-slate-200 ring-2 ${
+                    isViewed ? 'ring-white/60' : 'ring-[#C9A227]'
                   }`}
                 >
-                  <div className="w-full h-full rounded-full border-2 border-white bg-slate-100 overflow-hidden flex items-center justify-center">
-                    {st.author_avatar ? (
-                      <img
-                        src={st.author_avatar}
-                        alt={st.author_name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-sm font-bold text-slate-700">
-                        {st.author_name.charAt(0).toUpperCase()}
-                      </span>
-                    )}
-                  </div>
+                  {st.author_avatar ? (
+                    <img
+                      src={st.author_avatar}
+                      alt={st.author_name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-xs font-bold text-slate-700">
+                      {st.author_name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
                 </div>
-                <span className="text-[13px] font-semibold text-[#0F172A] truncate w-full text-center">
+
+                {/* Bottom-left white author name */}
+                <span className="absolute bottom-2 left-2.5 right-2.5 text-xs font-semibold text-white drop-shadow line-clamp-2 leading-tight">
                   {st.author_name}
                 </span>
               </button>

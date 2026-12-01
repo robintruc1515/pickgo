@@ -144,63 +144,10 @@ function UnifiedFeedInner({
   );
 
   return (
-    <div className="mx-auto max-w-2xl space-y-3 pb-10">
-      {/* Nordic Pine Header */}
-      <header className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] px-4 py-4 text-white shadow-md">
-        <HeaderSnowfall />
-        <div className="relative z-10 flex items-center justify-between gap-3">
-          {clubs.length === 0 ? (
-            <div>
-              <h1 className="text-xl font-bold text-white">Tường nhà PickGo</h1>
-              <p className="text-sm text-white/85">
-                Cộng đồng Pickleball &amp; Bảng tin CLB
-              </p>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setSwitcherOpen(true)}
-              className="group flex min-h-[44px] min-w-0 flex-1 items-center gap-3 text-left"
-            >
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#C9A227] bg-black/20 text-[#C9A227]">
-                {selectedClub?.logo_url ? (
-                  <img
-                    src={selectedClub.logo_url}
-                    alt={selectedClub.name}
-                    className="h-full w-full object-cover"
-                  />
-                ) : selectedClub ? (
-                  <span className="text-base font-extrabold text-white">
-                    {selectedClub.name.charAt(0).toUpperCase()}
-                  </span>
-                ) : (
-                  <Layers className="h-5 w-5" />
-                )}
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <h1 className="truncate text-xl font-bold text-white">
-                    {selectedClub
-                      ? selectedClub.name
-                      : `Tất cả CLB (${clubs.length})`}
-                  </h1>
-                  <ChevronDown className="h-5 w-5 shrink-0 text-[#C9A227] transition-transform group-hover:translate-y-0.5" />
-                </div>
-                <p className="truncate text-sm text-white/85">
-                  {selectedClub
-                    ? `${formatClubRoleLabel(selectedClub.role, selectedClub.functional_role)} • ${selectedClub.member_count} thành viên`
-                    : 'Hiển thị gộp bài viết & Stories từ mọi CLB'}
-                </p>
-              </div>
-            </button>
-          )}
-        </div>
-      </header>
-
+    <div className="mx-auto max-w-2xl -mx-3 sm:mx-auto space-y-0 pb-10">
       {/* 1-Tap Quick Filter Chip Strip (>= 2 clubs) */}
       {clubs.length >= 2 && (
-        <div className="flex items-center justify-start gap-2 overflow-x-auto no-scrollbar whitespace-nowrap px-1 py-1">
+        <div className="bg-white border-b border-slate-100 flex items-center justify-start gap-2 overflow-x-auto no-scrollbar whitespace-nowrap px-3 py-2">
           <button
             type="button"
             onClick={() => setFeedScope('all')}
@@ -284,20 +231,20 @@ function UnifiedFeedInner({
         />
       )}
 
-      {/* Stories 24h (unified across visibleClubIds) */}
-      <StoriesBar
-        clubIds={visibleClubIds}
-        clubs={sortedClubs}
-        defaultTargetClubId={defaultTargetClubId ?? undefined}
-        onClubPosted={setLastPostedClubId}
-      />
-
-      {/* Unified / Filtered Feed */}
+      {/* Unified / Filtered Feed with 1-row Facebook Composer above Vertical Stories */}
       <ZaloFeedPanel
         clubIds={visibleClubIds}
         clubs={sortedClubs}
         defaultTargetClubId={defaultTargetClubId ?? undefined}
         isStaff={isStaff}
+        topSlot={
+          <StoriesBar
+            clubIds={visibleClubIds}
+            clubs={sortedClubs}
+            defaultTargetClubId={defaultTargetClubId ?? undefined}
+            onClubPosted={setLastPostedClubId}
+          />
+        }
         onSelectClub={(cid) => {
           if (clubs.some((c) => c.id === cid)) {
             setFeedScope(cid);

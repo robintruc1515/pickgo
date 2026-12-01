@@ -9,6 +9,7 @@ import {
   Users,
   MessageCircle,
   Newspaper,
+  Bell,
   X,
   ChevronRight,
   LogOut,
@@ -65,6 +66,7 @@ export function Sidebar({ userName, userAvatar, clubs, activeClubId }: SidebarPr
       label: 'Giải đấu',
       icon: Trophy,
     },
+    { href: '/notifications', label: 'Thông báo', icon: Bell },
     { href: '/profile', label: 'Cá nhân', icon: Users },
   ];
 

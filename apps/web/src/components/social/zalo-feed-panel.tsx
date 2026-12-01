@@ -44,6 +44,7 @@ export function ZaloFeedPanel({
   defaultTargetClubId,
   isStaff,
   showFullPageLink = false,
+  topSlot,
   onSelectClub,
   onClubPosted,
 }: {
@@ -53,6 +54,7 @@ export function ZaloFeedPanel({
   defaultTargetClubId?: string;
   isStaff: boolean;
   showFullPageLink?: boolean;
+  topSlot?: React.ReactNode;
   onSelectClub?: (clubId: string) => void;
   onClubPosted?: (clubId: string) => void;
 }) {
@@ -457,6 +459,18 @@ export function ZaloFeedPanel({
     { event: '*', table: 'tournament_invitations' },
   ]);
 
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const custom = e as CustomEvent<string>;
+      if (custom.detail === 'post') {
+        setComposerMode('post');
+        setComposerOpen(true);
+      }
+    };
+    window.addEventListener('pickgo:open-composer', handler);
+    return () => window.removeEventListener('pickgo:open-composer', handler);
+  }, []);
+
   const filteredPosts = useMemo(() => {
     if (filterTab === 'club') {
       if (effectiveClubIds.length === 0) {
@@ -517,9 +531,51 @@ export function ZaloFeedPanel({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-0">
+      {/* 1-row Facebook Post Composer (ẩn khi 0 CLB) */}
+      {effectiveClubIds.length > 0 && (
+        <div className="bg-white px-4 py-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-full bg-[#ECFDF5] border border-[#C9A227]/50 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
+              {myAvatar ? (
+                <img src={myAvatar} alt="" className="w-full h-full object-cover" />
+              ) : (
+                'T'
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setComposerMode('post');
+                setComposerInitialVisibility(
+                  filterTab === 'community' ? 'public_community' : 'club_only',
+                );
+                setComposerOpen(true);
+              }}
+              className="flex-1 min-h-[40px] rounded-full bg-slate-100/90 hover:bg-slate-200/70 px-4 text-left text-sm text-slate-500 truncate transition"
+            >
+              Bạn đang nghĩ gì? Rủ kèo sân nào...
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setComposerMode('media');
+                setComposerOpen(true);
+              }}
+              aria-label="Đăng ảnh hoặc video"
+              className="w-10 h-10 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#165B43] shrink-0 transition"
+            >
+              <ImagePlus className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Vertical Stories 24h Strip */}
+      {topSlot}
+
       {/* Thanh lọc Newsfeed */}
-      <div className="bg-white rounded-2xl border border-[#E5E7EB] p-1.5 grid grid-cols-3 gap-1 shadow-sm">
+      <div className="bg-white border-b border-slate-100 px-3 py-2 grid grid-cols-3 gap-1">
         {[
           { key: 'club', label: 'Tất cả' },
           { key: 'invites', label: `Giải & Rủ kèo${pendingInvites.length > 0 ? ` (${pendingInvites.length})` : ''}` },
@@ -529,100 +585,16 @@ export function ZaloFeedPanel({
             key={t.key}
             type="button"
             onClick={() => setFilterTab(t.key as typeof filterTab)}
-            className={`min-h-[44px] rounded-xl text-sm font-semibold transition px-2 truncate ${
+            className={`min-h-[38px] rounded-full text-xs sm:text-sm font-semibold transition px-2 truncate ${
               filterTab === t.key
-                ? 'bg-[#0F3D2E] text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-50'
+                ? 'bg-[#0F3D2E] text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             {t.label}
           </button>
         ))}
       </div>
-
-      {/* Hộp đăng bài (ẩn khi 0 CLB) */}
-      {effectiveClubIds.length > 0 && (
-        <Card className="border-[#E5E7EB]">
-          <CardContent className="p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                <div className="w-10 h-10 rounded-full bg-[#ECFDF5] border border-[#C9A227]/50 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
-                  {myAvatar ? (
-                    <img src={myAvatar} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    'T'
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setComposerMode('post');
-                    setComposerInitialVisibility(
-                      filterTab === 'community' ? 'public_community' : 'club_only',
-                    );
-                    setComposerOpen(true);
-                  }}
-                  className="flex-1 min-h-[44px] rounded-full bg-[#F8F9FA] hover:bg-slate-200/70 px-4 text-left text-[15px] text-slate-500 truncate transition"
-                >
-                  Bạn đang ở sân nào? Chia sẻ khoảnh khắc...
-                </button>
-              </div>
-              {unreadMentionsCount > 0 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void handleMarkMentionsRead()}
-                  className="min-h-[40px] border-amber-300 bg-amber-50 text-amber-800 shrink-0"
-                >
-                  <Bell className="w-4 h-4" />
-                  {unreadMentionsCount}
-                </Button>
-              )}
-              {showFullPageLink && targetClubId && (
-                <Link href={`/clubs/${targetClubId}/feed`}>
-                  <Button type="button" size="sm" variant="outline" className="min-h-[40px]">
-                    <ExternalLink className="w-4 h-4" />
-                  </Button>
-                </Link>
-              )}
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => {
-                  setComposerMode('media');
-                  setComposerOpen(true);
-                }}
-                className="min-h-[44px] rounded-xl hover:bg-slate-50 text-[13px] font-semibold text-slate-700 flex items-center justify-center gap-1.5"
-              >
-                <ImagePlus className="w-4 h-4 text-[#0F3D2E]" />
-                Ảnh/Video
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setComposerMode('invite');
-                  setComposerOpen(true);
-                }}
-                className="min-h-[44px] rounded-xl hover:bg-slate-50 text-[13px] font-semibold text-slate-700 flex items-center justify-center gap-1.5"
-              >
-                <Trophy className="w-4 h-4 text-[#C9A227]" />
-                Mời giải/Kèo
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowPollModal(true)}
-                className="min-h-[44px] rounded-xl hover:bg-slate-50 text-[13px] font-semibold text-slate-700 flex items-center justify-center gap-1.5"
-              >
-                <BarChart3 className="w-4 h-4 text-[#0F3D2E]" />
-                Bình chọn
-              </button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       {/* Lời mời giải đấu đang chờ */}
       {pendingInvites.length > 0 && (filterTab === 'invites' || filterTab === 'club') && (
@@ -699,7 +671,7 @@ export function ZaloFeedPanel({
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-3">
+        <div className="divide-y-8 divide-slate-100 sm:divide-y-0 sm:space-y-3">
           {filteredPosts.map((post) => (
             <FeedPostCard
               key={post.id}
