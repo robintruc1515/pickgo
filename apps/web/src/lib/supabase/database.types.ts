@@ -1689,6 +1689,11 @@ export type Database = {
           player_id: string | null;
           partner_player_id: string | null;
           blacklist_review_flag: string;
+          pair_mode: string;
+          fee_payment_scope: string;
+          partner_disputed_at: string | null;
+          partner_dispute_reason: string | null;
+          merged_into_registration_id: string | null;
           player_name: string;
           phone: string | null;
           gender: Database['public']['Enums']['gender_type'] | null;
@@ -3811,6 +3816,13 @@ export type Database = {
       };
       get_club_blacklist_series_summary: {
         Args: { p_club_id: string };
+        Returns: Json;
+      };
+      partner_dispute_registration: {
+        Args: {
+          p_registration_id: string;
+          p_reason?: string | null;
+        };
         Returns: Json;
       };
       check_pair_blacklist_for_event: {

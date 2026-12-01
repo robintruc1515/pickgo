@@ -64,7 +64,7 @@ export default async function TournamentPage({
       .order('match_index', { ascending: true }),
     supabase
       .from('registrations')
-      .select('id, category_id, user_id, player_id, partner_player_id, blacklist_review_flag, player_name, phone, partner_name, bill_image_url, status, notes, created_at')
+      .select('id, category_id, user_id, player_id, partner_player_id, blacklist_review_flag, pair_mode, fee_payment_scope, partner_disputed_at, partner_dispute_reason, merged_into_registration_id, player_name, phone, partner_name, bill_image_url, status, notes, created_at')
       .eq('tournament_id', tournamentId)
       .order('created_at', { ascending: false }),
     isAdmin
@@ -94,6 +94,11 @@ export default async function TournamentPage({
     partner_player_id: (r as unknown as { partner_player_id?: string | null }).partner_player_id ?? null,
     blacklist_review_flag:
       ((r as unknown as { blacklist_review_flag?: 'clear' | 'fuzzy_warning' | 'waived' | null }).blacklist_review_flag ?? 'clear'),
+    pair_mode: ((r as unknown as { pair_mode?: 'pair' | 'solo_looking' | null }).pair_mode ?? 'pair'),
+    fee_payment_scope: ((r as unknown as { fee_payment_scope?: 'pair_combined' | 'individual' | null }).fee_payment_scope ?? 'pair_combined'),
+    partner_disputed_at: (r as unknown as { partner_disputed_at?: string | null }).partner_disputed_at ?? null,
+    partner_dispute_reason: (r as unknown as { partner_dispute_reason?: string | null }).partner_dispute_reason ?? null,
+    merged_into_registration_id: (r as unknown as { merged_into_registration_id?: string | null }).merged_into_registration_id ?? null,
     player_name: r.player_name,
     phone: isAdmin ? (r.phone || (r.user_id ? (registrantPhoneMap.get(r.user_id) ?? null) : null)) : null,
     partner_name: r.partner_name,

@@ -99,6 +99,11 @@ export interface OpRegistration {
   player_id?: string | null;
   partner_player_id?: string | null;
   blacklist_review_flag?: 'clear' | 'fuzzy_warning' | 'waived' | null;
+  pair_mode?: 'pair' | 'solo_looking' | null;
+  fee_payment_scope?: 'pair_combined' | 'individual' | null;
+  partner_disputed_at?: string | null;
+  partner_dispute_reason?: string | null;
+  merged_into_registration_id?: string | null;
   player_name: string;
   phone: string | null;
   partner_name: string | null;
@@ -762,8 +767,28 @@ export function RegistrationsPanel({
   const router = useRouter();
   const supabase = createClient();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [regTab, setRegTab] = useState<'pairs' | 'solo' | 'review'>('pairs');
 
   const catMap = new Map(categories.map((c) => [c.id, c.name]));
+
+  const activeNonMerged = registrations.filter((r) => !r.merged_into_registration_id);
+  const reviewRegs = activeNonMerged.filter(
+    (r) => r.blacklist_review_flag === 'fuzzy_warning' || Boolean(r.partner_disputed_at),
+  );
+  const soloRegs = activeNonMerged.filter(
+    (r) =>
+      r.pair_mode === 'solo_looking' &&
+      !r.partner_disputed_at &&
+      r.status !== 'rejected',
+  );
+  const pairRegs = activeNonMerged.filter(
+    (r) =>
+      r.pair_mode !== 'solo_looking' &&
+      !r.partner_disputed_at &&
+      r.blacklist_review_flag !== 'fuzzy_warning',
+  );
+  const visibleRegs =
+    regTab === 'review' ? reviewRegs : regTab === 'solo' ? soloRegs : pairRegs;
 
   const handleApprove = async (reg: OpRegistration) => {
     if (!reg.category_id) return;
@@ -800,20 +825,40 @@ export function RegistrationsPanel({
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="space-y-3">
         <CardTitle className="text-base flex items-center gap-2">
           <ClipboardCheck className="w-4 h-4 text-green-600" />
-          Đơn đăng ký công khai ({registrations.length})
+          Đơn đăng ký công khai ({activeNonMerged.length})
         </CardTitle>
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: 'pairs' as const, label: `Đủ cặp (${pairRegs.length})` },
+            { id: 'solo' as const, label: `Đăng ký lẻ chờ ghép (${soloRegs.length})` },
+            { id: 'review' as const, label: `Cần kiểm tra (${reviewRegs.length})` },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setRegTab(t.id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                regTab === t.id
+                  ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </CardHeader>
       <CardContent>
-        {registrations.length === 0 ? (
+        {visibleRegs.length === 0 ? (
           <p className="py-6 text-center text-sm text-gray-500">
-            Chưa có đơn đăng ký nào qua cổng công khai.
+            Không có đơn đăng ký nào trong mục này.
           </p>
         ) : (
           <div className="divide-y divide-gray-100">
-            {registrations.map((r) => (
+            {visibleRegs.map((r) => (
               <div
                 key={r.id}
                 className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
@@ -840,6 +885,14 @@ export function RegistrationsPanel({
                     )}
                     {r.blacklist_review_flag === 'waived' && (
                       <Badge variant="success">✓ Đã miễn trừ</Badge>
+                    )}
+                    {r.pair_mode === 'solo_looking' && (
+                      <Badge variant="info">🟢 Đăng ký lẻ tìm cặp</Badge>
+                    )}
+                    {r.partner_disputed_at && (
+                      <Badge variant="danger">
+                        ⚠️ Partner báo tách cặp
+                      </Badge>
                     )}
                   </div>
                   <p className="text-xs text-gray-500">
