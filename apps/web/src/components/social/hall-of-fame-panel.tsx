@@ -273,7 +273,7 @@ export function HallOfFamePanel({
                       🏆 {group.tournament_name}
                     </h3>
                     {group.season_label && (
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-[#0F3D2E] shrink-0">
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#0F3D2E] shrink-0">
                         {group.season_label}
                       </span>
                     )}
@@ -328,7 +328,7 @@ export function HallOfFamePanel({
         <section className="rounded-2xl bg-white border border-slate-200/80 p-4 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#0F3D2E] flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-[#ECFDF5] text-[#0F3D2E] flex items-center justify-center shrink-0">
                 <Crown className="w-5 h-5" />
               </div>
               <div>
@@ -683,7 +683,7 @@ export function HallOfFamePanel({
             <div className="mt-3 pt-3 border-t border-slate-100 space-y-2">
               <p className="text-xs font-bold text-slate-800">🎯 Thử thách CLB đang diễn ra</p>
               {challenges.map((ch) => (
-                <div key={ch.id} className="rounded-xl bg-blue-50/50 border border-blue-100 p-2.5 flex items-center justify-between gap-2 text-xs">
+                <div key={ch.id} className="rounded-xl bg-[#ECFDF5]/60 border border-[#0F3D2E]/15 p-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
                     <p className="font-bold text-slate-900 truncate">{ch.title}</p>
                     <p className="text-[11px] text-slate-500">

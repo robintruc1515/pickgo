@@ -400,7 +400,7 @@ export function FacebookTopBar({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm giải đấu, CLB, thành viên..."
-                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]"
+                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 px-3.5 text-base focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]"
               />
               <button
                 type="submit"

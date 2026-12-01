@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { UserProfileLink } from '@/components/UserProfileLink';
 import { QuickAddGhostPlayerSheet } from '@/components/clubs/quick-add-ghost-player-sheet';
+import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 
 export interface ManagedMember {
   user_id: string;
@@ -240,31 +241,23 @@ export function ClubMembersManager({
 
   return (
     <div className="max-w-3xl mx-auto space-y-4 pb-8">
-      {/* Header Zalo Blue */}
-      <div className="zalo-header-gradient rounded-2xl p-4 text-white shadow-sm flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <Link
-            href={`/clubs/${clubId}/settings`}
-            className="min-w-[44px] min-h-[44px] rounded-xl hover:bg-white/15 flex items-center justify-center shrink-0"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-          <div className="min-w-0">
-            <p className="text-xs text-blue-100 truncate">{clubName}</p>
-            <h1 className="text-lg font-bold">Thành viên CLB</h1>
-          </div>
-        </div>
-        {isStaff && (
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setGhostSheetOpen(true)}
-            className="min-h-[44px] bg-white/15 hover:bg-white/25 text-white border border-white/30 text-xs font-bold shrink-0"
-          >
-            + Dán Zalo / Ghost
-          </Button>
-        )}
-      </div>
+      <UnifiedPageHeader
+        title="Thành viên CLB"
+        subtitle={clubName}
+        backHref={`/clubs/${clubId}/settings`}
+        action={
+          isStaff ? (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setGhostSheetOpen(true)}
+              className="min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold"
+            >
+              + Dán Zalo / Ghost
+            </Button>
+          ) : undefined
+        }
+      />
 
       {isStaff && (
         <QuickAddGhostPlayerSheet
@@ -279,7 +272,7 @@ export function ClubMembersManager({
       )}
 
       {notice && (
-        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-[#0F3D2E]">
+        <div className="rounded-xl border border-[#0F3D2E]/20 bg-[#ECFDF5] px-4 py-3 text-sm font-medium text-[#0F3D2E]">
           {notice}
         </div>
       )}

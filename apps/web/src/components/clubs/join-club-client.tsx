@@ -102,7 +102,7 @@ export function JoinClubClient({
             )}
           </div>
           <h1 className="text-xl font-bold">{club.name}</h1>
-          <p className="text-xs text-blue-100 inline-flex items-center gap-1">
+          <p className="text-xs text-emerald-100 inline-flex items-center gap-1">
             <Users className="w-3.5 h-3.5" />
             {club.member_count} thành viên đang hoạt động
           </p>

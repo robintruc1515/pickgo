@@ -161,7 +161,7 @@ export function ClubHonorsAdminPanel({
   return (
     <div className="max-w-3xl mx-auto mt-6 space-y-4">
       {notice && (
-        <div className="rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-2.5 text-xs font-semibold text-[#0F3D2E] flex items-center gap-2">
+        <div className="rounded-xl bg-[#ECFDF5] border border-[#0F3D2E]/20 px-3.5 py-2.5 text-xs font-semibold text-[#0F3D2E] flex items-center gap-2">
           <Check className="w-4 h-4 shrink-0" />
           <span>{notice}</span>
         </div>

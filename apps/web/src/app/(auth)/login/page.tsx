@@ -10,6 +10,7 @@ import { InAppBrowserGuard, InAppOAuthModal } from '@/components/pwa/in-app-brow
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showEmailForm, setShowEmailForm] = useState(false);
   const [mode, setMode] = useState<'password' | 'magic'>('password');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
@@ -88,24 +89,24 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-gradient-to-b from-green-50 to-white">
+    <div className="min-h-screen flex flex-col bg-gradient-to-b from-[#ECFDF5] via-white to-[#F8FAFC] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       <InAppBrowserGuard />
       <div className="flex-1 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm space-y-6">
+      <div className="w-full max-w-sm rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm space-y-5">
         {/* Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-xl zalo-header-gradient text-white shadow">
-            <img src="/icon.svg" alt="PickGo" className="w-14 h-14 rounded-xl" />
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl zalo-header-gradient text-white shadow">
+            <img src="/icon.svg" alt="PickGo" className="w-14 h-14 rounded-2xl" />
           </div>
-          <h1 className="text-2xl font-bold text-gray-900">Đăng nhập PickGo</h1>
-          <p className="text-sm text-gray-500">Lên sân, Kết nối & Giải đấu Pickleball</p>
+          <h1 className="text-2xl font-extrabold tracking-tight text-[#0F172A]">Đăng nhập PickGo</h1>
+          <p className="text-sm text-slate-500">Lên sân, Kết nối &amp; Giải đấu Pickleball</p>
         </div>
 
         {/* Google OAuth */}
         <button
           onClick={handleGoogleLogin}
           disabled={loading}
-          className="w-full flex items-center justify-center gap-3 px-4 py-3 border border-gray-300 rounded-lg bg-white text-gray-700 font-medium shadow-sm hover:bg-gray-50 transition disabled:opacity-50"
+          className="w-full min-h-[48px] flex items-center justify-center gap-3 px-4 py-3 border border-slate-200 rounded-xl bg-white text-slate-800 font-semibold shadow-xs hover:bg-slate-50 transition disabled:opacity-50"
         >
           <svg className="w-5 h-5" viewBox="0 0 24 24">
             <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"/>
@@ -113,111 +114,113 @@ export default function LoginPage() {
             <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
             <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
           </svg>
-          Đăng nhập bằng Google
+          Đăng nhập nhanh bằng Google
         </button>
 
-        {/* Divider */}
-        <div className="relative">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-gray-200" />
-          </div>
-          <div className="relative flex justify-center text-xs">
-            <span className="bg-white px-3 text-gray-400 uppercase tracking-wider">hoặc</span>
-          </div>
-        </div>
-
-        {/* Mode Tabs */}
-        <div className="grid grid-cols-2 rounded-lg bg-gray-100 p-1 text-sm font-medium">
+        {/* Toggle Email / Password & Magic Link */}
+        {!showEmailForm ? (
           <button
             type="button"
-            onClick={() => {
-              setMode('password');
-              setError('');
-              setMessage('');
-            }}
-            className={`py-2 rounded-md transition ${
-              mode === 'password'
-                ? 'bg-white text-gray-900 shadow-sm'
-                : 'text-gray-500 hover:text-gray-700'
-            }`}
+            onClick={() => setShowEmailForm(true)}
+            className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-600 transition"
           >
-            Email & Mật khẩu
+            Đăng nhập bằng Email hoặc Magic Link
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode('magic');
-              setError('');
-              setMessage('');
-            }}
-            className={`py-2 rounded-md transition ${
-              mode === 'magic'
-                ? 'bg-white text-gray-900 shadow-sm'
-                : 'text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            Magic Link
-          </button>
-        </div>
-
-        {mode === 'password' ? (
-          <form onSubmit={handlePasswordLogin} className="space-y-3">
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Email của bạn"
-                required
-                disabled={loading}
-                className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent disabled:opacity-50"
-              />
-            </div>
-            <div className="relative">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Mật khẩu"
-                required
-                disabled={loading}
-                className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent disabled:opacity-50"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={loading || !email.trim() || !password}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 transition disabled:opacity-50"
-            >
-              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-              Đăng nhập
-            </button>
-          </form>
         ) : (
-          <form onSubmit={handleMagicLink} className="space-y-3">
-            <div className="relative">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Email của bạn"
-                required
-                disabled={loading}
-                className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent disabled:opacity-50"
-              />
+          <div className="space-y-4 pt-1 border-t border-slate-100">
+            <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('password');
+                  setError('');
+                  setMessage('');
+                }}
+                className={`min-h-[38px] rounded-lg transition ${
+                  mode === 'password'
+                    ? 'bg-white text-[#0F3D2E] shadow-xs'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                Email &amp; Mật khẩu
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('magic');
+                  setError('');
+                  setMessage('');
+                }}
+                className={`min-h-[38px] rounded-lg transition ${
+                  mode === 'magic'
+                    ? 'bg-white text-[#0F3D2E] shadow-xs'
+                    : 'text-slate-500 hover:text-slate-700'
+                }`}
+              >
+                Magic Link
+              </button>
             </div>
-            <button
-              type="submit"
-              disabled={loading || !email.trim()}
-              className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 transition disabled:opacity-50"
-            >
-              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-              Gửi liên kết đăng nhập
-            </button>
-          </form>
+
+            {mode === 'password' ? (
+              <form onSubmit={handlePasswordLogin} className="space-y-3">
+                <div className="relative">
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Email của bạn"
+                    required
+                    disabled={loading}
+                    className="w-full min-h-[48px] pl-10 pr-4 py-3 border border-slate-200 rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-[#0F3D2E] disabled:opacity-50"
+                  />
+                </div>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Mật khẩu"
+                    required
+                    disabled={loading}
+                    className="w-full min-h-[48px] pl-10 pr-4 py-3 border border-slate-200 rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-[#0F3D2E] disabled:opacity-50"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading || !email.trim() || !password}
+                  className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 bg-[#0F3D2E] text-white font-bold rounded-xl hover:bg-[#165B43] transition disabled:opacity-50"
+                >
+                  {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Đăng nhập
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleMagicLink} className="space-y-3">
+                <div className="relative">
+                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Email của bạn"
+                    required
+                    disabled={loading}
+                    className="w-full min-h-[48px] pl-10 pr-4 py-3 border border-slate-200 rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-[#0F3D2E] disabled:opacity-50"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading || !email.trim()}
+                  className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 bg-[#0F3D2E] text-white font-bold rounded-xl hover:bg-[#165B43] transition disabled:opacity-50"
+                >
+                  {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Gửi liên kết đăng nhập
+                </button>
+              </form>
+            )}
+          </div>
         )}
 
         {/* Messages */}

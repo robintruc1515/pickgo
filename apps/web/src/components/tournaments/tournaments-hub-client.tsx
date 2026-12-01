@@ -20,6 +20,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge, statusVariant } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
 import { cn, STATUS_LABELS } from '@/lib/utils';
 
 export interface TournamentHubItem {
@@ -430,6 +431,27 @@ export function TournamentsHubClient({
                 </div>
               )}
             </div>
+          )}
+
+          {priorityTournaments.length + completedTournaments.length < 3 && (
+            <SparseStateActionCard
+              title="Hành động nhanh"
+              actions={[
+                {
+                  label: 'Tạo giải đấu mới',
+                  description: 'Tổ chức Round Robin, Random Partner hoặc Blacklist Top 3',
+                  href: '/tournaments/new',
+                  icon: <Plus className="w-4 h-4" />,
+                  accent: 'primary',
+                },
+                {
+                  label: 'Xem Tường nhà & CLB',
+                  description: 'Kết nối đồng đội và rủ kèo sân tập',
+                  href: '/feed',
+                  icon: <Users className="w-4 h-4" />,
+                },
+              ]}
+            />
           )}
         </div>
       )}

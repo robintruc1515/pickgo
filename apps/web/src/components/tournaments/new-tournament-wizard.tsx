@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
 
 interface DraftCategory {
   id: string;
@@ -639,7 +640,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                   <select
                     value={selectedClubId}
                     onChange={(e) => setSelectedClubId(e.target.value)}
-                    className="w-full min-h-[42px] rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-base"
                   >
                     {staffClubs.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -662,22 +663,27 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="tour-slug">Slug URL công khai *</Label>
-              <Input
-                id="tour-slug"
-                value={slug}
-                onChange={(e) => {
-                  setSlugEdited(true);
-                  setSlug(e.target.value);
-                }}
-                placeholder="giai-pickleball-thu-duc-2026"
-                required
-              />
-              <p className="text-xs text-gray-500">
-                Dùng cho link đăng ký `/register/{slug || '...'}` và bảng Live `/live/{slug || '...'}`.
-              </p>
-            </div>
+            <CollapsibleCard
+              title="Tùy chọn nâng cao"
+              subtitle={`Đường dẫn công khai: /register/${slug || 'ten-giai'}`}
+            >
+              <div className="space-y-2">
+                <Label htmlFor="tour-slug">Slug URL công khai *</Label>
+                <Input
+                  id="tour-slug"
+                  value={slug}
+                  onChange={(e) => {
+                    setSlugEdited(true);
+                    setSlug(e.target.value);
+                  }}
+                  placeholder="giai-pickleball-thu-duc-2026"
+                  required
+                />
+                <p className="text-xs text-slate-500">
+                  Tự động tạo từ tên giải. Dùng cho link đăng ký `/register/{slug || '...'}` và bảng Live `/live/{slug || '...'}`.
+                </p>
+              </div>
+            </CollapsibleCard>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -767,7 +773,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                           type: e.target.value as DraftCategory['type'],
                         })
                       }
-                      className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm"
+                      className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base"
                     >
                       {Object.entries(CATEGORY_TYPE_LABELS).map(([k, v]) => (
                         <option key={k} value={k}>
@@ -788,7 +794,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                           format: e.target.value as DraftCategory['format'],
                         })
                       }
-                      className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm"
+                      className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base"
                     >
                       {Object.entries(FORMAT_LABELS).map(([k, v]) => (
                         <option key={k} value={k}>

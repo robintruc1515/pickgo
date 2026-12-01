@@ -253,7 +253,7 @@ export function ClubMemoriesTab({
   return (
     <div className="space-y-4">
       {notice && (
-        <div className="rounded-xl bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-[#0F3D2E] font-medium">
+        <div className="rounded-xl bg-[#ECFDF5] border border-[#0F3D2E]/20 px-3 py-2 text-xs text-[#0F3D2E] font-medium">
           {notice}
         </div>
       )}
@@ -320,7 +320,7 @@ export function ClubMemoriesTab({
                 className={cn(
                   'min-h-[34px] px-2.5 rounded-full text-xs font-medium shrink-0 transition border',
                   categoryFilter === c.value
-                    ? 'bg-blue-50 text-[#0F3D2E] border-blue-200 font-semibold'
+                    ? 'bg-[#ECFDF5] text-[#0F3D2E] border-[#0F3D2E]/25 font-semibold'
                     : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
                 )}
               >
@@ -383,7 +383,7 @@ export function ClubMemoriesTab({
                         ))}
                       </select>
 
-                      <label className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl border border-[#0F3D2E]/30 bg-blue-50 text-[#0F3D2E] text-xs font-semibold cursor-pointer hover:bg-blue-100">
+                      <label className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl border border-[#0F3D2E]/30 bg-[#ECFDF5] text-[#0F3D2E] text-xs font-semibold cursor-pointer hover:bg-[#0F3D2E]/10">
                         {uploadingAlbumId === al.id ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
                         ) : (
@@ -514,7 +514,7 @@ export function ClubMemoriesTab({
                         key={pid}
                         type="button"
                         onClick={() => void handleToggleTag(lightboxPhoto.id, pid)}
-                        className="inline-flex items-center gap-1 rounded-full bg-blue-50 border border-blue-200 text-[#0F3D2E] px-2.5 py-1 text-xs font-semibold"
+                        className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/20 text-[#0F3D2E] px-2.5 py-1 text-xs font-semibold"
                       >
                         <span>{playerNameById.get(pid) || 'VĐV'}</span>
                         <X className="w-3 h-3" />

@@ -47,6 +47,7 @@ import {
   type ActiveClubSummary,
 } from '@/components/clubs/active-club-context';
 import { ClubSwitcherSheet } from '@/components/clubs/club-switcher-sheet';
+import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
 
 interface ClubOption {
   id: string;
@@ -352,81 +353,69 @@ export function ZaloChatList({
   };
 
   return (
-    <div className="bg-white lg:rounded-2xl lg:border lg:border-gray-200 lg:shadow-sm overflow-hidden flex flex-col">
-      {/* Native Edge-to-Edge Nordic Pine Header */}
-      <div className="relative overflow-hidden zalo-header-gradient px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 text-white space-y-2.5">
-        <HeaderSnowfall />
-        <div className="relative z-10 flex items-center justify-between gap-2">
+    <div className="bg-white lg:rounded-2xl lg:border lg:border-slate-200/80 lg:shadow-sm overflow-hidden flex flex-col">
+      {/* Template A: Clean 1-tier Header (no duplicate Top Bar / safe-area) */}
+      <div className="bg-white border-b border-slate-100 px-4 pt-3 pb-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setSwitcherOpen(true)}
-            className="min-h-[48px] text-left min-w-0 flex-1 pr-2 active:opacity-80"
+            className="min-h-[44px] text-left min-w-0 flex-1 pr-2 active:opacity-80"
           >
-            <div className="flex items-center gap-1">
-              <span className="text-[16px] font-bold leading-tight truncate">{clubName}</span>
-              <ChevronDown className="w-4 h-4 shrink-0 text-blue-100" />
+            <div className="flex items-center gap-1.5">
+              <h1 className="text-lg font-extrabold tracking-tight text-[#0F172A] truncate">
+                Tin nhắn
+              </h1>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F3D2E] max-w-[150px] truncate">
+                <span className="truncate">{clubName}</span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+              </span>
             </div>
-            <p className="text-[11px] text-blue-100/95 truncate mt-0.5">
-              {memberCount} thành viên • Đang hoạt động
+            <p className="text-xs text-slate-500 truncate">
+              {memberCount} thành viên đang hoạt động
             </p>
           </button>
 
-          <div className="flex items-center gap-1 relative shrink-0">
-            <Link
-              href="/chat/dm"
-              className="min-h-[40px] rounded-xl bg-white/15 px-2.5 text-xs font-bold text-white hover:bg-white/25 flex items-center gap-1"
-              title="Tin nhắn riêng 1-1 & Bạn bè"
-            >
-              <Users className="w-4 h-4" />
-              <span>Tin riêng</span>
-            </Link>
+          <div className="flex items-center gap-1.5 relative shrink-0">
             <button
               type="button"
               onClick={() => setQrOpen(true)}
-              className="min-w-[48px] min-h-[48px] rounded-xl hover:bg-white/15 active:bg-white/25 flex items-center justify-center"
+              className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition"
               title="Quét / Nhập mã QR"
             >
-              <QrCode className="w-5 h-5" />
+              <QrCode className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={() => setPlusOpen((v) => !v)}
-              className="min-w-[48px] min-h-[48px] rounded-xl hover:bg-white/15 active:bg-white/25 flex items-center justify-center"
-              title="Tạo nhanh"
+              className="w-10 h-10 rounded-full bg-[#ECFDF5] hover:bg-[#0F3D2E]/15 text-[#0F3D2E] flex items-center justify-center transition"
+              title="Tạo nhanh trong Chat"
             >
-              <Plus className="w-6 h-6" />
+              <Plus className="w-5 h-5" />
             </button>
 
             {plusOpen && (
-              <div className="absolute right-0 top-12 z-30 w-60 rounded-2xl bg-white text-gray-800 shadow-xl border py-1.5 text-sm">
+              <div className="absolute right-0 top-12 z-30 w-60 rounded-2xl bg-white text-slate-800 shadow-xl border border-slate-200 py-1.5 text-sm">
                 <button
                   type="button"
                   onClick={() => {
                     setPlusOpen(false);
                     setPollModalOpen(true);
                   }}
-                  className="w-full px-4 min-h-[48px] flex items-center gap-2.5 hover:bg-gray-50 text-left font-semibold"
+                  className="w-full px-4 min-h-[48px] flex items-center gap-2.5 hover:bg-slate-50 text-left font-semibold"
                 >
                   <BarChart3 className="w-4 h-4 text-[#0F3D2E] shrink-0" />
                   <span>📊 Tạo bình chọn nhanh</span>
                 </button>
-                <Link
-                  href={`/clubs/${clubId}/activities`}
-                  onClick={() => setPlusOpen(false)}
-                  className="w-full px-4 min-h-[48px] flex items-center gap-2.5 hover:bg-gray-50 font-semibold"
-                >
-                  <Handshake className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>🤝 Rủ kèo đánh sân</span>
-                </Link>
                 <button
                   type="button"
                   onClick={() => {
                     setPlusOpen(false);
                     setInviteModalOpen(true);
                   }}
-                  className="w-full px-4 min-h-[48px] flex items-center gap-2.5 hover:bg-gray-50 text-left font-semibold"
+                  className="w-full px-4 min-h-[48px] flex items-center gap-2.5 hover:bg-slate-50 text-left font-semibold"
                 >
-                  <Share2 className="w-4 h-4 text-amber-600 shrink-0" />
+                  <Share2 className="w-4 h-4 text-[#C9A227] shrink-0" />
                   <span>📲 Mã QR mời vào CLB</span>
                 </button>
               </div>
@@ -434,15 +423,29 @@ export function ZaloChatList({
           </div>
         </div>
 
-        {/* Search input */}
+        {/* 1-row Filter Pills: Kênh CLB | Tin riêng 1-1 */}
+        <div className="flex items-center gap-2">
+          <span className="min-h-[36px] px-3.5 rounded-full bg-[#0F3D2E] text-white text-xs font-semibold inline-flex items-center">
+            Kênh CLB
+          </span>
+          <Link
+            href="/chat/dm"
+            className="min-h-[36px] px-3.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition"
+          >
+            <Users className="w-3.5 h-3.5 text-[#0F3D2E]" />
+            <span>Tin riêng 1-1</span>
+          </Link>
+        </div>
+
+        {/* Search input (16px text-base prevents iOS auto-zoom) */}
         <div className="relative">
-          <Search className="w-4 h-4 text-white/85 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm kiếm nhóm, tin nhắn..."
-            className="w-full h-10 pl-9 pr-3 rounded-xl bg-white/20 text-white placeholder:text-white/85 text-sm focus:outline-none focus:bg-white/30"
+            placeholder="Tìm kênh chat CLB..."
+            className="w-full min-h-[44px] pl-10 pr-3.5 rounded-xl bg-slate-100 text-[#0F172A] placeholder:text-slate-400 text-base focus:outline-none focus:ring-2 focus:ring-[#0F3D2E] focus:bg-white transition"
           />
         </div>
       </div>
@@ -477,10 +480,10 @@ export function ZaloChatList({
                   type="button"
                   onClick={() => void handleOpenChannel(ch.id)}
                   className={`w-full px-3.5 py-3 min-h-[72px] flex items-center gap-3 text-left transition-colors bg-white hover:bg-slate-50 active:bg-slate-100 ${
-                    isSelected ? 'lg:bg-[#E5F1FF]' : ''
+                    isSelected ? 'lg:bg-[#ECFDF5]' : ''
                   }`}
                 >
-                  <div className="w-12 h-12 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0">
+                  <div className="w-12 h-12 rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/15 flex items-center justify-center shrink-0">
                     {getChannelIcon(ch.channel_type)}
                   </div>
 
@@ -578,7 +581,7 @@ export function ZaloChatList({
                         type="button"
                         onClick={() => void handleOpenChannel(ch.id)}
                         className={`w-full px-3.5 py-3 min-h-[68px] flex items-center gap-3 text-left transition-colors bg-white hover:bg-slate-50 active:bg-slate-100 ${
-                          isSelected ? 'lg:bg-[#E5F1FF]' : ''
+                          isSelected ? 'lg:bg-[#ECFDF5]' : ''
                         }`}
                       >
                         <div className="w-11 h-11 rounded-full bg-[#ECFDF5] border border-[#C9A227]/30 flex items-center justify-center shrink-0">
@@ -612,166 +615,27 @@ export function ZaloChatList({
         )}
       </div>
 
-      {/* Khối Hoạt động nhanh của CLB (lấp đầy khoảng trống nửa dưới tự nhiên) */}
-      {quickFeed && (
-        <div className="bg-slate-50/80 border-t border-slate-100 p-3.5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Hoạt động nhanh của CLB
-            </h2>
-            <Link
-              href={`/clubs/${clubId}/feed`}
-              className="text-xs font-semibold text-[#0F3D2E] inline-flex items-center gap-1 min-h-[36px]"
-            >
-              Xem Tường nhà <ArrowRight className="w-3.5 h-3.5" />
-            </Link>
-          </div>
-
-          {/* 1. Thẻ Giải đấu đang mở / đang đấu */}
-          {quickFeed.activeTournament && (
-            <div className="rounded-xl bg-white border border-slate-200/80 p-3.5 space-y-3 shadow-xs">
-              <div className="flex items-start justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0F3D2E] flex items-center justify-center shrink-0">
-                    <Trophy className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-slate-900 truncate">
-                      🏆 {quickFeed.activeTournament.name}
-                    </p>
-                    <p className="text-xs text-slate-500 truncate">
-                      {new Date(quickFeed.activeTournament.start_date).toLocaleDateString('vi-VN', {
-                        day: '2-digit',
-                        month: '2-digit',
-                        year: 'numeric',
-                      })}
-                      {' • '}
-                      <span className="font-semibold text-slate-700">
-                        {quickFeed.activeTournament.registered_count} suất đã ĐK
-                      </span>
-                    </p>
-                  </div>
-                </div>
-                <span
-                  className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                    quickFeed.activeTournament.status === 'in_progress'
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'bg-emerald-100 text-emerald-700'
-                  }`}
-                >
-                  {quickFeed.activeTournament.status === 'in_progress' ? 'Đang đấu' : 'Đang mở ĐK'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <Link
-                  href={
-                    quickFeed.activeTournament.status === 'in_progress'
-                      ? `/live/${quickFeed.activeTournament.slug}`
-                      : `/register/${quickFeed.activeTournament.slug}`
-                  }
-                  className="min-h-[48px] px-3 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold flex items-center justify-center text-center transition active:scale-[0.98]"
-                >
-                  {quickFeed.activeTournament.status === 'in_progress' ? 'Xem tỷ số Live' : 'Đăng ký ngay'}
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setTourInviteOpen(true)}
-                  className="min-h-[48px] px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
-                >
-                  <Share2 className="w-4 h-4 text-[#0F3D2E]" />
-                  Mời đồng đội
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* 2. Lưới 2 lối tắt sinh hoạt CLB */}
-          <div className="grid grid-cols-2 gap-3">
-            <Link
-              href={`/clubs/${clubId}/activities`}
-              className="min-h-[52px] px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 hover:bg-slate-50 flex items-center gap-2.5 transition active:scale-[0.98]"
-            >
-              <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                <CalendarDays className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-900 leading-tight">Điểm danh sân</p>
-                <p className="text-[11px] text-slate-500 truncate">
-                  {quickFeed.nextActivity ? quickFeed.nextActivity.title : 'Xem lịch sinh hoạt'}
-                </p>
-              </div>
-            </Link>
-
-            <button
-              type="button"
-              onClick={() => setFundQrOpen(true)}
-              className="min-h-[52px] px-3 py-2.5 rounded-xl bg-white border border-slate-200/80 hover:bg-slate-50 flex items-center gap-2.5 text-left transition active:scale-[0.98]"
-            >
-              <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                <Wallet className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-900 leading-tight">QR Quỹ CLB</p>
-                <p className="text-[11px] text-slate-500 truncate">
-                  {quickFeed.paymentChannel ? quickFeed.paymentChannel.label : 'Đóng quỹ 1 chạm'}
-                </p>
-              </div>
-            </button>
-          </div>
-
-          {quickFeed.latestPost && (
-            <Link
-              href={`/clubs/${clubId}/feed`}
-              className="flex items-start gap-3 rounded-xl bg-white border border-slate-200/80 p-3 hover:bg-slate-50 transition"
-            >
-              <div className="w-9 h-9 rounded-lg bg-blue-50 text-[#0F3D2E] flex items-center justify-center shrink-0">
-                <Newspaper className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-slate-800 line-clamp-2">
-                  {quickFeed.latestPost.content}
-                </p>
-                <p className="text-[10px] text-slate-400 mt-0.5">
-                  Bài viết mới nhất • {formatRelativeTimeVi(quickFeed.latestPost.created_at)} trước
-                </p>
-              </div>
-            </Link>
-          )}
-
-          {/* 3. Banner gợi ý cài App gọn phía trên thanh Tab đáy */}
-          {showInlinePwa && (
-            <div className="rounded-xl bg-blue-50/90 border border-blue-200/80 px-3 py-2.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <Smartphone className="w-4 h-4 text-[#0F3D2E] shrink-0" />
-                <p className="text-xs text-slate-700 leading-snug line-clamp-2">
-                  Cài PickGo ra Màn hình chính để mở toàn màn hình & nhận thông báo
-                </p>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setPwaForceSignal((n) => n + 1)}
-                  className="min-h-[36px] px-2.5 rounded-lg bg-[#0F3D2E] text-white text-xs font-semibold hover:bg-[#165B43]"
-                >
-                  Hướng dẫn
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowInlinePwa(false);
-                    localStorage.setItem(
-                      PWA_INLINE_SNOOZE_KEY,
-                      String(Date.now() + 7 * 24 * 60 * 60 * 1000),
-                    );
-                  }}
-                  className="min-h-[36px] px-2 rounded-lg text-xs font-medium text-slate-500 hover:bg-blue-100/70"
-                >
-                  Để sau
-                </button>
-              </div>
-            </div>
-          )}
+      {/* Sparse state card when few channels — keep Chat strictly focused on Messaging */}
+      {!loading && primaryChannels.length + pastTournamentChannels.length < 3 && (
+        <div className="p-4 bg-slate-50/70 border-t border-slate-100">
+          <SparseStateActionCard
+            title="Gợi ý kết nối"
+            actions={[
+              {
+                label: 'Nhắn tin riêng 1-1 & Bạn bè',
+                description: 'Trò chuyện trực tiếp với đồng đội trong CLB',
+                href: '/chat/dm',
+                icon: <Users className="w-4 h-4" />,
+                accent: 'primary',
+              },
+              {
+                label: 'Xem Tường nhà CLB',
+                description: 'Cập nhật bài viết, Stories 24h và lịch đấu',
+                href: `/clubs/${clubId}/feed`,
+                icon: <Newspaper className="w-4 h-4" />,
+              },
+            ]}
+          />
         </div>
       )}
 

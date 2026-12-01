@@ -539,7 +539,7 @@ export function ClubDetailClient({
               e.stopPropagation();
               void handleMemberAction('unblock', m);
             }}
-            className="min-h-[40px] shrink-0 rounded-xl border-[#0F3D2E] text-xs font-semibold text-[#0F3D2E]"
+            className="min-h-[44px] shrink-0 rounded-xl border-[#0F3D2E] text-xs font-semibold text-[#0F3D2E]"
           >
             Bỏ chặn
           </Button>
@@ -567,7 +567,7 @@ export function ClubDetailClient({
   return (
     <div className="min-h-screen bg-[#F8F9FA] pb-24">
       {/* 1. Full-Bleed Nordic Sporty Christmas Header */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-[#0F3D2E] to-[#165B43] px-4 pb-5 pt-[max(0.75rem,env(safe-area-inset-top))] text-white shadow-md">
+      <div className="relative overflow-hidden bg-gradient-to-br from-[#0F3D2E] to-[#165B43] px-4 py-5 text-white shadow-md">
         {/* Subtle Pickleball court watermark */}
         <svg
           aria-hidden

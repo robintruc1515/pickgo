@@ -21,6 +21,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
+import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
 
 interface ActivityRow {
   id: string;
@@ -266,33 +268,34 @@ export function ClubActivitiesTab({
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
-      <div className="zalo-header-gradient rounded-2xl p-4 sm:p-5 text-white shadow-sm flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs text-blue-100 font-medium truncate">{clubName}</p>
-          <h1 className="text-xl font-bold tracking-tight">Lịch sân & Điểm danh</h1>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Button
-            type="button"
-            variant="secondary"
-            className="min-h-[48px] bg-white/15 text-white border border-white/30 hover:bg-white/25"
-            onClick={() => setShowQrModal(true)}
-          >
-            <QrCode className="w-4 h-4" />
-            QR Quỹ
-          </Button>
-          {isStaff && (
+      <UnifiedPageHeader
+        title="Lịch sân & Điểm danh"
+        subtitle={clubName}
+        backHref={`/clubs/${clubId}/feed`}
+        action={
+          <div className="flex items-center gap-1.5">
             <Button
               type="button"
-              className="min-h-[48px] bg-white text-[#0F3D2E] hover:bg-blue-50 font-semibold"
-              onClick={() => setShowCreate((v) => !v)}
+              variant="outline"
+              className="min-h-[44px] rounded-xl border-slate-200 text-slate-700 hover:bg-slate-50"
+              onClick={() => setShowQrModal(true)}
             >
-              <Plus className="w-4 h-4" />
-              Tạo lịch
+              <QrCode className="w-4 h-4 text-[#0F3D2E]" />
+              <span className="hidden sm:inline">QR Quỹ</span>
             </Button>
-          )}
-        </div>
-      </div>
+            {isStaff && (
+              <Button
+                type="button"
+                className="min-h-[44px] rounded-xl bg-[#0F3D2E] text-white hover:bg-[#165B43] font-semibold"
+                onClick={() => setShowCreate((v) => !v)}
+              >
+                <Plus className="w-4 h-4" />
+                Tạo lịch
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       {showCreate && isStaff && (
         <Card>
@@ -628,6 +631,31 @@ export function ClubActivitiesTab({
             )}
           </div>
         </div>
+      )}
+
+      {!loading && activities.length < 3 && (
+        <SparseStateActionCard
+          title="Gợi ý sinh hoạt CLB"
+          actions={[
+            ...(isStaff
+              ? [
+                  {
+                    label: 'Tạo lịch đánh sân mới',
+                    description: 'Mở điểm danh 3-5-7, giao lưu hoặc liên hoan CLB',
+                    onClick: () => setShowCreate(true),
+                    icon: <Plus className="w-4 h-4" />,
+                    accent: 'primary' as const,
+                  },
+                ]
+              : []),
+            {
+              label: 'Xem Tường nhà CLB',
+              description: 'Rủ kèo đánh sân hoặc xem ảnh từ buổi tập gần nhất',
+              href: `/clubs/${clubId}/feed`,
+              icon: <Users className="w-4 h-4" />,
+            },
+          ]}
+        />
       )}
     </div>
   );

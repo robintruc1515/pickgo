@@ -673,7 +673,7 @@ export function ZaloChatRoom({
             <div className="font-bold text-[15px] leading-tight truncate">
               {activeChannel?.name || 'Phòng chat CLB'}
             </div>
-            <div className="text-[11px] text-blue-100 truncate">
+            <div className="text-[11px] text-emerald-100 truncate">
               Bấm để xem thông tin • {members.length} thành viên
             </div>
           </button>
@@ -839,7 +839,7 @@ export function ZaloChatRoom({
                       m.is_recalled
                         ? 'bg-gray-200 text-gray-500 italic'
                         : isMine
-                          ? 'bg-[#E5F1FF] text-gray-900 border border-[#C6DFFF]'
+                          ? 'bg-[#ECFDF5] text-slate-900 border border-[#0F3D2E]/20'
                           : 'bg-white text-gray-900 border border-[#D7E2EC]'
                     }`}
                   >
@@ -863,7 +863,7 @@ export function ZaloChatRoom({
 
                     {/* Pickleball Interactive Card (Live Match / Standings / QR Quỹ) */}
                     {!m.is_recalled && m.card_payload && (
-                      <div className="rounded-xl border border-blue-200 bg-white p-3 space-y-2 shadow-sm">
+                      <div className="rounded-xl border border-[#0F3D2E]/20 bg-white p-3 space-y-2 shadow-sm">
                         {m.card_payload.type === 'live_match' && (
                           <>
                             <div className="flex items-center gap-2 text-xs font-bold text-[#0F3D2E]">
@@ -1094,7 +1094,7 @@ export function ZaloChatRoom({
               setUtilityOpen(false);
               setPollModalOpen(true);
             }}
-            className="min-h-[48px] rounded-xl border bg-blue-50/60 hover:bg-blue-50 px-3 flex items-center gap-2 text-xs font-semibold text-[#0F3D2E]"
+            className="min-h-[48px] rounded-xl border border-slate-200 bg-[#ECFDF5]/60 hover:bg-[#ECFDF5] px-3 flex items-center gap-2 text-xs font-semibold text-[#0F3D2E]"
           >
             <BarChart3 className="w-4 h-4 shrink-0" />
             Tạo Bình chọn
@@ -1133,7 +1133,7 @@ export function ZaloChatRoom({
           variant="outline"
           onClick={() => setUtilityOpen((v) => !v)}
           className={`min-w-[44px] min-h-[48px] px-2.5 shrink-0 ${
-            utilityOpen ? 'bg-blue-50 border-[#0F3D2E] text-[#0F3D2E]' : ''
+            utilityOpen ? 'bg-[#ECFDF5] border-[#0F3D2E] text-[#0F3D2E]' : ''
           }`}
           title="Khay tiện ích"
         >
@@ -1228,7 +1228,7 @@ export function ZaloChatRoom({
                 type="button"
                 onClick={() => void handleToggleChannelPref('is_pinned')}
                 className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
-                  isPinnedConv ? 'bg-blue-50 border-[#0F3D2E] text-[#0F3D2E]' : 'bg-white text-gray-700'
+                  isPinnedConv ? 'bg-[#ECFDF5] border-[#0F3D2E] text-[#0F3D2E]' : 'bg-white text-gray-700'
                 }`}
               >
                 <Pin className="w-4 h-4" />

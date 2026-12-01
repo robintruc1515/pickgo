@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
 
 interface LedgerRow {
   id: string;
@@ -251,46 +252,55 @@ export function FinanceGalaPanel({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <form onSubmit={handleAddLedger} className="grid grid-cols-1 sm:grid-cols-5 gap-2">
-            <select
-              value={entryType}
-              onChange={(e) => setEntryType(e.target.value as 'income' | 'expense')}
-              className="h-10 rounded-lg border border-gray-300 bg-white px-2 text-sm"
-            >
-              <option value="income">Khoản Thu</option>
-              <option value="expense">Khoản Chi</option>
-            </select>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="h-10 rounded-lg border border-gray-300 bg-white px-2 text-sm"
-            >
-              <option value="entry_fee">Lệ phí VĐV</option>
-              <option value="cash_sponsorship">Tài trợ tiền mặt</option>
-              <option value="in_kind_sponsorship">Tài trợ hiện vật</option>
-              <option value="court_fee">Tiền sân</option>
-              <option value="prize">Giải thưởng</option>
-              <option value="gala">Gala</option>
-              <option value="other">Khác</option>
-            </select>
-            <Input
-              type="number"
-              placeholder="Số tiền (VNĐ)"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              required
-            />
-            <Input
-              placeholder="Mô tả / Nhà tài trợ"
-              value={desc}
-              onChange={(e) => setDesc(e.target.value)}
-              required
-            />
-            <Button type="submit" disabled={savingLedger}>
-              {savingLedger ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-              Ghi sổ
-            </Button>
-          </form>
+          <CollapsibleCard
+            title="Ghi khoản Thu – Chi mới"
+            subtitle="Thêm lệ phí, tài trợ tiền mặt/hiện vật hoặc chi phí sân"
+          >
+            <form onSubmit={handleAddLedger} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
+              <select
+                value={entryType}
+                onChange={(e) => setEntryType(e.target.value as 'income' | 'expense')}
+                className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base"
+              >
+                <option value="income">Khoản Thu</option>
+                <option value="expense">Khoản Chi</option>
+              </select>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base"
+              >
+                <option value="entry_fee">Lệ phí VĐV</option>
+                <option value="cash_sponsorship">Tài trợ tiền mặt</option>
+                <option value="in_kind_sponsorship">Tài trợ hiện vật</option>
+                <option value="court_fee">Tiền sân</option>
+                <option value="prize">Giải thưởng</option>
+                <option value="gala">Gala</option>
+                <option value="other">Khác</option>
+              </select>
+              <Input
+                type="number"
+                placeholder="Số tiền (VNĐ)"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                required
+              />
+              <Input
+                placeholder="Mô tả / Nhà tài trợ"
+                value={desc}
+                onChange={(e) => setDesc(e.target.value)}
+                required
+              />
+              <Button
+                type="submit"
+                disabled={savingLedger}
+                className="min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold"
+              >
+                {savingLedger ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                Ghi sổ
+              </Button>
+            </form>
+          </CollapsibleCard>
 
           {loading ? (
             <p className="text-sm text-gray-500">Đang tải sổ thu chi...</p>

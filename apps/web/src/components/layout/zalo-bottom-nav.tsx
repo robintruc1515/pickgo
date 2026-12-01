@@ -193,7 +193,8 @@ export function ZaloBottomNav({
     (pathname.startsWith('/clubs') || pathname.includes('/activities')) &&
     !pathname.includes('/tournaments') &&
     !pathname.includes('/feed') &&
-    !pathname.includes('/memories');
+    !pathname.includes('/memories') &&
+    !pathname.includes('/chat');
   const isNotifsActive = notifOpen || pathname.startsWith('/notifications');
   const isProfileActive = pathname.startsWith('/profile');
 

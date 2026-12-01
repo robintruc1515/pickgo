@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { UserProfileLink } from '@/components/UserProfileLink';
+import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
 
 interface DmThreadItem {
   id: string;
@@ -290,6 +291,27 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
             )}
           </CardContent>
         </Card>
+      )}
+
+      {!loading && activeThreads.length < 3 && (
+        <SparseStateActionCard
+          title="Kết nối cùng đồng đội"
+          actions={[
+            {
+              label: 'Vào kênh chat CLB',
+              description: 'Trao đổi trực tiếp trong phòng chat nhóm CLB',
+              href: '/chat',
+              icon: <MessageCircle className="w-4 h-4" />,
+              accent: 'primary',
+            },
+            {
+              label: 'Khám phá thành viên CLB',
+              description: 'Chạm vào hồ sơ đồng đội để kết bạn và nhắn riêng',
+              href: '/clubs',
+              icon: <Users className="w-4 h-4" />,
+            },
+          ]}
+        />
       )}
     </div>
   );

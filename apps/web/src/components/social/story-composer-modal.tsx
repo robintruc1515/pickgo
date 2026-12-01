@@ -286,7 +286,7 @@ export function StoryComposerModal({
             <button
               type="button"
               onClick={() => setActiveTool(activeTool === 'act' ? 'none' : 'act')}
-              className="min-h-[44px] rounded-xl border bg-blue-50 text-[#0F3D2E] text-[11px] font-semibold flex flex-col items-center justify-center p-1"
+              className="min-h-[44px] rounded-xl border border-[#0F3D2E]/15 bg-[#ECFDF5] text-[#0F3D2E] text-[11px] font-semibold flex flex-col items-center justify-center p-1"
             >
               <CalendarDays className="w-4 h-4" />
               Rủ kèo
@@ -339,7 +339,7 @@ export function StoryComposerModal({
           )}
 
           {activeTool === 'act' && (
-            <div className="rounded-xl border p-2.5 bg-blue-50/40 space-y-1.5 max-h-36 overflow-y-auto">
+            <div className="rounded-xl border border-[#0F3D2E]/15 p-2.5 bg-[#ECFDF5]/50 space-y-1.5 max-h-36 overflow-y-auto">
               <p className="text-xs font-bold text-gray-700">Chọn lịch sinh hoạt rủ kèo:</p>
               {activities.length === 0 ? (
                 <p className="text-xs text-gray-500">Chưa có lịch sinh hoạt nào.</p>
@@ -356,7 +356,7 @@ export function StoryComposerModal({
                         activityId: a.id,
                       })
                     }
-                    className="w-full text-left px-2.5 py-2 rounded-lg bg-white border text-xs font-semibold hover:bg-blue-50"
+                    className="w-full text-left px-2.5 py-2 rounded-lg bg-white border text-xs font-semibold hover:bg-[#ECFDF5]"
                   >
                     {a.title}
                   </button>
@@ -412,7 +412,7 @@ export function StoryComposerModal({
               type="button"
               onClick={() => setVisibility('club_only')}
               className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
-                visibility === 'club_only' ? 'border-[#0F3D2E] bg-blue-50 text-[#0F3D2E]' : 'text-gray-600'
+                visibility === 'club_only' ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]' : 'text-gray-600'
               }`}
             >
               <Lock className="w-3.5 h-3.5" />
@@ -423,7 +423,7 @@ export function StoryComposerModal({
               onClick={() => setVisibility('public_community')}
               className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
                 visibility === 'public_community'
-                  ? 'border-[#0F3D2E] bg-blue-50 text-[#0F3D2E]'
+                  ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
                   : 'text-gray-600'
               }`}
             >

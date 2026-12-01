@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 
 export type PermValue = 'all_members' | 'staff_only';
 
@@ -145,22 +146,14 @@ export function ClubOptionsPanel({
 
   return (
     <div className="max-w-3xl mx-auto space-y-4 pb-8">
-      {/* Header Zalo Blue */}
-      <div className="zalo-header-gradient rounded-2xl p-4 text-white shadow-sm flex items-center gap-3">
-        <Link
-          href={`/clubs/${club.id}/chat`}
-          className="min-w-[44px] min-h-[44px] rounded-xl hover:bg-white/15 flex items-center justify-center shrink-0"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </Link>
-        <div className="min-w-0">
-          <p className="text-xs text-blue-100 truncate">{club.name}</p>
-          <h1 className="text-lg font-bold">Tuỳ chọn & Cài đặt CLB</h1>
-        </div>
-      </div>
+      <UnifiedPageHeader
+        title="Tuỳ chọn & Cài đặt CLB"
+        subtitle={club.name}
+        backHref={`/clubs/${club.id}`}
+      />
 
       {notice && (
-        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-[#0F3D2E]">
+        <div className="rounded-xl border border-[#0F3D2E]/20 bg-[#ECFDF5] px-4 py-3 text-sm font-medium text-[#0F3D2E]">
           {notice}
         </div>
       )}
@@ -168,10 +161,10 @@ export function ClubOptionsPanel({
       {/* Quick link: Quản lý thành viên */}
       <Link
         href={`/clubs/${club.id}/members`}
-        className="flex items-center justify-between rounded-2xl border bg-white p-4 shadow-sm hover:bg-gray-50 transition-colors"
+        className="flex items-center justify-between rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs hover:bg-slate-50 transition-colors"
       >
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-full bg-blue-50 text-[#0F3D2E] flex items-center justify-center">
+          <div className="w-11 h-11 rounded-full bg-[#ECFDF5] text-[#0F3D2E] flex items-center justify-center">
             <Users className="w-5 h-5" />
           </div>
           <div>
@@ -313,7 +306,7 @@ export function ClubOptionsPanel({
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <label className="flex items-center justify-between gap-3 p-3 rounded-xl border bg-blue-50/40 cursor-pointer">
+              <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[#0F3D2E]/15 bg-[#ECFDF5]/50 cursor-pointer">
                 <div>
                   <p className="text-sm font-semibold text-gray-900">Phê duyệt thành viên mới</p>
                   <p className="text-xs text-gray-500">

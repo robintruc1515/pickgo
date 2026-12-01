@@ -94,7 +94,7 @@ export function ClubHeroWall({
               <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">
                 {clubName}
               </h1>
-              <p className="text-xs text-blue-50/90 truncate mt-0.5">
+              <p className="text-xs text-emerald-100/90 truncate mt-0.5">
                 {memberCount} thành viên{motto ? ` • ${motto}` : ''}
               </p>
             </div>

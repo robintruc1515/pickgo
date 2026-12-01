@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Bell, BellRing, CheckCheck, Loader2, Share, Sparkles } from 'lucide-react';
+import { ArrowLeft, Bell, BellRing, CheckCheck, Loader2, Newspaper, Share, Sparkles, Trophy, Users } from 'lucide-react';
 import { usePushNotifications } from '@/hooks/use-push-notifications';
+import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
 import {
   filterNotifications,
   formatRelativeTimeVi,
@@ -314,6 +315,38 @@ export function NotificationDrawer({
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Sparse State Next Actions when fewer than 3 notifications */}
+        {!loading && filtered.length < 3 && (
+          <div className="p-4 bg-slate-50/60">
+            <SparseStateActionCard
+              title="Gợi ý tiếp theo"
+              subtitle="Khám phá nhanh các hoạt động đang diễn ra trên PickGo"
+              actions={[
+                {
+                  label: 'Khám phá Tường nhà CLB',
+                  description: 'Xem bài viết mới, Stories 24h & kèo sân',
+                  href: '/feed',
+                  icon: <Newspaper className="w-4 h-4" />,
+                  accent: 'primary',
+                },
+                {
+                  label: 'Xem Giải đấu & Tỷ số Live',
+                  description: 'Đăng ký giải đang mở hoặc theo dõi BXH',
+                  href: '/tournaments',
+                  icon: <Trophy className="w-4 h-4" />,
+                  accent: 'gold',
+                },
+                {
+                  label: 'Quản lý CLB & Lịch sân',
+                  description: 'Điểm danh sân, thành viên và danh vọng CLB',
+                  href: '/clubs',
+                  icon: <Users className="w-4 h-4" />,
+                },
+              ]}
+            />
           </div>
         )}
       </div>
