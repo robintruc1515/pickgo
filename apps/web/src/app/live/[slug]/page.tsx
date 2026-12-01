@@ -35,17 +35,31 @@ export async function generateMetadata({
   };
 }
 
+function resolveInitialTab(
+  rawTab: string | undefined,
+  tournamentStatus: string,
+): 'live' | 'standings' | 'schedule' {
+  if (rawTab === 'standings') return 'standings';
+  if (rawTab === 'matches' || rawTab === 'schedule') return 'schedule';
+  if (rawTab === 'live') return 'live';
+  return tournamentStatus === 'completed' ? 'standings' : 'live';
+}
+
 export default async function LivePortalPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ tab?: string }>;
 }) {
-  const { slug } = await params;
+  const [{ slug }, { tab: rawTab }] = await Promise.all([params, searchParams]);
   const supabase = await createClient();
 
   const { data: tournament } = await supabase
     .from('tournaments')
-    .select('id, name, slug, status, start_date, end_date, location, clubs!tournaments_club_id_fkey(name)')
+    .select(
+      'id, club_id, name, slug, status, start_date, end_date, location, clubs!tournaments_club_id_fkey(name)',
+    )
     .eq('slug', slug)
     .order('created_at', { ascending: false })
     .limit(1)
@@ -55,56 +69,87 @@ export default async function LivePortalPage({
     notFound();
   }
 
-  const [{ data: categories }, { data: courts }, { data: teams }, { data: matches }, { data: sponsors }] =
-    await Promise.all([
-      supabase
-        .from('categories')
-        .select('id, name, type, format, scoring_rules')
-        .eq('tournament_id', tournament.id)
-        .order('created_at', { ascending: true }),
-      supabase
-        .from('courts')
-        .select('id, name, display_order')
-        .eq('tournament_id', tournament.id)
-        .order('display_order', { ascending: true }),
-      supabase
-        .from('teams')
-        .select('id, category_id, name, seed, withdrawn')
-        .eq('tournament_id', tournament.id),
-      supabase
-        .from('matches')
-        .select(
-          'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, game_scores(game_number, team1_score, team2_score)',
-        )
-        .eq('tournament_id', tournament.id)
-        .order('round', { ascending: true })
-        .order('match_index', { ascending: true }),
-      supabase
-        .from('tournament_sponsors')
-        .select('id, name, tier, logo_url')
-        .eq('tournament_id', tournament.id)
-        .order('display_order', { ascending: true }),
-    ]);
+  const [
+    { data: categories },
+    { data: courts },
+    { data: teams },
+    { data: matches },
+    { data: sponsors },
+    { data: clubSeasonRows },
+  ] = await Promise.all([
+    supabase
+      .from('categories')
+      .select('id, name, type, format, scoring_rules')
+      .eq('tournament_id', tournament.id)
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('courts')
+      .select('id, name, display_order')
+      .eq('tournament_id', tournament.id)
+      .order('display_order', { ascending: true }),
+    supabase
+      .from('teams')
+      .select('id, category_id, name, seed, withdrawn')
+      .eq('tournament_id', tournament.id),
+    supabase
+      .from('matches')
+      .select(
+        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, game_scores(game_number, team1_score, team2_score)',
+      )
+      .eq('tournament_id', tournament.id)
+      .order('round', { ascending: true })
+      .order('match_index', { ascending: true }),
+    supabase
+      .from('tournament_sponsors')
+      .select('id, name, tier, logo_url')
+      .eq('tournament_id', tournament.id)
+      .order('display_order', { ascending: true }),
+    tournament.club_id
+      ? supabase
+          .from('tournaments')
+          .select('id, name, slug, start_date, status')
+          .eq('club_id', tournament.club_id)
+          .in('status', ['completed', 'in_progress', 'registration'])
+          .order('start_date', { ascending: false })
+          .limit(20)
+      : Promise.resolve({ data: [] }),
+  ]);
 
   const categoryIds = (categories ?? []).map((c) => c.id);
-  let groupsData: Array<{ id: string; category_id: string; name: string; teamIds: string[] }> = [];
+  const teamIds = (teams ?? []).map((t) => t.id);
 
-  if (categoryIds.length > 0) {
-    const { data: rawGroups } = await supabase
-      .from('groups')
-      .select('id, category_id, name, group_teams(team_id)')
-      .in('category_id', categoryIds)
-      .order('display_order', { ascending: true });
+  const [groupsRes, rosterRes] = await Promise.all([
+    categoryIds.length > 0
+      ? supabase
+          .from('groups')
+          .select('id, category_id, name, group_teams(team_id)')
+          .in('category_id', categoryIds)
+          .order('display_order', { ascending: true })
+      : Promise.resolve({ data: [] }),
+    teamIds.length > 0
+      ? supabase
+          .from('team_roster')
+          .select('team_id, player_id, profile_id, player_name')
+          .in('team_id', teamIds)
+          .eq('is_active', true)
+      : Promise.resolve({ data: [] }),
+  ]);
 
-    groupsData = (rawGroups ?? []).map((g) => ({
-      id: g.id,
-      category_id: g.category_id,
-      name: g.name,
-      teamIds: ((g.group_teams as unknown as Array<{ team_id: string }>) ?? []).map(
-        (gt) => gt.team_id,
-      ),
-    }));
-  }
+  const groupsData = (groupsRes.data ?? []).map((g) => ({
+    id: g.id,
+    category_id: g.category_id,
+    name: g.name,
+    teamIds: ((g.group_teams as unknown as Array<{ team_id: string }>) ?? []).map(
+      (gt) => gt.team_id,
+    ),
+  }));
+
+  const rosterData = (rosterRes.data ?? []).map((r) => ({
+    team_id: r.team_id,
+    player_id: r.player_id,
+    profile_id: r.profile_id,
+    player_name: r.player_name,
+  }));
 
   const clubName =
     (tournament.clubs as unknown as { name: string } | null)?.name ?? 'CLB';
@@ -131,6 +176,18 @@ export default async function LivePortalPage({
     ).sort((a, b) => a.game_number - b.game_number),
   }));
 
+  const clubSeasons = (clubSeasonRows ?? []).map((s) => {
+    const m = s.name.match(/Mùa\s*(\d+)/i);
+    return {
+      id: s.id,
+      name: s.name,
+      shortLabel: m ? `Mùa ${m[1]}` : s.name,
+      slug: s.slug,
+      startDate: s.start_date,
+      status: s.status,
+    };
+  });
+
   const lastCompleted = formattedMatches.filter((m) => m.winner_id).slice(-1)[0];
 
   return (
@@ -146,9 +203,12 @@ export default async function LivePortalPage({
           location: tournament.location,
           clubName,
         }}
+        initialTab={resolveInitialTab(rawTab, tournament.status)}
+        clubSeasons={clubSeasons}
         categories={categories ?? []}
         courts={courts ?? []}
         teams={teams ?? []}
+        roster={rosterData}
         groups={groupsData}
         initialMatches={formattedMatches}
       />
@@ -161,8 +221,12 @@ export default async function LivePortalPage({
             </p>
             <div className="flex flex-wrap gap-3">
               {sponsors.map((sp) => (
-                <div key={sp.id} className="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-sm font-semibold text-amber-900">
-                  {sp.name} <span className="text-xs font-normal text-amber-700">({sp.tier})</span>
+                <div
+                  key={sp.id}
+                  className="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-sm font-semibold text-amber-900"
+                >
+                  {sp.name}{' '}
+                  <span className="text-xs font-normal text-amber-700">({sp.tier})</span>
                 </div>
               ))}
             </div>

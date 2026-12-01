@@ -230,7 +230,7 @@ export function TournamentsHubClient({
           )}
 
           {isDone && (
-            <Link href={`/live/${t.slug}`} className="flex-1 sm:flex-initial">
+            <Link href={`/live/${t.slug}?tab=standings`} className="flex-1 sm:flex-initial">
               <Button
                 variant="outline"
                 className="min-h-[44px] w-full rounded-xl border-[#E5E7EB] px-4 text-xs font-bold text-[#0F172A] hover:bg-slate-50"

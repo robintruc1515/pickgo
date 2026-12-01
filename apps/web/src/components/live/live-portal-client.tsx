@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import { Tv, Smartphone, Trophy, Radio, CalendarClock, ListOrdered } from 'lucide-react';
 import {
   computeStandings,
@@ -14,6 +15,10 @@ import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Badge, statusVariant } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import {
+  GhostPlayerSheet,
+  type GhostPlayerSummary,
+} from '@/components/social/ghost-player-sheet';
 import { STATUS_LABELS } from '@/lib/utils';
 
 interface LiveTournament {
@@ -24,6 +29,15 @@ interface LiveTournament {
   startDate: string;
   location: string;
   clubName: string;
+}
+
+interface ClubSeasonOption {
+  id: string;
+  name: string;
+  shortLabel: string;
+  slug: string;
+  startDate: string;
+  status: string;
 }
 
 interface LiveCategory {
@@ -45,6 +59,13 @@ interface LiveTeam {
   name: string;
   seed: number | null;
   withdrawn: boolean;
+}
+
+interface LiveRosterMember {
+  team_id: string;
+  player_id: string | null;
+  profile_id: string | null;
+  player_name: string;
 }
 
 interface LiveGroup {
@@ -75,26 +96,50 @@ function parseRules(raw: unknown): ScoringRules {
   return { ...DEFAULT_SCORING_RULES, ...(raw as Partial<ScoringRules>) };
 }
 
+function formatTieBreakMethod(method: string): string {
+  switch (method) {
+    case 'head_to_head':
+      return 'Đối đầu trực tiếp';
+    case 'mini_table':
+      return 'Bảng phụ các đội bằng điểm';
+    case 'game_diff':
+      return 'Hiệu số ván';
+    case 'points_diff':
+      return 'Hiệu số điểm';
+    case 'points_scored':
+      return 'Tổng điểm ghi được';
+    default:
+      return 'Chỉ số phụ';
+  }
+}
+
 export function LivePortalClient({
   tournament,
+  initialTab = 'live',
+  clubSeasons = [],
   categories,
   courts,
   teams,
+  roster = [],
   groups,
   initialMatches,
 }: {
   tournament: LiveTournament;
+  initialTab?: 'live' | 'standings' | 'schedule';
+  clubSeasons?: ClubSeasonOption[];
   categories: LiveCategory[];
   courts: LiveCourt[];
   teams: LiveTeam[];
+  roster?: LiveRosterMember[];
   groups: LiveGroup[];
   initialMatches: LiveMatch[];
 }) {
   const supabase = createClient();
   const [matches, setMatches] = useState<LiveMatch[]>(initialMatches);
   const [tvMode, setTvMode] = useState(false);
-  const [tab, setTab] = useState<'live' | 'standings' | 'schedule'>('live');
+  const [tab, setTab] = useState<'live' | 'standings' | 'schedule'>(initialTab);
   const [selectedCatId, setSelectedCatId] = useState(categories[0]?.id ?? '');
+  const [ghostPlayer, setGhostPlayer] = useState<GhostPlayerSummary | null>(null);
 
   const refetchMatches = useCallback(async () => {
     const { data } = await supabase
@@ -142,7 +187,6 @@ export function LivePortalClient({
     ],
   );
 
-  // Supabase Realtime subscription
   useEffect(() => {
     const channel = supabase
       .channel(`live_tournament_${tournament.id}`)
@@ -155,7 +199,7 @@ export function LivePortalClient({
           filter: `tournament_id=eq.${tournament.id}`,
         },
         () => {
-          refetchMatches();
+          void refetchMatches();
         },
       )
       .on(
@@ -166,32 +210,41 @@ export function LivePortalClient({
           table: 'game_scores',
         },
         () => {
-          refetchMatches();
+          void refetchMatches();
         },
       )
       .subscribe();
 
     return () => {
-      supabase.removeChannel(channel);
+      void supabase.removeChannel(channel);
     };
   }, [supabase, tournament.id, refetchMatches]);
 
-  const teamMap = new Map(teams.map((t) => [t.id, t.name]));
-  const catMap = new Map(categories.map((c) => [c.id, c]));
+  const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
+  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const rosterByTeam = useMemo(() => {
+    const map = new Map<string, LiveRosterMember[]>();
+    for (const r of roster) {
+      const list = map.get(r.team_id) ?? [];
+      list.push(r);
+      map.set(r.team_id, list);
+    }
+    return map;
+  }, [roster]);
 
   const liveMatches = matches.filter((m) => m.status === 'in_progress');
 
-  // --- TV BOARD MODE (Toàn màn hình tại sân) ---
+  // --- TV BOARD MODE ---
   if (tvMode) {
     return (
       <div className="min-h-screen bg-gray-950 text-white p-6 flex flex-col">
         <header className="flex items-center justify-between border-b border-gray-800 pb-4 mb-6">
           <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-green-600 flex items-center justify-center">
-              <Trophy className="w-7 h-7" />
+            <div className="w-12 h-12 rounded-xl bg-[#0F3D2E] border border-[#C9A227]/60 flex items-center justify-center">
+              <Trophy className="w-7 h-7 text-[#C9A227]" />
             </div>
             <div>
-              <p className="text-sm text-green-400 font-semibold uppercase tracking-wider">
+              <p className="text-sm text-emerald-400 font-semibold uppercase tracking-wider">
                 {tournament.clubName} • LIVE SCOREBOARD
               </p>
               <h1 className="text-2xl font-bold">{tournament.name}</h1>
@@ -218,12 +271,12 @@ export function LivePortalClient({
                 key={court.id}
                 className={`rounded-2xl border p-6 flex flex-col justify-between ${
                   courtMatch?.status === 'in_progress'
-                    ? 'bg-gray-900 border-green-500/70 shadow-lg shadow-green-950/30'
+                    ? 'bg-gray-900 border-emerald-500/70 shadow-lg shadow-emerald-950/30'
                     : 'bg-gray-900/60 border-gray-800'
                 }`}
               >
                 <div className="flex items-center justify-between mb-4">
-                  <span className="text-xl font-bold text-green-400">{court.name}</span>
+                  <span className="text-xl font-bold text-emerald-400">{court.name}</span>
                   {courtMatch ? (
                     <Badge variant={courtMatch.status === 'in_progress' ? 'success' : 'info'}>
                       {courtMatch.status === 'in_progress' ? 'ĐANG ĐẤU' : 'SẮP ĐẤU'}
@@ -247,7 +300,7 @@ export function LivePortalClient({
                           {courtMatch.scores.map((s) => (
                             <span
                               key={s.game_number}
-                              className="w-11 h-11 rounded-lg bg-gray-800 flex items-center justify-center text-2xl font-bold text-green-400 font-mono"
+                              className="w-11 h-11 rounded-lg bg-gray-800 flex items-center justify-center text-2xl font-bold text-emerald-400 font-mono"
                             >
                               {s.team1_score}
                             </span>
@@ -263,7 +316,7 @@ export function LivePortalClient({
                           {courtMatch.scores.map((s) => (
                             <span
                               key={s.game_number}
-                              className="w-11 h-11 rounded-lg bg-gray-800 flex items-center justify-center text-2xl font-bold text-blue-400 font-mono"
+                              className="w-11 h-11 rounded-lg bg-gray-800 flex items-center justify-center text-2xl font-bold text-amber-400 font-mono"
                             >
                               {s.team2_score}
                             </span>
@@ -285,33 +338,77 @@ export function LivePortalClient({
 
   // --- MOBILE / PUBLIC PORTAL MODE ---
   const selectedCategory = catMap.get(selectedCatId);
+  const categoryTeams = teams.filter((t) => t.category_id === selectedCatId && !t.withdrawn);
   const selectedGroups = groups.filter((g) => g.category_id === selectedCatId);
+  const isSingleTableFallback = selectedGroups.length === 0 && categoryTeams.length > 0;
+  const effectiveGroups: LiveGroup[] =
+    selectedGroups.length > 0
+      ? selectedGroups
+      : isSingleTableFallback
+        ? [
+            {
+              id: 'single-table',
+              category_id: selectedCatId,
+              name: 'Bảng xếp hạng chung cuộc',
+              teamIds: categoryTeams.map((t) => t.id),
+            },
+          ]
+        : [];
+
+  const switchTabQuery = tab === 'schedule' ? 'matches' : tab;
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-20">
-        <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between gap-3">
+    <div className="min-h-screen bg-[#F8F9FA]">
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
+        <div className="max-w-4xl mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-green-600 uppercase">
+              <span className="text-xs font-extrabold text-[#0F3D2E] uppercase">
                 {tournament.clubName}
               </span>
               <Badge variant={statusVariant(tournament.status)}>
                 {STATUS_LABELS[tournament.status] ?? tournament.status}
               </Badge>
             </div>
-            <h1 className="text-lg sm:text-xl font-bold text-gray-900 truncate">
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#0F172A] truncate">
               {tournament.name}
             </h1>
           </div>
 
-          <Button variant="outline" size="sm" onClick={() => setTvMode(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setTvMode(true)}
+            className="shrink-0 border-[#0F3D2E]/25 text-[#0F3D2E] hover:bg-[#ECFDF5]"
+          >
             <Tv className="w-4 h-4" />
             TV Board
           </Button>
         </div>
 
-        <div className="max-w-4xl mx-auto px-4 flex gap-1 border-t border-gray-100">
+        {/* Season Quick-Switcher Strip */}
+        {clubSeasons.length > 1 && (
+          <div className="max-w-4xl mx-auto px-4 pb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {clubSeasons.map((s) => {
+              const isCurrent = s.id === tournament.id;
+              return (
+                <Link
+                  key={s.id}
+                  href={`/live/${s.slug}?tab=${switchTabQuery}`}
+                  className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold border transition ${
+                    isCurrent
+                      ? 'bg-[#0F3D2E] border-[#0F3D2E] text-white shadow-xs'
+                      : 'bg-white border-slate-200 text-[#0F172A] hover:border-[#C9A227]'
+                  }`}
+                >
+                  {s.shortLabel}
+                </Link>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="max-w-4xl mx-auto px-4 flex gap-1 border-t border-slate-100">
           {[
             { id: 'live', label: `Trực tiếp (${liveMatches.length})`, icon: Radio },
             { id: 'standings', label: 'Bảng xếp hạng', icon: ListOrdered },
@@ -319,15 +416,16 @@ export function LivePortalClient({
           ].map((item) => (
             <button
               key={item.id}
+              type="button"
               onClick={() => setTab(item.id as typeof tab)}
-              className={`px-3 py-2.5 text-sm font-medium border-b-2 flex items-center gap-1.5 ${
+              className={`min-h-[44px] px-3 py-2 text-xs sm:text-sm font-bold border-b-2 flex items-center gap-1.5 transition ${
                 tab === item.id
-                  ? 'border-green-600 text-green-700'
-                  : 'border-transparent text-gray-500'
+                  ? 'border-[#0F3D2E] text-[#0F3D2E]'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
               }`}
             >
-              <item.icon className="w-4 h-4" />
-              {item.label}
+              <item.icon className="w-4 h-4 shrink-0" />
+              <span>{item.label}</span>
             </button>
           ))}
         </div>
@@ -344,7 +442,7 @@ export function LivePortalClient({
               </Card>
             ) : (
               liveMatches.map((m) => (
-                <Card key={m.id} className="border-green-300 shadow-sm">
+                <Card key={m.id} className="border-emerald-300 shadow-sm">
                   <CardContent className="p-4 space-y-3">
                     <div className="flex items-center justify-between text-xs text-gray-500">
                       <span>{catMap.get(m.category_id)?.name}</span>
@@ -355,13 +453,13 @@ export function LivePortalClient({
                     <div className="space-y-2">
                       <div className="flex items-center justify-between font-semibold">
                         <span>{teamMap.get(m.team1_id ?? '') ?? 'TBD'}</span>
-                        <span className="font-mono text-green-700">
+                        <span className="font-mono text-[#0F3D2E]">
                           {m.scores.map((s) => s.team1_score).join(' | ') || '0'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between font-semibold">
                         <span>{teamMap.get(m.team2_id ?? '') ?? 'TBD'}</span>
-                        <span className="font-mono text-blue-700">
+                        <span className="font-mono text-amber-700">
                           {m.scores.map((s) => s.team2_score).join(' | ') || '0'}
                         </span>
                       </div>
@@ -375,27 +473,33 @@ export function LivePortalClient({
 
         {tab === 'standings' && (
           <div className="space-y-4">
-            <select
-              value={selectedCatId}
-              onChange={(e) => setSelectedCatId(e.target.value)}
-              className="h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm w-full sm:w-auto"
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            {categories.length > 1 && (
+              <select
+                value={selectedCatId}
+                onChange={(e) => setSelectedCatId(e.target.value)}
+                className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm w-full sm:w-auto font-semibold text-[#0F172A]"
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            )}
 
-            {selectedGroups.length === 0 ? (
+            {effectiveGroups.length === 0 ? (
               <Card>
-                <CardContent className="py-8 text-center text-sm text-gray-500">
-                  Nội dung này chưa chia bảng hoặc thi đấu loại trực tiếp.
+                <CardContent className="py-10 text-center text-sm text-slate-500">
+                  Nội dung này chưa có đội hoặc trận đấu nào.
                 </CardContent>
               </Card>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {selectedGroups.map((grp) => {
+              <div
+                className={`grid grid-cols-1 gap-4 ${
+                  effectiveGroups.length > 1 ? 'md:grid-cols-2' : ''
+                }`}
+              >
+                {effectiveGroups.map((grp) => {
                   const rules = parseRules(selectedCategory?.scoring_rules);
                   const engineMatches: EngineMatch[] = matches
                     .filter((m) => m.category_id === selectedCatId)
@@ -403,7 +507,7 @@ export function LivePortalClient({
                       id: m.id as UUID,
                       categoryId: m.category_id as UUID,
                       tournamentId: tournament.id as UUID,
-                      groupId: (m.group_id as UUID) ?? null,
+                      groupId: ((m.group_id ?? (isSingleTableFallback ? 'single-table' : null)) as UUID) ?? null,
                       bracketPosition: null,
                       round: m.round,
                       matchIndex: m.match_index,
@@ -436,40 +540,131 @@ export function LivePortalClient({
                     rules,
                   );
 
+                  const tieNotes = res.miniTableResolutions.map((mt) => {
+                    const names = mt.resolvedOrder
+                      .map((tid) => teamMap.get(tid) ?? 'Đội')
+                      .join(' › ');
+                    return `${names} (${formatTieBreakMethod(mt.method)})`;
+                  });
+
                   return (
-                    <Card key={grp.id}>
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-base">{grp.name}</CardTitle>
+                    <Card key={grp.id} className="border-slate-200 shadow-xs overflow-hidden">
+                      <CardHeader className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white py-3 px-4">
+                        <CardTitle className="text-sm sm:text-base font-extrabold flex items-center gap-2">
+                          <Trophy className="h-4 w-4 text-[#C9A227] shrink-0" />
+                          <span>{grp.name}</span>
+                        </CardTitle>
                       </CardHeader>
-                      <CardContent>
-                        <table className="w-full text-sm">
+                      <CardContent className="p-0">
+                        <table className="w-full table-fixed text-xs sm:text-sm">
                           <thead>
-                            <tr className="border-b border-gray-200 text-xs text-gray-500">
-                              <th className="py-2 text-left">#</th>
-                              <th className="py-2 text-left">Đội</th>
-                              <th className="py-2 text-center">T-B</th>
-                              <th className="py-2 text-center">HS</th>
-                              <th className="py-2 text-right">Điểm</th>
+                            <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase text-slate-500">
+                              <th className="w-11 py-2.5 pl-3 pr-1 text-left">Hạng</th>
+                              <th className="py-2.5 px-1.5 text-left">Đội / Cặp VĐV</th>
+                              <th className="w-9 py-2.5 px-1 text-center">Tr</th>
+                              <th className="w-12 py-2.5 px-1 text-center">T-B</th>
+                              <th className="w-11 py-2.5 px-1 text-center">HS</th>
+                              <th className="w-12 py-2.5 pl-1 pr-3 text-right">Điểm</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-gray-100">
-                            {res.standings.map((s) => (
-                              <tr key={s.teamId}>
-                                <td className="py-2 font-semibold">{s.rank}</td>
-                                <td className="py-2 font-medium">{teamMap.get(s.teamId) ?? 'TBD'}</td>
-                                <td className="py-2 text-center">
-                                  {s.won}-{s.lost}
-                                </td>
-                                <td className="py-2 text-center">
-                                  {s.pointsDiff >= 0 ? `+${s.pointsDiff}` : s.pointsDiff}
-                                </td>
-                                <td className="py-2 text-right font-bold text-green-700">
-                                  {s.standingPoints}
-                                </td>
-                              </tr>
-                            ))}
+                          <tbody className="divide-y divide-slate-100">
+                            {res.standings.map((s) => {
+                              const members = rosterByTeam.get(s.teamId) ?? [];
+                              const rankBadge =
+                                s.rank === 1 ? (
+                                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#FEF3C7] border border-[#C9A227] text-xs font-extrabold">
+                                    🥇
+                                  </span>
+                                ) : s.rank === 2 ? (
+                                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 border border-slate-300 text-xs font-extrabold">
+                                    🥈
+                                  </span>
+                                ) : s.rank === 3 ? (
+                                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-orange-50 border border-orange-300 text-xs font-extrabold">
+                                    🥉
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex h-6 w-6 items-center justify-center text-xs font-extrabold text-slate-600">
+                                    {s.rank}
+                                  </span>
+                                );
+
+                              return (
+                                <tr
+                                  key={s.teamId}
+                                  className={s.rank <= 3 ? 'bg-[#FFFDF5]/50' : 'bg-white'}
+                                >
+                                  <td className="py-2.5 pl-3 pr-1 align-middle">{rankBadge}</td>
+                                  <td className="py-2.5 px-1.5 align-middle min-w-0">
+                                    <p className="font-bold text-[#0F172A] truncate">
+                                      {teamMap.get(s.teamId) ?? 'TBD'}
+                                    </p>
+                                    {members.length > 0 && (
+                                      <p className="text-[11px] text-slate-500 truncate">
+                                        {members.map((mb, idx) => (
+                                          <span key={`${mb.team_id}-${mb.player_name}-${idx}`}>
+                                            {idx > 0 ? ' • ' : ''}
+                                            {mb.profile_id ? (
+                                              <Link
+                                                href={`/members/${mb.profile_id}`}
+                                                className="font-medium text-[#0F3D2E] hover:underline"
+                                              >
+                                                {mb.player_name}
+                                              </Link>
+                                            ) : (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setGhostPlayer({
+                                                    name: mb.player_name,
+                                                    matchesPlayed: s.played,
+                                                    matchesWon: s.won,
+                                                  })
+                                                }
+                                                className="hover:underline text-slate-600"
+                                              >
+                                                {mb.player_name}
+                                              </button>
+                                            )}
+                                          </span>
+                                        ))}
+                                      </p>
+                                    )}
+                                  </td>
+                                  <td className="py-2.5 px-1 text-center font-medium text-slate-600">
+                                    {s.played}
+                                  </td>
+                                  <td className="py-2.5 px-1 text-center font-semibold text-slate-700 whitespace-nowrap">
+                                    {s.won}-{s.lost}
+                                  </td>
+                                  <td
+                                    className={`py-2.5 px-1 text-center font-bold whitespace-nowrap ${
+                                      s.pointsDiff > 0
+                                        ? 'text-emerald-700'
+                                        : s.pointsDiff < 0
+                                          ? 'text-rose-600'
+                                          : 'text-slate-500'
+                                    }`}
+                                  >
+                                    {s.pointsDiff > 0 ? `+${s.pointsDiff}` : s.pointsDiff}
+                                  </td>
+                                  <td className="py-2.5 pl-1 pr-3 text-right font-extrabold text-[#0F3D2E]">
+                                    {s.standingPoints}
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
+
+                        {tieNotes.length > 0 && (
+                          <div className="border-t border-slate-100 bg-slate-50/70 px-3.5 py-2.5 text-[11px] text-slate-600 space-y-0.5">
+                            <p className="font-bold text-[#0F3D2E]">⚖️ Phân định khi bằng điểm:</p>
+                            {tieNotes.map((note, idx) => (
+                              <p key={idx}>{note}</p>
+                            ))}
+                          </div>
+                        )}
                       </CardContent>
                     </Card>
                   );
@@ -510,7 +705,7 @@ export function LivePortalClient({
                         </span>
                       )}
                       <Badge variant={m.status === 'completed' ? 'success' : 'default'}>
-                        {m.status}
+                        {STATUS_LABELS[m.status] ?? m.status}
                       </Badge>
                     </div>
                   </div>
@@ -520,6 +715,8 @@ export function LivePortalClient({
           </Card>
         )}
       </main>
+
+      <GhostPlayerSheet player={ghostPlayer} onClose={() => setGhostPlayer(null)} />
     </div>
   );
 }
