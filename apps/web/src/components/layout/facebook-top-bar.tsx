@@ -4,10 +4,10 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
-  Award,
   CalendarDays,
   ChevronDown,
-  Image as ImageIcon,
+  ChevronRight,
+  Images,
   Layers,
   LogOut,
   Menu,
@@ -17,14 +17,17 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Trophy,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
+import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { createClient } from '@/lib/supabase/client';
-import { cn } from '@/lib/utils';
+import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
+import { cn, ROLE_LABELS } from '@/lib/utils';
 
 export interface TopBarClub {
   id: string;
@@ -36,12 +39,18 @@ export interface TopBarClub {
 interface FacebookTopBarProps {
   clubs: TopBarClub[];
   activeClubId: string | null;
+  userName?: string;
+  userAvatar?: string | null;
+  pendingClubRequests?: number;
   initialUnreadChat?: number;
 }
 
 export function FacebookTopBar({
   clubs,
   activeClubId,
+  userName = 'Thành viên PickGo',
+  userAvatar = null,
+  pendingClubRequests = 0,
   initialUnreadChat = 0,
 }: FacebookTopBarProps) {
   const pathname = usePathname();
@@ -55,6 +64,13 @@ export function FacebookTopBar({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [unreadChat, setUnreadChat] = useState(initialUnreadChat);
+  const [isStandalonePwa, setIsStandalonePwa] = useState(true);
+  const [pwaSignal, setPwaSignal] = useState(0);
+
+  useEffect(() => {
+    const env = getClientBrowserEnvironment();
+    setIsStandalonePwa(env.isStandalonePwa);
+  }, []);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -231,86 +247,215 @@ export function FacebookTopBar({
         </div>
       </header>
 
-      {/* Left Quick Menu Drawer */}
+      {/* Left Facebook-style Menu Drawer */}
       {menuOpen && (
         <div
-          className="fixed inset-0 z-50 flex bg-black/50"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu PickGo"
+          className="fixed inset-0 z-50 flex bg-slate-950/50 backdrop-blur-xs"
           onClick={() => setMenuOpen(false)}
         >
           <div
-            className="w-72 max-w-[85vw] h-full bg-white shadow-2xl flex flex-col pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]"
+            className="w-[308px] max-w-[88vw] h-full bg-[#F8FAFC] shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-4 pb-3 border-b border-slate-100">
-              <span className="text-lg font-extrabold text-[#0F3D2E]">Menu PickGo</span>
+            {/* Header */}
+            <div className="px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between shrink-0">
+              <h2 className="text-xl font-extrabold tracking-tight text-[#0F3D2E]">
+                Menu
+              </h2>
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}
-                className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+                className="w-9 h-9 rounded-full bg-slate-200/80 hover:bg-slate-200 flex items-center justify-center text-slate-700 transition"
                 aria-label="Đóng menu"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={2.2} />
               </button>
             </div>
 
-            <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-              {[
-                {
-                  label: '📅 Lịch sân & Điểm danh',
-                  href: currentClubId ? `/clubs/${currentClubId}/activities` : '/clubs',
-                  icon: CalendarDays,
-                },
-                {
-                  label: '💰 Quỹ CLB & Thống kê',
-                  href: currentClubId ? `/clubs/${currentClubId}/stats` : '/clubs',
-                  icon: Wallet,
-                },
-                {
-                  label: '🖼️ Bảo tàng Kỷ niệm',
-                  href: currentClubId ? `/clubs/${currentClubId}/memories` : '/clubs',
-                  icon: ImageIcon,
-                },
-                {
-                  label: '🏆 Đại sảnh Danh vọng',
-                  href: currentClubId ? `/clubs/${currentClubId}/hall-of-fame` : '/clubs',
-                  icon: Award,
-                },
-                {
-                  label: '🛡️ Ban điều hành CLB',
-                  href: currentClubId ? `/clubs/${currentClubId}/members` : '/clubs',
-                  icon: ShieldCheck,
-                },
-                {
-                  label: '⚙️ Cài đặt & Hồ sơ',
-                  href: currentClubId ? `/clubs/${currentClubId}/settings` : '/profile',
-                  icon: Settings,
-                },
-              ].map((item) => (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  onClick={() => setMenuOpen(false)}
-                  className="flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 active:bg-slate-100"
-                >
-                  <item.icon className="w-4 h-4 text-[#0F3D2E] shrink-0" />
-                  <span>{item.label}</span>
-                </Link>
-              ))}
-            </nav>
+            <div className="flex-1 overflow-y-auto px-3.5 pb-4 space-y-4">
+              {/* 1. Profile & Active Club Card */}
+              <Link
+                href="/profile"
+                onClick={() => setMenuOpen(false)}
+                className="rounded-2xl bg-white border border-slate-200/80 p-3 flex items-center gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] active:scale-[0.98] transition"
+              >
+                <div className="w-11 h-11 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-extrabold text-base flex items-center justify-center overflow-hidden shrink-0 ring-1 ring-[#0F3D2E]/15">
+                  {userAvatar ? (
+                    <img
+                      src={userAvatar}
+                      alt={userName}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    userName.charAt(0).toUpperCase()
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-[15px] font-bold text-[#0F172A] truncate">
+                    {userName}
+                  </p>
+                  <p className="text-xs text-slate-500 truncate mt-0.5">
+                    {currentClub
+                      ? `${currentClub.name} • ${ROLE_LABELS[currentClub.role] ?? currentClub.role}`
+                      : 'Xem hồ sơ cá nhân'}
+                  </p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </Link>
 
-            <div className="p-3 border-t border-slate-100">
+              {/* 2. TIỆN ÍCH CLB (2x2 Card Grid, single Lucide icon per card) */}
+              <div className="space-y-2">
+                <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  TIỆN ÍCH CLB
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {[
+                    {
+                      title: 'Lịch sân',
+                      desc: 'Điểm danh kèo',
+                      href: currentClubId ? `/clubs/${currentClubId}/activities` : '/clubs',
+                      icon: CalendarDays,
+                      iconWrap: 'bg-[#ECFDF5] text-[#0F3D2E]',
+                    },
+                    {
+                      title: 'Quỹ CLB',
+                      desc: 'Thu chi & QR',
+                      href: currentClubId ? `/clubs/${currentClubId}?tab=fund` : '/clubs',
+                      icon: Wallet,
+                      iconWrap: 'bg-[#ECFDF5] text-[#0F3D2E]',
+                    },
+                    {
+                      title: 'Danh vọng',
+                      desc: 'Cúp & Rank',
+                      href: currentClubId ? `/clubs/${currentClubId}/hall-of-fame` : '/clubs',
+                      icon: Trophy,
+                      iconWrap: 'bg-amber-50 text-[#B45309]',
+                    },
+                    {
+                      title: 'Bảo tàng',
+                      desc: 'Ảnh kỷ niệm',
+                      href: currentClubId ? `/clubs/${currentClubId}/memories` : '/clubs',
+                      icon: Images,
+                      iconWrap: 'bg-amber-50 text-[#B45309]',
+                    },
+                  ].map((tile) => (
+                    <Link
+                      key={tile.title}
+                      href={tile.href}
+                      onClick={() => setMenuOpen(false)}
+                      className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-[#0F3D2E]/30 active:scale-[0.98] transition flex flex-col gap-2.5"
+                    >
+                      <span
+                        className={cn(
+                          'w-9 h-9 rounded-xl flex items-center justify-center shrink-0',
+                          tile.iconWrap,
+                        )}
+                      >
+                        <tile.icon className="w-[18px] h-[18px]" strokeWidth={2} />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-bold text-[#0F172A] leading-tight truncate">
+                          {tile.title}
+                        </p>
+                        <p className="text-[12px] text-slate-500 mt-0.5 truncate">
+                          {tile.desc}
+                        </p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+
+              {/* 3. QUẢN TRỊ & HỆ THỐNG (Slim divided white card) */}
+              <div className="space-y-2">
+                <p className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  QUẢN TRỊ &amp; HỆ THỐNG
+                </p>
+                <div className="rounded-2xl bg-white border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)] divide-y divide-slate-100 overflow-hidden">
+                  {currentClub && ['owner', 'admin'].includes(currentClub.role) && (
+                    <Link
+                      href={`/clubs/${currentClub.id}/members`}
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center justify-between gap-3 px-3.5 py-3 min-h-[54px] hover:bg-slate-50 active:bg-slate-100 transition"
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-[#ECFDF5] text-[#0F3D2E] flex items-center justify-center shrink-0">
+                          <ShieldCheck className="w-[18px] h-[18px]" strokeWidth={2} />
+                        </span>
+                        <span className="text-sm font-semibold text-[#0F172A] truncate">
+                          Ban điều hành CLB
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        {pendingClubRequests > 0 && (
+                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#C81E3A] text-white text-[11px] font-bold flex items-center justify-center">
+                            {pendingClubRequests > 99 ? '99+' : pendingClubRequests}
+                          </span>
+                        )}
+                        <ChevronRight className="w-4 h-4 text-slate-400" />
+                      </span>
+                    </Link>
+                  )}
+
+                  <Link
+                    href={currentClubId ? `/clubs/${currentClubId}/settings` : '/profile'}
+                    onClick={() => setMenuOpen(false)}
+                    className="flex items-center justify-between gap-3 px-3.5 py-3 min-h-[54px] hover:bg-slate-50 active:bg-slate-100 transition"
+                  >
+                    <span className="flex items-center gap-3 min-w-0">
+                      <span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                        <Settings className="w-[18px] h-[18px]" strokeWidth={2} />
+                      </span>
+                      <span className="text-sm font-semibold text-[#0F172A] truncate">
+                        Cài đặt &amp; Hồ sơ
+                      </span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                  </Link>
+
+                  {!isStandalonePwa && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setPwaSignal((n) => n + 1);
+                      }}
+                      className="w-full flex items-center justify-between gap-3 px-3.5 py-3 min-h-[54px] text-left hover:bg-slate-50 active:bg-slate-100 transition"
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-amber-50 text-[#B45309] flex items-center justify-center shrink-0">
+                          <Smartphone className="w-[18px] h-[18px]" strokeWidth={2} />
+                        </span>
+                        <span className="text-sm font-semibold text-[#0F172A] truncate">
+                          Cài App ra Màn hình chính
+                        </span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Footer Sign Out */}
+            <div className="px-3.5 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#F8FAFC] border-t border-slate-200/70 shrink-0">
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
-                className="w-full min-h-[44px] rounded-xl bg-red-50 text-red-700 text-sm font-semibold flex items-center justify-center gap-2 hover:bg-red-100"
+                className="w-full min-h-[46px] rounded-xl bg-red-50 text-[#C81E3A] text-sm font-semibold flex items-center justify-center gap-2 hover:bg-red-100 active:scale-[0.99] transition"
               >
-                <LogOut className="w-4 h-4" />
+                <LogOut className="w-4 h-4" strokeWidth={2} />
                 <span>Đăng xuất</span>
               </button>
             </div>
           </div>
         </div>
       )}
+
+      <PwaInstallGuide forceOpenSignal={pwaSignal} hideFloatingBanner />
 
       {/* Quick Club Switcher Sheet */}
       {clubOpen && (

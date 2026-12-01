@@ -79,7 +79,13 @@ export default async function DashboardLayout({
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Facebook-style Top Header (Menu + PickGo + [+] [🔍] [💬], NO Bell) */}
         <Suspense fallback={null}>
-          <FacebookTopBar clubs={clubs} activeClubId={activeClubId} />
+          <FacebookTopBar
+            clubs={clubs}
+            activeClubId={activeClubId}
+            userName={userName}
+            userAvatar={profile?.avatar_url ?? null}
+            pendingClubRequests={pendingClubRequests}
+          />
         </Suspense>
 
         <main className="flex-1 min-w-0 px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-3 sm:p-5 sm:pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:p-8 lg:pb-8">
