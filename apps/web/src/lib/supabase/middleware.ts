@@ -33,8 +33,8 @@ export async function updateSession(request: NextRequest) {
   // A subtle bug can cause random session loss if something triggers a cookie
   // set before getUser() refreshes the token.
 
-  // Public routes — no auth check needed
-  const publicPaths = ['/', '/login', '/register', '/live', '/referee', '/auth', '/join'];
+  // Public routes — no auth check needed (webhook authenticates via x-webhook-secret)
+  const publicPaths = ['/', '/login', '/register', '/live', '/referee', '/auth', '/join', '/api/push/dispatch'];
   const isPublic = publicPaths.some(
     (path) =>
       request.nextUrl.pathname === path ||
