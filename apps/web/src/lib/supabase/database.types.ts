@@ -1388,6 +1388,7 @@ export type Database = {
           type: Database['public']['Enums']['category_type'];
           format: Database['public']['Enums']['tournament_format'];
           scoring_rules: Json;
+          draw_rules: Json;
           group_count: number;
           advancing_per_group: number;
           created_at: string;
@@ -1399,6 +1400,7 @@ export type Database = {
           type: Database['public']['Enums']['category_type'];
           format?: Database['public']['Enums']['tournament_format'];
           scoring_rules?: Json;
+          draw_rules?: Json;
           group_count?: number;
           advancing_per_group?: number;
         };
@@ -1407,8 +1409,93 @@ export type Database = {
           type?: Database['public']['Enums']['category_type'];
           format?: Database['public']['Enums']['tournament_format'];
           scoring_rules?: Json;
+          draw_rules?: Json;
           group_count?: number;
           advancing_per_group?: number;
+        };
+        Relationships: [];
+      };
+      club_pair_blacklists: {
+        Row: {
+          id: string;
+          club_id: string;
+          series_key: string;
+          player_a_id: string;
+          player_b_id: string;
+          source_tournament_id: string | null;
+          source_category_id: string | null;
+          source_season_label: string;
+          source_season_order: number;
+          source_rank: number;
+          status: string;
+          waived_by: string | null;
+          waived_at: string | null;
+          waive_reason: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          series_key: string;
+          player_a_id: string;
+          player_b_id: string;
+          source_tournament_id?: string | null;
+          source_category_id?: string | null;
+          source_season_label: string;
+          source_season_order?: number;
+          source_rank: number;
+          status?: string;
+          waived_by?: string | null;
+          waived_at?: string | null;
+          waive_reason?: string | null;
+          created_by?: string | null;
+        };
+        Update: {
+          status?: string;
+          waived_by?: string | null;
+          waived_at?: string | null;
+          waive_reason?: string | null;
+        };
+        Relationships: [];
+      };
+      draws: {
+        Row: {
+          id: string;
+          club_id: string | null;
+          tournament_id: string;
+          category_id: string;
+          version_number: number;
+          rng_seed: string;
+          locked_entries_snapshot: Json;
+          result_snapshot: Json;
+          blacklist_snapshot: Json;
+          waived_pair_ids: string[];
+          relaxed_season_orders: number[];
+          relaxed_pairs: Json;
+          reason: string | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id?: string | null;
+          tournament_id: string;
+          category_id: string;
+          version_number?: number;
+          rng_seed: string;
+          locked_entries_snapshot?: Json;
+          result_snapshot?: Json;
+          blacklist_snapshot?: Json;
+          waived_pair_ids?: string[];
+          relaxed_season_orders?: number[];
+          relaxed_pairs?: Json;
+          reason?: string | null;
+          created_by?: string | null;
+        };
+        Update: {
+          reason?: string | null;
         };
         Relationships: [];
       };
@@ -1599,6 +1686,9 @@ export type Database = {
           tournament_id: string;
           category_id: string | null;
           user_id: string | null;
+          player_id: string | null;
+          partner_player_id: string | null;
+          blacklist_review_flag: string;
           player_name: string;
           phone: string | null;
           gender: Database['public']['Enums']['gender_type'] | null;
@@ -1614,6 +1704,9 @@ export type Database = {
           tournament_id: string;
           category_id?: string | null;
           user_id?: string | null;
+          player_id?: string | null;
+          partner_player_id?: string | null;
+          blacklist_review_flag?: string;
           player_name: string;
           phone?: string | null;
           gender?: Database['public']['Enums']['gender_type'] | null;
@@ -1626,6 +1719,9 @@ export type Database = {
         Update: {
           category_id?: string | null;
           user_id?: string | null;
+          player_id?: string | null;
+          partner_player_id?: string | null;
+          blacklist_review_flag?: string;
           player_name?: string;
           phone?: string | null;
           gender?: Database['public']['Enums']['gender_type'] | null;
@@ -3709,6 +3805,48 @@ export type Database = {
       feeder_slot: 'winner' | 'loser';
     };
     Functions: {
+      get_event_blacklist_public: {
+        Args: { p_category_id: string };
+        Returns: Json;
+      };
+      check_pair_blacklist_for_event: {
+        Args: {
+          p_category_id: string;
+          p_player_a_id: string;
+          p_player_b_id: string;
+        };
+        Returns: Json;
+      };
+      sync_season_top_blacklist: {
+        Args: {
+          p_tournament_id: string;
+          p_series_key?: string | null;
+          p_top_n?: number;
+        };
+        Returns: Json;
+      };
+      set_blacklist_pair_status: {
+        Args: {
+          p_blacklist_id: string;
+          p_status: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
+      commit_constrained_partner_draw: {
+        Args: {
+          p_category_id: string;
+          p_rng_seed: string;
+          p_locked_entries_snapshot: Json;
+          p_result_snapshot: Json;
+          p_blacklist_snapshot?: Json;
+          p_waived_pair_ids?: string[];
+          p_relaxed_season_orders?: number[];
+          p_relaxed_pairs?: Json;
+          p_reason?: string | null;
+        };
+        Returns: Json;
+      };
       has_club_permission: {
         Args: {
           p_club_id: string;

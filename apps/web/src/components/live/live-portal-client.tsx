@@ -19,6 +19,7 @@ import {
   GhostPlayerSheet,
   type GhostPlayerSummary,
 } from '@/components/social/ghost-player-sheet';
+import { LiveBlacklistReveal } from '@/components/live/live-blacklist-reveal';
 import { STATUS_LABELS } from '@/lib/utils';
 
 interface LiveTournament {
@@ -434,6 +435,7 @@ export function LivePortalClient({
       </header>
 
       <main className="max-w-4xl mx-auto p-4 space-y-6">
+        <LiveBlacklistReveal categoryId={categories[0]?.id} />
         {tab === 'live' && (
           <div className="space-y-4">
             {liveMatches.length === 0 ? (

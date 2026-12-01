@@ -33,6 +33,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { BlacklistDrawPanel } from './blacklist-draw-panel';
 
 export interface OpCategory {
   id: string;
@@ -40,6 +41,7 @@ export interface OpCategory {
   type: string;
   format: string;
   scoring_rules: unknown;
+  draw_rules?: unknown;
   group_count: number;
   advancing_per_group: number;
 }
@@ -93,6 +95,9 @@ export interface OpMatch {
 export interface OpRegistration {
   id: string;
   category_id: string | null;
+  player_id?: string | null;
+  partner_player_id?: string | null;
+  blacklist_review_flag?: 'clear' | 'fuzzy_warning' | 'waived' | null;
   player_name: string;
   phone: string | null;
   partner_name: string | null;
@@ -158,6 +163,7 @@ function toEngineMatch(m: OpMatch, tournamentId: string): EngineMatch {
 
 export function DrawAndStandingsPanel({
   tournamentId,
+  tournamentStatus,
   isAdmin,
   categories,
   teams,
@@ -165,6 +171,7 @@ export function DrawAndStandingsPanel({
   matches,
 }: {
   tournamentId: string;
+  tournamentStatus?: string;
   isAdmin: boolean;
   categories: OpCategory[];
   teams: OpTeam[];
@@ -372,6 +379,17 @@ export function DrawAndStandingsPanel({
               </Button>
             )}
           </div>
+
+          {category && (
+            <BlacklistDrawPanel
+              tournamentId={tournamentId}
+              tournamentStatus={tournamentStatus}
+              categoryId={category.id}
+              categoryType={category.type}
+              rawDrawRules={category.draw_rules}
+              isAdmin={isAdmin}
+            />
+          )}
 
           {error && (
             <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
@@ -754,7 +772,7 @@ export function RegistrationsPanel({
                 className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
               >
                 <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-gray-900">
                       {r.player_name}
                       {r.partner_name ? ` & ${r.partner_name}` : ''}
@@ -770,6 +788,12 @@ export function RegistrationsPanel({
                     >
                       {r.status}
                     </Badge>
+                    {r.blacklist_review_flag === 'fuzzy_warning' && (
+                      <Badge variant="warning">⚠️ Kiểm tra Blacklist</Badge>
+                    )}
+                    {r.blacklist_review_flag === 'waived' && (
+                      <Badge variant="success">✓ Đã miễn trừ</Badge>
+                    )}
                   </div>
                   <p className="text-xs text-gray-500">
                     Nội dung: {catMap.get(r.category_id ?? '') ?? 'Chưa chọn'}

@@ -47,6 +47,13 @@ interface DraftCategory {
   winPoints: 1 | 2 | 3;
   tieBreakerMode: 'point_diff_first' | 'head_to_head_first';
   walkoverPolicy: 'default_score' | 'remove_results';
+  teamFormationMode: 'self_register' | 'random_draw' | 'hybrid';
+  enforceBlacklist: boolean;
+  blacklistSeriesKey: string;
+  blacklistTopN: number;
+  blacklistScope: 'permanent' | 'last_n_seasons';
+  blacklistLastNSeasons: number;
+  deadlockFallbackPolicy: 'block_and_ask' | 'relax_oldest_season' | 'allow_open_pair';
 }
 
 type TournamentTemplateId =
@@ -137,6 +144,13 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
       winPoints: 1,
       tieBreakerMode: 'point_diff_first',
       walkoverPolicy: 'default_score',
+      teamFormationMode: 'self_register',
+      enforceBlacklist: false,
+      blacklistSeriesKey: '',
+      blacklistTopN: 3,
+      blacklistScope: 'permanent',
+      blacklistLastNSeasons: 3,
+      deadlockFallbackPolicy: 'block_and_ask',
     },
   ]);
 
@@ -167,6 +181,13 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           winPoints: 1,
           tieBreakerMode: 'point_diff_first',
           walkoverPolicy: 'default_score',
+          teamFormationMode: 'random_draw',
+          enforceBlacklist: true,
+          blacklistSeriesKey: 'gay-som-round-robin',
+          blacklistTopN: 3,
+          blacklistScope: 'permanent',
+          blacklistLastNSeasons: 3,
+          deadlockFallbackPolicy: 'block_and_ask',
         },
       ]);
       handleCourtCountChange(4);
@@ -186,6 +207,13 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           winPoints: 1,
           tieBreakerMode: 'point_diff_first',
           walkoverPolicy: 'default_score',
+          teamFormationMode: 'self_register',
+          enforceBlacklist: false,
+          blacklistSeriesKey: '',
+          blacklistTopN: 3,
+          blacklistScope: 'permanent',
+          blacklistLastNSeasons: 3,
+          deadlockFallbackPolicy: 'block_and_ask',
         },
       ]);
       handleCourtCountChange(4);
@@ -205,6 +233,13 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           winPoints: 1,
           tieBreakerMode: 'point_diff_first',
           walkoverPolicy: 'default_score',
+          teamFormationMode: 'random_draw',
+          enforceBlacklist: false,
+          blacklistSeriesKey: '',
+          blacklistTopN: 3,
+          blacklistScope: 'permanent',
+          blacklistLastNSeasons: 3,
+          deadlockFallbackPolicy: 'block_and_ask',
         },
       ]);
       handleCourtCountChange(6);
@@ -224,6 +259,13 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           winPoints: 1,
           tieBreakerMode: 'point_diff_first',
           walkoverPolicy: 'default_score',
+          teamFormationMode: 'self_register',
+          enforceBlacklist: false,
+          blacklistSeriesKey: '',
+          blacklistTopN: 3,
+          blacklistScope: 'permanent',
+          blacklistLastNSeasons: 3,
+          deadlockFallbackPolicy: 'block_and_ask',
         },
       ]);
       handleCourtCountChange(4);
@@ -264,6 +306,13 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         winPoints: 1,
         tieBreakerMode: 'point_diff_first',
         walkoverPolicy: 'default_score',
+        teamFormationMode: 'self_register',
+        enforceBlacklist: false,
+        blacklistSeriesKey: '',
+        blacklistTopN: 3,
+        blacklistScope: 'permanent',
+        blacklistLastNSeasons: 3,
+        deadlockFallbackPolicy: 'block_and_ask',
       },
     ]);
   };
@@ -350,6 +399,18 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           c.tieBreakerMode === 'head_to_head_first'
             ? HEAD_TO_HEAD_FIRST_TIE_BREAKERS
             : DEFAULT_TIE_BREAKERS,
+      },
+      draw_rules: {
+        team_formation_mode: c.teamFormationMode,
+        enforce_blacklist: c.enforceBlacklist,
+        blacklist_series_key: c.enforceBlacklist
+          ? (c.blacklistSeriesKey.trim().toLowerCase() || slugify(name) || null)
+          : null,
+        blacklist_top_n: c.blacklistTopN,
+        blacklist_scope: c.blacklistScope,
+        blacklist_last_n_seasons:
+          c.blacklistScope === 'last_n_seasons' ? c.blacklistLastNSeasons : null,
+        deadlock_fallback_policy: c.deadlockFallbackPolicy,
       },
     }));
 
@@ -813,6 +874,112 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                       </option>
                     </select>
                   </div>
+                </div>
+
+                {/* Hình thức lập đội & Blacklist Top 3 xuyên mùa (2 công tắc độc lập) */}
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-[#0F3D2E]">
+                        Hình thức lập đội
+                      </Label>
+                      <select
+                        value={cat.teamFormationMode}
+                        onChange={(e) =>
+                          updateCategory(cat.id, {
+                            teamFormationMode: e.target.value as
+                              | 'self_register'
+                              | 'random_draw'
+                              | 'hybrid',
+                          })
+                        }
+                        className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                      >
+                        <option value="self_register">Tự đăng ký đội (Không bốc thăm)</option>
+                        <option value="random_draw">Đăng ký cá nhân &amp; Quay Random Partner</option>
+                        <option value="hybrid">Kết hợp (Khóa 1 số cặp + Quay phần còn lại)</option>
+                      </select>
+                    </div>
+
+                    <div className="flex items-end pb-1">
+                      <label className="flex items-center gap-2 text-xs font-semibold text-[#0F3D2E] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={cat.enforceBlacklist}
+                          onChange={(e) =>
+                            updateCategory(cat.id, { enforceBlacklist: e.target.checked })
+                          }
+                          className="h-4 w-4 rounded border-gray-300 text-[#0F3D2E]"
+                        />
+                        🚫 Áp dụng Blacklist Top 3 xuyên mùa
+                      </label>
+                    </div>
+                  </div>
+
+                  {cat.enforceBlacklist && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-emerald-200/70">
+                      <div className="space-y-1">
+                        <Label className="text-xs">Mã chuỗi mùa (series_key)</Label>
+                        <Input
+                          value={cat.blacklistSeriesKey}
+                          onChange={(e) =>
+                            updateCategory(cat.id, { blacklistSeriesKey: e.target.value })
+                          }
+                          placeholder="vd: gay-som-round-robin"
+                          className="h-9 text-xs bg-white"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">Phạm vi &amp; Top N</Label>
+                        <div className="flex gap-2">
+                          <select
+                            value={cat.blacklistTopN}
+                            onChange={(e) =>
+                              updateCategory(cat.id, { blacklistTopN: Number(e.target.value) })
+                            }
+                            className="h-9 rounded-lg border border-gray-300 bg-white px-2 text-xs"
+                          >
+                            <option value={3}>Top 3</option>
+                            <option value={2}>Top 2</option>
+                            <option value={4}>Top 4</option>
+                          </select>
+                          <select
+                            value={cat.blacklistScope}
+                            onChange={(e) =>
+                              updateCategory(cat.id, {
+                                blacklistScope: e.target.value as 'permanent' | 'last_n_seasons',
+                              })
+                            }
+                            className="h-9 flex-1 rounded-lg border border-gray-300 bg-white px-2 text-xs"
+                          >
+                            <option value="permanent">Vĩnh viễn xuyên mùa</option>
+                            <option value="last_n_seasons">N mùa gần nhất</option>
+                          </select>
+                        </div>
+                      </div>
+                      {cat.teamFormationMode !== 'self_register' && (
+                        <div className="space-y-1 sm:col-span-2">
+                          <Label className="text-xs">Chính sách xử lý khi bế tắc (Deadlock)</Label>
+                          <select
+                            value={cat.deadlockFallbackPolicy}
+                            onChange={(e) =>
+                              updateCategory(cat.id, {
+                                deadlockFallbackPolicy: e.target.value as
+                                  | 'block_and_ask'
+                                  | 'relax_oldest_season'
+                                  | 'allow_open_pair',
+                              })
+                            }
+                            className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-xs"
+                          >
+                            <option value="block_and_ask">Chặn và hỏi BTC (Mặc định)</option>
+                            <option value="relax_oldest_season">Tự động nới từ mùa cũ nhất</option>
+                            <option value="allow_open_pair">Cho phép ghép tự do phần dư</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </CardContent>
             </Card>

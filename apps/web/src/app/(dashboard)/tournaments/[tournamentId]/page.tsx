@@ -41,7 +41,7 @@ export default async function TournamentPage({
   ] = await Promise.all([
     supabase
       .from('categories')
-      .select('id, name, type, format, scoring_rules, group_count, advancing_per_group')
+      .select('id, name, type, format, scoring_rules, draw_rules, group_count, advancing_per_group')
       .eq('tournament_id', tournamentId)
       .order('created_at', { ascending: true }),
     supabase
@@ -64,7 +64,7 @@ export default async function TournamentPage({
       .order('match_index', { ascending: true }),
     supabase
       .from('registrations')
-      .select('id, category_id, user_id, player_name, phone, partner_name, bill_image_url, status, notes, created_at')
+      .select('id, category_id, user_id, player_id, partner_player_id, blacklist_review_flag, player_name, phone, partner_name, bill_image_url, status, notes, created_at')
       .eq('tournament_id', tournamentId)
       .order('created_at', { ascending: false }),
     isAdmin
@@ -90,6 +90,10 @@ export default async function TournamentPage({
   const safeRegistrations = (registrations ?? []).map((r) => ({
     id: r.id,
     category_id: r.category_id,
+    player_id: (r as unknown as { player_id?: string | null }).player_id ?? null,
+    partner_player_id: (r as unknown as { partner_player_id?: string | null }).partner_player_id ?? null,
+    blacklist_review_flag:
+      ((r as unknown as { blacklist_review_flag?: 'clear' | 'fuzzy_warning' | 'waived' | null }).blacklist_review_flag ?? 'clear'),
     player_name: r.player_name,
     phone: isAdmin ? (r.phone || (r.user_id ? (registrantPhoneMap.get(r.user_id) ?? null) : null)) : null,
     partner_name: r.partner_name,

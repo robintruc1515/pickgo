@@ -56,7 +56,7 @@ export default async function PublicRegisterPage({
 
   const { data: categories } = await supabase
     .from('categories')
-    .select('id, name, type, format')
+    .select('id, name, type, format, draw_rules')
     .eq('tournament_id', tournament.id)
     .order('created_at', { ascending: true });
 

@@ -9,6 +9,35 @@ export * from './brand.js';
 // Modules
 export { randomDraw, serpentineDraw } from './draw/index.js';
 export {
+  DEFAULT_DRAW_RULES,
+  parseDrawRules,
+  makeCanonicalPairKey,
+  deterministicShuffle,
+  checkSinglePairBlacklist,
+  getBlockedPartnersForPlayer,
+  getPartnerBlacklistStatusMap,
+  checkFuzzyPartnerNameWarning,
+  validateFixedPairsAgainstBlacklist,
+  checkDrawFeasibility,
+  runConstrainedPartnerDraw,
+  type BlacklistPairStatus,
+  type TeamFormationMode,
+  type DeadlockFallbackPolicy,
+  type DrawPairingMode,
+  type DrawRules,
+  type BlacklistPairEntry,
+  type BlacklistScopeConfig,
+  type SinglePairCheckResult,
+  type DrawPlayer,
+  type FixedPairInput,
+  type FixedPairConflict,
+  type FixedPairValidationResult,
+  type ConstrainedDrawInput,
+  type ConstrainedPairResult,
+  type DrawFeasibilityResult,
+  type ConstrainedDrawOutput,
+} from './draw/blacklist-pair-draw.js';
+export {
   generateRoundRobinMatches,
   circleMethodRounds,
 } from './formats/round-robin.js';

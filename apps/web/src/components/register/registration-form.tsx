@@ -1,7 +1,29 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Calendar, CheckCircle2, Loader2, MapPin, Trophy, Upload } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Ban,
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Dices,
+  Loader2,
+  MapPin,
+  ShieldCheck,
+  Trophy,
+  Upload,
+  UserPlus,
+} from 'lucide-react';
+import {
+  checkFuzzyPartnerNameWarning,
+  checkSinglePairBlacklist,
+  getPartnerBlacklistStatusMap,
+  parseDrawRules,
+  type BlacklistPairEntry,
+  type DrawRules,
+} from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { CATEGORY_TYPE_LABELS, FORMAT_LABELS } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -26,6 +48,40 @@ interface CategoryOption {
   name: string;
   type: string;
   format: string;
+  draw_rules?: unknown;
+}
+
+interface PublicClubPlayer {
+  id: string;
+  profile_id: string | null;
+  name: string;
+  gender: 'male' | 'female' | 'other' | null;
+  avatar_url: string | null;
+}
+
+interface PublicBlacklistRpcResponse {
+  category_id: string;
+  club_id: string | null;
+  draw_rules: Record<string, unknown>;
+  blacklist: Array<{
+    id: string;
+    player_a_id: string;
+    player_a_name: string;
+    player_b_id: string;
+    player_b_name: string;
+    source_season_label: string;
+    source_season_order: number;
+    source_rank: number;
+    status: 'active' | 'waived' | 'expired';
+  }>;
+  players: PublicClubPlayer[];
+}
+
+function rankLabel(rank: number): string {
+  if (rank === 1) return 'Vô địch';
+  if (rank === 2) return 'Á quân';
+  if (rank === 3) return 'Hạng Ba';
+  return `Top ${rank}`;
 }
 
 export function RegistrationForm({
@@ -39,13 +95,28 @@ export function RegistrationForm({
 
   const [userId, setUserId] = useState<string | null>(null);
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? '');
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string>('');
   const [playerName, setPlayerName] = useState('');
   const [phone, setPhone] = useState('');
   const [gender, setGender] = useState<'male' | 'female' | 'other'>('male');
+
+  // Partner picker state
+  const [partnerMode, setPartnerMode] = useState<'roster' | 'custom'>('roster');
+  const [selectedPartnerId, setSelectedPartnerId] = useState<string>('');
+  const [blockedAttempt, setBlockedAttempt] = useState<{
+    partnerName: string;
+    entry: BlacklistPairEntry;
+  } | null>(null);
   const [partnerName, setPartnerName] = useState('');
   const [partnerPhone, setPartnerPhone] = useState('');
   const [notes, setNotes] = useState('');
   const [billFile, setBillFile] = useState<File | null>(null);
+
+  // Blacklist & club roster state
+  const [blacklistExpanded, setBlacklistExpanded] = useState(false);
+  const [blacklistEntries, setBlacklistEntries] = useState<BlacklistPairEntry[]>([]);
+  const [clubPlayers, setClubPlayers] = useState<PublicClubPlayer[]>([]);
+  const [rpcDrawRules, setRpcDrawRules] = useState<DrawRules | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -86,13 +157,213 @@ export function RegistrationForm({
     void prefillLoggedInUser();
   }, [supabase]);
 
+  // Fetch public zero-PII blacklist + club player list whenever category changes
+  useEffect(() => {
+    if (!categoryId) return;
+    let active = true;
+    const loadBlacklist = async () => {
+      const { data } = await supabase.rpc('get_event_blacklist_public', {
+        p_category_id: categoryId,
+      });
+      if (!active || !data) return;
+      const payload = data as unknown as PublicBlacklistRpcResponse;
+      setRpcDrawRules(parseDrawRules(payload.draw_rules));
+      setClubPlayers(payload.players ?? []);
+      setBlacklistEntries(
+        (payload.blacklist ?? []).map((b) => ({
+          id: b.id,
+          playerAId: b.player_a_id,
+          playerAName: b.player_a_name,
+          playerBId: b.player_b_id,
+          playerBName: b.player_b_name,
+          seasonLabel: b.source_season_label,
+          seasonOrder: b.source_season_order,
+          rank: b.source_rank,
+          status: b.status,
+        })),
+      );
+    };
+    void loadBlacklist();
+    return () => {
+      active = false;
+    };
+  }, [categoryId, supabase]);
+
+  // Auto-link logged-in user to club player_id when roster loads
+  useEffect(() => {
+    if (!userId || selectedPlayerId || clubPlayers.length === 0) return;
+    const matched = clubPlayers.find((p) => p.profile_id === userId);
+    if (matched) {
+      setSelectedPlayerId(matched.id);
+      setPlayerName((prev) => prev || matched.name);
+      if (matched.gender === 'male' || matched.gender === 'female' || matched.gender === 'other') {
+        setGender(matched.gender);
+      }
+    }
+  }, [userId, clubPlayers, selectedPlayerId]);
+
   const selectedCategory = categories.find((c) => c.id === categoryId);
+  const drawRules = useMemo(
+    () =>
+      rpcDrawRules ??
+      parseDrawRules(
+        selectedCategory?.draw_rules && typeof selectedCategory.draw_rules === 'object'
+          ? (selectedCategory.draw_rules as Record<string, unknown>)
+          : null,
+      ),
+    [rpcDrawRules, selectedCategory],
+  );
+
   const isDoubles = selectedCategory
     ? ['mens_doubles', 'womens_doubles', 'mixed_doubles'].includes(selectedCategory.type)
     : false;
 
+  const isRandomDrawOnly =
+    isDoubles &&
+    drawRules.enforce_blacklist &&
+    drawRules.team_formation_mode === 'random_draw';
+
+  const showPartnerPicker = isDoubles && !isRandomDrawOnly;
+  const activeBlacklistCount = useMemo(
+    () => blacklistEntries.filter((e) => e.status === 'active').length,
+    [blacklistEntries],
+  );
+
+  const scopeConfig = useMemo(
+    () => ({
+      mode: drawRules.blacklist_scope,
+      lastN: drawRules.blacklist_last_n_seasons ?? undefined,
+    }),
+    [drawRules.blacklist_scope, drawRules.blacklist_last_n_seasons],
+  );
+
+  // Map of partnerId -> BlacklistPairEntry (active or waived) for current player
+  const partnerStatusMap = useMemo(() => {
+    if (!drawRules.enforce_blacklist || !selectedPlayerId) {
+      return new Map<string, BlacklistPairEntry>();
+    }
+    return getPartnerBlacklistStatusMap(selectedPlayerId, blacklistEntries, scopeConfig);
+  }, [drawRules.enforce_blacklist, selectedPlayerId, blacklistEntries, scopeConfig]);
+
+  // Direct pair check for currently selected partner
+  const selectedPairCheck = useMemo(() => {
+    if (
+      !drawRules.enforce_blacklist ||
+      !selectedPlayerId ||
+      partnerMode !== 'roster' ||
+      !selectedPartnerId
+    ) {
+      return { blocked: false, status: 'clear' as const };
+    }
+    return checkSinglePairBlacklist(
+      selectedPlayerId,
+      selectedPartnerId,
+      blacklistEntries,
+      scopeConfig,
+    );
+  }, [
+    drawRules.enforce_blacklist,
+    selectedPlayerId,
+    partnerMode,
+    selectedPartnerId,
+    blacklistEntries,
+    scopeConfig,
+  ]);
+
+  // Fuzzy name warning when typing custom partner name
+  const fuzzyWarning = useMemo(() => {
+    if (
+      !drawRules.enforce_blacklist ||
+      !selectedPlayerId ||
+      partnerMode !== 'custom' ||
+      !partnerName.trim()
+    ) {
+      return null;
+    }
+    return checkFuzzyPartnerNameWarning(
+      selectedPlayerId,
+      partnerName,
+      blacklistEntries,
+      scopeConfig,
+    );
+  }, [
+    drawRules.enforce_blacklist,
+    selectedPlayerId,
+    partnerMode,
+    partnerName,
+    blacklistEntries,
+    scopeConfig,
+  ]);
+
+  // Group blacklist by season (newest -> oldest) for collapsible drawer
+  const blacklistBySeason = useMemo(() => {
+    const groups = new Map<
+      string,
+      { label: string; order: number; items: BlacklistPairEntry[] }
+    >();
+    for (const entry of blacklistEntries) {
+      const existing = groups.get(entry.seasonLabel);
+      if (existing) {
+        existing.items.push(entry);
+      } else {
+        groups.set(entry.seasonLabel, {
+          label: entry.seasonLabel,
+          order: entry.seasonOrder,
+          items: [entry],
+        });
+      }
+    }
+    return Array.from(groups.values()).sort((a, b) => b.order - a.order);
+  }, [blacklistEntries]);
+
   const isRegistrationOpen =
     tournament.status === 'registration' || tournament.status === 'draft';
+
+  const isSubmitBlocked = Boolean(
+    blockedAttempt || selectedPairCheck.blocked,
+  );
+
+  const handleSelectSelfFromRoster = (pid: string) => {
+    setSelectedPlayerId(pid);
+    setBlockedAttempt(null);
+    if (pid === selectedPartnerId) {
+      setSelectedPartnerId('');
+      setPartnerName('');
+    }
+    const found = clubPlayers.find((p) => p.id === pid);
+    if (found) {
+      setPlayerName(found.name);
+      if (found.gender === 'male' || found.gender === 'female' || found.gender === 'other') {
+        setGender(found.gender);
+      }
+    }
+  };
+
+  const handlePickPartner = (partner: PublicClubPlayer) => {
+    const statusEntry = partnerStatusMap.get(partner.id);
+    if (statusEntry && statusEntry.status === 'active') {
+      setBlockedAttempt({ partnerName: partner.name, entry: statusEntry });
+      setSelectedPartnerId('');
+      setPartnerName('');
+      return;
+    }
+    setBlockedAttempt(null);
+    setSelectedPartnerId(partner.id);
+    setPartnerName(partner.name);
+  };
+
+  const formatServerError = (rawMessage: string): string => {
+    if (rawMessage.includes('PAIR_BLACKLISTED:')) {
+      const parts = rawMessage.split('PAIR_BLACKLISTED:')[1]?.split(':') ?? [];
+      const season = parts[0] || 'Mùa trước';
+      const rk = Number(parts[1] || 3);
+      return `Không thể đăng ký cặp này vì đã đạt ${rankLabel(rk)} (${season}) và đang nằm trong danh sách Blacklist Top 3. Vui lòng chọn đồng đội khác hoặc liên hệ BTC để miễn trừ.`;
+    }
+    if (rawMessage.includes('SELF_PARTNER_NOT_ALLOWED')) {
+      return 'Bạn không thể chọn chính mình làm đồng đội.';
+    }
+    return `Đăng ký thất bại: ${rawMessage}`;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,7 +373,19 @@ export function RegistrationForm({
       setError('Vui lòng nhập họ tên VĐV.');
       return;
     }
-    if (isDoubles && !partnerName.trim()) {
+    if (isSubmitBlocked) {
+      setError('Cặp VĐV đang nằm trong danh sách Blacklist Top 3, vui lòng chọn đồng đội khác.');
+      return;
+    }
+    if (showPartnerPicker && drawRules.team_formation_mode === 'self_register' && !partnerName.trim()) {
+      setError('Nội dung tự đăng ký đội yêu cầu chọn hoặc nhập tên đồng đội.');
+      return;
+    }
+    if (
+      showPartnerPicker &&
+      !drawRules.enforce_blacklist &&
+      !partnerName.trim()
+    ) {
       setError('Nội dung đánh đôi yêu cầu nhập tên đồng đội.');
       return;
     }
@@ -125,23 +408,36 @@ export function RegistrationForm({
       billImageUrl = filePath;
     }
 
+    const reviewFlag =
+      selectedPairCheck.status === 'waived'
+        ? 'waived'
+        : fuzzyWarning
+          ? 'fuzzy_warning'
+          : 'clear';
+
     const { error: insertErr } = await supabase.from('registrations').insert({
       tournament_id: tournament.id,
       category_id: categoryId || null,
       user_id: userId,
+      player_id: selectedPlayerId || null,
       player_name: playerName.trim(),
       phone: phone.trim() || null,
       gender,
-      partner_name: isDoubles ? partnerName.trim() : null,
-      partner_phone: isDoubles && partnerPhone.trim() ? partnerPhone.trim() : null,
+      partner_player_id:
+        showPartnerPicker && partnerMode === 'roster' && selectedPartnerId
+          ? selectedPartnerId
+          : null,
+      partner_name: showPartnerPicker && partnerName.trim() ? partnerName.trim() : null,
+      partner_phone: showPartnerPicker && partnerPhone.trim() ? partnerPhone.trim() : null,
+      blacklist_review_flag: reviewFlag,
       bill_image_url: billImageUrl,
       notes: notes.trim() || null,
       status: 'pending',
-    });
+    } as never);
 
     setSubmitting(false);
     if (insertErr) {
-      setError(`Đăng ký thất bại: ${insertErr.message}`);
+      setError(formatServerError(insertErr.message));
       return;
     }
 
@@ -150,10 +446,10 @@ export function RegistrationForm({
 
   if (submitted) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-green-50 to-white flex items-center justify-center p-4">
-        <Card className="max-w-md w-full text-center">
+      <div className="min-h-screen bg-[#F8F9FA] flex items-center justify-center p-4">
+        <Card className="max-w-md w-full text-center border-slate-200 shadow-sm">
           <CardContent className="py-10 space-y-4">
-            <CheckCircle2 className="w-14 h-14 text-green-600 mx-auto" />
+            <CheckCircle2 className="w-14 h-14 text-[#0F3D2E] mx-auto" />
             <h2 className="text-xl font-bold text-gray-900">Đăng ký thành công!</h2>
             <p className="text-sm text-gray-600">
               Đơn đăng ký của bạn cho giải <strong>{tournament.name}</strong> đã được gửi tới Ban Tổ Chức.
@@ -163,10 +459,10 @@ export function RegistrationForm({
               variant="outline"
               onClick={() => {
                 setSubmitted(false);
-                setPlayerName('');
+                setSelectedPartnerId('');
                 setPartnerName('');
-                setPhone('');
                 setPartnerPhone('');
+                setBlockedAttempt(null);
                 setBillFile(null);
                 setNotes('');
               }}
@@ -180,31 +476,33 @@ export function RegistrationForm({
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-green-50 to-white py-8 px-4">
-      <div className="max-w-xl mx-auto space-y-6">
-        {/* Banner giải đấu */}
-        <Card>
-          <CardHeader>
+    <div className="min-h-screen bg-[#F8F9FA] py-6 px-3 sm:px-4">
+      <div className="max-w-xl mx-auto space-y-4">
+        {/* Banner giải đấu — Nordic Sporty Christmas */}
+        <Card className="border-slate-200 shadow-xs overflow-hidden">
+          <CardHeader className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-green-600 text-white flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-xl bg-white/15 border border-[#C9A227]/40 text-[#C9A227] flex items-center justify-center shrink-0">
                 <Trophy className="w-6 h-6" />
               </div>
-              <div>
-                <p className="text-xs font-medium text-green-700 uppercase tracking-wide">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[#C9A227] uppercase tracking-wider truncate">
                   {tournament.clubName}
                 </p>
-                <CardTitle className="text-xl">{tournament.name}</CardTitle>
+                <CardTitle className="text-lg sm:text-xl text-white leading-snug">
+                  {tournament.name}
+                </CardTitle>
               </div>
             </div>
-            <CardDescription className="pt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            <CardDescription className="pt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs sm:text-sm text-emerald-100">
               <span className="inline-flex items-center gap-1.5">
-                <Calendar className="w-4 h-4 text-gray-400" />
+                <Calendar className="w-4 h-4 text-[#C9A227]" />
                 {tournament.startDate}
                 {tournament.endDate ? ` → ${tournament.endDate}` : ''}
               </span>
               {tournament.location && (
                 <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-gray-400" />
+                  <MapPin className="w-4 h-4 text-[#C9A227]" />
                   {tournament.location}
                 </span>
               )}
@@ -213,16 +511,18 @@ export function RegistrationForm({
         </Card>
 
         {!isRegistrationOpen ? (
-          <Card>
+          <Card className="border-slate-200">
             <CardContent className="py-8 text-center text-sm text-gray-600">
               Cổng đăng ký cho giải đấu này hiện đã đóng. Vui lòng liên hệ Ban Tổ Chức nếu cần hỗ trợ.
             </CardContent>
           </Card>
         ) : (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Phiếu đăng ký thi đấu</CardTitle>
-              <CardDescription>
+          <Card className="border-slate-200 shadow-xs">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base sm:text-lg text-[#0F3D2E]">
+                Phiếu đăng ký thi đấu
+              </CardTitle>
+              <CardDescription className="text-xs sm:text-sm">
                 Điền đầy đủ thông tin VĐV và đính kèm ảnh chuyển khoản lệ phí (nếu có).
               </CardDescription>
             </CardHeader>
@@ -233,7 +533,12 @@ export function RegistrationForm({
                   <select
                     id="reg-category"
                     value={categoryId}
-                    onChange={(e) => setCategoryId(e.target.value)}
+                    onChange={(e) => {
+                      setCategoryId(e.target.value);
+                      setSelectedPartnerId('');
+                      setPartnerName('');
+                      setBlockedAttempt(null);
+                    }}
                     className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm"
                     disabled={submitting}
                   >
@@ -245,6 +550,94 @@ export function RegistrationForm({
                     ))}
                   </select>
                 </div>
+
+                {/* Thanh xem luật Blacklist thu gọn mặc định */}
+                {drawRules.enforce_blacklist && (
+                  <div className="rounded-xl border border-amber-200 bg-white overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setBlacklistExpanded((prev) => !prev)}
+                      className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-amber-50/50 transition-colors"
+                    >
+                      <span className="text-xs sm:text-sm font-semibold text-[#0F3D2E] flex items-center gap-2">
+                        <span>🚫</span>
+                        <span>
+                          Luật Blacklist Top {drawRules.blacklist_top_n} đang áp dụng (
+                          {activeBlacklistCount} cặp)
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#C9A227] shrink-0">
+                        {blacklistExpanded ? 'Thu gọn' : 'Xem'}
+                        {blacklistExpanded ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </span>
+                    </button>
+
+                    {blacklistExpanded && (
+                      <div className="border-t border-amber-100 px-3.5 py-3 bg-[#FFFDF7] space-y-3 max-h-72 overflow-y-auto">
+                        {blacklistBySeason.length === 0 ? (
+                          <p className="text-xs text-slate-500">
+                            Chưa có cặp nào trong danh sách Blacklist của chuỗi giải này.
+                          </p>
+                        ) : (
+                          blacklistBySeason.map((group) => (
+                            <div key={group.label} className="space-y-1.5">
+                              <p className="text-[11px] font-bold uppercase tracking-wider text-[#0F3D2E]">
+                                {group.label}
+                              </p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {group.items.map((item) => (
+                                  <span
+                                    key={item.id ?? `${item.playerAId}-${item.playerBId}`}
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium border ${
+                                      item.status === 'waived'
+                                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800 line-through'
+                                        : 'bg-red-50 border-red-200 text-red-800'
+                                    }`}
+                                  >
+                                    <span>
+                                      {item.playerAName} – {item.playerBName}
+                                    </span>
+                                    <span className="text-[10px] opacity-75">
+                                      ({item.status === 'waived' ? 'Miễn trừ' : rankLabel(item.rank)})
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Chọn hồ sơ VĐV CLB (nếu CLB có danh bạ) để khớp player_id kiểm tra Blacklist tức thì */}
+                {clubPlayers.length > 0 && drawRules.enforce_blacklist && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="self-roster-select" className="text-xs font-semibold text-[#0F3D2E]">
+                      Chọn tên bạn trong danh bạ CLB (để đối chiếu Blacklist tự động)
+                    </Label>
+                    <select
+                      id="self-roster-select"
+                      value={selectedPlayerId}
+                      onChange={(e) => handleSelectSelfFromRoster(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-emerald-200 bg-emerald-50/40 px-3 text-sm"
+                      disabled={submitting}
+                    >
+                      <option value="">-- Chọn VĐV CLB (hoặc nhập tay bên dưới) --</option>
+                      {clubPlayers.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                          {p.gender === 'male' ? ' (Nam)' : p.gender === 'female' ? ' (Nữ)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-2">
@@ -284,34 +677,174 @@ export function RegistrationForm({
                   </select>
                 </div>
 
-                {isDoubles && (
-                  <div className="p-4 rounded-lg bg-green-50/60 border border-green-100 space-y-3">
-                    <p className="text-xs font-semibold text-green-800 uppercase">
-                      Thông tin đồng đội (Nội dung đôi)
+                {/* Chế độ Random Draw: Ẩn ô chọn đồng đội */}
+                {isRandomDrawOnly && (
+                  <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-[#0F3D2E] flex items-start gap-2.5">
+                    <Dices className="w-5 h-5 text-[#0F3D2E] shrink-0 mt-0.5" />
+                    <p>
+                      <strong>Nội dung này đăng ký cá nhân</strong> — BTC sẽ quay Random Partner có áp dụng{' '}
+                      <strong>Blacklist Top {drawRules.blacklist_top_n}</strong> xuyên mùa.
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="partner-name">Họ tên đồng đội *</Label>
-                        <Input
-                          id="partner-name"
-                          value={partnerName}
-                          onChange={(e) => setPartnerName(e.target.value)}
-                          placeholder="Trần Thị B"
-                          required={isDoubles}
-                          disabled={submitting}
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="partner-phone">SĐT đồng đội</Label>
-                        <Input
-                          id="partner-phone"
-                          value={partnerPhone}
-                          onChange={(e) => setPartnerPhone(e.target.value)}
-                          placeholder="0907654321"
-                          disabled={submitting}
-                        />
-                      </div>
+                  </div>
+                )}
+
+                {/* Chế độ Self-Register / Hybrid: Partner Picker thông minh */}
+                {showPartnerPicker && (
+                  <div className="p-3.5 sm:p-4 rounded-xl bg-white border border-emerald-200 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <p className="text-xs font-bold text-[#0F3D2E] uppercase tracking-wide">
+                        Chọn đồng đội ({drawRules.team_formation_mode === 'hybrid' ? 'Tùy chọn khóa cặp' : 'Nội dung đôi'})
+                      </p>
+                      {clubPlayers.length > 0 && (
+                        <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPartnerMode('roster');
+                              setBlockedAttempt(null);
+                            }}
+                            className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                              partnerMode === 'roster'
+                                ? 'bg-[#0F3D2E] text-white'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            Danh bạ CLB
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPartnerMode('custom');
+                              setSelectedPartnerId('');
+                              setBlockedAttempt(null);
+                            }}
+                            className={`px-2.5 py-1 rounded-md font-medium transition-colors inline-flex items-center gap-1 ${
+                              partnerMode === 'custom'
+                                ? 'bg-[#0F3D2E] text-white'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            <UserPlus className="w-3 h-3" />
+                            Khách mời
+                          </button>
+                        </div>
+                      )}
                     </div>
+
+                    {partnerMode === 'roster' && clubPlayers.length > 0 ? (
+                      <div className="space-y-2">
+                        <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/40">
+                          {clubPlayers
+                            .filter((p) => p.id !== selectedPlayerId)
+                            .map((partner) => {
+                              const blEntry = partnerStatusMap.get(partner.id);
+                              const isBlocked = blEntry?.status === 'active';
+                              const isWaived = blEntry?.status === 'waived';
+                              const isSelected = selectedPartnerId === partner.id;
+
+                              return (
+                                <button
+                                  key={partner.id}
+                                  type="button"
+                                  onClick={() => handlePickPartner(partner)}
+                                  className={`w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left text-sm transition-colors ${
+                                    isBlocked
+                                      ? 'bg-red-50/40 text-slate-400 cursor-not-allowed'
+                                      : isSelected
+                                        ? 'bg-emerald-50 text-[#0F3D2E] font-semibold'
+                                        : 'bg-white hover:bg-slate-50 text-slate-800'
+                                  }`}
+                                >
+                                  <span className="truncate">
+                                    {partner.name}
+                                    {partner.gender === 'male'
+                                      ? ' · Nam'
+                                      : partner.gender === 'female'
+                                        ? ' · Nữ'
+                                        : ''}
+                                  </span>
+                                  {isBlocked && blEntry && (
+                                    <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-semibold">
+                                      🚫 {rankLabel(blEntry.rank)} {blEntry.seasonLabel}
+                                    </span>
+                                  )}
+                                  {isWaived && (
+                                    <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
+                                      <ShieldCheck className="w-3 h-3" />
+                                      Đã được BTC miễn trừ
+                                    </span>
+                                  )}
+                                  {!isBlocked && !isWaived && isSelected && (
+                                    <span className="shrink-0 text-xs font-bold text-[#0F3D2E]">
+                                      ✓ Đã chọn
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                        </div>
+
+                        {blockedAttempt && (
+                          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm space-y-1">
+                            <p className="font-bold flex items-center gap-1.5">
+                              <Ban className="w-4 h-4 shrink-0" />
+                              Không thể đăng ký cùng {blockedAttempt.partnerName}
+                            </p>
+                            <p>
+                              Cặp đôi của bạn đã đạt{' '}
+                              <strong>
+                                {rankLabel(blockedAttempt.entry.rank)} {blockedAttempt.entry.seasonLabel}
+                              </strong>{' '}
+                              và nằm trong Blacklist Top {drawRules.blacklist_top_n}. Vui lòng chọn đồng đội khác hoặc liên hệ BTC nếu cần miễn trừ.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="space-y-1.5">
+                            <Label htmlFor="partner-name">Họ tên đồng đội *</Label>
+                            <Input
+                              id="partner-name"
+                              value={partnerName}
+                              onChange={(e) => setPartnerName(e.target.value)}
+                              placeholder="Trần Thị B"
+                              required={
+                                showPartnerPicker &&
+                                drawRules.team_formation_mode !== 'hybrid'
+                              }
+                              disabled={submitting}
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label htmlFor="partner-phone">SĐT đồng đội</Label>
+                            <Input
+                              id="partner-phone"
+                              value={partnerPhone}
+                              onChange={(e) => setPartnerPhone(e.target.value)}
+                              placeholder="0907654321"
+                              disabled={submitting}
+                            />
+                          </div>
+                        </div>
+
+                        {fuzzyWarning && (
+                          <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs sm:text-sm flex items-start gap-2">
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                            <p>
+                              Tên bạn nhập trùng với{' '}
+                              <strong>
+                                {fuzzyWarning.playerAId === selectedPlayerId
+                                  ? fuzzyWarning.playerBName
+                                  : fuzzyWarning.playerAName}
+                              </strong>{' '}
+                              trong danh sách Blacklist ({fuzzyWarning.seasonLabel}). Nếu đúng là cùng một người, BTC sẽ không thể duyệt cặp này.
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -319,7 +852,7 @@ export function RegistrationForm({
                   <Label htmlFor="bill-upload">Ảnh chuyển khoản lệ phí (Bill)</Label>
                   <label
                     htmlFor="bill-upload"
-                    className="flex items-center justify-center gap-2 border-2 border-dashed border-gray-300 rounded-lg p-4 cursor-pointer hover:border-green-500 transition-colors text-sm text-gray-600"
+                    className="flex items-center justify-center gap-2 border-2 border-dashed border-gray-300 rounded-lg p-4 cursor-pointer hover:border-[#0F3D2E] transition-colors text-sm text-gray-600"
                   >
                     <Upload className="w-4 h-4 text-gray-400" />
                     {billFile ? billFile.name : 'Chọn ảnh bill (JPG, PNG...)'}
@@ -351,7 +884,12 @@ export function RegistrationForm({
                   </div>
                 )}
 
-                <Button type="submit" className="w-full" size="lg" disabled={submitting}>
+                <Button
+                  type="submit"
+                  className="w-full bg-[#0F3D2E] hover:bg-[#165B43] text-white"
+                  size="lg"
+                  disabled={submitting || isSubmitBlocked}
+                >
                   {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                   Gửi đăng ký thi đấu
                 </Button>
