@@ -484,6 +484,7 @@ export function TournamentOverviewClient({
           teams={teams}
           groups={groups}
           matches={matches}
+          registrations={registrations}
         />
       )}
 

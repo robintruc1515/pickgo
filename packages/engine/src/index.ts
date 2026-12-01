@@ -22,6 +22,7 @@ export {
   runConstrainedPartnerDraw,
   type BlacklistPairStatus,
   type TeamFormationMode,
+  type RoundRobinVariant,
   type DeadlockFallbackPolicy,
   type DrawPairingMode,
   type DrawRules,

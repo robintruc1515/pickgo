@@ -3809,6 +3809,10 @@ export type Database = {
         Args: { p_category_id: string };
         Returns: Json;
       };
+      get_club_blacklist_series_summary: {
+        Args: { p_club_id: string };
+        Returns: Json;
+      };
       check_pair_blacklist_for_event: {
         Args: {
           p_category_id: string;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -15,6 +15,7 @@ import {
 import {
   DEFAULT_TIE_BREAKERS,
   HEAD_TO_HEAD_FIRST_TIE_BREAKERS,
+  type RoundRobinVariant,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -48,6 +49,7 @@ interface DraftCategory {
   tieBreakerMode: 'point_diff_first' | 'head_to_head_first';
   walkoverPolicy: 'default_score' | 'remove_results';
   teamFormationMode: 'self_register' | 'random_draw' | 'hybrid';
+  rrVariant: RoundRobinVariant;
   enforceBlacklist: boolean;
   blacklistSeriesKey: string;
   blacklistTopN: number;
@@ -119,6 +121,40 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
     initialClubId ?? staffClubs[0]?.id ?? '',
   );
   const [organizerName, setOrganizerName] = useState('');
+  const [clubSeriesList, setClubSeriesList] = useState<
+    Array<{
+      series_key: string;
+      active_count: number;
+      min_season_order: number;
+      max_season_order: number;
+    }>
+  >([]);
+
+  useEffect(() => {
+    if (organizerType !== 'club' || !selectedClubId) {
+      setClubSeriesList([]);
+      return;
+    }
+    let active = true;
+    const loadSeries = async () => {
+      const { data } = await supabase.rpc('get_club_blacklist_series_summary', {
+        p_club_id: selectedClubId,
+      });
+      if (!active || !Array.isArray(data)) return;
+      setClubSeriesList(
+        data as Array<{
+          series_key: string;
+          active_count: number;
+          min_season_order: number;
+          max_season_order: number;
+        }>,
+      );
+    };
+    void loadSeries();
+    return () => {
+      active = false;
+    };
+  }, [organizerType, selectedClubId, supabase]);
 
   // Step 1: Thông tin giải
   const [name, setName] = useState('');
@@ -145,6 +181,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
       tieBreakerMode: 'point_diff_first',
       walkoverPolicy: 'default_score',
       teamFormationMode: 'self_register',
+      rrVariant: 'choose_partner',
       enforceBlacklist: false,
       blacklistSeriesKey: '',
       blacklistTopN: 3,
@@ -182,7 +219,8 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           tieBreakerMode: 'point_diff_first',
           walkoverPolicy: 'default_score',
           teamFormationMode: 'random_draw',
-          enforceBlacklist: true,
+          rrVariant: 'random_partner',
+          enforceBlacklist: false,
           blacklistSeriesKey: 'gay-som-round-robin',
           blacklistTopN: 3,
           blacklistScope: 'permanent',
@@ -208,6 +246,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           tieBreakerMode: 'point_diff_first',
           walkoverPolicy: 'default_score',
           teamFormationMode: 'self_register',
+          rrVariant: 'choose_partner',
           enforceBlacklist: false,
           blacklistSeriesKey: '',
           blacklistTopN: 3,
@@ -234,6 +273,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           tieBreakerMode: 'point_diff_first',
           walkoverPolicy: 'default_score',
           teamFormationMode: 'random_draw',
+          rrVariant: 'random_partner',
           enforceBlacklist: false,
           blacklistSeriesKey: '',
           blacklistTopN: 3,
@@ -260,6 +300,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           tieBreakerMode: 'point_diff_first',
           walkoverPolicy: 'default_score',
           teamFormationMode: 'self_register',
+          rrVariant: 'choose_partner',
           enforceBlacklist: false,
           blacklistSeriesKey: '',
           blacklistTopN: 3,
@@ -307,6 +348,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         tieBreakerMode: 'point_diff_first',
         walkoverPolicy: 'default_score',
         teamFormationMode: 'self_register',
+        rrVariant: 'choose_partner',
         enforceBlacklist: false,
         blacklistSeriesKey: '',
         blacklistTopN: 3,
@@ -401,11 +443,23 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
             : DEFAULT_TIE_BREAKERS,
       },
       draw_rules: {
-        team_formation_mode: c.teamFormationMode,
-        enforce_blacklist: c.enforceBlacklist,
-        blacklist_series_key: c.enforceBlacklist
-          ? (c.blacklistSeriesKey.trim().toLowerCase() || slugify(name) || null)
-          : null,
+        rr_variant: c.rrVariant,
+        team_formation_mode:
+          c.rrVariant === 'random_partner' ? 'random_draw' : 'self_register',
+        enforce_blacklist:
+          c.rrVariant === 'choose_partner_blacklist'
+            ? true
+            : c.rrVariant === 'choose_partner'
+              ? false
+              : c.enforceBlacklist,
+        blacklist_series_key:
+          c.rrVariant === 'choose_partner_blacklist' ||
+          (c.rrVariant === 'random_partner' && c.enforceBlacklist)
+            ? (c.blacklistSeriesKey.trim().toLowerCase() ||
+                clubSeriesList[0]?.series_key ||
+                slugify(name) ||
+                null)
+            : null,
         blacklist_top_n: c.blacklistTopN,
         blacklist_scope: c.blacklistScope,
         blacklist_last_n_seasons:
@@ -876,111 +930,213 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                   </div>
                 </div>
 
-                {/* Hình thức lập đội & Blacklist Top 3 xuyên mùa (2 công tắc độc lập) */}
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3 space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold text-[#0F3D2E]">
-                        Hình thức lập đội
-                      </Label>
-                      <select
-                        value={cat.teamFormationMode}
-                        onChange={(e) =>
+                {/* Hình thức lập đội Round Robin — 3 Radio Cards trực quan */}
+                {cat.format === 'round_robin' && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3.5 space-y-3">
+                    <Label className="text-xs font-bold uppercase tracking-wide text-[#0F3D2E] block">
+                      Hình thức lập đội Round Robin
+                    </Label>
+
+                    <div className="grid grid-cols-1 gap-2.5">
+                      {/* Card 1: Random Partner */}
+                      <button
+                        type="button"
+                        onClick={() =>
                           updateCategory(cat.id, {
-                            teamFormationMode: e.target.value as
-                              | 'self_register'
-                              | 'random_draw'
-                              | 'hybrid',
+                            rrVariant: 'random_partner',
+                            teamFormationMode: 'random_draw',
                           })
                         }
-                        className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                        className={`w-full text-left p-3 rounded-xl border-2 transition-all ${
+                          cat.rrVariant === 'random_partner'
+                            ? 'border-[#0F3D2E] bg-white shadow-xs'
+                            : 'border-slate-200 bg-white/70 hover:border-emerald-300'
+                        }`}
                       >
-                        <option value="self_register">Tự đăng ký đội (Không bốc thăm)</option>
-                        <option value="random_draw">Đăng ký cá nhân &amp; Quay Random Partner</option>
-                        <option value="hybrid">Kết hợp (Khóa 1 số cặp + Quay phần còn lại)</option>
-                      </select>
-                    </div>
-
-                    <div className="flex items-end pb-1">
-                      <label className="flex items-center gap-2 text-xs font-semibold text-[#0F3D2E] cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={cat.enforceBlacklist}
-                          onChange={(e) =>
-                            updateCategory(cat.id, { enforceBlacklist: e.target.checked })
-                          }
-                          className="h-4 w-4 rounded border-gray-300 text-[#0F3D2E]"
-                        />
-                        🚫 Áp dụng Blacklist Top 3 xuyên mùa
-                      </label>
-                    </div>
-                  </div>
-
-                  {cat.enforceBlacklist && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-emerald-200/70">
-                      <div className="space-y-1">
-                        <Label className="text-xs">Mã chuỗi mùa (series_key)</Label>
-                        <Input
-                          value={cat.blacklistSeriesKey}
-                          onChange={(e) =>
-                            updateCategory(cat.id, { blacklistSeriesKey: e.target.value })
-                          }
-                          placeholder="vd: gay-som-round-robin"
-                          className="h-9 text-xs bg-white"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">Phạm vi &amp; Top N</Label>
-                        <div className="flex gap-2">
-                          <select
-                            value={cat.blacklistTopN}
-                            onChange={(e) =>
-                              updateCategory(cat.id, { blacklistTopN: Number(e.target.value) })
-                            }
-                            className="h-9 rounded-lg border border-gray-300 bg-white px-2 text-xs"
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-bold text-[#0F3D2E]">
+                              🎲 Random Partner
+                            </p>
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              VĐV đăng ký cá nhân. BTC chốt danh sách và bấm quay ghép cặp ngẫu nhiên trực tiếp.
+                            </p>
+                          </div>
+                          <span
+                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
+                              cat.rrVariant === 'random_partner'
+                                ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                                : 'border-slate-300'
+                            }`}
                           >
-                            <option value={3}>Top 3</option>
-                            <option value={2}>Top 2</option>
-                            <option value={4}>Top 4</option>
-                          </select>
-                          <select
-                            value={cat.blacklistScope}
+                            {cat.rrVariant === 'random_partner' && <Check className="w-3 h-3" />}
+                          </span>
+                        </div>
+                      </button>
+
+                      {/* Card 2: Được đăng ký chọn Partner */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateCategory(cat.id, {
+                            rrVariant: 'choose_partner',
+                            teamFormationMode: 'self_register',
+                            enforceBlacklist: false,
+                          })
+                        }
+                        className={`w-full text-left p-3 rounded-xl border-2 transition-all ${
+                          cat.rrVariant === 'choose_partner'
+                            ? 'border-[#0F3D2E] bg-white shadow-xs'
+                            : 'border-slate-200 bg-white/70 hover:border-emerald-300'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-bold text-[#0F3D2E]">
+                              🤝 Được đăng ký chọn Partner
+                            </p>
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              VĐV tự chọn đồng đội ngay trên form đăng ký. Không giới hạn ghép cặp cũ.
+                            </p>
+                          </div>
+                          <span
+                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
+                              cat.rrVariant === 'choose_partner'
+                                ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                                : 'border-slate-300'
+                            }`}
+                          >
+                            {cat.rrVariant === 'choose_partner' && <Check className="w-3 h-3" />}
+                          </span>
+                        </div>
+                      </button>
+
+                      {/* Card 3: Được đăng ký chọn Partner (Blacklist Top 3) */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateCategory(cat.id, {
+                            rrVariant: 'choose_partner_blacklist',
+                            teamFormationMode: 'self_register',
+                            enforceBlacklist: true,
+                            blacklistSeriesKey:
+                              cat.blacklistSeriesKey || clubSeriesList[0]?.series_key || '',
+                          })
+                        }
+                        className={`w-full text-left p-3 rounded-xl border-2 transition-all ${
+                          cat.rrVariant === 'choose_partner_blacklist'
+                            ? 'border-[#C9A227] bg-white shadow-xs'
+                            : 'border-slate-200 bg-white/70 hover:border-amber-300'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-bold text-[#0F3D2E]">
+                              🚫 Được đăng ký chọn Partner (Blacklist Top 3)
+                            </p>
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              VĐV tự chọn đồng đội, nhưng tự động khóa các cặp từng đạt Top 3 ở các mùa trước.
+                            </p>
+                          </div>
+                          <span
+                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
+                              cat.rrVariant === 'choose_partner_blacklist'
+                                ? 'border-[#C9A227] bg-[#C9A227] text-white'
+                                : 'border-slate-300'
+                            }`}
+                          >
+                            {cat.rrVariant === 'choose_partner_blacklist' && (
+                              <Check className="w-3 h-3" />
+                            )}
+                          </span>
+                        </div>
+                      </button>
+                    </div>
+
+                    {/* Tùy chọn phụ cho Card 1: Random Partner */}
+                    {cat.rrVariant === 'random_partner' && (
+                      <div className="pt-2 border-t border-emerald-200/70 space-y-2">
+                        <label className="flex items-center gap-2 text-xs font-semibold text-[#0F3D2E] cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={cat.enforceBlacklist}
                             onChange={(e) =>
                               updateCategory(cat.id, {
-                                blacklistScope: e.target.value as 'permanent' | 'last_n_seasons',
+                                enforceBlacklist: e.target.checked,
+                                blacklistSeriesKey:
+                                  cat.blacklistSeriesKey || clubSeriesList[0]?.series_key || '',
                               })
                             }
-                            className="h-9 flex-1 rounded-lg border border-gray-300 bg-white px-2 text-xs"
-                          >
-                            <option value="permanent">Vĩnh viễn xuyên mùa</option>
-                            <option value="last_n_seasons">N mùa gần nhất</option>
-                          </select>
-                        </div>
+                            className="h-4 w-4 rounded border-gray-300 text-[#0F3D2E]"
+                          />
+                          Áp dụng thêm Blacklist Top 3 khi quay ngẫu nhiên
+                        </label>
                       </div>
-                      {cat.teamFormationMode !== 'self_register' && (
+                    )}
+
+                    {/* Chọn chuỗi Blacklist (cho Card 3 hoặc Card 1 khi bật Blacklist phụ) */}
+                    {(cat.rrVariant === 'choose_partner_blacklist' ||
+                      (cat.rrVariant === 'random_partner' && cat.enforceBlacklist)) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-emerald-200/70">
                         <div className="space-y-1 sm:col-span-2">
-                          <Label className="text-xs">Chính sách xử lý khi bế tắc (Deadlock)</Label>
-                          <select
-                            value={cat.deadlockFallbackPolicy}
+                          <Label className="text-xs font-semibold text-[#0F3D2E]">
+                            Chuỗi mùa giải áp dụng Blacklist *
+                          </Label>
+                          {clubSeriesList.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5 pb-1">
+                              {clubSeriesList.map((s) => (
+                                <button
+                                  key={s.series_key}
+                                  type="button"
+                                  onClick={() =>
+                                    updateCategory(cat.id, { blacklistSeriesKey: s.series_key })
+                                  }
+                                  className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                                    cat.blacklistSeriesKey === s.series_key
+                                      ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                                      : 'bg-white text-[#0F3D2E] border-amber-300 hover:bg-amber-50'
+                                  }`}
+                                >
+                                  {s.series_key} ({s.active_count} cặp từ Mùa {s.min_season_order}–{s.max_season_order})
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <Input
+                            value={cat.blacklistSeriesKey}
                             onChange={(e) =>
-                              updateCategory(cat.id, {
-                                deadlockFallbackPolicy: e.target.value as
-                                  | 'block_and_ask'
-                                  | 'relax_oldest_season'
-                                  | 'allow_open_pair',
-                              })
+                              updateCategory(cat.id, { blacklistSeriesKey: e.target.value })
                             }
-                            className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-xs"
-                          >
-                            <option value="block_and_ask">Chặn và hỏi BTC (Mặc định)</option>
-                            <option value="relax_oldest_season">Tự động nới từ mùa cũ nhất</option>
-                            <option value="allow_open_pair">Cho phép ghép tự do phần dư</option>
-                          </select>
+                            placeholder="vd: gay-som-round-robin"
+                            className="h-9 text-xs bg-white"
+                          />
                         </div>
-                      )}
-                    </div>
-                  )}
-                </div>
+
+                        {cat.rrVariant === 'random_partner' && (
+                          <div className="space-y-1 sm:col-span-2">
+                            <Label className="text-xs">Chính sách xử lý khi bế tắc (Deadlock)</Label>
+                            <select
+                              value={cat.deadlockFallbackPolicy}
+                              onChange={(e) =>
+                                updateCategory(cat.id, {
+                                  deadlockFallbackPolicy: e.target.value as
+                                    | 'block_and_ask'
+                                    | 'relax_oldest_season'
+                                    | 'allow_open_pair',
+                                })
+                              }
+                              className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-xs"
+                            >
+                              <option value="block_and_ask">Chặn và hỏi BTC (Mặc định)</option>
+                              <option value="relax_oldest_season">Tự động nới từ mùa cũ nhất</option>
+                              <option value="allow_open_pair">Cho phép ghép tự do phần dư</option>
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </CardContent>
             </Card>
           ))}

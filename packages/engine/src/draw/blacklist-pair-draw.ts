@@ -11,6 +11,11 @@ export type BlacklistPairStatus = 'active' | 'waived' | 'expired';
 
 export type TeamFormationMode = 'self_register' | 'random_draw' | 'hybrid';
 
+export type RoundRobinVariant =
+  | 'random_partner'
+  | 'choose_partner'
+  | 'choose_partner_blacklist';
+
 export type DeadlockFallbackPolicy =
   | 'block_and_ask'
   | 'relax_oldest_season'
@@ -19,6 +24,7 @@ export type DeadlockFallbackPolicy =
 export type DrawPairingMode = 'mixed_random' | 'open_random' | 'balanced_tier';
 
 export interface DrawRules {
+  rr_variant: RoundRobinVariant;
   team_formation_mode: TeamFormationMode;
   enforce_blacklist: boolean;
   blacklist_series_key: string | null;
@@ -29,6 +35,7 @@ export interface DrawRules {
 }
 
 export const DEFAULT_DRAW_RULES: DrawRules = {
+  rr_variant: 'random_partner',
   team_formation_mode: 'random_draw',
   enforce_blacklist: false,
   blacklist_series_key: null,
@@ -43,15 +50,39 @@ export function parseDrawRules(
 ): DrawRules {
   const r = raw ?? {};
   const mode = r.team_formation_mode;
-  const team_formation_mode: TeamFormationMode =
-    mode === 'self_register' || mode === 'random_draw' || mode === 'hybrid'
-      ? mode
-      : DEFAULT_DRAW_RULES.team_formation_mode;
+  const rawVariant = r.rr_variant;
 
-  const enforce_blacklist =
+  const rawEnforce =
     typeof r.enforce_blacklist === 'boolean'
       ? r.enforce_blacklist
       : DEFAULT_DRAW_RULES.enforce_blacklist;
+
+  let rr_variant: RoundRobinVariant;
+  if (
+    rawVariant === 'random_partner' ||
+    rawVariant === 'choose_partner' ||
+    rawVariant === 'choose_partner_blacklist'
+  ) {
+    rr_variant = rawVariant;
+  } else if (mode === 'self_register') {
+    rr_variant = rawEnforce ? 'choose_partner_blacklist' : 'choose_partner';
+  } else {
+    rr_variant = 'random_partner';
+  }
+
+  const team_formation_mode: TeamFormationMode =
+    mode === 'self_register' || mode === 'random_draw' || mode === 'hybrid'
+      ? mode
+      : rr_variant === 'random_partner'
+        ? 'random_draw'
+        : 'self_register';
+
+  const enforce_blacklist =
+    rr_variant === 'choose_partner_blacklist'
+      ? true
+      : rr_variant === 'choose_partner'
+        ? false
+        : rawEnforce;
 
   const blacklist_series_key =
     typeof r.blacklist_series_key === 'string' && r.blacklist_series_key.trim()
@@ -80,6 +111,7 @@ export function parseDrawRules(
       : DEFAULT_DRAW_RULES.deadlock_fallback_policy;
 
   return {
+    rr_variant,
     team_formation_mode,
     enforce_blacklist,
     blacklist_series_key,

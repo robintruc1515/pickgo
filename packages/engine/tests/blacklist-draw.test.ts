@@ -255,12 +255,23 @@ describe('Cross-Season Top-3 Pair Blacklist Engine', () => {
     expect(m1Pair?.wasRelaxed).toBe(true);
   });
 
-  it('BL-07: parseDrawRules tương thích ngược 100% khi không cấu hình draw_rules', () => {
+  it('BL-07: parseDrawRules tương thích ngược 100% và chuẩn hóa đúng 3 rr_variant', () => {
     const parsed = parseDrawRules(null);
+    expect(parsed.rr_variant).toBe('random_partner');
     expect(parsed.team_formation_mode).toBe('random_draw');
     expect(parsed.enforce_blacklist).toBe(false);
     expect(parsed.blacklist_top_n).toBe(3);
     expect(parsed.blacklist_scope).toBe('permanent');
     expect(parsed.deadlock_fallback_policy).toBe('block_and_ask');
+
+    const chooseOpen = parseDrawRules({ rr_variant: 'choose_partner', enforce_blacklist: true });
+    expect(chooseOpen.rr_variant).toBe('choose_partner');
+    expect(chooseOpen.team_formation_mode).toBe('self_register');
+    expect(chooseOpen.enforce_blacklist).toBe(false);
+
+    const chooseBL = parseDrawRules({ rr_variant: 'choose_partner_blacklist', enforce_blacklist: false });
+    expect(chooseBL.rr_variant).toBe('choose_partner_blacklist');
+    expect(chooseBL.team_formation_mode).toBe('self_register');
+    expect(chooseBL.enforce_blacklist).toBe(true);
   });
 });

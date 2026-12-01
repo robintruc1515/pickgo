@@ -316,10 +316,18 @@ export function BlacklistDrawPanel({
     );
   }
 
+  const showBlacklistBar =
+    drawRules.rr_variant === 'choose_partner_blacklist' || drawRules.enforce_blacklist;
+  const showRandomDrawRoom =
+    isAdmin &&
+    (drawRules.rr_variant === 'random_partner' ||
+      (drawRules.enforce_blacklist && drawRules.team_formation_mode !== 'self_register'));
+
   return (
     <div className="space-y-3">
       {/* 1. Thanh Blacklist thu gọn mặc định (min-h-[56px]) */}
-      <div className="rounded-xl border border-amber-200 bg-white shadow-2xs overflow-hidden">
+      {showBlacklistBar && (
+        <div className="rounded-xl border border-amber-200 bg-white shadow-2xs overflow-hidden">
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
@@ -420,14 +428,18 @@ export function BlacklistDrawPanel({
           </div>
         )}
       </div>
+      )}
 
-      {/* 2. Đèn kiểm tra tiền bốc thăm & Quay Random Partner có Blacklist */}
-      {isAdmin && drawRules.enforce_blacklist && drawRules.team_formation_mode !== 'self_register' && (
+      {/* 2. Đèn kiểm tra tiền bốc thăm & Quay Random Partner */}
+      {showRandomDrawRoom && (
         <Card className="border-slate-200">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-bold text-[#0F3D2E] flex items-center gap-2">
               <Dices className="w-4 h-4 text-[#C9A227]" />
-              Quay Random Partner (Có ràng buộc Blacklist Top {drawRules.blacklist_top_n})
+              Phòng quay Random Partner
+              {drawRules.enforce_blacklist
+                ? ` (Có Blacklist Top ${drawRules.blacklist_top_n})`
+                : ' (Ngẫu nhiên tự do)'}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -585,13 +597,13 @@ export function BlacklistDrawPanel({
         </Card>
       )}
 
-      {/* 3. Chốt giải hoàn thành -> Đồng bộ Top 3 vào Blacklist */}
-      {isAdmin && tournamentStatus === 'completed' && (
+      {/* 3. Chốt giải hoàn thành -> Lưu Top 3 vào Blacklist mùa sau */}
+      {isAdmin && tournamentStatus === 'completed' && showBlacklistBar && (
         <div className="p-3.5 rounded-xl border border-amber-300 bg-amber-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="text-xs text-[#0F3D2E]">
             <p className="font-bold flex items-center gap-1.5">
               <Trophy className="w-4 h-4 text-[#C9A227]" />
-              Cập nhật Top {drawRules.blacklist_top_n} vào Blacklist cho mùa tiếp theo
+              Lưu Top {drawRules.blacklist_top_n} mùa này vào Blacklist mùa sau
             </p>
             <p className="text-slate-600 mt-0.5">
               Tự động trích xuất Top {drawRules.blacklist_top_n} từ kết quả đã xác minh của giải này vào chuỗi{' '}

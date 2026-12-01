@@ -21,6 +21,7 @@ import {
   computeStandings,
   scheduleMatches,
   parseScoringRules,
+  parseDrawRules,
   type UUID,
   type Team as EngineTeam,
   type Match as EngineMatch,
@@ -169,6 +170,7 @@ export function DrawAndStandingsPanel({
   teams,
   groups,
   matches,
+  registrations = [],
 }: {
   tournamentId: string;
   tournamentStatus?: string;
@@ -177,6 +179,7 @@ export function DrawAndStandingsPanel({
   teams: OpTeam[];
   groups: OpGroup[];
   matches: OpMatch[];
+  registrations?: OpRegistration[];
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -375,10 +378,54 @@ export function DrawAndStandingsPanel({
                 ) : (
                   <Shuffle className="w-4 h-4" />
                 )}
-                {catMatches.length > 0 ? 'Bốc thăm lại' : 'Tiến hành bốc thăm'}
+                {(() => {
+                  const dr = parseDrawRules(
+                    category?.draw_rules && typeof category.draw_rules === 'object'
+                      ? (category.draw_rules as Record<string, unknown>)
+                      : null,
+                  );
+                  if (category?.format === 'round_robin') {
+                    if (dr.rr_variant === 'random_partner') {
+                      return catMatches.length > 0
+                        ? 'Sinh lại lịch đấu'
+                        : 'Sinh lịch từ các cặp đã quay';
+                    }
+                    return catMatches.length > 0
+                      ? 'Sinh lại lịch đấu'
+                      : 'Chốt các cặp đã đăng ký & Sinh lịch đấu';
+                  }
+                  return catMatches.length > 0 ? 'Bốc thăm lại' : 'Tiến hành bốc thăm';
+                })()}
               </Button>
             )}
           </div>
+
+          {category?.format === 'round_robin' && (() => {
+            const dr = parseDrawRules(
+              category.draw_rules && typeof category.draw_rules === 'object'
+                ? (category.draw_rules as Record<string, unknown>)
+                : null,
+            );
+            const soloRegs = registrations.filter(
+              (r) =>
+                r.category_id === category.id &&
+                r.status === 'approved' &&
+                !r.partner_name &&
+                !r.partner_player_id,
+            );
+            if (dr.rr_variant !== 'random_partner' && soloRegs.length > 0) {
+              return (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Cảnh báo: có <strong>{soloRegs.length}</strong> đơn đã duyệt đăng ký lẻ chưa có đồng đội (
+                    {soloRegs.map((s) => s.player_name).join(', ')}).
+                  </span>
+                </div>
+              );
+            }
+            return null;
+          })()}
 
           {category && (
             <BlacklistDrawPanel

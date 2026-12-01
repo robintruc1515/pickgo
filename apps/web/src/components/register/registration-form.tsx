@@ -218,12 +218,22 @@ export function RegistrationForm({
     ? ['mens_doubles', 'womens_doubles', 'mixed_doubles'].includes(selectedCategory.type)
     : false;
 
+  const isRoundRobin = selectedCategory?.format === 'round_robin';
+  const hasExplicitVariant = Boolean(
+    rpcDrawRules ||
+      (selectedCategory?.draw_rules &&
+        typeof selectedCategory.draw_rules === 'object' &&
+        'rr_variant' in (selectedCategory.draw_rules as Record<string, unknown>)),
+  );
+
   const isRandomDrawOnly =
     isDoubles &&
-    drawRules.enforce_blacklist &&
-    drawRules.team_formation_mode === 'random_draw';
+    ((isRoundRobin && hasExplicitVariant && drawRules.rr_variant === 'random_partner') ||
+      (drawRules.enforce_blacklist && drawRules.team_formation_mode === 'random_draw'));
 
   const showPartnerPicker = isDoubles && !isRandomDrawOnly;
+  const showBlacklistUI =
+    drawRules.rr_variant === 'choose_partner_blacklist' || drawRules.enforce_blacklist;
   const activeBlacklistCount = useMemo(
     () => blacklistEntries.filter((e) => e.status === 'active').length,
     [blacklistEntries],
@@ -361,6 +371,9 @@ export function RegistrationForm({
     }
     if (rawMessage.includes('SELF_PARTNER_NOT_ALLOWED')) {
       return 'Bạn không thể chọn chính mình làm đồng đội.';
+    }
+    if (rawMessage.includes('MIXED_DOUBLES_GENDER_MISMATCH')) {
+      return 'Nội dung Đôi Nam Nữ yêu cầu ghép cặp 1 Nam và 1 Nữ.';
     }
     return `Đăng ký thất bại: ${rawMessage}`;
   };
@@ -552,7 +565,7 @@ export function RegistrationForm({
                 </div>
 
                 {/* Thanh xem luật Blacklist thu gọn mặc định */}
-                {drawRules.enforce_blacklist && (
+                {showBlacklistUI && (
                   <div className="rounded-xl border border-amber-200 bg-white overflow-hidden">
                     <button
                       type="button"
@@ -562,7 +575,7 @@ export function RegistrationForm({
                       <span className="text-xs sm:text-sm font-semibold text-[#0F3D2E] flex items-center gap-2">
                         <span>🚫</span>
                         <span>
-                          Luật Blacklist Top {drawRules.blacklist_top_n} đang áp dụng (
+                          Blacklist Top {drawRules.blacklist_top_n} đang áp dụng (
                           {activeBlacklistCount} cặp)
                         </span>
                       </span>
@@ -615,11 +628,11 @@ export function RegistrationForm({
                   </div>
                 )}
 
-                {/* Chọn hồ sơ VĐV CLB (nếu CLB có danh bạ) để khớp player_id kiểm tra Blacklist tức thì */}
-                {clubPlayers.length > 0 && drawRules.enforce_blacklist && (
+                {/* Chọn hồ sơ VĐV CLB (nếu CLB có danh bạ) */}
+                {clubPlayers.length > 0 && (showBlacklistUI || showPartnerPicker) && (
                   <div className="space-y-1.5">
                     <Label htmlFor="self-roster-select" className="text-xs font-semibold text-[#0F3D2E]">
-                      Chọn tên bạn trong danh bạ CLB (để đối chiếu Blacklist tự động)
+                      Chọn tên bạn trong danh bạ CLB {showBlacklistUI ? '(đối chiếu Blacklist tự động)' : ''}
                     </Label>
                     <select
                       id="self-roster-select"
@@ -677,13 +690,15 @@ export function RegistrationForm({
                   </select>
                 </div>
 
-                {/* Chế độ Random Draw: Ẩn ô chọn đồng đội */}
+                {/* Chế độ Random Partner: Ẩn ô chọn đồng đội */}
                 {isRandomDrawOnly && (
                   <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-[#0F3D2E] flex items-start gap-2.5">
                     <Dices className="w-5 h-5 text-[#0F3D2E] shrink-0 mt-0.5" />
                     <p>
-                      <strong>Nội dung này đăng ký cá nhân</strong> — BTC sẽ quay Random Partner có áp dụng{' '}
-                      <strong>Blacklist Top {drawRules.blacklist_top_n}</strong> xuyên mùa.
+                      <strong>Hình thức Random Partner:</strong> Bạn chỉ cần đăng ký cá nhân, BTC sẽ quay ghép cặp trước giờ đấu
+                      {drawRules.enforce_blacklist
+                        ? ` (có áp dụng Blacklist Top ${drawRules.blacklist_top_n} xuyên mùa).`
+                        : '.'}
                     </p>
                   </div>
                 )}
