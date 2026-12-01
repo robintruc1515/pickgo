@@ -128,6 +128,13 @@ const RANK_BRANCH_LABELS: Record<RankBranch, string> = {
   collector: 'Collector',
 };
 
+export function formatSeasonPillLabel(seasonLabel: string): string {
+  const trimmed = seasonLabel.trim();
+  if (!trimmed) return '';
+  if (/^mùa\b/i.test(trimmed)) return trimmed;
+  return `Mùa ${trimmed}`;
+}
+
 export function HallOfFamePanel({
   clubId,
   initialWall = 'all',
@@ -150,7 +157,7 @@ export function HallOfFamePanel({
     for (const t of trophies) {
       if (t.season_label) set.add(t.season_label);
     }
-    return ['all', ...Array.from(set).sort((a, b) => b.localeCompare(a))];
+    return ['all', ...Array.from(set).sort((a, b) => b.localeCompare(a, 'vi', { numeric: true }))];
   }, [trophies]);
 
   const filteredTrophies = useMemo(() => {
@@ -237,7 +244,7 @@ export function HallOfFamePanel({
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
                     )}
                   >
-                    {s === 'all' ? 'Tất cả' : `Mùa ${s}`}
+                    {s === 'all' ? 'Tất cả' : formatSeasonPillLabel(s)}
                   </button>
                 ))}
               </div>

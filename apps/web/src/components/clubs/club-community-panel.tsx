@@ -373,7 +373,11 @@ export function ClubCommunityPanel({
                 albums.map((al) => (
                   <div key={al.id} className="p-3 rounded-xl border bg-white space-y-2">
                     <div className="font-semibold text-sm">{al.title}</div>
-                    <div className="text-xs text-gray-500">Mùa {al.season_label || '2026'}</div>
+                    <div className="text-xs text-gray-500">
+                      {/^mùa\b/i.test((al.season_label || '2026').trim())
+                        ? (al.season_label || '2026').trim()
+                        : `Mùa ${(al.season_label || '2026').trim()}`}
+                    </div>
                     <label className="inline-flex items-center gap-1.5 text-xs font-medium text-green-700 cursor-pointer hover:underline">
                       <Upload className="w-3.5 h-3.5" />
                       {uploadingPhoto ? 'Đang nén WebP & tải lên...' : 'Tải ảnh (nén WebP → club-media)'}
