@@ -13,6 +13,9 @@ import {
   type StandingsResult,
   type MiniTableResolution,
   type ScoringRules,
+  type RankingRules,
+  type TieBreakerKey,
+  DEFAULT_TIE_BREAKERS,
   type GameScore,
 } from '../types.js';
 
@@ -159,68 +162,157 @@ function headToHead(a: UUID, b: UUID, results: MatchResult[]): number {
   return 0;
 }
 
+function partitionByMetric(
+  subgroup: Omit<Standing, 'rank'>[],
+  getMetric: (s: Omit<Standing, 'rank'>) => number,
+): Omit<Standing, 'rank'>[][] {
+  const sorted = [...subgroup].sort((a, b) => getMetric(b) - getMetric(a));
+  const buckets: Omit<Standing, 'rank'>[][] = [];
+  for (const item of sorted) {
+    const prevBucket = buckets[buckets.length - 1];
+    if (prevBucket && getMetric(prevBucket[0]) === getMetric(item)) {
+      prevBucket.push(item);
+    } else {
+      buckets.push([item]);
+    }
+  }
+  return buckets;
+}
+
 /**
- * Mini-table: khi 3+ đội đồng hạng, tạo BXH riêng chỉ tính
- * các trận giữa các đội đồng hạng đó.
+ * Phân định nhóm đội đồng hạng theo thứ tự `tieBreakers` cấu hình động.
  */
 function resolveTiedGroup(
-  tiedTeamIds: UUID[],
+  tiedGroup: Omit<Standing, 'rank'>[],
   results: MatchResult[],
   scoringRules: ScoringRules,
+  criteria: TieBreakerKey[],
+  criterionIndex = 0,
 ): { resolvedOrder: UUID[]; method: MiniTableResolution['method'] } {
-  // Nếu chỉ 2 đội → head-to-head
-  if (tiedTeamIds.length === 2) {
-    const h2h = headToHead(tiedTeamIds[0], tiedTeamIds[1], results);
-    if (h2h !== 0) {
+  if (tiedGroup.length <= 1) {
+    return {
+      resolvedOrder: tiedGroup.map(s => s.teamId),
+      method: 'point_diff',
+    };
+  }
+
+  if (criterionIndex >= criteria.length) {
+    return {
+      resolvedOrder: tiedGroup.map(s => s.teamId),
+      method: 'points_scored',
+    };
+  }
+
+  // Đội đã thi đấu ít nhất 1 trận xếp trên đội chưa thi đấu / bị xóa kết quả do bỏ cuộc (played === 0)
+  if (criterionIndex === 0) {
+    const playedTeams = tiedGroup.filter(s => s.played > 0);
+    const unplayedTeams = tiedGroup.filter(s => s.played === 0);
+    if (playedTeams.length > 0 && unplayedTeams.length > 0) {
+      const subPlayed = resolveTiedGroup(playedTeams, results, scoringRules, criteria, 0);
+      const subUnplayed = resolveTiedGroup(unplayedTeams, results, scoringRules, criteria, 0);
       return {
-        resolvedOrder: h2h < 0 ? [tiedTeamIds[0], tiedTeamIds[1]] : [tiedTeamIds[1], tiedTeamIds[0]],
-        method: 'head_to_head',
+        resolvedOrder: [...subPlayed.resolvedOrder, ...subUnplayed.resolvedOrder],
+        method: subPlayed.method,
       };
     }
   }
 
-  // 3+ đội hoặc head-to-head hòa → mini-table
-  const tiedSet = new Set(tiedTeamIds);
-  const miniResults = results.filter(
-    r => tiedSet.has(r.team1Id) && tiedSet.has(r.team2Id),
-  );
+  const criterion = criteria[criterionIndex];
 
-  const miniStandings = tiedTeamIds
-    .map(id => computeTeamStanding(id, miniResults, scoringRules))
-    .sort((a, b) => {
-      // 1. Standing points
-      if (b.standingPoints !== a.standingPoints) return b.standingPoints - a.standingPoints;
-      // 2. Game diff
-      if (b.gameDiff !== a.gameDiff) return b.gameDiff - a.gameDiff;
-      // 3. Point diff
-      if (b.pointsDiff !== a.pointsDiff) return b.pointsDiff - a.pointsDiff;
-      // 4. Points scored
-      return b.pointsScored - a.pointsScored;
-    });
+  if (criterion === 'point_diff' || criterion === 'game_diff' || criterion === 'points_for') {
+    const getMetric =
+      criterion === 'point_diff'
+        ? (s: Omit<Standing, 'rank'>) => s.pointsDiff
+        : criterion === 'game_diff'
+          ? (s: Omit<Standing, 'rank'>) => s.gameDiff
+          : (s: Omit<Standing, 'rank'>) => s.pointsScored;
+    const methodName: MiniTableResolution['method'] =
+      criterion === 'point_diff'
+        ? 'point_diff'
+        : criterion === 'game_diff'
+          ? 'game_diff'
+          : 'points_scored';
 
-  // Determine method used for resolution
-  const allSameStandingPts = miniStandings.every(
-    s => s.standingPoints === miniStandings[0].standingPoints,
-  );
-  let method: MiniTableResolution['method'] = 'mini_table';
-  if (allSameStandingPts) {
-    const allSameGameDiff = miniStandings.every(
-      s => s.gameDiff === miniStandings[0].gameDiff,
-    );
-    if (allSameGameDiff) {
-      const allSamePointDiff = miniStandings.every(
-        s => s.pointsDiff === miniStandings[0].pointsDiff,
-      );
-      method = allSamePointDiff ? 'points_scored' : 'point_diff';
-    } else {
-      method = 'game_diff';
+    const buckets = partitionByMetric(tiedGroup, getMetric);
+    if (buckets.length === 1) {
+      return resolveTiedGroup(tiedGroup, results, scoringRules, criteria, criterionIndex + 1);
     }
+
+    const resolvedOrder: UUID[] = [];
+    for (const bucket of buckets) {
+      if (bucket.length === 1) {
+        resolvedOrder.push(bucket[0].teamId);
+      } else {
+        const sub = resolveTiedGroup(bucket, results, scoringRules, criteria, criterionIndex + 1);
+        resolvedOrder.push(...sub.resolvedOrder);
+      }
+    }
+    return { resolvedOrder, method: methodName };
   }
 
-  return {
-    resolvedOrder: miniStandings.map(s => s.teamId),
-    method,
-  };
+  if (criterion === 'head_to_head_mini_table') {
+    // Nếu chỉ 2 đội → head-to-head trực tiếp
+    if (tiedGroup.length === 2) {
+      const h2h = headToHead(tiedGroup[0].teamId, tiedGroup[1].teamId, results);
+      if (h2h !== 0) {
+        return {
+          resolvedOrder:
+            h2h < 0
+              ? [tiedGroup[0].teamId, tiedGroup[1].teamId]
+              : [tiedGroup[1].teamId, tiedGroup[0].teamId],
+          method: 'head_to_head',
+        };
+      }
+      return resolveTiedGroup(tiedGroup, results, scoringRules, criteria, criterionIndex + 1);
+    }
+
+    // 3+ đội → mini-table chỉ tính các trận giữa các đội đồng hạng
+    const tiedSet = new Set(tiedGroup.map(s => s.teamId));
+    const miniResults = results.filter(
+      r => tiedSet.has(r.team1Id) && tiedSet.has(r.team2Id),
+    );
+    const miniStandingById = new Map<UUID, Omit<Standing, 'rank'>>();
+    for (const s of tiedGroup) {
+      miniStandingById.set(
+        s.teamId,
+        computeTeamStanding(s.teamId, miniResults, scoringRules),
+      );
+    }
+
+    const buckets = partitionByMetric(
+      tiedGroup,
+      s => miniStandingById.get(s.teamId)?.standingPoints ?? 0,
+    );
+
+    if (buckets.length === 1) {
+      return resolveTiedGroup(tiedGroup, results, scoringRules, criteria, criterionIndex + 1);
+    }
+
+    const resolvedOrder: UUID[] = [];
+    for (const bucket of buckets) {
+      if (bucket.length === 1) {
+        resolvedOrder.push(bucket[0].teamId);
+      } else if (bucket.length === 2) {
+        const h2h = headToHead(bucket[0].teamId, bucket[1].teamId, results);
+        if (h2h !== 0) {
+          resolvedOrder.push(
+            ...(h2h < 0
+              ? [bucket[0].teamId, bucket[1].teamId]
+              : [bucket[1].teamId, bucket[0].teamId]),
+          );
+        } else {
+          const sub = resolveTiedGroup(bucket, results, scoringRules, criteria, criterionIndex + 1);
+          resolvedOrder.push(...sub.resolvedOrder);
+        }
+      } else {
+        const sub = resolveTiedGroup(bucket, results, scoringRules, criteria, criterionIndex + 1);
+        resolvedOrder.push(...sub.resolvedOrder);
+      }
+    }
+    return { resolvedOrder, method: 'mini_table' };
+  }
+
+  return resolveTiedGroup(tiedGroup, results, scoringRules, criteria, criterionIndex + 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -230,19 +322,21 @@ function resolveTiedGroup(
 /**
  * Tính BXH cho 1 bảng round-robin.
  *
- * Quy tắc xếp hạng (theo thứ tự ưu tiên):
+ * Thứ tự ưu tiên mặc định (`DEFAULT_TIE_BREAKERS`):
  * 1. Điểm BXH (standingPoints)
- * 2. Đối đầu trực tiếp (head-to-head) nếu chỉ 2 đội đồng hạng
- * 3. Mini-table nếu 3+ đội đồng hạng
- * 4. Hiệu số game (gameDiff)
- * 5. Hiệu số điểm (pointsDiff)
- * 6. Tổng điểm ghi được (pointsScored)
+ * 2. Hiệu số điểm (point_diff)
+ * 3. Đối đầu trực tiếp / Mini-table (head_to_head_mini_table)
+ * 4. Tổng điểm ghi được (points_for)
+ * 5. Playoff / bốc thăm (playoff_or_draw)
+ *
+ * Có thể truyền `rankingRules.tie_breakers` hoặc `scoringRules.tieBreakers` để đổi thứ tự động.
  */
 export function computeStandings(
   matches: Match[],
   groupId: UUID,
   teamIds: UUID[],
   scoringRules: ScoringRules,
+  rankingRules?: RankingRules,
 ): StandingsResult {
   const results = getCompletedMatches(matches, groupId, scoringRules, teamIds);
 
@@ -253,6 +347,13 @@ export function computeStandings(
 
   // Sort by standing points first
   rawStandings.sort((a, b) => b.standingPoints - a.standingPoints);
+
+  // Determine active tie-breaker criteria
+  const configuredTieBreakers =
+    rankingRules?.tie_breakers ?? scoringRules.tieBreakers ?? DEFAULT_TIE_BREAKERS;
+  const criteria = configuredTieBreakers.filter(
+    k => k !== 'ranking_points' && k !== 'playoff_or_draw',
+  );
 
   // Group teams with same standing points
   const groups: Omit<Standing, 'rank'>[][] = [];
@@ -284,9 +385,10 @@ export function computeStandings(
       // Resolve tied group
       const tiedIds = group.map(s => s.teamId);
       const { resolvedOrder, method } = resolveTiedGroup(
-        tiedIds,
+        group,
         results,
         scoringRules,
+        criteria,
       );
 
       miniTableResolutions.push({

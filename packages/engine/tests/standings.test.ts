@@ -11,6 +11,8 @@ import {
   type ScoringRules,
   type GameScore,
   DEFAULT_SCORING_RULES,
+  HEAD_TO_HEAD_FIRST_TIE_BREAKERS,
+  parseScoringRules,
 } from '../src/types.js';
 
 const groupId = createUUID();
@@ -73,7 +75,7 @@ describe('computeStandings – basic', () => {
     expect(result.standings[0].teamId).toBe(a);
     expect(result.standings[0].rank).toBe(1);
     expect(result.standings[0].won).toBe(2);
-    expect(result.standings[0].standingPoints).toBe(4); // 2 wins * 2 pts
+    expect(result.standings[0].standingPoints).toBe(2); // 2 wins * 1 pt
 
     expect(result.standings[1].teamId).toBe(b);
     expect(result.standings[1].rank).toBe(2);
@@ -121,9 +123,9 @@ describe('computeStandings – tiebreakers', () => {
 
     const result = computeStandings(matches, groupId, [a, b, c], DEFAULT_SCORING_RULES);
 
-    // All 3 teams: 1 win, 1 loss → 2 points each → need resolution
+    // All 3 teams: 1 win, 1 loss → 1 point each → need resolution
     expect(result.standings).toHaveLength(3);
-    result.standings.forEach(s => expect(s.standingPoints).toBe(2));
+    result.standings.forEach(s => expect(s.standingPoints).toBe(1));
 
     // Should have mini-table resolution for all 3
     expect(result.miniTableResolutions.length).toBeGreaterThanOrEqual(1);
@@ -265,5 +267,72 @@ describe('computeStandings – edge cases', () => {
 
     // Trận ở group khác → không tính
     expect(result.standings[0].played).toBe(0);
+  });
+});
+
+describe('computeStandings – dynamic tie_breakers & parseScoringRules', () => {
+  it('mặc định ưu tiên point_diff trước head_to_head_mini_table (Quyết-Hiền +26 xếp trên Chiến-Diệu +21)', () => {
+    const [quyetHien, chienDieu, hungXinh, loiThao] = [
+      createUUID(),
+      createUUID(),
+      createUUID(),
+      createUUID(),
+    ];
+
+    // Chiến-Diệu thắng Quyết-Hiền sát nút (15-14), nhưng Quyết-Hiền thắng đậm hơn ở các trận khác
+    // Cả 2 cùng 2 thắng 1 thua (2 điểm).
+    const matches = [
+      completedMatch(chienDieu, quyetHien, [gs(1, 15, 14)], chienDieu),
+      completedMatch(quyetHien, hungXinh, [gs(1, 15, 2)], quyetHien),
+      completedMatch(quyetHien, loiThao, [gs(1, 15, 3)], quyetHien),
+      completedMatch(chienDieu, loiThao, [gs(1, 15, 10)], chienDieu),
+      completedMatch(hungXinh, chienDieu, [gs(1, 15, 11)], hungXinh),
+      completedMatch(hungXinh, loiThao, [gs(1, 11, 15)], loiThao),
+    ];
+
+    // Mode A (mặc định: point_diff trước)
+    const defaultResult = computeStandings(
+      matches,
+      groupId,
+      [quyetHien, chienDieu, hungXinh, loiThao],
+      DEFAULT_SCORING_RULES,
+    );
+    expect(defaultResult.standings[0].teamId).toBe(quyetHien);
+    expect(defaultResult.standings[0].standingPoints).toBe(2);
+    expect(defaultResult.standings[1].teamId).toBe(chienDieu);
+    expect(defaultResult.miniTableResolutions[0]?.method).toBe('point_diff');
+
+    // Mode B (head_to_head_mini_table trước)
+    const h2hFirstResult = computeStandings(
+      matches,
+      groupId,
+      [quyetHien, chienDieu, hungXinh, loiThao],
+      DEFAULT_SCORING_RULES,
+      { tie_breakers: HEAD_TO_HEAD_FIRST_TIE_BREAKERS },
+    );
+    expect(h2hFirstResult.standings[0].teamId).toBe(chienDieu);
+    expect(h2hFirstResult.standings[1].teamId).toBe(quyetHien);
+    expect(h2hFirstResult.miniTableResolutions[0]?.method).toBe('head_to_head');
+  });
+
+  it('parseScoringRules hỗ trợ cả snake_case lẫn camelCase và mặc định winPoints = 1', () => {
+    const parsedDefault = parseScoringRules(null);
+    expect(parsedDefault.winPoints).toBe(1);
+    expect(parsedDefault.lossPoints).toBe(0);
+
+    const parsedSnake = parseScoringRules({
+      win_points: 3,
+      loss_points: 1,
+      points_to_win: 15,
+      tie_breakers: ['ranking_points', 'head_to_head_mini_table', 'point_diff'],
+    });
+    expect(parsedSnake.winPoints).toBe(3);
+    expect(parsedSnake.lossPoints).toBe(1);
+    expect(parsedSnake.pointsToWin).toBe(15);
+    expect(parsedSnake.tieBreakers).toEqual([
+      'ranking_points',
+      'head_to_head_mini_table',
+      'point_diff',
+    ]);
   });
 });

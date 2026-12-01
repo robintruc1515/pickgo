@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Tv, Smartphone, Trophy, Radio, CalendarClock, ListOrdered } from 'lucide-react';
 import {
   computeStandings,
-  DEFAULT_SCORING_RULES,
+  parseScoringRules,
   type Match as EngineMatch,
   type ScoringRules,
   type UUID,
@@ -92,8 +92,9 @@ interface LiveMatch {
 }
 
 function parseRules(raw: unknown): ScoringRules {
-  if (!raw || typeof raw !== 'object') return DEFAULT_SCORING_RULES;
-  return { ...DEFAULT_SCORING_RULES, ...(raw as Partial<ScoringRules>) };
+  return parseScoringRules(
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null,
+  );
 }
 
 function formatTieBreakMethod(method: string): string {
@@ -104,6 +105,7 @@ function formatTieBreakMethod(method: string): string {
       return 'Bảng phụ các đội bằng điểm';
     case 'game_diff':
       return 'Hiệu số ván';
+    case 'point_diff':
     case 'points_diff':
       return 'Hiệu số điểm';
     case 'points_scored':
@@ -544,6 +546,16 @@ export function LivePortalClient({
                     const names = mt.resolvedOrder
                       .map((tid) => teamMap.get(tid) ?? 'Đội')
                       .join(' › ');
+                    if (mt.method === 'point_diff') {
+                      const diffs = mt.resolvedOrder
+                        .map((tid) => {
+                          const row = res.standings.find((s) => s.teamId === tid);
+                          const d = row?.pointsDiff ?? 0;
+                          return d > 0 ? `+${d}` : `${d}`;
+                        })
+                        .join(' so với ');
+                      return `${names} (Hiệu số ${diffs})`;
+                    }
                     return `${names} (${formatTieBreakMethod(mt.method)})`;
                   });
 

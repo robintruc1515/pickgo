@@ -20,7 +20,7 @@ import {
   generateKnockoutBracket,
   computeStandings,
   scheduleMatches,
-  DEFAULT_SCORING_RULES,
+  parseScoringRules,
   type UUID,
   type Team as EngineTeam,
   type Match as EngineMatch,
@@ -112,8 +112,9 @@ export interface OpRefereeToken {
 }
 
 function parseRules(raw: unknown): ScoringRules {
-  if (!raw || typeof raw !== 'object') return DEFAULT_SCORING_RULES;
-  return { ...DEFAULT_SCORING_RULES, ...(raw as Partial<ScoringRules>) };
+  return parseScoringRules(
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null,
+  );
 }
 
 function toEngineMatch(m: OpMatch, tournamentId: string): EngineMatch {

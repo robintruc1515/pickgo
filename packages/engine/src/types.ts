@@ -44,6 +44,34 @@ export type MatchStatus =
  */
 export type WalkoverPolicy = 'default_score' | 'remove_results';
 
+export type TieBreakerKey =
+  | 'ranking_points'
+  | 'point_diff'
+  | 'head_to_head_mini_table'
+  | 'points_for'
+  | 'game_diff'
+  | 'playoff_or_draw';
+
+export interface RankingRules {
+  tie_breakers?: TieBreakerKey[];
+}
+
+export const DEFAULT_TIE_BREAKERS: TieBreakerKey[] = [
+  'ranking_points',
+  'point_diff',
+  'head_to_head_mini_table',
+  'points_for',
+  'playoff_or_draw',
+];
+
+export const HEAD_TO_HEAD_FIRST_TIE_BREAKERS: TieBreakerKey[] = [
+  'ranking_points',
+  'head_to_head_mini_table',
+  'point_diff',
+  'points_for',
+  'playoff_or_draw',
+];
+
 // ---------------------------------------------------------------------------
 // Scoring Rules (cấu hình điểm cho 1 nội dung/giải)
 // ---------------------------------------------------------------------------
@@ -65,19 +93,106 @@ export interface ScoringRules {
   walkoverPolicy: WalkoverPolicy;
   /** Tỷ số mặc định khi walkover (vd: [11, 0]) */
   walkoverScore: [number, number];
+  /** Thứ tự phân định khi bằng điểm */
+  tieBreakers?: TieBreakerKey[];
 }
 
-/** Cấu hình mặc định: Pickleball tiêu chuẩn 11 điểm, best-of-3 */
+/** Cấu hình mặc định: Pickleball tiêu chuẩn 11 điểm, best-of-3, 1 điểm/trận thắng */
 export const DEFAULT_SCORING_RULES: ScoringRules = {
   pointsToWin: 11,
   mustWinByTwo: true,
   maxPoints: null,
   gamesPerMatch: 3,
-  winPoints: 2,
+  winPoints: 1,
   lossPoints: 0,
   walkoverPolicy: 'default_score',
   walkoverScore: [11, 0],
+  tieBreakers: DEFAULT_TIE_BREAKERS,
 };
+
+const VALID_TIE_BREAKER_KEYS = new Set<TieBreakerKey>([
+  'ranking_points',
+  'point_diff',
+  'head_to_head_mini_table',
+  'points_for',
+  'game_diff',
+  'playoff_or_draw',
+]);
+
+/**
+ * Chuẩn hóa `scoring_rules` từ DB (hỗ trợ cả camelCase và snake_case).
+ */
+export function parseScoringRules(
+  raw: Record<string, unknown> | null | undefined,
+  rankingRules?: RankingRules | null,
+): ScoringRules {
+  const r = raw ?? {};
+  const toNum = (val: unknown): number | undefined =>
+    typeof val === 'number' && Number.isFinite(val) ? val : undefined;
+
+  const pointsToWin =
+    toNum(r.pointsToWin) ?? toNum(r.points_to_win) ?? DEFAULT_SCORING_RULES.pointsToWin;
+  const mustWinByTwo =
+    typeof r.mustWinByTwo === 'boolean'
+      ? r.mustWinByTwo
+      : typeof r.must_win_by_two === 'boolean'
+        ? r.must_win_by_two
+        : DEFAULT_SCORING_RULES.mustWinByTwo;
+  const maxPointsRaw = r.maxPoints !== undefined ? r.maxPoints : r.max_points;
+  const maxPoints =
+    maxPointsRaw === null
+      ? null
+      : (toNum(maxPointsRaw) ?? DEFAULT_SCORING_RULES.maxPoints);
+  const gamesRaw = toNum(r.gamesPerMatch) ?? toNum(r.games_per_match);
+  const gamesPerMatch: 1 | 3 | 5 =
+    gamesRaw === 1 || gamesRaw === 3 || gamesRaw === 5
+      ? gamesRaw
+      : DEFAULT_SCORING_RULES.gamesPerMatch;
+  const winPoints =
+    toNum(r.winPoints) ?? toNum(r.win_points) ?? DEFAULT_SCORING_RULES.winPoints;
+  const lossPoints =
+    toNum(r.lossPoints) ?? toNum(r.loss_points) ?? DEFAULT_SCORING_RULES.lossPoints;
+  const walkoverPolicyRaw = r.walkoverPolicy ?? r.walkover_policy;
+  const walkoverPolicy: WalkoverPolicy =
+    walkoverPolicyRaw === 'remove_results' || walkoverPolicyRaw === 'default_score'
+      ? walkoverPolicyRaw
+      : DEFAULT_SCORING_RULES.walkoverPolicy;
+  const walkoverScoreRaw = r.walkoverScore ?? r.walkover_score;
+  const walkoverScore: [number, number] =
+    Array.isArray(walkoverScoreRaw) &&
+    walkoverScoreRaw.length === 2 &&
+    typeof walkoverScoreRaw[0] === 'number' &&
+    typeof walkoverScoreRaw[1] === 'number'
+      ? [walkoverScoreRaw[0], walkoverScoreRaw[1]]
+      : [pointsToWin, 0];
+
+  const rawTieBreakers =
+    rankingRules?.tie_breakers ??
+    (Array.isArray(r.tieBreakers)
+      ? r.tieBreakers
+      : Array.isArray(r.tie_breakers)
+        ? r.tie_breakers
+        : undefined);
+  const parsedTieBreakers = Array.isArray(rawTieBreakers)
+    ? rawTieBreakers.filter(
+        (k): k is TieBreakerKey =>
+          typeof k === 'string' && VALID_TIE_BREAKER_KEYS.has(k as TieBreakerKey),
+      )
+    : [];
+
+  return {
+    pointsToWin,
+    mustWinByTwo,
+    maxPoints,
+    gamesPerMatch,
+    winPoints,
+    lossPoints,
+    walkoverPolicy,
+    walkoverScore,
+    tieBreakers:
+      parsedTieBreakers.length > 0 ? parsedTieBreakers : DEFAULT_TIE_BREAKERS,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Core Entities
@@ -285,6 +400,7 @@ export interface MiniTableResolution {
   teamIds: UUID[];
   resolvedOrder: UUID[];
   method: 'head_to_head' | 'mini_table' | 'game_diff' | 'point_diff' | 'points_scored';
+  detail?: string;
 }
 
 // ---------------------------------------------------------------------------

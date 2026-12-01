@@ -21,7 +21,7 @@ import {
   validateMatchScore,
   isMatchComplete,
   determineMatchWinner,
-  DEFAULT_SCORING_RULES,
+  parseScoringRules,
   type ScoringRules,
   type GameScore,
 } from '@tournament-os/engine';
@@ -73,8 +73,9 @@ interface RefTeam {
 }
 
 function parseRules(raw: unknown): ScoringRules {
-  if (!raw || typeof raw !== 'object') return DEFAULT_SCORING_RULES;
-  return { ...DEFAULT_SCORING_RULES, ...(raw as Partial<ScoringRules>) };
+  return parseScoringRules(
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null,
+  );
 }
 
 export default function RefereeScoringPage() {

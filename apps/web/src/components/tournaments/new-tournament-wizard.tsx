@@ -12,6 +12,10 @@ import {
   Trash2,
   Trophy,
 } from 'lucide-react';
+import {
+  DEFAULT_TIE_BREAKERS,
+  HEAD_TO_HEAD_FIRST_TIE_BREAKERS,
+} from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import {
   CATEGORY_TYPE_LABELS,
@@ -40,6 +44,8 @@ interface DraftCategory {
   mustWinByTwo: boolean;
   maxPoints: number | null;
   gamesPerMatch: 1 | 3 | 5;
+  winPoints: 1 | 2 | 3;
+  tieBreakerMode: 'point_diff_first' | 'head_to_head_first';
   walkoverPolicy: 'default_score' | 'remove_results';
 }
 
@@ -128,6 +134,8 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
       mustWinByTwo: true,
       maxPoints: null,
       gamesPerMatch: 3,
+      winPoints: 1,
+      tieBreakerMode: 'point_diff_first',
       walkoverPolicy: 'default_score',
     },
   ]);
@@ -156,6 +164,8 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           mustWinByTwo: false,
           maxPoints: 11,
           gamesPerMatch: 1,
+          winPoints: 1,
+          tieBreakerMode: 'point_diff_first',
           walkoverPolicy: 'default_score',
         },
       ]);
@@ -173,6 +183,8 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           mustWinByTwo: true,
           maxPoints: null,
           gamesPerMatch: 3,
+          winPoints: 1,
+          tieBreakerMode: 'point_diff_first',
           walkoverPolicy: 'default_score',
         },
       ]);
@@ -190,6 +202,8 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           mustWinByTwo: false,
           maxPoints: 11,
           gamesPerMatch: 1,
+          winPoints: 1,
+          tieBreakerMode: 'point_diff_first',
           walkoverPolicy: 'default_score',
         },
       ]);
@@ -207,6 +221,8 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           mustWinByTwo: false,
           maxPoints: 15,
           gamesPerMatch: 1,
+          winPoints: 1,
+          tieBreakerMode: 'point_diff_first',
           walkoverPolicy: 'default_score',
         },
       ]);
@@ -245,6 +261,8 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         mustWinByTwo: true,
         maxPoints: null,
         gamesPerMatch: 3,
+        winPoints: 1,
+        tieBreakerMode: 'point_diff_first',
         walkoverPolicy: 'default_score',
       },
     ]);
@@ -322,10 +340,16 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         mustWinByTwo: c.mustWinByTwo,
         maxPoints: c.maxPoints,
         gamesPerMatch: c.gamesPerMatch,
-        winPoints: 2,
+        winPoints: c.winPoints,
+        win_points: c.winPoints,
         lossPoints: 0,
+        loss_points: 0,
         walkoverPolicy: c.walkoverPolicy,
         walkoverScore: [c.pointsToWin, 0],
+        tie_breakers:
+          c.tieBreakerMode === 'head_to_head_first'
+            ? HEAD_TO_HEAD_FIRST_TIE_BREAKERS
+            : DEFAULT_TIE_BREAKERS,
       },
     }));
 
@@ -746,6 +770,47 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                     >
                       <option value="default_score">Thua trắng (11-0)</option>
                       <option value="remove_results">Hủy toàn bộ KQ</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Điểm / trận thắng (BXH)</Label>
+                    <select
+                      value={cat.winPoints}
+                      onChange={(e) =>
+                        updateCategory(cat.id, {
+                          winPoints: Number(e.target.value) as 1 | 2 | 3,
+                        })
+                      }
+                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                    >
+                      <option value={1}>1 điểm / thắng (Mặc định)</option>
+                      <option value={2}>2 điểm / thắng</option>
+                      <option value={3}>3 điểm / thắng</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Thứ tự phân định khi bằng điểm</Label>
+                    <select
+                      value={cat.tieBreakerMode}
+                      onChange={(e) =>
+                        updateCategory(cat.id, {
+                          tieBreakerMode: e.target.value as
+                            | 'point_diff_first'
+                            | 'head_to_head_first',
+                        })
+                      }
+                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                    >
+                      <option value="point_diff_first">
+                        Hiệu số điểm → Đối đầu → Tổng điểm (Mặc định)
+                      </option>
+                      <option value="head_to_head_first">
+                        Đối đầu trực tiếp (Mini-table) → Hiệu số → Tổng điểm
+                      </option>
                     </select>
                   </div>
                 </div>
