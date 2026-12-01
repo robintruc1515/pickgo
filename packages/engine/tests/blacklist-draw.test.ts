@@ -279,14 +279,13 @@ describe('Cross-Season Top-3 Pair Blacklist Engine', () => {
 });
 
 describe('Partner Eligibility & Gender Filtering (GEN-01..04)', () => {
-  it('GEN-01: mixed_doubles ẩn cùng giới, giữ Blacklist & Đã ghép & Ưu tiên Đang tìm cặp', () => {
+  it('GEN-01: mixed_doubles ẩn cùng giới, giữ 4 nhóm gọn (Khả dụng → Blacklist → Đã ghép → Chưa rõ giới tính)', () => {
     const selfMale = { id: 'm-quyet', gender: 'male' as const };
     const ctx = {
       categoryType: 'mixed_doubles',
       enforceBlacklist: true,
       blacklist: GAY_SOM_18_BLACKLIST,
       takenPartnerMap: new Map([['f-thao', { pairedWithName: 'Hưng' }]]),
-      soloLookingSet: new Set(['f-dieu']),
     };
 
     expect(getRequiredPartnerGender('mixed_doubles', 'male')).toBe('female');
@@ -296,22 +295,18 @@ describe('Partner Eligibility & Gender Filtering (GEN-01..04)', () => {
     expect(evaluatePartnerEligibility(selfMale, { id: 'm-chien', gender: 'male' }, ctx).status).toBe(
       'hidden_gender_mismatch',
     );
-    // Nữ đang tìm cặp -> ưu tiên đầu
-    expect(evaluatePartnerEligibility(selfMale, { id: 'f-dieu', gender: 'female' }, ctx).status).toBe(
-      'eligible_solo_looking',
-    );
-    // Nữ bị Blacklist (Hiền ANC) -> blocked_blacklist
-    expect(evaluatePartnerEligibility(selfMale, { id: 'f-hien', gender: 'female' }, ctx).status).toBe(
-      'blocked_blacklist',
-    );
-    // Nữ đã ghép -> blocked_already_paired
-    expect(evaluatePartnerEligibility(selfMale, { id: 'f-thao', gender: 'female' }, ctx).status).toBe(
-      'blocked_already_paired',
-    );
-    // Nữ khả dụng bình thường -> eligible
-    expect(evaluatePartnerEligibility(selfMale, { id: 'f-hue', gender: 'female' }, ctx).status).toBe(
-      'eligible',
-    );
+    // Nữ khả dụng bình thường -> eligible (priority 0)
+    const eligible = evaluatePartnerEligibility(selfMale, { id: 'f-hue', gender: 'female' }, ctx);
+    expect(eligible.status).toBe('eligible');
+    expect(eligible.priority).toBe(0);
+    // Nữ bị Blacklist (Hiền ANC) -> blocked_blacklist (priority 1)
+    const bl = evaluatePartnerEligibility(selfMale, { id: 'f-hien', gender: 'female' }, ctx);
+    expect(bl.status).toBe('blocked_blacklist');
+    expect(bl.priority).toBe(1);
+    // Nữ đã ghép -> blocked_already_paired (priority 2)
+    const taken = evaluatePartnerEligibility(selfMale, { id: 'f-thao', gender: 'female' }, ctx);
+    expect(taken.status).toBe('blocked_already_paired');
+    expect(taken.priority).toBe(2);
   });
 
   it('GEN-02: mens_doubles & womens_doubles lọc chặt đúng giới tính', () => {
@@ -382,6 +377,6 @@ describe('Partner Eligibility & Gender Filtering (GEN-01..04)', () => {
       ctx,
     );
     expect(res.status).toBe('needs_gender_verify');
-    expect(res.priority).toBe(4);
+    expect(res.priority).toBe(3);
   });
 });

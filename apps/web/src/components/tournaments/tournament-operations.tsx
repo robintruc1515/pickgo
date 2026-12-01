@@ -767,28 +767,23 @@ export function RegistrationsPanel({
   const router = useRouter();
   const supabase = createClient();
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [regTab, setRegTab] = useState<'pairs' | 'solo' | 'review'>('pairs');
+  const [regTab, setRegTab] = useState<'pairs' | 'review'>('pairs');
 
   const catMap = new Map(categories.map((c) => [c.id, c.name]));
 
   const activeNonMerged = registrations.filter((r) => !r.merged_into_registration_id);
   const reviewRegs = activeNonMerged.filter(
-    (r) => r.blacklist_review_flag === 'fuzzy_warning' || Boolean(r.partner_disputed_at),
-  );
-  const soloRegs = activeNonMerged.filter(
     (r) =>
-      r.pair_mode === 'solo_looking' &&
-      !r.partner_disputed_at &&
-      r.status !== 'rejected',
+      r.blacklist_review_flag === 'fuzzy_warning' ||
+      r.blacklist_review_flag === 'waived' ||
+      Boolean(r.partner_disputed_at),
   );
   const pairRegs = activeNonMerged.filter(
     (r) =>
-      r.pair_mode !== 'solo_looking' &&
       !r.partner_disputed_at &&
       r.blacklist_review_flag !== 'fuzzy_warning',
   );
-  const visibleRegs =
-    regTab === 'review' ? reviewRegs : regTab === 'solo' ? soloRegs : pairRegs;
+  const visibleRegs = regTab === 'review' ? reviewRegs : pairRegs;
 
   const handleApprove = async (reg: OpRegistration) => {
     if (!reg.category_id) return;
@@ -832,8 +827,7 @@ export function RegistrationsPanel({
         </CardTitle>
         <div className="flex flex-wrap gap-1.5">
           {[
-            { id: 'pairs' as const, label: `Đủ cặp (${pairRegs.length})` },
-            { id: 'solo' as const, label: `Đăng ký lẻ chờ ghép (${soloRegs.length})` },
+            { id: 'pairs' as const, label: `Danh sách cặp đăng ký (${pairRegs.length})` },
             { id: 'review' as const, label: `Cần kiểm tra (${reviewRegs.length})` },
           ].map((t) => (
             <button

@@ -116,7 +116,6 @@ export function RegistrationForm({
   const [gender, setGender] = useState<'' | 'male' | 'female' | 'other'>('');
 
   // Partner picker state
-  const [pairMode, setPairMode] = useState<'pair' | 'solo_looking'>('pair');
   const [feePaymentScope, setFeePaymentScope] = useState<'pair_combined' | 'individual'>(
     'pair_combined',
   );
@@ -374,37 +373,32 @@ export function RegistrationForm({
     }
   };
 
-  // Maps of active registrations for Partner Picker priority & locking
-  const { soloLookingMap, takenPartnerMap, myActivePairReg } = useMemo(() => {
-    const solo = new Map<string, PublicActiveReg>();
+  // Maps of active registrations for Partner Picker locking
+  const { takenPartnerMap, myActivePairReg } = useMemo(() => {
     const taken = new Map<string, { regId: string; pairedWithName: string }>();
     let myPair: PublicActiveReg | null = null;
 
     for (const r of activeRegs) {
-      if (r.pair_mode === 'solo_looking') {
-        if (r.player_id) solo.set(r.player_id, r);
-      } else {
-        if (r.player_id) {
-          taken.set(r.player_id, {
-            regId: r.id,
-            pairedWithName: r.partner_name || 'đồng đội',
-          });
-        }
-        if (r.partner_player_id) {
-          taken.set(r.partner_player_id, {
-            regId: r.id,
-            pairedWithName: r.player_name,
-          });
-        }
-        if (
-          selectedPlayerId &&
-          (r.player_id === selectedPlayerId || r.partner_player_id === selectedPlayerId)
-        ) {
-          myPair = r;
-        }
+      if (r.player_id) {
+        taken.set(r.player_id, {
+          regId: r.id,
+          pairedWithName: r.partner_name || 'đồng đội',
+        });
+      }
+      if (r.partner_player_id) {
+        taken.set(r.partner_player_id, {
+          regId: r.id,
+          pairedWithName: r.player_name,
+        });
+      }
+      if (
+        selectedPlayerId &&
+        (r.player_id === selectedPlayerId || r.partner_player_id === selectedPlayerId)
+      ) {
+        myPair = r;
       }
     }
-    return { soloLookingMap: solo, takenPartnerMap: taken, myActivePairReg: myPair };
+    return { takenPartnerMap: taken, myActivePairReg: myPair };
   }, [activeRegs, selectedPlayerId]);
 
   const categoryType = selectedCategory?.type ?? '';
@@ -417,7 +411,6 @@ export function RegistrationForm({
   const missingSelfGender = requiresGenderedCategory && !effectiveSelfGender;
 
   const sortedPartners = useMemo(() => {
-    const soloSet = new Set(soloLookingMap.keys());
     const evaluated: Array<{
       partner: PublicClubPlayer;
       eligibility: PartnerEligibilityResult;
@@ -434,7 +427,6 @@ export function RegistrationForm({
           blacklist: blacklistEntries,
           scope: scopeConfig,
           takenPartnerMap,
-          soloLookingSet: soloSet,
         },
       );
       if (eligibility.status === 'hidden_gender_mismatch') continue;
@@ -454,7 +446,6 @@ export function RegistrationForm({
     blacklistEntries,
     scopeConfig,
     takenPartnerMap,
-    soloLookingMap,
   ]);
 
   const handleDisputeMyPair = async () => {
@@ -504,6 +495,9 @@ export function RegistrationForm({
       const rk = Number(parts[1] || 3);
       return `Không thể đăng ký cặp này vì đã đạt ${rankLabel(rk)} (${season}) và đang nằm trong danh sách Blacklist Top 3. Vui lòng chọn đồng đội khác hoặc liên hệ BTC để miễn trừ.`;
     }
+    if (rawMessage.includes('PARTNER_REQUIRED')) {
+      return 'Nội dung này bắt buộc đăng ký đủ cặp. Vui lòng chọn đồng đội trước khi nộp đơn.';
+    }
     if (rawMessage.includes('SELF_PARTNER_NOT_ALLOWED')) {
       return 'Bạn không thể chọn chính mình làm đồng đội.';
     }
@@ -533,6 +527,12 @@ export function RegistrationForm({
     return `Đăng ký thất bại: ${rawMessage}`;
   };
 
+  const hasValidPartner =
+    !showPartnerPicker ||
+    (partnerMode === 'roster' && clubPlayers.length > 0
+      ? Boolean(selectedPartnerId) && !selectedPairCheck.blocked
+      : Boolean(partnerName.trim()));
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -545,22 +545,8 @@ export function RegistrationForm({
       setError('Cặp VĐV đang nằm trong danh sách Blacklist Top 3, vui lòng chọn đồng đội khác.');
       return;
     }
-    if (
-      showPartnerPicker &&
-      pairMode === 'pair' &&
-      drawRules.team_formation_mode === 'self_register' &&
-      !partnerName.trim()
-    ) {
-      setError('Nội dung tự đăng ký đội yêu cầu chọn hoặc nhập tên đồng đội (hoặc chọn Đăng ký lẻ tìm cặp).');
-      return;
-    }
-    if (
-      showPartnerPicker &&
-      pairMode === 'pair' &&
-      !drawRules.enforce_blacklist &&
-      !partnerName.trim()
-    ) {
-      setError('Nội dung đánh đôi yêu cầu nhập tên đồng đội.');
+    if (showPartnerPicker && !hasValidPartner) {
+      setError('Nội dung này bắt buộc đăng ký đủ cặp. Vui lòng chọn đồng đội trước khi nộp đơn.');
       return;
     }
 
@@ -589,8 +575,6 @@ export function RegistrationForm({
           ? 'fuzzy_warning'
           : 'clear';
 
-    const effectivePairMode = showPartnerPicker ? pairMode : 'pair';
-
     const { error: insertErr } = await supabase.rpc(
       'register_event_entry_with_blacklist_check',
       {
@@ -600,23 +584,16 @@ export function RegistrationForm({
         p_player_name: playerName.trim(),
         p_self_gender: effectiveSelfGender,
         p_phone: phone.trim() || null,
-        p_pair_mode: effectivePairMode,
+        p_pair_mode: 'pair',
         p_fee_payment_scope: showPartnerPicker ? feePaymentScope : 'individual',
         p_partner_player_id:
-          showPartnerPicker &&
-          effectivePairMode === 'pair' &&
-          partnerMode === 'roster' &&
-          selectedPartnerId
+          showPartnerPicker && partnerMode === 'roster' && selectedPartnerId
             ? selectedPartnerId
             : null,
         p_partner_name:
-          showPartnerPicker && effectivePairMode === 'pair' && partnerName.trim()
-            ? partnerName.trim()
-            : null,
+          showPartnerPicker && partnerName.trim() ? partnerName.trim() : null,
         p_partner_phone:
-          showPartnerPicker && effectivePairMode === 'pair' && partnerPhone.trim()
-            ? partnerPhone.trim()
-            : null,
+          showPartnerPicker && partnerPhone.trim() ? partnerPhone.trim() : null,
         p_blacklist_review_flag: reviewFlag,
         p_bill_image_url: billImageUrl,
         p_notes: notes.trim() || null,
@@ -938,7 +915,7 @@ export function RegistrationForm({
                       className="h-8 text-xs border-red-300 text-red-700 hover:bg-red-50 shrink-0"
                     >
                       {disputing && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />}
-                      Báo không đúng / Tách cặp
+                      Không phải cặp của tôi / Hủy ghép
                     </Button>
                   </div>
                 )}
@@ -949,13 +926,13 @@ export function RegistrationForm({
                   </div>
                 )}
 
-                {/* Chế độ Self-Register / Hybrid: Partner Picker thông minh */}
+                {/* Chế độ Self-Register / Hybrid: Partner Picker bắt buộc đủ cặp */}
                 {showPartnerPicker && (
                   <div className="p-3.5 sm:p-4 rounded-xl bg-white border border-emerald-200 space-y-3 shadow-2xs">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2 flex-wrap">
                         <p className="text-xs font-bold text-[#0F3D2E] uppercase tracking-wide">
-                          Chọn đồng đội ({drawRules.team_formation_mode === 'hybrid' ? 'Tùy chọn khóa cặp' : 'Nội dung đôi'})
+                          Chọn đồng đội *
                         </p>
                         {requiredPartnerGender && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-[#0F3D2E] text-[11px] font-bold">
@@ -963,242 +940,203 @@ export function RegistrationForm({
                           </span>
                         )}
                       </div>
-                      <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F3D2E] cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={pairMode === 'solo_looking'}
-                          onChange={(e) => {
-                            const next = e.target.checked ? 'solo_looking' : 'pair';
-                            setPairMode(next);
-                            if (next === 'solo_looking') {
-                              setSelectedPartnerId('');
-                              setPartnerName('');
+                      {clubPlayers.length > 0 && (
+                        <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPartnerMode('roster');
                               setBlockedAttempt(null);
-                              setFeePaymentScope('individual');
-                            }
-                          }}
-                          className="h-4 w-4 rounded border-gray-300 text-[#0F3D2E]"
-                        />
-                        Chưa có partner (Đăng ký lẻ tìm cặp)
-                      </label>
+                            }}
+                            className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                              partnerMode === 'roster'
+                                ? 'bg-[#0F3D2E] text-white'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            Danh bạ CLB
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPartnerMode('custom');
+                              setSelectedPartnerId('');
+                              setBlockedAttempt(null);
+                            }}
+                            className={`px-2.5 py-1 rounded-md font-medium transition-colors inline-flex items-center gap-1 ${
+                              partnerMode === 'custom'
+                                ? 'bg-[#0F3D2E] text-white'
+                                : 'text-slate-600'
+                            }`}
+                          >
+                            <UserPlus className="w-3 h-3" />
+                            Khách mời
+                          </button>
+                        </div>
+                      )}
                     </div>
 
-                    {pairMode === 'solo_looking' ? (
-                      <div className="p-3 rounded-lg bg-emerald-50/70 border border-emerald-200 text-xs text-[#0F3D2E]">
-                        🟢 Đơn của bạn sẽ hiện đầu danh sách <strong>Đang tìm cặp</strong> để đồng đội khác chọn và tự động gộp thành 1 cặp duy nhất.
+                    {partnerMode === 'roster' && clubPlayers.length > 0 ? (
+                      <div className="space-y-2">
+                        <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/40">
+                          {sortedPartners.map(({ partner, eligibility }) => {
+                            const isTaken = eligibility.status === 'blocked_already_paired';
+                            const isBlocked = eligibility.status === 'blocked_blacklist';
+                            const isNeedsVerify = eligibility.status === 'needs_gender_verify';
+                            const isWaived = Boolean(eligibility.wasWaived);
+                            const isSelected = selectedPartnerId === partner.id;
+                            const blEntry = eligibility.blacklistEntry;
+
+                            return (
+                              <button
+                                key={partner.id}
+                                type="button"
+                                disabled={isTaken}
+                                onClick={() => handlePickPartner(partner)}
+                                className={`w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left text-sm transition-colors ${
+                                  isTaken
+                                    ? 'bg-slate-100/80 text-slate-400 cursor-not-allowed'
+                                    : isBlocked
+                                      ? 'bg-red-50/40 text-slate-400 cursor-not-allowed'
+                                      : isNeedsVerify
+                                        ? 'bg-slate-50/70 text-slate-500 hover:bg-slate-100'
+                                        : isSelected
+                                          ? 'bg-emerald-50 text-[#0F3D2E] font-semibold'
+                                          : 'bg-white hover:bg-slate-50 text-slate-800'
+                                }`}
+                              >
+                                <span className="truncate">
+                                  {partner.name}
+                                  {partner.gender === 'male'
+                                    ? ' · Nam'
+                                    : partner.gender === 'female'
+                                      ? ' · Nữ'
+                                      : ''}
+                                </span>
+                                {isTaken && (
+                                  <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-semibold">
+                                    🔒 Đã ghép với {eligibility.pairedWithName}
+                                  </span>
+                                )}
+                                {isBlocked && blEntry && (
+                                  <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-semibold">
+                                    🚫 {rankLabel(blEntry.rank)} {blEntry.seasonLabel}
+                                  </span>
+                                )}
+                                {isNeedsVerify && !isSelected && (
+                                  <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold">
+                                    ⚠️ Chưa rõ giới tính
+                                  </span>
+                                )}
+                                {isWaived && !isSelected && !isTaken && !isBlocked && (
+                                  <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
+                                    <ShieldCheck className="w-3 h-3" />
+                                    Đã được BTC miễn trừ
+                                  </span>
+                                )}
+                                {!isBlocked && !isTaken && isSelected && (
+                                  <span className="shrink-0 text-xs font-bold text-[#0F3D2E]">
+                                    ✓ Đã chọn
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {blockedAttempt && (
+                          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm space-y-1">
+                            <p className="font-bold flex items-center gap-1.5">
+                              <Ban className="w-4 h-4 shrink-0" />
+                              Không thể đăng ký cùng {blockedAttempt.partnerName}
+                            </p>
+                            <p>
+                              Cặp đôi của bạn đã đạt{' '}
+                              <strong>
+                                {rankLabel(blockedAttempt.entry.rank)} {blockedAttempt.entry.seasonLabel}
+                              </strong>{' '}
+                              và nằm trong Blacklist Top {drawRules.blacklist_top_n}. Vui lòng chọn đồng đội khác hoặc liên hệ BTC nếu cần miễn trừ.
+                            </p>
+                          </div>
+                        )}
                       </div>
                     ) : (
-                      <>
-                        {clubPlayers.length > 0 && (
-                          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPartnerMode('roster');
-                                setBlockedAttempt(null);
-                              }}
-                              className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
-                                partnerMode === 'roster'
-                                  ? 'bg-[#0F3D2E] text-white'
-                                  : 'text-slate-600'
-                              }`}
-                            >
-                              Danh bạ CLB
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPartnerMode('custom');
-                                setSelectedPartnerId('');
-                                setBlockedAttempt(null);
-                              }}
-                              className={`px-2.5 py-1 rounded-md font-medium transition-colors inline-flex items-center gap-1 ${
-                                partnerMode === 'custom'
-                                  ? 'bg-[#0F3D2E] text-white'
-                                  : 'text-slate-600'
-                              }`}
-                            >
-                              <UserPlus className="w-3 h-3" />
-                              Khách mời
-                            </button>
-                          </div>
+                      <div className="space-y-3">
+                        {requiredPartnerGender && (
+                          <p className="text-xs font-semibold text-[#0F3D2E] bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                            Giới tính đồng đội bắt buộc:{' '}
+                            <strong>{requiredPartnerGender === 'female' ? 'Nữ' : 'Nam'}</strong>
+                          </p>
                         )}
-
-                        {partnerMode === 'roster' && clubPlayers.length > 0 ? (
-                          <div className="space-y-2">
-                            <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/40">
-                              {sortedPartners.map(({ partner, eligibility }) => {
-                                const isTaken = eligibility.status === 'blocked_already_paired';
-                                const isBlocked = eligibility.status === 'blocked_blacklist';
-                                const isSolo = eligibility.status === 'eligible_solo_looking';
-                                const isNeedsVerify = eligibility.status === 'needs_gender_verify';
-                                const isWaived = Boolean(eligibility.wasWaived);
-                                const isSelected = selectedPartnerId === partner.id;
-                                const blEntry = eligibility.blacklistEntry;
-
-                                return (
-                                  <button
-                                    key={partner.id}
-                                    type="button"
-                                    disabled={isTaken}
-                                    onClick={() => handlePickPartner(partner)}
-                                    className={`w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left text-sm transition-colors ${
-                                      isTaken
-                                        ? 'bg-slate-100/80 text-slate-400 cursor-not-allowed'
-                                        : isBlocked
-                                          ? 'bg-red-50/40 text-slate-400 cursor-not-allowed'
-                                          : isNeedsVerify
-                                            ? 'bg-slate-50/70 text-slate-500 hover:bg-slate-100'
-                                            : isSelected
-                                              ? 'bg-emerald-50 text-[#0F3D2E] font-semibold'
-                                              : isSolo
-                                                ? 'bg-emerald-50/40 hover:bg-emerald-50 text-slate-900'
-                                                : 'bg-white hover:bg-slate-50 text-slate-800'
-                                    }`}
-                                  >
-                                    <span className="truncate">
-                                      {partner.name}
-                                      {partner.gender === 'male'
-                                        ? ' · Nam'
-                                        : partner.gender === 'female'
-                                          ? ' · Nữ'
-                                          : ''}
-                                    </span>
-                                    {isTaken && (
-                                      <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-semibold">
-                                        🔒 Đã ghép với {eligibility.pairedWithName}
-                                      </span>
-                                    )}
-                                    {isBlocked && blEntry && (
-                                      <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-semibold">
-                                        🚫 {rankLabel(blEntry.rank)} {blEntry.seasonLabel}
-                                      </span>
-                                    )}
-                                    {isSolo && !isSelected && (
-                                      <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
-                                        🟢 Đang tìm cặp
-                                      </span>
-                                    )}
-                                    {isNeedsVerify && !isSelected && (
-                                      <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold">
-                                        ⚠️ Chưa rõ giới tính
-                                      </span>
-                                    )}
-                                    {isWaived && !isSelected && !isTaken && !isBlocked && (
-                                      <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
-                                        <ShieldCheck className="w-3 h-3" />
-                                        Đã được BTC miễn trừ
-                                      </span>
-                                    )}
-                                    {!isBlocked && !isTaken && isSelected && (
-                                      <span className="shrink-0 text-xs font-bold text-[#0F3D2E]">
-                                        ✓ Đã chọn{isSolo ? ' (Tự động gộp)' : ''}
-                                      </span>
-                                    )}
-                                  </button>
-                                );
-                              })}
-                            </div>
-
-                            {blockedAttempt && (
-                              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm space-y-1">
-                                <p className="font-bold flex items-center gap-1.5">
-                                  <Ban className="w-4 h-4 shrink-0" />
-                                  Không thể đăng ký cùng {blockedAttempt.partnerName}
-                                </p>
-                                <p>
-                                  Cặp đôi của bạn đã đạt{' '}
-                                  <strong>
-                                    {rankLabel(blockedAttempt.entry.rank)} {blockedAttempt.entry.seasonLabel}
-                                  </strong>{' '}
-                                  và nằm trong Blacklist Top {drawRules.blacklist_top_n}. Vui lòng chọn đồng đội khác hoặc liên hệ BTC nếu cần miễn trừ.
-                                </p>
-                              </div>
-                            )}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="space-y-1.5">
+                            <Label htmlFor="partner-name">Họ tên đồng đội *</Label>
+                            <Input
+                              id="partner-name"
+                              value={partnerName}
+                              onChange={(e) => setPartnerName(e.target.value)}
+                              placeholder="Trần Thị B"
+                              required={showPartnerPicker}
+                              disabled={submitting}
+                            />
                           </div>
-                        ) : (
-                          <div className="space-y-3">
-                            {requiredPartnerGender && (
-                              <p className="text-xs font-semibold text-[#0F3D2E] bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-                                Giới tính đồng đội bắt buộc:{' '}
-                                <strong>{requiredPartnerGender === 'female' ? 'Nữ' : 'Nam'}</strong>
-                              </p>
-                            )}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div className="space-y-1.5">
-                                <Label htmlFor="partner-name">Họ tên đồng đội *</Label>
-                                <Input
-                                  id="partner-name"
-                                  value={partnerName}
-                                  onChange={(e) => setPartnerName(e.target.value)}
-                                  placeholder="Trần Thị B"
-                                  required={
-                                    showPartnerPicker &&
-                                    pairMode === 'pair' &&
-                                    drawRules.team_formation_mode !== 'hybrid'
-                                  }
-                                  disabled={submitting}
-                                />
-                              </div>
-                              <div className="space-y-1.5">
-                                <Label htmlFor="partner-phone">SĐT đồng đội</Label>
-                                <Input
-                                  id="partner-phone"
-                                  value={partnerPhone}
-                                  onChange={(e) => setPartnerPhone(e.target.value)}
-                                  placeholder="0907654321"
-                                  disabled={submitting}
-                                />
-                              </div>
-                            </div>
-
-                            {fuzzyWarning && (
-                              <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs sm:text-sm flex items-start gap-2">
-                                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-                                <p>
-                                  Tên bạn nhập trùng với{' '}
-                                  <strong>
-                                    {fuzzyWarning.playerAId === selectedPlayerId
-                                      ? fuzzyWarning.playerBName
-                                      : fuzzyWarning.playerAName}
-                                  </strong>{' '}
-                                  trong danh sách Blacklist ({fuzzyWarning.seasonLabel}). Nếu đúng là cùng một người, BTC sẽ không thể duyệt cặp này.
-                                </p>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Tùy chọn Lệ phí */}
-                        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-slate-700">Lệ phí tham dự:</span>
-                          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
-                            <button
-                              type="button"
-                              onClick={() => setFeePaymentScope('pair_combined')}
-                              className={`px-2.5 py-1 rounded-md font-medium ${
-                                feePaymentScope === 'pair_combined'
-                                  ? 'bg-[#0F3D2E] text-white'
-                                  : 'text-slate-600'
-                              }`}
-                            >
-                              Đóng chung cả cặp (×2)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setFeePaymentScope('individual')}
-                              className={`px-2.5 py-1 rounded-md font-medium ${
-                                feePaymentScope === 'individual'
-                                  ? 'bg-[#0F3D2E] text-white'
-                                  : 'text-slate-600'
-                              }`}
-                            >
-                              Mỗi người đóng riêng
-                            </button>
+                          <div className="space-y-1.5">
+                            <Label htmlFor="partner-phone">SĐT đồng đội</Label>
+                            <Input
+                              id="partner-phone"
+                              value={partnerPhone}
+                              onChange={(e) => setPartnerPhone(e.target.value)}
+                              placeholder="0907654321"
+                              disabled={submitting}
+                            />
                           </div>
                         </div>
-                      </>
+
+                        {fuzzyWarning && (
+                          <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs sm:text-sm flex items-start gap-2">
+                            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                            <p>
+                              Tên bạn nhập trùng với{' '}
+                              <strong>
+                                {fuzzyWarning.playerAId === selectedPlayerId
+                                  ? fuzzyWarning.playerBName
+                                  : fuzzyWarning.playerAName}
+                              </strong>{' '}
+                              trong danh sách Blacklist ({fuzzyWarning.seasonLabel}). Nếu đúng là cùng một người, BTC sẽ không thể duyệt cặp này.
+                            </p>
+                          </div>
+                        )}
+                      </div>
                     )}
+
+                    {/* Tùy chọn Lệ phí */}
+                    <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-700">Lệ phí tham dự:</span>
+                      <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                        <button
+                          type="button"
+                          onClick={() => setFeePaymentScope('pair_combined')}
+                          className={`px-2.5 py-1 rounded-md font-medium ${
+                            feePaymentScope === 'pair_combined'
+                              ? 'bg-[#0F3D2E] text-white'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          Đóng chung cả cặp (×2)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFeePaymentScope('individual')}
+                          className={`px-2.5 py-1 rounded-md font-medium ${
+                            feePaymentScope === 'individual'
+                              ? 'bg-[#0F3D2E] text-white'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          Mỗi người đóng riêng
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -1238,11 +1176,21 @@ export function RegistrationForm({
                   </div>
                 )}
 
+                {showPartnerPicker && !hasValidPartner && (
+                  <p className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-center">
+                    Vui lòng chọn đủ đồng đội hợp lệ để hoàn tất đăng ký cặp.
+                  </p>
+                )}
+
                 <Button
                   type="submit"
                   className="w-full bg-[#0F3D2E] hover:bg-[#165B43] text-white"
                   size="lg"
-                  disabled={submitting || isSubmitBlocked}
+                  disabled={
+                    submitting ||
+                    isSubmitBlocked ||
+                    (showPartnerPicker && !hasValidPartner)
+                  }
                 >
                   {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                   Gửi đăng ký thi đấu

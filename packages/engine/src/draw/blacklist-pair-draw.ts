@@ -26,6 +26,7 @@ export type DrawPairingMode = 'mixed_random' | 'open_random' | 'balanced_tier';
 export interface DrawRules {
   rr_variant: RoundRobinVariant;
   team_formation_mode: TeamFormationMode;
+  allow_solo_looking: boolean;
   enforce_blacklist: boolean;
   blacklist_series_key: string | null;
   blacklist_top_n: number;
@@ -37,6 +38,7 @@ export interface DrawRules {
 export const DEFAULT_DRAW_RULES: DrawRules = {
   rr_variant: 'random_partner',
   team_formation_mode: 'random_draw',
+  allow_solo_looking: false,
   enforce_blacklist: false,
   blacklist_series_key: null,
   blacklist_top_n: 3,
@@ -113,6 +115,7 @@ export function parseDrawRules(
   return {
     rr_variant,
     team_formation_mode,
+    allow_solo_looking: false,
     enforce_blacklist,
     blacklist_series_key,
     blacklist_top_n,
@@ -939,7 +942,6 @@ export type PartnerEligibilityStatus =
   | 'hidden_gender_mismatch'
   | 'blocked_already_paired'
   | 'blocked_blacklist'
-  | 'eligible_solo_looking'
   | 'eligible'
   | 'needs_gender_verify';
 
@@ -949,7 +951,6 @@ export interface PartnerEligibilityContext {
   blacklist: BlacklistPairEntry[];
   scope?: BlacklistScopeConfig;
   takenPartnerMap?: Map<string, { regId?: string; pairedWithName: string }>;
-  soloLookingSet?: Set<string>;
 }
 
 export interface PartnerEligibilityResult {
@@ -990,7 +991,7 @@ export function evaluatePartnerEligibility(
         return { status: 'hidden_gender_mismatch', priority: 99 };
       }
     } else {
-      return { status: 'needs_gender_verify', priority: 4 };
+      return { status: 'needs_gender_verify', priority: 3 };
     }
   }
 
@@ -999,7 +1000,7 @@ export function evaluatePartnerEligibility(
   if (taken) {
     return {
       status: 'blocked_already_paired',
-      priority: 3,
+      priority: 2,
       pairedWithName: taken.pairedWithName,
     };
   }
@@ -1016,7 +1017,7 @@ export function evaluatePartnerEligibility(
     if (check.blocked && check.entry) {
       return {
         status: 'blocked_blacklist',
-        priority: 2,
+        priority: 1,
         blacklistEntry: check.entry,
       };
     }
@@ -1025,19 +1026,10 @@ export function evaluatePartnerEligibility(
     }
   }
 
-  // 4. Solo looking (top priority)
-  if (context.soloLookingSet?.has(candidate.id)) {
-    return {
-      status: 'eligible_solo_looking',
-      priority: 0,
-      wasWaived,
-    };
-  }
-
-  // 5. Eligible
+  // 4. Eligible (top of list)
   return {
     status: 'eligible',
-    priority: 1,
+    priority: 0,
     wasWaived,
   };
 }
