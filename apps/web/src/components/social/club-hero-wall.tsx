@@ -70,11 +70,7 @@ export function ClubHeroWall({
 
   return (
     <>
-      <div
-        className="sticky top-0 z-30 -mx-3 -mt-[max(0.75rem,env(safe-area-inset-top))] h-[env(safe-area-inset-top)] bg-[#0F3D2E]/95 backdrop-blur-sm sm:hidden"
-        aria-hidden="true"
-      />
-      <div className="-mx-3 sm:mx-0 sm:mt-0 overflow-hidden sm:rounded-2xl shadow-sm bg-white border-b sm:border border-slate-200/80">
+      <div className="-mx-3 -mt-3 sm:mx-0 sm:mt-0 overflow-hidden sm:rounded-2xl shadow-sm bg-white border-b sm:border border-slate-200/80">
       {/* Compact Hero Cover (~140px on mobile) */}
       <div className="relative overflow-hidden zalo-header-gradient text-white px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5">
         <HeaderSnowfall />

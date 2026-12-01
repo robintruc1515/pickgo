@@ -6,6 +6,9 @@ import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 import { PushNotificationBanner } from '@/components/notifications/push-notification-banner';
 import { CelebrationOverlay } from '@/components/celebration/CelebrationOverlay';
 import { HonorRevealOverlay } from '@/components/HonorRevealOverlay';
+import { NotificationBell } from '@/components/notifications/notification-bell';
+import { Trophy } from 'lucide-react';
+import Link from 'next/link';
 
 export default async function DashboardLayout({
   children,
@@ -61,12 +64,33 @@ export default async function DashboardLayout({
         clubs={clubs}
         activeClubId={activeClubId}
       />
-      <main className="flex-1 min-w-0 px-3 pb-24 pt-[max(0.75rem,env(safe-area-inset-top))] sm:p-5 sm:pb-24 lg:p-8 lg:pb-8">
-        <div className="mx-auto max-w-6xl">
-          <PushNotificationBanner />
-          {children}
-        </div>
-      </main>
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Global App Header with Facebook-style Notification Bell + iOS Safe Area */}
+        <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-white/95 backdrop-blur-md border-b border-slate-200/80 print:hidden">
+          <div className="mx-auto max-w-6xl px-3 sm:px-5 lg:px-8 h-13 flex items-center justify-between gap-3">
+            <Link
+              href={activeClubId ? `/clubs/${activeClubId}/feed` : '/feed'}
+              className="flex items-center gap-2 lg:hidden"
+            >
+              <div className="w-8 h-8 rounded-lg bg-[#0F3D2E] text-white flex items-center justify-center shadow-xs">
+                <Trophy className="w-4 h-4 text-[#C9A227]" />
+              </div>
+              <span className="text-base font-bold tracking-tight text-[#0F3D2E]">PickGo</span>
+            </Link>
+            <div className="hidden lg:block text-xs font-medium text-slate-500">
+              PickGo — Cộng đồng & Điều hành Pickleball
+            </div>
+            <NotificationBell userId={user.id} />
+          </div>
+        </header>
+
+        <main className="flex-1 min-w-0 px-3 pb-24 pt-3 sm:p-5 sm:pb-24 lg:p-8 lg:pb-8">
+          <div className="mx-auto max-w-6xl">
+            <PushNotificationBanner />
+            {children}
+          </div>
+        </main>
+      </div>
       <Suspense fallback={null}>
         <ZaloBottomNav activeClubId={activeClubId} />
       </Suspense>

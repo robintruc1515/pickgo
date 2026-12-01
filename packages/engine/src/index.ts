@@ -174,3 +174,4 @@ export * from './titles-evaluator.js';
 export * from './celebration/types.js';
 export * from './celebration/resolver.js';
 export * from './celebration/queue.js';
+export * from './notifications.js';
