@@ -10,6 +10,7 @@ import {
   Dices,
   Loader2,
   MapPin,
+  RefreshCw,
   Search,
   ShieldCheck,
   Trophy,
@@ -134,6 +135,7 @@ export function RegistrationForm({
   const [clubPlayers, setClubPlayers] = useState<PublicClubPlayer[]>([]);
   const [activeRegs, setActiveRegs] = useState<PublicActiveReg[]>([]);
   const [rpcDrawRules, setRpcDrawRules] = useState<DrawRules | null>(null);
+  const [refreshingDirectory, setRefreshingDirectory] = useState(false);
   const [disputing, setDisputing] = useState(false);
   const [disputeNotice, setDisputeNotice] = useState('');
 
@@ -208,6 +210,34 @@ export function RegistrationForm({
       active = false;
     };
   }, [categoryId, supabase]);
+
+  const handleRefreshDirectory = async () => {
+    if (!categoryId) return;
+    setRefreshingDirectory(true);
+    const { data } = await supabase.rpc('get_event_blacklist_public', {
+      p_category_id: categoryId,
+    });
+    if (data) {
+      const payload = data as unknown as PublicBlacklistRpcResponse;
+      setRpcDrawRules(parseDrawRules(payload.draw_rules));
+      setClubPlayers(payload.players ?? []);
+      setActiveRegs(payload.active_registrations ?? []);
+      setBlacklistEntries(
+        (payload.blacklist ?? []).map((b) => ({
+          id: b.id,
+          playerAId: b.player_a_id,
+          playerAName: b.player_a_name,
+          playerBId: b.player_b_id,
+          playerBName: b.player_b_name,
+          seasonLabel: b.source_season_label,
+          seasonOrder: b.source_season_order,
+          rank: b.source_rank,
+          status: b.status,
+        })),
+      );
+    }
+    setRefreshingDirectory(false);
+  };
 
   // Auto-link logged-in user to club player_id when roster loads
   useEffect(() => {
@@ -684,13 +714,12 @@ export function RegistrationForm({
                     <button
                       type="button"
                       onClick={() => setBlacklistExpanded((prev) => !prev)}
-                      className="w-full min-h-[52px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-amber-50/50 transition-colors"
+                      className="w-full min-h-[52px] px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-amber-50/50 transition-colors"
                     >
-                      <span className="text-xs sm:text-sm font-semibold text-[#0F3D2E] flex items-center gap-2">
-                        <span>🚫</span>
-                        <span>
-                          Blacklist Top {drawRules.blacklist_top_n} đang áp dụng (
-                          {activeBlacklistCount} cặp)
+                      <span className="text-xs sm:text-sm font-semibold text-[#0F3D2E] flex items-center gap-1.5 min-w-0">
+                        <span className="shrink-0">🚫</span>
+                        <span className="truncate">
+                          Blacklist Top {drawRules.blacklist_top_n} ({activeBlacklistCount} cặp)
                         </span>
                       </span>
                       <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#C9A227] shrink-0">
@@ -902,9 +931,17 @@ export function RegistrationForm({
                           </span>
                         )}
                       </div>
-                      <span className="text-[11px] font-medium text-slate-500">
-                        Danh bạ CLB ({sortedPartners.length})
-                      </span>
+                      <button
+                        type="button"
+                        onClick={handleRefreshDirectory}
+                        disabled={refreshingDirectory || submitting}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100 text-[11px] font-semibold text-[#0F3D2E] transition-colors shrink-0"
+                      >
+                        <RefreshCw
+                          className={`w-3 h-3 ${refreshingDirectory ? 'animate-spin' : ''}`}
+                        />
+                        ↻ Tải lại danh sách CLB ({sortedPartners.length})
+                      </button>
                     </div>
 
                     {/* Tìm kiếm nhanh không dấu tiếng Việt */}
@@ -939,6 +976,8 @@ export function RegistrationForm({
                                 key={partner.id}
                                 type="button"
                                 disabled={isTaken}
+                                aria-disabled={isTaken || isBlocked}
+                                data-disabled={isTaken || isBlocked ? 'true' : undefined}
                                 onClick={() => handlePickPartner(partner)}
                                 className={`w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left text-sm transition-colors ${
                                   isTaken

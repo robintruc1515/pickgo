@@ -1,5 +1,11 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import {
+  computeStandings,
+  parseScoringRules,
+  type Match as EngineMatch,
+  type UUID,
+} from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/server';
 import { LivePortalClient } from '@/components/live/live-portal-client';
 import { ChampionVoteWidget } from '@/components/live/champion-vote-widget';
@@ -190,6 +196,70 @@ export default async function LivePortalPage({
 
   const lastCompleted = formattedMatches.filter((m) => m.winner_id).slice(-1)[0];
 
+  let computedChampionTeamId: string | null = lastCompleted?.winner_id ?? null;
+  const primaryCat = (categories ?? [])[0];
+  if (primaryCat && primaryCat.format === 'round_robin') {
+    const catTeams = (teams ?? []).filter((t) => t.category_id === primaryCat.id);
+    const catGroup =
+      groupsData.find((g) => g.category_id === primaryCat.id) ??
+      (catTeams.length > 0
+        ? {
+            id: `${primaryCat.id}-overall`,
+            category_id: primaryCat.id,
+            name: 'Bảng xếp hạng chung cuộc',
+            teamIds: catTeams.map((t) => t.id),
+          }
+        : null);
+
+    if (catGroup && catGroup.teamIds.length > 0) {
+      const rules = parseScoringRules(
+        primaryCat.scoring_rules && typeof primaryCat.scoring_rules === 'object'
+          ? (primaryCat.scoring_rules as Record<string, unknown>)
+          : null,
+      );
+      const engineMatches: EngineMatch[] = formattedMatches
+        .filter((m) => m.category_id === primaryCat.id)
+        .map((m) => ({
+          id: m.id as UUID,
+          categoryId: m.category_id as UUID,
+          tournamentId: tournament.id as UUID,
+          groupId: (m.group_id ?? catGroup.id) as UUID,
+          bracketPosition: null,
+          round: m.round,
+          matchIndex: m.match_index,
+          team1Id: (m.team1_id as UUID) ?? null,
+          team2Id: (m.team2_id as UUID) ?? null,
+          winnerId: (m.winner_id as UUID) ?? null,
+          loserId: null,
+          status: m.status as EngineMatch['status'],
+          scores: m.scores.map((s) => ({
+            game: s.game_number,
+            team1Score: s.team1_score,
+            team2Score: s.team2_score,
+          })),
+          courtId: (m.court_id as UUID) ?? null,
+          scheduledTime: m.scheduled_time,
+          startedAt: null,
+          completedAt: null,
+          walkover: m.walkover,
+          walkoverWinnerId: null,
+          feederMatch1Id: null,
+          feederMatch2Id: null,
+          feederMatch1Slot: 'winner',
+          feederMatch2Slot: 'winner',
+        }));
+      const rrRes = computeStandings(
+        engineMatches,
+        catGroup.id as UUID,
+        catGroup.teamIds as UUID[],
+        rules,
+      );
+      if (rrRes.standings.length > 0 && rrRes.standings[0].played > 0) {
+        computedChampionTeamId = rrRes.standings[0].teamId;
+      }
+    }
+  }
+
   return (
     <div className="space-y-6">
       <InAppBrowserGuard />
@@ -238,7 +308,7 @@ export default async function LivePortalPage({
           tournamentStatus={tournament.status}
           votingLocksAt={null}
           teams={(teams ?? []).map((t) => ({ id: t.id, name: t.name }))}
-          championTeamId={lastCompleted?.winner_id ?? null}
+          championTeamId={computedChampionTeamId}
         />
       </div>
       <PwaInstallGuide />

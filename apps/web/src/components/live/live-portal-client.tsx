@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { Fragment, useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { Tv, Smartphone, Trophy, Radio, CalendarClock, ListOrdered } from 'lucide-react';
 import {
@@ -562,7 +562,8 @@ export function LivePortalClient({
                   });
 
                   return (
-                    <Card key={grp.id} className="border-slate-200 shadow-xs overflow-hidden">
+                    <Fragment key={grp.id}>
+                    <Card className="border-slate-200 shadow-xs overflow-hidden">
                       <CardHeader className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white py-3 px-4">
                         <CardTitle className="text-sm sm:text-base font-extrabold flex items-center gap-2">
                           <Trophy className="h-4 w-4 text-[#C9A227] shrink-0" />
@@ -681,6 +682,87 @@ export function LivePortalClient({
                         )}
                       </CardContent>
                     </Card>
+
+                    {/* Stat Strip (4 thẻ thống kê) & Podium Top 3 (RR v1.0) */}
+                    {res.standings.length > 0 && (
+                      <div className="space-y-4 mt-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
+                            <p className="text-[11px] font-semibold text-slate-500 uppercase">
+                              Tổng số trận
+                            </p>
+                            <p className="text-lg font-extrabold text-[#0F3D2E] mt-0.5">
+                              {engineMatches.filter((m) => m.status === 'completed' || m.status === 'walkover').length}
+                              <span className="text-xs font-normal text-slate-400">
+                                /{engineMatches.length}
+                              </span>
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
+                            <p className="text-[11px] font-semibold text-slate-500 uppercase">
+                              Số cặp VĐV
+                            </p>
+                            <p className="text-lg font-extrabold text-[#0F3D2E] mt-0.5">
+                              {res.standings.length}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
+                            <p className="text-[11px] font-semibold text-slate-500 uppercase">
+                              Luật tính điểm
+                            </p>
+                            <p className="text-lg font-extrabold text-[#0F3D2E] mt-0.5">
+                              {rules.winPoints}đ/thắng
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
+                            <p className="text-[11px] font-semibold text-slate-500 uppercase">
+                              Hiệu số cao nhất
+                            </p>
+                            <p className="text-lg font-extrabold text-emerald-700 mt-0.5">
+                              {(() => {
+                                const maxDiff = Math.max(...res.standings.map((r) => r.pointsDiff));
+                                return maxDiff > 0 ? `+${maxDiff}` : `${maxDiff}`;
+                              })()}
+                            </p>
+                          </div>
+                        </div>
+
+                        {res.standings.some((r) => r.played > 0) && (
+                          <div className="rounded-xl border border-amber-200 bg-gradient-to-br from-[#FFFDF7] to-amber-50/40 p-3.5 space-y-2.5">
+                            <p className="text-xs font-extrabold uppercase tracking-wider text-[#0F3D2E] flex items-center gap-1.5">
+                              <Trophy className="w-4 h-4 text-[#C9A227]" />
+                              Bục Vinh Danh Top 3
+                            </p>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              {res.standings.slice(0, 3).map((podium) => {
+                                const medal =
+                                  podium.rank === 1 ? '🥇 Vô địch' : podium.rank === 2 ? '🥈 Á quân' : '🥉 Hạng Ba';
+                                return (
+                                  <div
+                                    key={podium.teamId}
+                                    className={`rounded-xl border p-3 bg-white shadow-2xs ${
+                                      podium.rank === 1
+                                        ? 'border-[#C9A227] ring-1 ring-[#C9A227]/30'
+                                        : 'border-slate-200'
+                                    }`}
+                                  >
+                                    <p className="text-[11px] font-bold text-[#C9A227]">{medal}</p>
+                                    <p className="text-sm font-extrabold text-[#0F3D2E] truncate mt-0.5">
+                                      {teamMap.get(podium.teamId) ?? 'TBD'}
+                                    </p>
+                                    <p className="text-xs text-slate-600 mt-0.5">
+                                      <strong>{podium.standingPoints}đ</strong> · {podium.won}-{podium.lost} · HS{' '}
+                                      {podium.pointsDiff > 0 ? `+${podium.pointsDiff}` : podium.pointsDiff}
+                                    </p>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    </Fragment>
                   );
                 })}
               </div>
