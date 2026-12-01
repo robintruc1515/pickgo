@@ -29,6 +29,7 @@ import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { resolveEntitlements, type EntitlementStatus } from '@/lib/saas/entitlements';
 import { ZaloPastePanel } from './zalo-paste-panel';
+import { QuickAddGhostPlayerSheet } from '@/components/clubs/quick-add-ghost-player-sheet';
 import { QuickOperatorPanel } from './hot-swap-and-override';
 import { FinanceGalaPanel } from './finance-gala-panel';
 import { SponsorsAndSharePanel } from './sponsors-and-share-panel';
@@ -117,6 +118,7 @@ export function TournamentOverviewClient({
   const pendingRegCount = registrations.filter((r) => r.status === 'pending').length;
 
   const [honorNotice, setHonorNotice] = useState('');
+  const [ghostSheetOpen, setGhostSheetOpen] = useState(false);
 
   const handleStatusChange = async (newStatus: string) => {
     setUpdatingStatus(true);
@@ -239,6 +241,18 @@ export function TournamentOverviewClient({
             <span className="text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
               {honorNotice}
             </span>
+          )}
+          {isAdmin && tournament.clubId && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setGhostSheetOpen(true)}
+              className="border-emerald-300 text-[#0F3D2E] hover:bg-emerald-50"
+            >
+              <Plus className="w-4 h-4" />
+              Thêm Ghost / Dán Zalo
+            </Button>
           )}
           <Link href={`/tournaments/${tournament.id}/print`}>
             <Button variant="outline" size="sm">
@@ -534,6 +548,15 @@ export function TournamentOverviewClient({
       {/* Tab 8: Referee Tokens */}
       {tab === 'referee' && isAdmin && (
         <RefereeTokensPanel tournamentId={tournament.id} tokens={refereeTokens} />
+      )}
+
+      {isAdmin && tournament.clubId && (
+        <QuickAddGhostPlayerSheet
+          clubId={tournament.clubId}
+          open={ghostSheetOpen}
+          onClose={() => setGhostSheetOpen(false)}
+          onCreated={() => router.refresh()}
+        />
       )}
     </div>
   );

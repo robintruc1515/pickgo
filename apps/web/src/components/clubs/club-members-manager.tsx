@@ -23,6 +23,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { UserProfileLink } from '@/components/UserProfileLink';
+import { QuickAddGhostPlayerSheet } from '@/components/clubs/quick-add-ghost-player-sheet';
 
 export interface ManagedMember {
   user_id: string;
@@ -62,6 +63,7 @@ export function ClubMembersManager({
   const [query, setQuery] = useState('');
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [ghostSheetOpen, setGhostSheetOpen] = useState(false);
 
   const isStaff = myRole === 'owner' || myRole === 'admin';
   const isOwner = myRole === 'owner';
@@ -228,7 +230,29 @@ export function ClubMembersManager({
             <h1 className="text-lg font-bold">Thành viên CLB</h1>
           </div>
         </div>
+        {isStaff && (
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setGhostSheetOpen(true)}
+            className="min-h-[44px] bg-white/15 hover:bg-white/25 text-white border border-white/30 text-xs font-bold shrink-0"
+          >
+            + Dán Zalo / Ghost
+          </Button>
+        )}
       </div>
+
+      {isStaff && (
+        <QuickAddGhostPlayerSheet
+          clubId={clubId}
+          open={ghostSheetOpen}
+          onClose={() => setGhostSheetOpen(false)}
+          onCreated={() => {
+            setNotice('Đã cập nhật danh bạ Ghost Player của CLB.');
+            router.refresh();
+          }}
+        />
+      )}
 
       {notice && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-[#0F3D2E]">
