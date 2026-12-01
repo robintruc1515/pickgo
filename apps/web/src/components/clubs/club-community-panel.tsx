@@ -256,7 +256,7 @@ export function ClubCommunityPanel({
 
       const { error: upErr } = await supabase.storage
         .from('club-media')
-        .upload(storagePath, webpBlob, { contentType: 'image/webp' });
+        .upload(storagePath, webpBlob, { contentType: 'image/webp', cacheControl: '31536000' });
 
       if (upErr) {
         setRsvpMsg(`Lỗi upload ảnh: ${upErr.message}`);

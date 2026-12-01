@@ -439,7 +439,7 @@ export function ZaloChatRoom({
         const path = `${clubId}/chat/${activeChannelId}/${msgRow.id}-${i}.webp`;
         const { error: upErr } = await supabase.storage
           .from('club-media')
-          .upload(path, webp, { contentType: 'image/webp' });
+          .upload(path, webp, { contentType: 'image/webp', cacheControl: '31536000' });
         if (!upErr) {
           mediaRows.push({
             message_id: msgRow.id,

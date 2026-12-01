@@ -1,28 +1,15 @@
-import { compressImageToWebP } from '@/lib/image-compress';
+import { compressImageDualWebP } from '@/lib/image-compress';
 
 export const MAX_VIDEO_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
 export const MAX_VIDEO_DURATION_SEC = 15;
 
 export async function processImageForFeedOrStory(file: File): Promise<{
   blob: Blob;
+  thumbnailBlob: Blob;
   aspectRatio: number;
 }> {
-  const blob = await compressImageToWebP(file, 1600, 0.84);
-  const aspectRatio = await new Promise<number>((resolve) => {
-    const img = new Image();
-    const url = URL.createObjectURL(blob);
-    img.onload = () => {
-      const ratio = img.height > 0 ? Number((img.width / img.height).toFixed(3)) : 1;
-      URL.revokeObjectURL(url);
-      resolve(ratio);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(1);
-    };
-    img.src = url;
-  });
-  return { blob, aspectRatio };
+  const { fullBlob, thumbBlob, aspectRatio } = await compressImageDualWebP(file);
+  return { blob: fullBlob, thumbnailBlob: thumbBlob, aspectRatio };
 }
 
 export async function extractVideoThumbnailWebP(file: File): Promise<{

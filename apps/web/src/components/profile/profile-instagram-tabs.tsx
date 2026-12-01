@@ -21,6 +21,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { StoryViewerModal, type StoryItem } from '@/components/social/story-viewer-modal';
 import { ClubHistoryPanel } from '@/components/profile/club-history-panel';
 import { TrophyCabinetPanel } from '@/components/social/trophy-cabinet-panel';
+import { SmartImage } from '@/components/ui/smart-image';
 import { BADGE_RARITY_META, type BadgeRarity } from '@/lib/club-badges';
 
 export interface ProfilePostGridItem {
@@ -28,6 +29,7 @@ export interface ProfilePostGridItem {
   content: string;
   createdAt: string;
   imageUrl: string | null;
+  thumbnailUrl?: string | null;
 }
 
 export interface ProfileInviteItem {
@@ -169,7 +171,7 @@ export function ProfileInstagramTabs({
               key={t.key}
               type="button"
               onClick={() => setActiveTab(t.key as typeof activeTab)}
-              className={`min-h-[42px] shrink-0 rounded-xl px-3 text-xs font-semibold flex items-center justify-start gap-1.5 transition sm:flex-1 sm:justify-center ${
+              className={`min-h-[44px] shrink-0 rounded-xl px-3 text-xs font-semibold flex items-center justify-start gap-1.5 transition sm:flex-1 sm:justify-center ${
                 isActive
                   ? 'bg-[#0F3D2E] text-white shadow-sm'
                   : 'text-slate-600 hover:bg-slate-50 hover:text-[#0F3D2E]'
@@ -208,8 +210,14 @@ export function ProfileInstagramTabs({
                 onClick={() => setSelectedPost(item)}
                 className="aspect-square rounded-lg overflow-hidden bg-slate-100 border relative group"
               >
-                {item.imageUrl ? (
-                  <img src={item.imageUrl} alt="" className="w-full h-full object-cover" />
+                {item.thumbnailUrl || item.imageUrl ? (
+                  <SmartImage
+                    thumbnailSrc={item.thumbnailUrl}
+                    fullSrc={item.imageUrl}
+                    aspectRatio="1/1"
+                    alt=""
+                    className="w-full h-full"
+                  />
                 ) : (
                   <div className="w-full h-full p-2 flex items-center justify-center bg-[#ECFDF5] text-[11px] text-[#0F172A] line-clamp-4 text-left">
                     {item.content}
@@ -233,7 +241,7 @@ export function ProfileInstagramTabs({
           <div className="grid grid-cols-3 gap-1 sm:gap-2">
             {taggedImages.map((img) => (
               <div key={img.id} className="aspect-square rounded-lg overflow-hidden bg-slate-100 border">
-                <img src={img.url} alt="" className="w-full h-full object-cover" />
+                <SmartImage src={img.url} aspectRatio="1/1" alt="" className="w-full h-full" />
               </div>
             ))}
           </div>

@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { SmartImage } from '@/components/ui/smart-image';
 import { cn } from '@/lib/utils';
 
 interface AlbumRow {
@@ -188,7 +189,7 @@ export function ClubMemoriesTab({
       const path = `${clubId}/memories/${albumId}/${Date.now()}.webp`;
       const { error: upErr } = await supabase.storage
         .from('club-media')
-        .upload(path, webpBlob, { contentType: 'image/webp' });
+        .upload(path, webpBlob, { contentType: 'image/webp', cacheControl: '31536000' });
       if (upErr) {
         setNotice(`Lỗi upload: ${upErr.message}`);
         return;
@@ -421,12 +422,12 @@ export function ClubMemoriesTab({
                             className="relative aspect-square rounded-xl overflow-hidden bg-gray-100 border group text-left"
                           >
                             {ph.signedUrl ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
+                              <SmartImage
                                 src={ph.signedUrl}
                                 alt={ph.caption || al.title}
-                                loading="lazy"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                aspectRatio="1/1"
+                                className="w-full h-full"
+                                imgClassName="group-hover:scale-105 transition-transform"
                               />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center text-gray-300">

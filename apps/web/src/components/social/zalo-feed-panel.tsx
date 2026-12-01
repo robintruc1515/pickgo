@@ -200,7 +200,7 @@ export function ZaloFeedPanel({
       postIds.length > 0
         ? supabase
             .from('club_post_media')
-            .select('id, post_id, storage_path, media_type, sort_order, club_post_media_tags(id, tagged_user_id, pos_x, pos_y)')
+            .select('id, post_id, storage_path, thumbnail_path, media_type, sort_order, club_post_media_tags(id, tagged_user_id, pos_x, pos_y)')
             .in('post_id', postIds)
             .order('sort_order', { ascending: true })
         : Promise.resolve({ data: [] }),
@@ -349,13 +349,16 @@ export function ZaloFeedPanel({
       return extraProfileMap.get(uid) ?? { display_name: 'Thành viên CLB', avatar_url: null };
     };
 
-    // Resolve signed URLs for feed media
+    // Resolve signed URLs (full + thumbnail) for feed media
     const mediaByPost: Record<string, FeedMediaItem[]> = {};
     await Promise.all(
       (mediaRows ?? []).map(async (m) => {
-        const { data: signed } = await supabase.storage
-          .from('club-media')
-          .createSignedUrl(m.storage_path, 3600);
+        const [{ data: signed }, thumbRes] = await Promise.all([
+          supabase.storage.from('club-media').createSignedUrl(m.storage_path, 3600),
+          m.thumbnail_path
+            ? supabase.storage.from('club-media').createSignedUrl(m.thumbnail_path, 3600)
+            : Promise.resolve({ data: null }),
+        ]);
         const rawTags =
           (m.club_post_media_tags as unknown as Array<{
             id: string;
@@ -368,6 +371,7 @@ export function ZaloFeedPanel({
           storage_path: m.storage_path,
           media_type: m.media_type,
           signedUrl: signed?.signedUrl,
+          thumbnailSignedUrl: thumbRes.data?.signedUrl,
           tags: rawTags.map((tg) => ({
             id: tg.id,
             tagged_user_id: tg.tagged_user_id,
@@ -705,10 +709,11 @@ export function ZaloFeedPanel({
         </Card>
       ) : (
         <div className="divide-y-8 divide-slate-100 sm:divide-y-0 sm:space-y-3">
-          {filteredPosts.map((post) => (
+          {filteredPosts.map((post, idx) => (
             <FeedPostCard
               key={post.id}
               post={post}
+              priority={idx === 0}
               currentUserId={currentUserId}
               isStaff={isStaff}
               members={members}

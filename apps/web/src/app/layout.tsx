@@ -1,5 +1,12 @@
 import type { Metadata, Viewport } from 'next';
+import { Inter } from 'next/font/google';
 import './globals.css';
+
+const inter = Inter({
+  subsets: ['latin', 'vietnamese'],
+  display: 'swap',
+  variable: '--font-inter',
+});
 import {
   BRAND_DESCRIPTION,
   BRAND_NAME,
@@ -56,8 +63,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="vi">
-      <body className="min-h-screen bg-background antialiased">
+    <html lang="vi" className={inter.variable}>
+      <body className="min-h-screen bg-background antialiased font-sans">
         {children}
       </body>
     </html>

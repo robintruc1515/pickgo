@@ -145,18 +145,33 @@ export function StoryComposerModal({
         thumbnailPath = `${targetClubId}/stories/${user.id}-${ts}-thumb.webp`;
 
         const [{ error: upVidErr }, { error: upThumbErr }] = await Promise.all([
-          supabase.storage.from('club-media').upload(mediaPath, file, { contentType: file.type }),
-          supabase.storage.from('club-media').upload(thumbnailPath, meta.thumbnailBlob, { contentType: 'image/webp' }),
+          supabase.storage.from('club-media').upload(mediaPath, file, {
+            contentType: file.type,
+            cacheControl: '31536000',
+          }),
+          supabase.storage.from('club-media').upload(thumbnailPath, meta.thumbnailBlob, {
+            contentType: 'image/webp',
+            cacheControl: '31536000',
+          }),
         ]);
         if (upVidErr) throw upVidErr;
         if (upThumbErr) throw upThumbErr;
       } else {
-        const { blob } = await processImageForFeedOrStory(file);
+        const { blob, thumbnailBlob } = await processImageForFeedOrStory(file);
         mediaPath = `${targetClubId}/stories/${user.id}-${ts}.webp`;
-        const { error: upErr } = await supabase.storage
-          .from('club-media')
-          .upload(mediaPath, blob, { contentType: 'image/webp' });
+        thumbnailPath = `${targetClubId}/stories/${user.id}-${ts}-thumb.webp`;
+        const [{ error: upErr }, { error: upThumbErr }] = await Promise.all([
+          supabase.storage.from('club-media').upload(mediaPath, blob, {
+            contentType: 'image/webp',
+            cacheControl: '31536000',
+          }),
+          supabase.storage.from('club-media').upload(thumbnailPath, thumbnailBlob, {
+            contentType: 'image/webp',
+            cacheControl: '31536000',
+          }),
+        ]);
         if (upErr) throw upErr;
+        if (upThumbErr) throw upThumbErr;
       }
 
       const { error: insErr } = await supabase.from('club_stories').insert({

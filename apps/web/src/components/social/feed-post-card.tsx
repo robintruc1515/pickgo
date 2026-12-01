@@ -4,6 +4,7 @@ import { useState, useRef } from 'react';
 import Link from 'next/link';
 import { UserProfileLink } from '@/components/UserProfileLink';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
+import { SmartImage } from '@/components/ui/smart-image';
 import {
   ThumbsUp,
   MessageCircle,
@@ -45,6 +46,7 @@ export interface FeedMediaItem {
   storage_path: string;
   media_type: string;
   signedUrl?: string;
+  thumbnailSignedUrl?: string;
   tags: Array<{
     id: string;
     tagged_user_id: string | null;
@@ -97,6 +99,7 @@ export interface FeedPostData {
 
 export function FeedPostCard({
   post,
+  priority = false,
   currentUserId,
   isStaff,
   members,
@@ -104,6 +107,7 @@ export function FeedPostCard({
   onSelectClub,
 }: {
   post: FeedPostData;
+  priority?: boolean;
   currentUserId: string | null;
   isStaff: boolean;
   members: MentionMember[];
@@ -112,6 +116,7 @@ export function FeedPostCard({
 }) {
   const supabase = createClient();
   const [activeSlide, setActiveSlide] = useState(0);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [showTags, setShowTags] = useState(false);
   const [heartBurst, setHeartBurst] = useState(false);
   const lastTapRef = useRef(0);
@@ -481,9 +486,24 @@ export function FeedPostCard({
                 className="w-full shrink-0 snap-center relative flex items-center justify-center max-h-[440px]"
               >
                 {m.media_type === 'video' ? (
-                  <video src={m.signedUrl} controls playsInline className="w-full max-h-[440px] object-contain" />
+                  <video
+                    src={m.signedUrl}
+                    poster={m.thumbnailSignedUrl}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="w-full max-h-[440px] object-contain"
+                  />
                 ) : (
-                  <img src={m.signedUrl} alt="" className="w-full max-h-[440px] object-cover" />
+                  <SmartImage
+                    thumbnailSrc={m.thumbnailSignedUrl}
+                    fullSrc={m.signedUrl}
+                    priority={priority}
+                    alt=""
+                    onClick={() => m.signedUrl && setLightboxUrl(m.signedUrl)}
+                    className="w-full max-h-[440px] cursor-zoom-in"
+                    imgClassName="max-h-[440px] object-cover"
+                  />
                 )}
 
                 {showTags &&
@@ -528,6 +548,30 @@ export function FeedPostCard({
               <span className="text-7xl animate-ping">❤️</span>
             </div>
           )}
+        </div>
+      )}
+
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-3"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            aria-label="Đóng ảnh phóng to"
+            className="absolute top-4 right-4 min-w-[44px] min-h-[44px] rounded-full bg-white/15 text-white flex items-center justify-center"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <SmartImage
+            fullSrc={lightboxUrl}
+            useFull
+            priority
+            alt=""
+            className="max-w-full max-h-[90vh] bg-transparent"
+            imgClassName="max-h-[90vh] w-auto object-contain"
+          />
         </div>
       )}
 

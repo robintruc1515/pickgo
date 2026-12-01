@@ -26,6 +26,7 @@ export interface StoryItem {
   author_avatar: string | null;
   media_path: string;
   media_type: 'image' | 'video';
+  thumbnailSignedUrl?: string;
   duration_sec: number;
   caption: string | null;
   stickers: StorySticker[];

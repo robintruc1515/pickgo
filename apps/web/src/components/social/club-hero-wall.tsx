@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Camera, Trophy, Sparkles, Newspaper, Award, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { compressImageToWebP } from '@/lib/image-compress';
+import { cropAndCompressProfileImage } from '@/lib/image-compress';
 import { HeaderSnowfall } from '@/components/layout/header-snowfall';
+import { SmartImage } from '@/components/ui/smart-image';
 import { cn } from '@/lib/utils';
 
 export interface HeroTrophyBanner {
@@ -48,11 +49,11 @@ export function ClubHeroWall({
     if (!file || !isStaff) return;
     setUploadingCover(true);
     try {
-      const webp = await compressImageToWebP(file, 1400, 0.8);
+      const webp = await cropAndCompressProfileImage(file, 'cover');
       const path = `clubs/${clubId}/hero-cover-${Date.now()}.webp`;
       const { error: upErr } = await supabase.storage
         .from('club-media')
-        .upload(path, webp, { contentType: 'image/webp', upsert: true });
+        .upload(path, webp, { contentType: 'image/webp', cacheControl: '31536000', upsert: true });
       if (!upErr) {
         await supabase.from('clubs').update({ cover_url: path }).eq('id', clubId);
         router.refresh();
@@ -78,11 +79,11 @@ export function ClubHeroWall({
           <HeaderSnowfall />
           {coverSignedUrl && (
             <>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <SmartImage
                 src={coverSignedUrl}
                 alt={clubName}
-                className="absolute inset-0 w-full h-full object-cover opacity-35"
+                priority
+                className="absolute inset-0 w-full h-full opacity-35"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-blue-950/45 to-blue-900/35" />
             </>

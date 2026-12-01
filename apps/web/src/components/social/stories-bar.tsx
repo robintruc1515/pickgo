@@ -8,6 +8,7 @@ import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import type { ActiveClubSummary } from '@/components/clubs/active-club-context';
 import { StoryComposerModal, type StorySticker } from '@/components/social/story-composer-modal';
 import { StoryViewerModal, type StoryItem } from '@/components/social/story-viewer-modal';
+import { SmartImage } from '@/components/ui/smart-image';
 
 export function StoriesBar({
   clubId,
@@ -62,7 +63,7 @@ export function StoriesBar({
 
     const storyQuery = supabase
       .from('club_stories')
-      .select('id, club_id, author_user_id, media_path, media_type, duration_sec, caption, stickers, is_highlight, created_at')
+      .select('id, club_id, author_user_id, media_path, thumbnail_path, media_type, duration_sec, caption, stickers, is_highlight, created_at')
       .is('deleted_at', null)
       .gt('expires_at', new Date().toISOString())
       .order('created_at', { ascending: false })
@@ -122,9 +123,12 @@ export function StoriesBar({
     const hydrated = await Promise.all(
       (storyRows ?? []).map(async (s) => {
         const author = memberMap.get(s.author_user_id);
-        const { data: signed } = await supabase.storage
-          .from('club-media')
-          .createSignedUrl(s.media_path, 3600);
+        const [{ data: signed }, thumbRes] = await Promise.all([
+          supabase.storage.from('club-media').createSignedUrl(s.media_path, 3600),
+          s.thumbnail_path
+            ? supabase.storage.from('club-media').createSignedUrl(s.thumbnail_path, 3600)
+            : Promise.resolve({ data: null }),
+        ]);
         return {
           id: s.id,
           club_id: s.club_id,
@@ -140,6 +144,7 @@ export function StoriesBar({
           is_highlight: s.is_highlight,
           created_at: s.created_at,
           signedUrl: signed?.signedUrl,
+          thumbnailSignedUrl: thumbRes.data?.signedUrl,
         };
       }),
     );
@@ -231,19 +236,22 @@ export function StoriesBar({
                 onClick={() => setViewerIndex(idx)}
                 className={`relative w-[104px] ${cardHeightClass} rounded-2xl shrink-0 overflow-hidden bg-slate-900 text-left group active:scale-[0.98] transition`}
               >
-                {st.signedUrl ? (
-                  st.media_type === 'video' ? (
+                {st.thumbnailSignedUrl || st.signedUrl ? (
+                  st.media_type === 'video' && !st.thumbnailSignedUrl ? (
                     <video
                       src={st.signedUrl}
                       muted
                       playsInline
+                      preload="metadata"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                     />
                   ) : (
-                    <img
-                      src={st.signedUrl}
+                    <SmartImage
+                      thumbnailSrc={st.thumbnailSignedUrl}
+                      fullSrc={st.signedUrl}
                       alt={st.author_name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                      className="w-full h-full"
+                      imgClassName="group-hover:scale-105 transition-transform"
                     />
                   )
                 ) : (

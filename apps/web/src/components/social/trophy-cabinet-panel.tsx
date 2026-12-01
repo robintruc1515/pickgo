@@ -175,7 +175,7 @@ export function TrophyCabinetPanel({
         const path = `${currentUserId}/${achId}-${Date.now()}.${ext}`;
         const { error: upErr } = await supabase.storage
           .from('achievement-evidence')
-          .upload(path, evidenceFile, { upsert: false });
+          .upload(path, evidenceFile, { cacheControl: '31536000', upsert: false });
 
         if (!upErr) {
           await supabase.from('achievement_evidence').insert({

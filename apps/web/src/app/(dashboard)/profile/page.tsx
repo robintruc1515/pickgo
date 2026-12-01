@@ -59,14 +59,14 @@ export default async function MyProfilePage() {
       .limit(12),
     supabase
       .from('club_posts')
-      .select('id, content, created_at, club_post_media(storage_path, sort_order)')
+      .select('id, content, created_at, club_post_media(storage_path, thumbnail_path, sort_order)')
       .eq('author_user_id', user.id)
       .is('deleted_at', null)
       .order('created_at', { ascending: false })
       .limit(24),
     supabase
       .from('club_post_media_tags')
-      .select('id, club_post_media(storage_path)')
+      .select('id, club_post_media(storage_path, thumbnail_path)')
       .eq('tagged_user_id', user.id)
       .limit(24),
     supabase
@@ -147,27 +147,46 @@ export default async function MyProfilePage() {
 
   const postGrid: ProfilePostGridItem[] = await Promise.all(
     (myPosts ?? []).map(async (p) => {
-      const media = (p.club_post_media as unknown as Array<{ storage_path: string; sort_order: number }>) ?? [];
-      const firstPath = media.sort((a, b) => a.sort_order - b.sort_order)[0]?.storage_path;
+      const media =
+        (p.club_post_media as unknown as Array<{
+          storage_path: string;
+          thumbnail_path?: string | null;
+          sort_order: number;
+        }>) ?? [];
+      const firstMedia = media.sort((a, b) => a.sort_order - b.sort_order)[0];
       let imageUrl: string | null = null;
-      if (firstPath) {
-        const { data: signed } = await supabase.storage.from('club-media').createSignedUrl(firstPath, 3600);
+      let thumbnailUrl: string | null = null;
+      if (firstMedia?.storage_path) {
+        const [{ data: signed }, thumbRes] = await Promise.all([
+          supabase.storage.from('club-media').createSignedUrl(firstMedia.storage_path, 3600),
+          firstMedia.thumbnail_path
+            ? supabase.storage.from('club-media').createSignedUrl(firstMedia.thumbnail_path, 3600)
+            : Promise.resolve({ data: null }),
+        ]);
         imageUrl = signed?.signedUrl ?? null;
+        thumbnailUrl = thumbRes.data?.signedUrl ?? null;
       }
       return {
         postId: p.id,
         content: p.content,
         createdAt: p.created_at,
         imageUrl,
+        thumbnailUrl,
       };
     }),
   );
 
   const taggedPaths = [
-    ...(mediaTagRows ?? []).map((t) => ({
-      id: `pm-${t.id}`,
-      path: (t.club_post_media as unknown as { storage_path: string } | null)?.storage_path ?? null,
-    })),
+    ...(mediaTagRows ?? []).map((t) => {
+      const media = t.club_post_media as unknown as {
+        storage_path: string;
+        thumbnail_path?: string | null;
+      } | null;
+      return {
+        id: `pm-${t.id}`,
+        path: media?.thumbnail_path || media?.storage_path || null,
+      };
+    }),
     ...(memoryTags ?? []).map((t) => ({
       id: `mem-${t.photo_id}`,
       path: (t.memory_photos as unknown as { storage_path: string } | null)?.storage_path ?? null,

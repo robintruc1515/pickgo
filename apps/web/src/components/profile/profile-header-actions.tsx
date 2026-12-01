@@ -29,6 +29,7 @@ import {
 } from '@/components/profile/player-card-panel';
 import type { PlayerCardBadgeItem } from '@/lib/player-card-export';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
+import { SmartImage } from '@/components/ui/smart-image';
 
 interface ProfileHeaderActionsProps {
   profileId: string;
@@ -146,10 +147,12 @@ export function ProfileHeaderActions({
                 aria-label="Xem ảnh bìa phóng to"
                 className="block h-full w-full cursor-zoom-in focus:outline-none"
               >
-                <img
+                <SmartImage
                   src={coverUrl}
                   alt="Ảnh bìa"
-                  className="h-full w-full object-cover"
+                  priority
+                  aspectRatio="16/9"
+                  className="h-full w-full"
                 />
               </button>
               <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/25 via-transparent to-transparent" />

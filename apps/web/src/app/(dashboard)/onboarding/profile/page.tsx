@@ -219,7 +219,7 @@ export default function OnboardingProfilePage() {
       const path = `profiles/${userId}/${mode}-${Date.now()}.webp`;
       const { error: upErr } = await supabase.storage
         .from('public-assets')
-        .upload(path, webpBlob, { contentType: 'image/webp', upsert: true });
+        .upload(path, webpBlob, { contentType: 'image/webp', cacheControl: '31536000', upsert: true });
 
       if (upErr) {
         setMsg({ type: 'err', text: `Lỗi tải ảnh: ${upErr.message}` });

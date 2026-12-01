@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
+import { SmartImage } from '@/components/ui/smart-image';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { MemberH2HCard } from '@/components/social/member-h2h-card';
@@ -331,7 +332,7 @@ export function VisitorTrophyProfile({
               className="w-full h-full block cursor-zoom-in"
               aria-label="Phóng to ảnh bìa"
             >
-              <img src={profile.cover_url} alt="Ảnh bìa" className="w-full h-full object-cover" />
+              <SmartImage src={profile.cover_url} alt="Ảnh bìa" priority aspectRatio="16/9" className="w-full h-full" />
             </button>
           ) : (
             <svg
@@ -348,7 +349,7 @@ export function VisitorTrophyProfile({
           <button
             type="button"
             onClick={handleBack}
-            className="absolute left-3 top-3 z-10 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/20 bg-black/35 px-3 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-black/50"
+            className="absolute left-3 top-3 z-10 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 bg-black/35 px-3 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-black/50"
           >
             <ArrowLeft className="h-4 w-4" />
             {backLabel}

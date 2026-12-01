@@ -90,6 +90,7 @@ export function ClubLogoUploadSheet({
         .from('public-assets')
         .upload(storagePath, pendingBlob, {
           contentType: 'image/webp',
+          cacheControl: '31536000',
           upsert: false,
         });
 

@@ -560,7 +560,7 @@ export function RegistrationForm({
       const filePath = `${tournament.id}/${crypto.randomUUID()}.${ext}`;
       const { error: uploadErr } = await supabase.storage
         .from('registration-bills')
-        .upload(filePath, billFile, { upsert: false });
+        .upload(filePath, billFile, { cacheControl: '31536000', upsert: false });
 
       if (uploadErr) {
         setError(`Lỗi tải ảnh bill: ${uploadErr.message}`);

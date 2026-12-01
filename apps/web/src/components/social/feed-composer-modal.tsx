@@ -206,16 +206,30 @@ export function FeedComposerModal({
           storagePath = `${targetClubId}/feed/${user.id}-${ts}.${ext}`;
           thumbnailPath = `${targetClubId}/feed/${user.id}-${ts}-thumb.webp`;
           await Promise.all([
-            supabase.storage.from('club-media').upload(storagePath, item.file, { contentType: item.file.type }),
-            supabase.storage.from('club-media').upload(thumbnailPath, meta.thumbnailBlob, { contentType: 'image/webp' }),
+            supabase.storage.from('club-media').upload(storagePath, item.file, {
+              contentType: item.file.type,
+              cacheControl: '31536000',
+            }),
+            supabase.storage.from('club-media').upload(thumbnailPath, meta.thumbnailBlob, {
+              contentType: 'image/webp',
+              cacheControl: '31536000',
+            }),
           ]);
         } else {
           const processed = await processImageForFeedOrStory(item.file);
           aspectRatio = processed.aspectRatio;
           storagePath = `${targetClubId}/feed/${user.id}-${ts}.webp`;
-          await supabase.storage
-            .from('club-media')
-            .upload(storagePath, processed.blob, { contentType: 'image/webp' });
+          thumbnailPath = `${targetClubId}/feed/${user.id}-${ts}-thumb.webp`;
+          await Promise.all([
+            supabase.storage.from('club-media').upload(storagePath, processed.blob, {
+              contentType: 'image/webp',
+              cacheControl: '31536000',
+            }),
+            supabase.storage.from('club-media').upload(thumbnailPath, processed.thumbnailBlob, {
+              contentType: 'image/webp',
+              cacheControl: '31536000',
+            }),
+          ]);
         }
 
         const { data: mediaRow } = await supabase
