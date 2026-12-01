@@ -5,6 +5,8 @@ import Link from 'next/link';
 import {
   ArrowRight,
   Calendar,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Layers,
   MapPin,
@@ -48,11 +50,30 @@ type FilterKey = 'all' | 'registration' | 'in_progress' | 'mine' | 'completed';
 
 const FILTER_PILLS: Array<{ key: FilterKey; label: string }> = [
   { key: 'all', label: 'Tất cả' },
-  { key: 'registration', label: 'Đang mở đăng ký' },
-  { key: 'in_progress', label: 'Đang thi đấu' },
-  { key: 'mine', label: 'Giải của tôi' },
+  { key: 'registration', label: 'Mở đăng ký' },
+  { key: 'in_progress', label: 'Đang đấu' },
+  { key: 'mine', label: 'Của tôi' },
   { key: 'completed', label: 'Đã kết thúc' },
 ];
+
+const PRIORITY_RANK: Record<string, number> = {
+  in_progress: 1,
+  registration: 2,
+  registration_open: 2,
+  scheduled: 3,
+  draw_completed: 4,
+  draw_pending: 5,
+  registration_closed: 6,
+  draft: 7,
+};
+
+function isCompletedStatus(status: string): boolean {
+  return status === 'completed' || status === 'archived';
+}
+
+function isRegistrationStatus(status: string): boolean {
+  return status === 'registration' || status === 'registration_open';
+}
 
 export function TournamentsHubClient({
   tournaments,
@@ -61,16 +82,18 @@ export function TournamentsHubClient({
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterKey>('all');
   const [clubFilter, setClubFilter] = useState<string | null>(initialClubFilter);
+  const [isCompletedExpanded, setIsCompletedExpanded] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tournaments.filter((t) => {
+      if (t.status === 'draft' && !t.is_manager) return false;
       if (clubFilter && t.club_slug !== clubFilter && t.club_id !== clubFilter) {
         return false;
       }
-      if (filter === 'registration' && t.status !== 'registration') return false;
+      if (filter === 'registration' && !isRegistrationStatus(t.status)) return false;
       if (filter === 'in_progress' && t.status !== 'in_progress') return false;
-      if (filter === 'completed' && t.status !== 'completed') return false;
+      if (filter === 'completed' && !isCompletedStatus(t.status)) return false;
       if (filter === 'mine' && !t.is_manager) return false;
       if (q) {
         const hay = [
@@ -87,8 +110,152 @@ export function TournamentsHubClient({
     });
   }, [tournaments, filter, search, clubFilter]);
 
+  const { priorityTournaments, completedTournaments } = useMemo(() => {
+    const active: TournamentHubItem[] = [];
+    const done: TournamentHubItem[] = [];
+
+    for (const t of filtered) {
+      if (isCompletedStatus(t.status)) {
+        done.push(t);
+      } else if (t.status !== 'cancelled') {
+        active.push(t);
+      }
+    }
+
+    active.sort((a, b) => {
+      const ra = PRIORITY_RANK[a.status] ?? 99;
+      const rb = PRIORITY_RANK[b.status] ?? 99;
+      if (ra !== rb) return ra - rb;
+      return new Date(a.start_date).getTime() - new Date(b.start_date).getTime();
+    });
+
+    done.sort(
+      (a, b) => new Date(b.start_date).getTime() - new Date(a.start_date).getTime(),
+    );
+
+    return { priorityTournaments: active, completedTournaments: done };
+  }, [filtered]);
+
+  const isSearching = search.trim().length > 0;
+  const effectiveCompletedExpanded =
+    (isSearching && completedTournaments.length > 0) || isCompletedExpanded;
+
+  const renderTournamentCard = (t: TournamentHubItem) => {
+    const organizerLabel =
+      t.organizer_type === 'independent' || !t.club_id
+        ? t.organizer_name?.trim() || 'Giải độc lập'
+        : t.club_name || 'CLB';
+
+    const isReg = isRegistrationStatus(t.status);
+    const isLive =
+      t.status === 'in_progress' ||
+      t.status === 'scheduled' ||
+      t.status === 'draw_completed';
+    const isDone = isCompletedStatus(t.status);
+
+    return (
+      <div
+        key={t.id}
+        className="flex flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-sm transition-all hover:border-[#0F3D2E]/40 hover:shadow-md"
+      >
+        <div>
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold',
+                  t.organizer_type === 'independent' || !t.club_id
+                    ? 'bg-[#FEF3C7] text-[#92400E]'
+                    : 'bg-[#ECFDF5] text-[#0F3D2E]',
+                )}
+              >
+                {t.organizer_type === 'independent' || !t.club_id
+                  ? `🏆 ${organizerLabel}`
+                  : `🏟️ ${organizerLabel}`}
+              </span>
+              <h2 className="mt-2 truncate text-lg font-extrabold text-[#0F172A]">
+                {t.name}
+              </h2>
+            </div>
+            <Badge variant={statusVariant(t.status)} className="shrink-0">
+              {STATUS_LABELS[t.status] ?? t.status}
+            </Badge>
+          </div>
+
+          <div className="mt-3 space-y-1.5 text-sm text-[#64748B]">
+            <div className="flex items-center gap-2">
+              <Calendar className="h-4 w-4 shrink-0 text-[#0F3D2E]" />
+              <span>
+                {t.start_date}
+                {t.end_date && t.end_date !== t.start_date ? ` → ${t.end_date}` : ''}
+              </span>
+              <span className="text-slate-300">•</span>
+              <span>{t.court_count} sân</span>
+            </div>
+            {t.location && (
+              <div className="flex items-center gap-2">
+                <MapPin className="h-4 w-4 shrink-0 text-[#C9A227]" />
+                <span className="truncate">{t.location}</span>
+              </div>
+            )}
+            <div className="flex items-center gap-4 pt-1 text-xs font-semibold text-[#475569]">
+              <span className="inline-flex items-center gap-1">
+                <Layers className="h-3.5 w-3.5 text-[#0F3D2E]" />
+                {t.categories_count} nội dung
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Users className="h-3.5 w-3.5 text-[#0F3D2E]" />
+                {t.teams_count} đội/cặp
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#F1F5F9] pt-3.5">
+          {isReg && (
+            <Link href={`/register/${t.slug}`} className="flex-1 sm:flex-initial">
+              <Button className="min-h-[44px] w-full rounded-xl bg-[#C9A227] px-4 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37]">
+                Đăng ký ngay
+              </Button>
+            </Link>
+          )}
+
+          {(isLive || (!isReg && !isDone)) && (
+            <Link href={`/live/${t.slug}`} className="flex-1 sm:flex-initial">
+              <Button className="min-h-[44px] w-full rounded-xl bg-[#C9A227] px-4 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37]">
+                <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+                Xem Live
+              </Button>
+            </Link>
+          )}
+
+          {isDone && (
+            <Link href={`/live/${t.slug}`} className="flex-1 sm:flex-initial">
+              <Button
+                variant="outline"
+                className="min-h-[44px] w-full rounded-xl border-[#E5E7EB] px-4 text-xs font-bold text-[#0F172A] hover:bg-slate-50"
+              >
+                <ExternalLink className="mr-1.5 h-3.5 w-3.5 text-[#0F3D2E]" />
+                Xem lịch &amp; BXH
+              </Button>
+            </Link>
+          )}
+
+          {t.is_manager && (
+            <Link href={`/tournaments/${t.id}`} className="flex-1 sm:flex-initial">
+              <Button className="min-h-[44px] w-full rounded-xl bg-[#0F3D2E] px-4 text-xs font-bold text-white hover:bg-[#165B43]">
+                Điều hành giải
+                <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-8">
+    <div className="mx-auto max-w-6xl space-y-5 pb-8">
       {/* Header Nordic Pine */}
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F3D2E] via-[#124937] to-[#165B43] p-6 text-white shadow-md">
         <svg
@@ -161,7 +328,7 @@ export function TournamentsHubClient({
           )}
         </div>
 
-        <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+        <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
           {FILTER_PILLS.map((pill) => {
             const active = filter === pill.key;
             return (
@@ -170,7 +337,7 @@ export function TournamentsHubClient({
                 type="button"
                 onClick={() => setFilter(pill.key)}
                 className={cn(
-                  'shrink-0 rounded-full px-4 py-2 text-xs font-bold transition-colors',
+                  'shrink-0 whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-bold transition-colors',
                   active
                     ? 'bg-[#0F3D2E] text-white shadow-sm'
                     : 'border border-[#E5E7EB] bg-white text-[#475569] hover:border-[#0F3D2E]/30 hover:text-[#0F3D2E]',
@@ -183,7 +350,7 @@ export function TournamentsHubClient({
         </div>
       </div>
 
-      {/* Tournament Cards */}
+      {/* Tournament List */}
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-[#E5E7EB] bg-white p-10 text-center shadow-sm">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#92400E]">
@@ -202,103 +369,68 @@ export function TournamentsHubClient({
             </Button>
           </Link>
         </div>
-      ) : (
+      ) : filter === 'completed' ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {filtered.map((t) => {
-            const organizerLabel =
-              t.organizer_type === 'independent' || !t.club_id
-                ? t.organizer_name?.trim() || 'Giải độc lập'
-                : t.club_name || 'CLB';
+          {completedTournaments.map(renderTournamentCard)}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {priorityTournaments.length > 0 ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {priorityTournaments.map(renderTournamentCard)}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 text-center shadow-sm">
+              <p className="text-sm font-bold text-[#0F172A]">
+                Hiện chưa có giải nào đang mở đăng ký
+              </p>
+              <Link href="/tournaments/new" className="mt-3 inline-block">
+                <Button className="min-h-[44px] rounded-xl bg-[#0F3D2E] px-4 text-xs font-bold text-white hover:bg-[#165B43]">
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  Tạo giải đấu mới
+                </Button>
+              </Link>
+            </div>
+          )}
 
-            return (
-              <div
-                key={t.id}
-                className="flex flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-sm transition-all hover:border-[#0F3D2E]/40 hover:shadow-md"
+          {completedTournaments.length > 0 && (
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => setIsCompletedExpanded((v) => !v)}
+                aria-expanded={effectiveCompletedExpanded}
+                className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl cursor-pointer hover:bg-slate-50/70 transition text-left shadow-xs"
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span
-                        className={cn(
-                          'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold',
-                          t.organizer_type === 'independent' || !t.club_id
-                            ? 'bg-[#FEF3C7] text-[#92400E]'
-                            : 'bg-[#ECFDF5] text-[#0F3D2E]',
-                        )}
-                      >
-                        {t.organizer_type === 'independent' || !t.club_id
-                          ? `🏆 ${organizerLabel}`
-                          : `🏟️ ${organizerLabel}`}
-                      </span>
-                      <h2 className="mt-2 truncate text-lg font-extrabold text-[#0F172A]">
-                        {t.name}
-                      </h2>
-                    </div>
-                    <Badge variant={statusVariant(t.status)} className="shrink-0">
-                      {STATUS_LABELS[t.status] ?? t.status}
-                    </Badge>
-                  </div>
-
-                  <div className="mt-3 space-y-1.5 text-sm text-[#64748B]">
-                    <div className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4 shrink-0 text-[#0F3D2E]" />
-                      <span>
-                        {t.start_date}
-                        {t.end_date && t.end_date !== t.start_date ? ` → ${t.end_date}` : ''}
-                      </span>
-                      <span className="text-slate-300">•</span>
-                      <span>{t.court_count} sân</span>
-                    </div>
-                    {t.location && (
-                      <div className="flex items-center gap-2">
-                        <MapPin className="h-4 w-4 shrink-0 text-[#C9A227]" />
-                        <span className="truncate">{t.location}</span>
-                      </div>
-                    )}
-                    <div className="flex items-center gap-4 pt-1 text-xs font-semibold text-[#475569]">
-                      <span className="inline-flex items-center gap-1">
-                        <Layers className="h-3.5 w-3.5 text-[#0F3D2E]" />
-                        {t.categories_count} nội dung
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Users className="h-3.5 w-3.5 text-[#0F3D2E]" />
-                        {t.teams_count} đội/cặp
-                      </span>
-                    </div>
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/15 text-[#C9A227]">
+                    <Trophy className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[15px] font-bold text-[#0F172A] truncate">
+                      Giải đấu đã hoàn thành ({completedTournaments.length})
+                    </p>
+                    <p className="text-xs text-slate-500 truncate">
+                      Chạm để xem lịch sử &amp; BXH các giải cũ
+                    </p>
                   </div>
                 </div>
-
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#F1F5F9] pt-4">
-                  {t.is_manager && (
-                    <Link href={`/tournaments/${t.id}`} className="flex-1 sm:flex-initial">
-                      <Button className="min-h-[42px] w-full rounded-xl bg-[#0F3D2E] px-4 text-xs font-bold text-white hover:bg-[#165B43]">
-                        Điều hành giải
-                        <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
-                      </Button>
-                    </Link>
+                <span className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-end gap-1 text-xs font-bold text-[#0F3D2E]">
+                  <span>{effectiveCompletedExpanded ? 'Thu gọn' : 'Xem'}</span>
+                  {effectiveCompletedExpanded ? (
+                    <ChevronUp className="h-4 w-4 shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 shrink-0" />
                   )}
+                </span>
+              </button>
 
-                  {t.status === 'registration' && (
-                    <Link href={`/register/${t.slug}`} className="flex-1 sm:flex-initial">
-                      <Button className="min-h-[42px] w-full rounded-xl bg-[#C9A227] px-4 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37]">
-                        Đăng ký ngay
-                      </Button>
-                    </Link>
-                  )}
-
-                  <Link href={`/live/${t.slug}`} className="flex-1 sm:flex-initial">
-                    <Button
-                      variant="outline"
-                      className="min-h-[42px] w-full rounded-xl border-[#E5E7EB] px-4 text-xs font-bold text-[#0F172A] hover:bg-slate-50"
-                    >
-                      <ExternalLink className="mr-1.5 h-3.5 w-3.5 text-[#0F3D2E]" />
-                      {t.status === 'registration' ? 'Xem Live' : 'Xem lịch & BXH'}
-                    </Button>
-                  </Link>
+              {effectiveCompletedExpanded && (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {completedTournaments.map(renderTournamentCard)}
                 </div>
-              </div>
-            );
-          })}
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
