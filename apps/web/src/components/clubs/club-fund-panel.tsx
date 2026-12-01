@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { ClubFinanceV11Panel } from '@/components/clubs/club-finance-v11-panel';
 
 interface ChannelRow {
@@ -395,58 +396,63 @@ export function ClubFundPanel({
         </CardHeader>
         <CardContent className="space-y-4">
           {isAdmin && (
-            <form onSubmit={handleAddEntry} className="grid grid-cols-1 gap-2 sm:grid-cols-5">
-              <select
-                value={direction}
-                onChange={(e) => setDirection(e.target.value as 'income' | 'expense')}
-                className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm"
-              >
-                <option value="income">Thu quỹ</option>
-                <option value="expense">Chi quỹ</option>
-              </select>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm"
-              >
-                <option value="monthly_dues">Quỹ tháng/quý</option>
-                <option value="guest_session_fee">Tiền sân vãng lai</option>
-                <option value="tournament_surplus">Kết chuyển dư giải</option>
-                <option value="interest_income">Tiền lời MoMo</option>
-                <option value="court_expense">Thuê sân định kỳ</option>
-                <option value="shuttlecock_water">Bóng &amp; Nước</option>
-                <option value="party_gift">Liên hoan / Quà</option>
-                <option value="balance_adjustment">Điều chỉnh số dư</option>
-                <option value="other">Khác</option>
-              </select>
-              <Input
-                placeholder="Nội dung *"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="h-11 rounded-xl"
-                required
-              />
-              <Input
-                type="number"
-                placeholder="Số tiền *"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                className="h-11 rounded-xl"
-                required
-              />
-              <Button
-                type="submit"
-                disabled={savingEntry}
-                className="min-h-[44px] rounded-xl bg-[#0F3D2E] text-white hover:bg-[#165B43]"
-              >
-                {savingEntry ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Plus className="h-4 w-4" />
-                )}
-                Ghi quỹ
-              </Button>
-            </form>
+            <CollapsibleCard
+              title="Ghi bút toán Thu – Chi mới"
+              subtitle="Cập nhật sổ quỹ sinh hoạt CLB"
+            >
+              <form onSubmit={handleAddEntry} className="grid grid-cols-1 gap-2.5 sm:grid-cols-5">
+                <select
+                  value={direction}
+                  onChange={(e) => setDirection(e.target.value as 'income' | 'expense')}
+                  className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base"
+                >
+                  <option value="income">Thu quỹ</option>
+                  <option value="expense">Chi quỹ</option>
+                </select>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base"
+                >
+                  <option value="monthly_dues">Quỹ tháng/quý</option>
+                  <option value="guest_session_fee">Tiền sân vãng lai</option>
+                  <option value="tournament_surplus">Kết chuyển dư giải</option>
+                  <option value="interest_income">Tiền lời MoMo</option>
+                  <option value="court_expense">Thuê sân định kỳ</option>
+                  <option value="shuttlecock_water">Bóng &amp; Nước</option>
+                  <option value="party_gift">Liên hoan / Quà</option>
+                  <option value="balance_adjustment">Điều chỉnh số dư</option>
+                  <option value="other">Khác</option>
+                </select>
+                <Input
+                  placeholder="Nội dung *"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="min-h-[44px] rounded-xl"
+                  required
+                />
+                <Input
+                  type="number"
+                  placeholder="Số tiền *"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  className="min-h-[44px] rounded-xl"
+                  required
+                />
+                <Button
+                  type="submit"
+                  disabled={savingEntry}
+                  className="min-h-[44px] rounded-xl bg-[#0F3D2E] text-white hover:bg-[#165B43]"
+                >
+                  {savingEntry ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  Ghi quỹ
+                </Button>
+              </form>
+            </CollapsibleCard>
           )}
 
           <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
@@ -553,40 +559,19 @@ export function ClubFundPanel({
               <button
                 type="button"
                 onClick={() => setChannelSheetOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600"
+                aria-label="Đóng"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-600"
               >
-                <X className="h-4 w-4" />
+                <X className="h-5 w-5" />
               </button>
             </div>
 
             <form onSubmit={handleAddChannel} className="space-y-3">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-600">
-                  Giải mã nhanh từ chuỗi EMVCo QR (tùy chọn)
-                </label>
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="Dán chuỗi EMVCo QR (000201...)"
-                    value={emvcoRaw}
-                    onChange={(e) => setEmvcoRaw(e.target.value)}
-                    className="h-11 rounded-xl"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={handleDecodeQr}
-                    className="h-11 shrink-0 rounded-xl border-[#0F3D2E] text-[#0F3D2E]"
-                  >
-                    Giải mã QR
-                  </Button>
-                </div>
-              </div>
-
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <select
                   value={channelType}
                   onChange={(e) => setChannelType(e.target.value as typeof channelType)}
-                  className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                  className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base"
                 >
                   <option value="momo_group_qr">Quỹ Nhóm MoMo QR</option>
                   <option value="bank_vietqr">Ngân hàng VietQR</option>
@@ -595,38 +580,61 @@ export function ClubFundPanel({
                   placeholder="Tên kênh *"
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
-                  className="h-11 rounded-xl"
+                  className="min-h-[44px] rounded-xl"
                   required
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Input
-                  placeholder="Mã BIN (VD: 970422)"
-                  value={bankBin}
-                  onChange={(e) => setBankBin(e.target.value)}
-                  className="h-11 rounded-xl"
-                />
-                <Input
                   placeholder="Số tài khoản"
                   value={accountNo}
                   onChange={(e) => setAccountNo(e.target.value)}
-                  className="h-11 rounded-xl"
+                  className="min-h-[44px] rounded-xl"
+                />
+                <Input
+                  placeholder="Tên chủ tài khoản"
+                  value={holderName}
+                  onChange={(e) => setHolderName(e.target.value)}
+                  className="min-h-[44px] rounded-xl"
                 />
               </div>
 
-              <Input
-                placeholder="Tên chủ tài khoản"
-                value={holderName}
-                onChange={(e) => setHolderName(e.target.value)}
-                className="h-11 rounded-xl"
-              />
-              <Input
-                placeholder="Link Quỹ Nhóm MoMo (tùy chọn)"
-                value={momoLink}
-                onChange={(e) => setMomoLink(e.target.value)}
-                className="h-11 rounded-xl"
-              />
+              <CollapsibleCard
+                title="Tùy chọn nâng cao (EMVCo QR & Mã BIN)"
+                subtitle="Giải mã nhanh từ chuỗi QR ngân hàng hoặc gắn link MoMo"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex gap-2">
+                    <Input
+                      placeholder="Dán chuỗi EMVCo QR (000201...)"
+                      value={emvcoRaw}
+                      onChange={(e) => setEmvcoRaw(e.target.value)}
+                      className="min-h-[44px] rounded-xl"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleDecodeQr}
+                      className="min-h-[44px] shrink-0 rounded-xl border-[#0F3D2E] text-[#0F3D2E]"
+                    >
+                      Giải mã QR
+                    </Button>
+                  </div>
+                  <Input
+                    placeholder="Mã BIN ngân hàng (VD: 970422)"
+                    value={bankBin}
+                    onChange={(e) => setBankBin(e.target.value)}
+                    className="min-h-[44px] rounded-xl"
+                  />
+                  <Input
+                    placeholder="Link Quỹ Nhóm MoMo (tùy chọn)"
+                    value={momoLink}
+                    onChange={(e) => setMomoLink(e.target.value)}
+                    className="min-h-[44px] rounded-xl"
+                  />
+                </div>
+              </CollapsibleCard>
 
               <Button
                 type="submit"

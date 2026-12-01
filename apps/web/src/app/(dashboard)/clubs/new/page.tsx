@@ -81,7 +81,7 @@ export default function NewClubPage() {
     <div className="max-w-xl mx-auto space-y-4 pb-8">
       <UnifiedPageHeader
         title="Tạo câu lạc bộ mới"
-        subtitle="Bạn sẽ tự động trở thành Chủ CLB (Owner)"
+        subtitle="Bạn sẽ tự động trở thành Chủ CLB"
         backHref="/clubs"
       />
 

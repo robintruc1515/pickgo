@@ -178,7 +178,7 @@ export function CelebrationAdminPanel({ currentUserId }: { currentUserId: string
                   type="number"
                   value={durations[r] ?? 3000}
                   onChange={(e) => setDurations((prev) => ({ ...prev, [r]: Number(e.target.value) }))}
-                  className="h-9 w-full rounded-lg border border-slate-200 px-2"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-200 px-3 text-base"
                 />
               </label>
             ))}

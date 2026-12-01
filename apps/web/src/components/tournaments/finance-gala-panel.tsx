@@ -369,7 +369,7 @@ export function FinanceGalaPanel({
                 <select
                   value={bankBin}
                   onChange={(e) => setBankBin(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                  className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
                 >
                   {BANKS.map((b) => (
                     <option key={b.bin} value={b.bin}>

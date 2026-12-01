@@ -716,7 +716,7 @@ export function FeedPostCard({
                 <div
                   key={c.id}
                   className={`rounded-xl bg-white border p-2.5 text-xs ${
-                    c.parent_comment_id ? 'ml-6 border-blue-100' : ''
+                    c.parent_comment_id ? 'ml-6 border-[#0F3D2E]/20' : ''
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -738,7 +738,7 @@ export function FeedPostCard({
           )}
 
           {replyParentId && (
-            <div className="flex items-center justify-between text-[11px] text-[#0F3D2E] bg-blue-50 px-2.5 py-1 rounded-lg">
+            <div className="flex items-center justify-between text-[11px] text-[#0F3D2E] bg-[#ECFDF5] px-2.5 py-1 rounded-lg">
               <span>Đang trả lời bình luận</span>
               <button type="button" onClick={() => setReplyParentId(null)}>
                 Hủy
@@ -841,7 +841,7 @@ export function FeedPostCard({
                       <div
                         key={c.id}
                         className={`rounded-xl bg-slate-50 border p-2.5 text-xs ${
-                          c.parent_comment_id ? 'ml-6 border-blue-100' : ''
+                          c.parent_comment_id ? 'ml-6 border-[#0F3D2E]/20' : ''
                         }`}
                       >
                         <UserProfileLink
@@ -895,7 +895,7 @@ export function FeedPostCard({
             </div>
 
             {inviteResult && (
-              <div className="rounded-xl bg-blue-50 border border-blue-200 p-2.5 text-xs font-semibold text-[#0F3D2E]">
+              <div className="rounded-xl bg-[#ECFDF5] border border-[#0F3D2E]/20 p-2.5 text-xs font-semibold text-[#0F3D2E]">
                 {inviteResult}
               </div>
             )}

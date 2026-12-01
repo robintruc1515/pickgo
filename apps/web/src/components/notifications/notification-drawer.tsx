@@ -178,9 +178,9 @@ export function NotificationDrawer({
           onClick={onMarkAllRead}
           disabled={unreadCount === 0}
           className={cn(
-            'inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-lg text-xs font-semibold transition',
+            'inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl text-xs font-semibold transition',
             unreadCount > 0
-              ? 'text-[#0F3D2E] hover:bg-[#0F3D2E]/10'
+              ? 'text-[#0F3D2E] hover:bg-[#ECFDF5]'
               : 'text-slate-400 cursor-not-allowed',
           )}
         >
@@ -197,7 +197,7 @@ export function NotificationDrawer({
             type="button"
             onClick={() => onTabChange(tab.key)}
             className={cn(
-              'min-h-[34px] px-3 rounded-full text-xs font-semibold transition shrink-0',
+              'min-h-[44px] px-4 rounded-full text-xs font-semibold transition shrink-0',
               activeTab === tab.key
                 ? 'bg-[#0F3D2E] text-white shadow-xs'
                 : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100',

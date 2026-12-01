@@ -272,7 +272,12 @@ export function ZaloBottomNav({
               : 'text-slate-500 font-medium hover:text-slate-800',
           )}
         >
-          <div className="relative flex items-center justify-center w-11 h-7">
+          <div
+            className={cn(
+              'relative flex items-center justify-center w-11 h-7 rounded-full transition-colors',
+              profileActive ? 'bg-[#ECFDF5]' : '',
+            )}
+          >
             <div
               className={cn(
                 'w-6 h-6 rounded-full overflow-hidden flex items-center justify-center bg-slate-100 text-slate-600 transition',

@@ -325,7 +325,7 @@ export function QuickOperatorPanel({
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base flex items-center gap-2">
-                    <RefreshCw className="w-4 h-4 text-blue-600" />
+                    <RefreshCw className="w-4 h-4 text-[#0F3D2E]" />
                     Thay VĐV nóng tại sân (Hot-Swap)
                   </CardTitle>
                   <CardDescription>

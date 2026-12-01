@@ -113,15 +113,15 @@ export function FacebookTopBar({
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-white border-b border-slate-100 pt-[max(0.5rem,env(safe-area-inset-top))] print:hidden">
-        <div className="mx-auto max-w-6xl px-3 sm:px-5 lg:px-8 h-[52px] flex items-center justify-between gap-2">
-          {/* Left: Hamburger + PickGo Brand + Club Switcher */}
-          <div className="flex items-center gap-2 min-w-0">
+      <header className="sticky top-0 z-40 bg-white border-b border-slate-100 pt-[env(safe-area-inset-top)] print:hidden">
+        <div className="mx-auto max-w-6xl px-2.5 sm:px-5 lg:px-8 h-[52px] flex items-center justify-between gap-1.5">
+          {/* Left: Hamburger (mobile) + PickGo Brand + Club Switcher */}
+          <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
               aria-label="Mở menu điều hướng"
-              className="w-10 h-10 rounded-full hover:bg-slate-100 active:bg-slate-200 flex items-center justify-center text-slate-700 shrink-0 transition"
+              className="lg:hidden w-11 h-11 rounded-full hover:bg-slate-100 active:bg-slate-200 flex items-center justify-center text-slate-700 shrink-0 transition"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -129,14 +129,14 @@ export function FacebookTopBar({
             <button
               type="button"
               onClick={() => setClubOpen(true)}
-              className="flex items-center gap-1.5 min-h-[40px] min-w-0 text-left group"
+              className="flex items-center gap-1.5 min-h-[44px] min-w-0 text-left group"
               aria-label="Chuyển CLB nhanh"
             >
-              <span className="text-[22px] font-extrabold tracking-tight text-[#0F3D2E] leading-none shrink-0">
+              <span className="lg:hidden text-[20px] font-extrabold tracking-tight text-[#0F3D2E] leading-none shrink-0">
                 PickGo
               </span>
               {clubs.length > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 group-hover:bg-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#0F3D2E] max-w-[165px] sm:max-w-[220px] truncate transition">
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 group-hover:bg-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-[#0F3D2E] max-w-[150px] sm:max-w-[220px] truncate transition">
                   <span className="truncate">
                     {currentClub ? currentClub.name : 'Tất cả CLB'}
                   </span>
@@ -147,13 +147,13 @@ export function FacebookTopBar({
           </div>
 
           {/* Right: [+] [🔍] [💬] — NO Bell here */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setCreateOpen((v) => !v)}
                 aria-label="Tạo nhanh"
-                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-800 transition"
+                className="w-11 h-11 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-800 transition"
               >
                 <Plus className="w-5 h-5" />
               </button>
@@ -199,7 +199,7 @@ export function FacebookTopBar({
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Tìm kiếm"
-              className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-800 transition"
+              className="w-11 h-11 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-800 transition"
             >
               <Search className="w-4 h-4" />
             </button>
@@ -207,11 +207,11 @@ export function FacebookTopBar({
             <Link
               href={currentClubId ? `/clubs/${currentClubId}/chat` : '/chat'}
               aria-label={chatBadge ? `Tin nhắn (${chatBadge} chưa đọc)` : 'Tin nhắn'}
-              className="relative w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-800 transition"
+              className="relative w-11 h-11 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-800 transition"
             >
               <MessageCircle className="w-4 h-4" />
               {chatBadge && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#C81E3A] text-white text-[10px] font-bold leading-none flex items-center justify-center border-2 border-white shadow-xs">
+                <span className="absolute top-0.5 right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#C81E3A] text-white text-[10px] font-bold leading-none flex items-center justify-center border-2 border-white shadow-xs">
                   {chatBadge}
                 </span>
               )}

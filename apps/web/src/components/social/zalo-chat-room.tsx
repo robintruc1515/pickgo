@@ -659,7 +659,7 @@ export function ZaloChatRoom({
           {backHref && (
             <Link
               href={backHref}
-              className="min-w-[44px] min-h-[44px] rounded-xl hover:bg-white/15 flex items-center justify-center shrink-0"
+              className="lg:hidden min-w-[44px] min-h-[44px] rounded-xl hover:bg-white/15 flex items-center justify-center shrink-0"
               title="Quay lại danh sách tin nhắn"
             >
               <ChevronLeft className="w-6 h-6" />

@@ -303,7 +303,7 @@ export function StoryViewerModal({
               <button
                 type="button"
                 onClick={() => void handleStickerRsvp(st.activityId!)}
-                className="bg-white text-gray-900 px-3.5 py-2 rounded-2xl shadow-xl text-center space-y-1 border border-blue-200"
+                className="bg-white text-gray-900 px-3.5 py-2 rounded-2xl shadow-xl text-center space-y-1 border border-[#0F3D2E]/20"
               >
                 <div className="text-xs font-bold">{st.label}</div>
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-green-600 text-white text-[11px] font-semibold">

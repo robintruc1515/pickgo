@@ -85,7 +85,7 @@ export function ClubHeroWall({
                 priority
                 className="absolute inset-0 w-full h-full opacity-35"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-blue-950/45 to-blue-900/35" />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-[#0F3D2E]/50 to-[#165B43]/35" />
             </>
           )}
 

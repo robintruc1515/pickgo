@@ -722,6 +722,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                 type="button"
                 onClick={() => setStep(2)}
                 disabled={!name.trim() || !startDate}
+                className="min-h-[48px] w-full sm:w-auto rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-bold px-5"
               >
                 Tiếp theo: Nội dung thi đấu
                 <ArrowRight className="w-4 h-4" />
@@ -878,7 +879,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                       onChange={(e) =>
                         updateCategory(cat.id, { mustWinByTwo: e.target.value === 'yes' })
                       }
-                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                      className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
                     >
                       <option value="yes">Có (Win by 2)</option>
                       <option value="no">Không (Chạm điểm)</option>
@@ -894,7 +895,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                           walkoverPolicy: e.target.value as 'default_score' | 'remove_results',
                         })
                       }
-                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                      className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
                     >
                       <option value="default_score">Thua trắng (11-0)</option>
                       <option value="remove_results">Hủy toàn bộ KQ</option>
@@ -902,46 +903,51 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Điểm / trận thắng (BXH)</Label>
-                    <select
-                      value={cat.winPoints}
-                      onChange={(e) =>
-                        updateCategory(cat.id, {
-                          winPoints: Number(e.target.value) as 1 | 2 | 3,
-                        })
-                      }
-                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
-                    >
-                      <option value={1}>1 điểm / thắng (Mặc định)</option>
-                      <option value={2}>2 điểm / thắng</option>
-                      <option value={3}>3 điểm / thắng</option>
-                    </select>
-                  </div>
+                <CollapsibleCard
+                  title="Tùy chọn nâng cao (BXH & tie-breaker)"
+                  subtitle={`${cat.winPoints}đ/thắng • ${cat.tieBreakerMode === 'head_to_head_first' ? 'Ưu tiên đối đầu' : 'Ưu tiên hiệu số'}`}
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Điểm / trận thắng (BXH)</Label>
+                      <select
+                        value={cat.winPoints}
+                        onChange={(e) =>
+                          updateCategory(cat.id, {
+                            winPoints: Number(e.target.value) as 1 | 2 | 3,
+                          })
+                        }
+                        className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
+                      >
+                        <option value={1}>1 điểm / thắng (Mặc định)</option>
+                        <option value={2}>2 điểm / thắng</option>
+                        <option value={3}>3 điểm / thắng</option>
+                      </select>
+                    </div>
 
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Thứ tự phân định khi bằng điểm</Label>
-                    <select
-                      value={cat.tieBreakerMode}
-                      onChange={(e) =>
-                        updateCategory(cat.id, {
-                          tieBreakerMode: e.target.value as
-                            | 'point_diff_first'
-                            | 'head_to_head_first',
-                        })
-                      }
-                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
-                    >
-                      <option value="point_diff_first">
-                        Hiệu số điểm → Đối đầu → Tổng điểm (Mặc định)
-                      </option>
-                      <option value="head_to_head_first">
-                        Đối đầu trực tiếp (Mini-table) → Hiệu số → Tổng điểm
-                      </option>
-                    </select>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Thứ tự phân định khi bằng điểm</Label>
+                      <select
+                        value={cat.tieBreakerMode}
+                        onChange={(e) =>
+                          updateCategory(cat.id, {
+                            tieBreakerMode: e.target.value as
+                              | 'point_diff_first'
+                              | 'head_to_head_first',
+                          })
+                        }
+                        className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
+                      >
+                        <option value="point_diff_first">
+                          Hiệu số điểm → Đối đầu → Tổng điểm (Mặc định)
+                        </option>
+                        <option value="head_to_head_first">
+                          Đối đầu trực tiếp (Mini-table) → Hiệu số → Tổng điểm
+                        </option>
+                      </select>
+                    </div>
                   </div>
-                </div>
+                </CollapsibleCard>
 
                 {/* Hình thức lập đội Round Robin — 3 Radio Cards trực quan */}
                 {cat.format === 'round_robin' && (

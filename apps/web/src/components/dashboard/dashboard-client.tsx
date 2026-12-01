@@ -282,7 +282,7 @@ export function DashboardClient({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm tên CLB, khu vực..."
-              className="min-h-[48px] rounded-xl border-[#E5E7EB] bg-white pl-10 pr-9 text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus-visible:ring-[#0F3D2E]"
+              className="min-h-[48px] rounded-xl border-[#E5E7EB] bg-white pl-10 pr-9 text-base text-[#0F172A] placeholder:text-[#94A3B8] focus-visible:ring-[#0F3D2E]"
             />
             {search && (
               <button

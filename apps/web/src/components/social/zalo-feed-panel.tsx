@@ -580,10 +580,10 @@ export function ZaloFeedPanel({
                 setComposerMode('media');
                 setComposerOpen(true);
               }}
-              className="h-[36px] rounded-xl hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition"
+              className="min-h-[44px] rounded-xl hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition"
             >
-              <ImagePlus className="w-4 h-4 text-[#165B43]" />
-              <span>📷 Ảnh/Video</span>
+              <ImagePlus className="w-4 h-4 text-[#165B43] shrink-0" />
+              <span>Ảnh/Video</span>
             </button>
             <button
               type="button"
@@ -591,18 +591,18 @@ export function ZaloFeedPanel({
                 setComposerMode('invite');
                 setComposerOpen(true);
               }}
-              className="h-[36px] rounded-xl hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition"
+              className="min-h-[44px] rounded-xl hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition"
             >
-              <Trophy className="w-4 h-4 text-[#C9A227]" />
-              <span>🤝 Rủ kèo</span>
+              <Trophy className="w-4 h-4 text-[#C9A227] shrink-0" />
+              <span>Rủ kèo</span>
             </button>
             <button
               type="button"
               onClick={() => setShowPollModal(true)}
-              className="h-[36px] rounded-xl hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition"
+              className="min-h-[44px] rounded-xl hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition"
             >
-              <BarChart3 className="w-4 h-4 text-[#0F3D2E]" />
-              <span>📊 Bình chọn</span>
+              <BarChart3 className="w-4 h-4 text-[#0F3D2E] shrink-0" />
+              <span>Bình chọn</span>
             </button>
           </div>
         </div>

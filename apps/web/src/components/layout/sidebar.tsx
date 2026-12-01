@@ -70,8 +70,27 @@ export function Sidebar({ userName, userAvatar, clubs, activeClubId }: SidebarPr
     { href: '/profile', label: 'Cá nhân', icon: Users },
   ];
 
-  const isActive = (href: string) =>
-    pathname === href || pathname.startsWith(href + '/');
+  const isActive = (href: string) => {
+    if (href === '/clubs') {
+      return (
+        pathname === '/clubs' ||
+        (pathname.startsWith('/clubs/') &&
+          !pathname.includes('/chat') &&
+          !pathname.includes('/feed') &&
+          !pathname.includes('/tournaments'))
+      );
+    }
+    if (href.endsWith('/chat') || href === '/chat') {
+      return pathname === '/chat' || pathname.startsWith('/chat/') || pathname.includes('/chat');
+    }
+    if (href.endsWith('/feed') || href === '/feed') {
+      return pathname === '/feed' || pathname.includes('/feed');
+    }
+    if (href === '/tournaments') {
+      return pathname === '/tournaments' || pathname.includes('/tournaments');
+    }
+    return pathname === href || pathname.startsWith(href + '/');
+  };
 
   const sidebar = (
     <div className="flex h-full flex-col bg-white border-r border-gray-200">
@@ -176,7 +195,7 @@ export function Sidebar({ userName, userAvatar, clubs, activeClubId }: SidebarPr
       {/* Sidebar (Desktop; mobile uses 5-tab ZaloBottomNav) */}
       <aside
         className={cn(
-          'hidden lg:block lg:static w-64 shrink-0 print:hidden',
+          'hidden lg:block lg:sticky lg:top-0 lg:h-screen w-64 shrink-0 print:hidden',
           open && 'block fixed inset-y-0 left-0 z-50',
         )}
       >

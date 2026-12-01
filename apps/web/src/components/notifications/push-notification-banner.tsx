@@ -1,15 +1,18 @@
 'use client';
 
 import { useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { Bell, BellOff, Loader2, CheckCircle2 } from 'lucide-react';
 import { usePushNotifications } from '@/hooks/use-push-notifications';
 
 export function PushNotificationBanner() {
+  const pathname = usePathname();
   const { isSupported, isSubscribed, permission, isLoading, error, subscribe, unsubscribe } =
     usePushNotifications();
   const [dismissed, setDismissed] = useState(false);
 
-  if (!isSupported || dismissed) {
+  // /notifications already renders its own in-card push prompt with iOS guide
+  if (!isSupported || dismissed || pathname.startsWith('/notifications')) {
     return null;
   }
 
@@ -46,7 +49,7 @@ export function PushNotificationBanner() {
           <button
             type="button"
             onClick={() => setDismissed(true)}
-            className="px-3 py-1.5 text-xs font-medium text-slate-500 hover:text-slate-700 transition"
+            className="min-h-[44px] px-3 text-xs font-medium text-slate-500 hover:text-slate-700 transition"
           >
             Để sau
           </button>
@@ -54,7 +57,7 @@ export function PushNotificationBanner() {
             type="button"
             onClick={subscribe}
             disabled={isLoading || permission === 'denied'}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#165B43] transition disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-[#0F3D2E] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#165B43] transition disabled:opacity-50"
           >
             {isLoading ? (
               <>

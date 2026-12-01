@@ -55,7 +55,7 @@ export function ClubSwitcherSheet({
             type="button"
             onClick={onClose}
             aria-label="Đóng chuyển CLB"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
           >
             <X className="h-5 w-5" />
           </button>

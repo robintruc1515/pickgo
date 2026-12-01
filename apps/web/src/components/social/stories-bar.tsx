@@ -213,7 +213,9 @@ export function StoriesBar({
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                 />
               ) : (
-                <span className="text-2xl font-extrabold text-white/80">+</span>
+                <div className="w-10 h-10 rounded-full bg-white/15 border border-white/25 flex items-center justify-center text-xs font-bold text-[#FDE68A]">
+                  24h
+                </div>
               )}
             </div>
             <div className="relative flex-1 bg-white flex items-end justify-center pb-2.5 px-1.5">

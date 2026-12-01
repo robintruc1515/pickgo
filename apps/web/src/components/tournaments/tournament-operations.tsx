@@ -354,7 +354,7 @@ export function DrawAndStandingsPanel({
               <select
                 value={catId}
                 onChange={(e) => setCatId(e.target.value)}
-                className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm"
+                className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
               >
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>

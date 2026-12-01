@@ -46,7 +46,7 @@ export function CopyZaloPostButton({
         onClick={handleOpenPreview}
         className={`min-h-[48px] px-4 font-semibold ${className}`}
       >
-        <MessageCircle className="w-4 h-4 text-blue-600" />
+        <MessageCircle className="w-4 h-4 text-[#0F3D2E]" />
         {label}
       </Button>
 
@@ -55,7 +55,7 @@ export function CopyZaloPostButton({
           <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-                <MessageCircle className="w-5 h-5 text-blue-600" />
+                <MessageCircle className="w-5 h-5 text-[#0F3D2E]" />
                 Xem trước &amp; chỉnh sửa tin Zalo
               </h3>
               <button

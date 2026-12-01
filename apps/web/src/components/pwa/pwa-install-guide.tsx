@@ -138,7 +138,7 @@ export function PwaInstallGuide({
             {env.os === 'ios' ? (
               <div className="space-y-3 text-sm text-gray-800">
                 <div className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border">
-                  <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#0F3D2E] flex items-center justify-center shrink-0">
                     <Share className="w-5 h-5" />
                   </div>
                   <div>

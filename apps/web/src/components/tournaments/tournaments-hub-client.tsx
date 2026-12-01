@@ -303,7 +303,7 @@ export function TournamentsHubClient({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Tìm tên giải, địa điểm, đơn vị tổ chức..."
-              className="min-h-[46px] rounded-xl border-[#E5E7EB] bg-white pl-10 pr-9 text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus-visible:ring-[#0F3D2E]"
+              className="min-h-[46px] rounded-xl border-[#E5E7EB] bg-white pl-10 pr-9 text-base text-[#0F172A] placeholder:text-[#94A3B8] focus-visible:ring-[#0F3D2E]"
             />
             {search && (
               <button
@@ -338,7 +338,7 @@ export function TournamentsHubClient({
                 type="button"
                 onClick={() => setFilter(pill.key)}
                 className={cn(
-                  'shrink-0 whitespace-nowrap rounded-full px-3.5 py-2 text-xs font-bold transition-colors',
+                  'shrink-0 whitespace-nowrap min-h-[44px] rounded-full px-4 text-xs font-bold transition-colors',
                   active
                     ? 'bg-[#0F3D2E] text-white shadow-sm'
                     : 'border border-[#E5E7EB] bg-white text-[#475569] hover:border-[#0F3D2E]/30 hover:text-[#0F3D2E]',
@@ -377,7 +377,12 @@ export function TournamentsHubClient({
       ) : (
         <div className="space-y-4">
           {priorityTournaments.length > 0 ? (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div
+              className={cn(
+                'grid grid-cols-1 gap-4',
+                priorityTournaments.length > 1 && 'md:grid-cols-2',
+              )}
+            >
               {priorityTournaments.map(renderTournamentCard)}
             </div>
           ) : (

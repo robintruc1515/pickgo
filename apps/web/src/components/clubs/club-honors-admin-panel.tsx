@@ -203,7 +203,7 @@ export function ClubHonorsAdminPanel({
             <select
               value={selectedPlayerId}
               onChange={(e) => setSelectedPlayerId(e.target.value)}
-              className="min-h-[48px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium"
+              className="min-h-[48px] rounded-xl border border-slate-200 bg-white px-3 text-base font-medium"
             >
               {players.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -214,7 +214,7 @@ export function ClubHonorsAdminPanel({
             <select
               value={selectedBadgeId}
               onChange={(e) => setSelectedBadgeId(e.target.value)}
-              className="min-h-[48px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium"
+              className="min-h-[48px] rounded-xl border border-slate-200 bg-white px-3 text-base font-medium"
             >
               {badges.map((b) => (
                 <option key={b.id} value={b.id}>

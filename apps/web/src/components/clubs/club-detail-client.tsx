@@ -784,17 +784,6 @@ export function ClubDetailClient({
         {/* TAB 1: MEMBERS */}
         {tab === 'members' && (
           <div className="space-y-4">
-            {canInvite && (
-              <Button
-                type="button"
-                onClick={() => setInviteOpen(true)}
-                className="min-h-[48px] w-full rounded-2xl bg-[#0F3D2E] text-sm font-bold text-white shadow-sm hover:bg-[#165B43]"
-              >
-                <UserPlus className="mr-2 h-4 w-4" />
-                + Mời vào CLB
-              </Button>
-            )}
-
             {/* Pending Requests */}
             {isStaff && pendingMembers.length > 0 && (
               <div className="space-y-2 rounded-2xl border border-[#C81E3A]/30 bg-white p-4 shadow-sm">
@@ -1115,7 +1104,7 @@ export function ClubDetailClient({
                       onChange={(e) =>
                         setClubPerms((p) => ({ ...p, [item.key]: e.target.value as PermValue }))
                       }
-                      className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-[#0F3D2E]"
+                      className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base font-medium text-[#0F3D2E]"
                     >
                       <option value="all_members">Tất cả thành viên</option>
                       <option value="staff_only">Chỉ Chủ CLB &amp; Phó nhóm</option>
@@ -1157,7 +1146,7 @@ export function ClubDetailClient({
                       <select
                         value={transferTargetId}
                         onChange={(e) => setTransferTargetId(e.target.value)}
-                        className="h-11 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                        className="min-h-[44px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-base"
                       >
                         <option value="">-- Chọn Chủ CLB mới --</option>
                         {activeMembers
@@ -1329,7 +1318,7 @@ export function ClubDetailClient({
                   <select
                     value={inviteEmailRole}
                     onChange={(e) => setInviteEmailRole(e.target.value as 'member' | 'admin')}
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                    className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
                   >
                     <option value="member">Vai trò: Thành viên</option>
                     <option value="admin">Vai trò: Phó nhóm</option>

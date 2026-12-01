@@ -13,6 +13,8 @@ import { createClient } from '@/lib/supabase/server';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge, statusVariant } from '@/components/ui/badge';
+import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
+import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
 import { STATUS_LABELS } from '@/lib/utils';
 
 export default async function ClubTournamentsPage({
@@ -47,36 +49,47 @@ export default async function ClubTournamentsPage({
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
-      <div className="zalo-header-gradient rounded-2xl p-4 sm:p-5 text-white shadow-sm flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs text-blue-100 font-medium truncate">{club.name}</p>
-          <h1 className="text-xl font-bold tracking-tight">Giải đấu CLB</h1>
-        </div>
-        {isStaff && (
-          <Link href={`/clubs/${clubId}/tournaments/new`}>
-            <Button className="min-h-[48px] bg-white text-[#0F3D2E] hover:bg-blue-50 font-semibold">
-              <Plus className="w-4 h-4" />
-              Tạo giải
-            </Button>
-          </Link>
-        )}
-      </div>
+      <UnifiedPageHeader
+        title="Giải đấu CLB"
+        subtitle={club.name}
+        backHref={`/clubs/${clubId}`}
+        action={
+          isStaff ? (
+            <Link href={`/clubs/${clubId}/tournaments/new`}>
+              <Button className="min-h-[44px] rounded-xl bg-[#0F3D2E] text-white hover:bg-[#165B43] font-semibold">
+                <Plus className="w-4 h-4" />
+                Tạo giải
+              </Button>
+            </Link>
+          ) : undefined
+        }
+      />
 
       {!tournaments || tournaments.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center space-y-3">
-            <Trophy className="w-10 h-10 text-gray-300 mx-auto" />
-            <p className="text-sm text-gray-600">CLB chưa có giải đấu nào.</p>
-            {isStaff && (
-              <Link href={`/clubs/${clubId}/tournaments/new`}>
-                <Button className="min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43]">
-                  <Plus className="w-4 h-4" />
-                  Tạo giải đấu đầu tiên
-                </Button>
-              </Link>
-            )}
-          </CardContent>
-        </Card>
+        <SparseStateActionCard
+          title="CLB chưa có giải đấu nào"
+          subtitle="Tổ chức giải nội bộ hoặc mở rộng với bốc thăm, chia bảng và trọng tài QR."
+          actions={[
+            ...(isStaff
+              ? [
+                  {
+                    label: 'Tạo giải đấu đầu tiên',
+                    description: 'Thiết lập nhanh thể thức, số sân và nội dung thi đấu',
+                    href: `/clubs/${clubId}/tournaments/new`,
+                    icon: <Plus className="w-4 h-4" />,
+                    accent: 'primary' as const,
+                  },
+                ]
+              : []),
+            {
+              label: 'Khám phá Trung tâm Giải đấu',
+              description: 'Xem các giải đang mở đăng ký & bảng xếp hạng Live',
+              href: '/tournaments',
+              icon: <Trophy className="w-4 h-4" />,
+              accent: 'gold' as const,
+            },
+          ]}
+        />
       ) : (
         <div className="space-y-3">
           {tournaments.map((t) => (

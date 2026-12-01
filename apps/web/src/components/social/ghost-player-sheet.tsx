@@ -47,9 +47,9 @@ export function GhostPlayerSheet({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="rounded-full p-2 text-slate-400 hover:bg-slate-100"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 

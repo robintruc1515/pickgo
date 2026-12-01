@@ -54,7 +54,7 @@ export function ProfileQuickActions({ clubs }: { clubs: ClubItem[] }) {
           {primaryClub && (
             <Link
               href={`/clubs/${primaryClub.id}?tab=fund`}
-              className="flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50/60 px-4 min-h-[52px] hover:bg-blue-50 transition-colors"
+              className="flex items-center justify-between rounded-xl border border-[#0F3D2E]/15 bg-[#ECFDF5]/60 px-4 min-h-[52px] hover:bg-[#ECFDF5] transition-colors"
             >
               <div className="flex items-center gap-3">
                 <Wallet className="w-5 h-5 text-[#0F3D2E]" />

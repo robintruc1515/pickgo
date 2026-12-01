@@ -28,8 +28,8 @@ export const BADGE_RARITY_META: Record<
   },
   rare: {
     label: 'Hiếm',
-    badgeClass: 'bg-blue-50 text-[#0F3D2E] border-blue-200',
-    cardClass: 'border-blue-200/80 bg-blue-50/20',
+    badgeClass: 'bg-[#ECFDF5] text-[#0F3D2E] border-[#0F3D2E]/20',
+    cardClass: 'border-[#0F3D2E]/20 bg-[#ECFDF5]/30',
   },
   epic: {
     label: 'Sử thi',

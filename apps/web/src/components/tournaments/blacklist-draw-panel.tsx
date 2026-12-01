@@ -456,7 +456,7 @@ export function BlacklistDrawPanel({
                 type="text"
                 value={rngSeed}
                 onChange={(e) => setRngSeed(e.target.value)}
-                className="h-8 rounded-lg border border-slate-300 px-2.5 text-xs font-mono flex-1 min-w-[160px]"
+                className="min-h-[44px] rounded-xl border border-slate-200 px-3 text-base font-mono flex-1 min-w-[160px]"
                 placeholder="rng_seed"
               />
               <Button

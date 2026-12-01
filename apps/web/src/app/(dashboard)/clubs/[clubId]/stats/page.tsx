@@ -85,7 +85,7 @@ export default async function ClubSeasonStatsPage({
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-gray-500 flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5 text-blue-600" />
+              <TrendingUp className="w-3.5 h-3.5 text-[#0F3D2E]" />
               Tỷ lệ thắng cao nhất
             </p>
             <p className="text-2xl font-bold mt-1">

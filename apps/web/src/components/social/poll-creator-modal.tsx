@@ -111,13 +111,14 @@ export function PollCreatorModal({
       <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-4">
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-green-600" />
-            Tạo bình chọn chuẩn Zalo
+            <BarChart3 className="w-5 h-5 text-[#0F3D2E]" />
+            Tạo bình chọn mới
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100"
+            aria-label="Đóng"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
           >
             <X className="w-5 h-5" />
           </button>

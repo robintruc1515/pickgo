@@ -269,7 +269,7 @@ export function ClubActivitiesTab({
   return (
     <div className="max-w-3xl mx-auto space-y-4">
       <UnifiedPageHeader
-        title="Lịch sân & Điểm danh"
+        title="Lịch sân"
         subtitle={clubName}
         backHref={`/clubs/${clubId}/feed`}
         action={
@@ -277,7 +277,8 @@ export function ClubActivitiesTab({
             <Button
               type="button"
               variant="outline"
-              className="min-h-[44px] rounded-xl border-slate-200 text-slate-700 hover:bg-slate-50"
+              aria-label="QR Quỹ CLB"
+              className="min-h-[44px] min-w-[44px] px-2.5 sm:px-3.5 rounded-xl border-slate-200 text-slate-700 hover:bg-slate-50"
               onClick={() => setShowQrModal(true)}
             >
               <QrCode className="w-4 h-4 text-[#0F3D2E]" />
@@ -286,11 +287,12 @@ export function ClubActivitiesTab({
             {isStaff && (
               <Button
                 type="button"
-                className="min-h-[44px] rounded-xl bg-[#0F3D2E] text-white hover:bg-[#165B43] font-semibold"
+                className="min-h-[44px] px-3 sm:px-4 rounded-xl bg-[#0F3D2E] text-white hover:bg-[#165B43] font-semibold text-xs sm:text-sm"
                 onClick={() => setShowCreate((v) => !v)}
               >
                 <Plus className="w-4 h-4" />
-                Tạo lịch
+                <span>Tạo</span>
+                <span className="hidden sm:inline"> lịch</span>
               </Button>
             )}
           </div>

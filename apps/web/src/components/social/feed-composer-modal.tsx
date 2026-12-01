@@ -516,7 +516,7 @@ export function FeedComposerModal({
               type="button"
               onClick={() => setVisibility('club_only')}
               className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
-                visibility === 'club_only' ? 'border-[#0F3D2E] bg-blue-50 text-[#0F3D2E]' : 'text-gray-600'
+                visibility === 'club_only' ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]' : 'text-gray-600'
               }`}
             >
               <Lock className="w-3.5 h-3.5" />
@@ -527,7 +527,7 @@ export function FeedComposerModal({
               onClick={() => setVisibility('public_community')}
               className={`min-h-[44px] rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
                 visibility === 'public_community'
-                  ? 'border-[#0F3D2E] bg-blue-50 text-[#0F3D2E]'
+                  ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
                   : 'text-gray-600'
               }`}
             >

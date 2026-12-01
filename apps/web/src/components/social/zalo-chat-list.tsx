@@ -362,16 +362,16 @@ export function ZaloChatList({
             onClick={() => setSwitcherOpen(true)}
             className="min-h-[44px] text-left min-w-0 flex-1 pr-2 active:opacity-80"
           >
-            <div className="flex items-center gap-1.5">
-              <h1 className="text-lg font-extrabold tracking-tight text-[#0F172A] truncate">
+            <div className="flex flex-col items-start gap-1">
+              <h1 className="text-lg font-extrabold tracking-tight text-[#0F172A] leading-tight">
                 Tin nhắn
               </h1>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F3D2E] max-w-[150px] truncate">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F3D2E] max-w-[180px] truncate">
                 <span className="truncate">{clubName}</span>
                 <ChevronDown className="w-3.5 h-3.5 shrink-0" />
               </span>
             </div>
-            <p className="text-xs text-slate-500 truncate">
+            <p className="text-xs text-slate-500 truncate mt-0.5">
               {memberCount} thành viên đang hoạt động
             </p>
           </button>
@@ -380,7 +380,7 @@ export function ZaloChatList({
             <button
               type="button"
               onClick={() => setQrOpen(true)}
-              className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition"
+              className="w-11 h-11 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition"
               title="Quét / Nhập mã QR"
             >
               <QrCode className="w-4 h-4" />
@@ -388,7 +388,7 @@ export function ZaloChatList({
             <button
               type="button"
               onClick={() => setPlusOpen((v) => !v)}
-              className="w-10 h-10 rounded-full bg-[#ECFDF5] hover:bg-[#0F3D2E]/15 text-[#0F3D2E] flex items-center justify-center transition"
+              className="w-11 h-11 rounded-full bg-[#ECFDF5] hover:bg-[#0F3D2E]/15 text-[#0F3D2E] flex items-center justify-center transition"
               title="Tạo nhanh trong Chat"
             >
               <Plus className="w-5 h-5" />
@@ -425,12 +425,12 @@ export function ZaloChatList({
 
         {/* 1-row Filter Pills: Kênh CLB | Tin riêng 1-1 */}
         <div className="flex items-center gap-2">
-          <span className="min-h-[36px] px-3.5 rounded-full bg-[#0F3D2E] text-white text-xs font-semibold inline-flex items-center">
+          <span className="min-h-[44px] px-4 rounded-full bg-[#0F3D2E] text-white text-xs font-semibold inline-flex items-center">
             Kênh CLB
           </span>
           <Link
             href="/chat/dm"
-            className="min-h-[36px] px-3.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition"
+            className="min-h-[44px] px-4 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition"
           >
             <Users className="w-3.5 h-3.5 text-[#0F3D2E]" />
             <span>Tin riêng 1-1</span>

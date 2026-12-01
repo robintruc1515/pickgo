@@ -228,7 +228,7 @@ export function SponsorsAndSharePanel({
               <select
                 value={tier}
                 onChange={(e) => setTier(e.target.value as typeof tier)}
-                className="h-10 rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base"
               >
                 <option value="diamond">Kim Cương</option>
                 <option value="gold">Vàng</option>
