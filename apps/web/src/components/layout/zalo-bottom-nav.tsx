@@ -93,8 +93,10 @@ export function ZaloBottomNav({
     realtimeFilters,
   );
 
-  // Auto-hide in chat detail, referee, live, or onboarding
-  const isChatDetail = pathname.includes('/chat') && Boolean(searchParams.get('channel'));
+  // Auto-hide in chat detail (group channel or DM 1-1), referee, live, or onboarding
+  const isChatDetail =
+    (pathname.includes('/chat') && Boolean(searchParams.get('channel'))) ||
+    /^\/chat\/dm\/[^/]+/.test(pathname);
   const isSpecialMode =
     pathname.startsWith('/referee') ||
     pathname.startsWith('/live') ||

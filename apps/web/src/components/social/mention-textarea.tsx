@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Users } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 
 export interface MentionMember {
   user_id: string;
@@ -23,7 +24,10 @@ export function MentionTextarea({
   isStaff,
   placeholder,
   rows = 2,
+  variant = 'default',
   onMentionsChange,
+  onEnterSubmit,
+  onTyping,
 }: {
   value: string;
   onChange: (val: string) => void;
@@ -31,15 +35,33 @@ export function MentionTextarea({
   isStaff: boolean;
   placeholder?: string;
   rows?: number;
+  variant?: 'default' | 'messenger';
   onMentionsChange?: (sel: MentionSelection) => void;
+  onEnterSubmit?: () => void;
+  onTyping?: () => void;
 }) {
   const [query, setQuery] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [mentionAll, setMentionAll] = useState(false);
   const ref = useRef<HTMLTextAreaElement | null>(null);
 
+  // Auto-grow 1-4 lines in Messenger pill mode (guard against scrollHeight=0 when hidden)
+  useEffect(() => {
+    if (variant !== 'messenger' || !ref.current) return;
+    const el = ref.current;
+    if (!value) {
+      el.style.height = '';
+      return;
+    }
+    el.style.height = 'auto';
+    if (el.scrollHeight > 0) {
+      el.style.height = `${Math.min(el.scrollHeight, 104)}px`;
+    }
+  }, [value, variant]);
+
   const handleTextChange = (next: string) => {
     onChange(next);
+    onTyping?.();
     const match = next.match(/@([^\s@]{0,20})$/);
     if (match) {
       setQuery(match[1]!.toLowerCase());
@@ -112,27 +134,51 @@ export function MentionTextarea({
         </div>
       )}
 
-      <Textarea
-        ref={ref}
-        rows={rows}
-        value={value}
-        onChange={(e) => handleTextChange(e.target.value)}
-        placeholder={placeholder ?? 'Nhập nội dung... (gõ @ để nhắc tên)'}
-        className="text-sm min-h-[48px]"
-      />
+      {variant === 'messenger' ? (
+        <textarea
+          ref={ref}
+          rows={1}
+          value={value}
+          onChange={(e) => handleTextChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && onEnterSubmit) {
+              if (query === null) {
+                e.preventDefault();
+                onEnterSubmit();
+              }
+            }
+          }}
+          placeholder={placeholder ?? 'Nhắn tin...'}
+          className={cn(
+            'block w-full resize-none bg-transparent py-1 text-base leading-snug text-[#0F172A] placeholder:text-slate-400 focus:outline-none max-h-[104px] overflow-y-auto',
+          )}
+        />
+      ) : (
+        <Textarea
+          ref={ref}
+          rows={rows}
+          value={value}
+          onChange={(e) => handleTextChange(e.target.value)}
+          placeholder={placeholder ?? 'Nhập nội dung... (gõ @ để nhắc tên)'}
+          className="text-base min-h-[48px]"
+        />
+      )}
     </div>
   );
 }
 
 /**
- * Highlights `@Name` and `@All` tokens inside post/comment/chat text in bold emerald.
+ * Highlights `@Name` and `@All` tokens inside post/comment/chat text.
  */
-export function renderMentionText(text: string) {
+export function renderMentionText(text: string, onDark = false) {
   const parts = text.split(/(@All|@[^\s@]+(?:\s[^\s@]+)?)/g);
   return parts.map((part, idx) => {
     if (part.startsWith('@') && part.length > 1) {
       return (
-        <span key={idx} className="font-bold text-emerald-700">
+        <span
+          key={idx}
+          className={onDark ? 'font-bold text-[#FDE68A] underline decoration-[#FDE68A]/50' : 'font-bold text-[#0F3D2E]'}
+        >
           {part}
         </span>
       );

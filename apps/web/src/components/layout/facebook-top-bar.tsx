@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Award,
   CalendarDays,
@@ -46,6 +46,7 @@ export function FacebookTopBar({
 }: FacebookTopBarProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const supabase = useMemo(() => createClient(), []);
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -72,6 +73,11 @@ export function FacebookTopBar({
     pathname.startsWith('/live') ||
     pathname.startsWith('/onboarding');
   if (isSpecialMode) return null;
+
+  // Hide on mobile when inside a full-screen Messenger chat room (group detail or DM 1-1)
+  const isChatRoomDetail =
+    (pathname.includes('/chat') && Boolean(searchParams.get('channel'))) ||
+    /^\/chat\/dm\/[^/]+/.test(pathname);
 
   const clubMatch = pathname.match(/^\/clubs\/([^/]+)/);
   const currentClubId =
@@ -113,7 +119,12 @@ export function FacebookTopBar({
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-white border-b border-slate-100 pt-[env(safe-area-inset-top)] print:hidden">
+      <header
+        className={cn(
+          'sticky top-0 z-40 bg-white border-b border-slate-100 pt-[env(safe-area-inset-top)] print:hidden',
+          isChatRoomDetail && 'hidden lg:block',
+        )}
+      >
         <div className="mx-auto max-w-6xl px-2.5 sm:px-5 lg:px-8 h-[52px] flex items-center justify-between gap-1.5">
           {/* Left: Hamburger (mobile) + PickGo Brand + Club Switcher */}
           <div className="flex items-center gap-1.5 min-w-0">
