@@ -413,7 +413,14 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
       .single();
 
     if (tourErr || !tournament) {
-      setError(tourErr?.message ?? 'Không thể tạo giải đấu.');
+      const rawMsg = tourErr?.message ?? '';
+      const isRls =
+        tourErr?.code === '42501' || rawMsg.toLowerCase().includes('row-level security');
+      setError(
+        isRls
+          ? `Bạn chưa có quyền tạo giải đấu cho đơn vị đã chọn. Vui lòng kiểm tra lại quyền quản lý CLB hoặc chọn Giải đấu Độc lập. (${rawMsg})`
+          : rawMsg || 'Không thể tạo giải đấu.'
+      );
       setSubmitting(false);
       return;
     }
