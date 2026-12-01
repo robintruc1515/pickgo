@@ -14,6 +14,7 @@ import {
   Users,
   X,
   ChevronDown,
+  ChevronUp,
   BarChart3,
   Handshake,
   Share2,
@@ -31,6 +32,7 @@ import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import {
   formatRelativeTimeVi,
   formatUnreadBadge,
+  partitionChatChannels,
   sortChannelsZaloStyle,
   type ChannelSummaryInput,
 } from '@/lib/zalo-chat-helpers';
@@ -127,6 +129,7 @@ export function ZaloChatList({
     }));
   }, [activeClubs, myClubs, clubId, memberCount]);
   const [query, setQuery] = useState('');
+  const [isPastTournamentsExpanded, setIsPastTournamentsExpanded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
@@ -154,7 +157,7 @@ export function ZaloChatList({
       supabase
         .from('club_chat_channels')
         .select(
-          'id, club_id, name, channel_type, tournament_id, last_message_at, last_message_preview, is_pinned_default, created_at, tournaments(status)',
+          'id, club_id, name, channel_type, tournament_id, last_message_at, last_message_preview, is_pinned_default, created_at, tournaments(status, start_date)',
         )
         .eq('club_id', clubId)
         .eq('is_archived', false),
@@ -163,7 +166,7 @@ export function ZaloChatList({
     if (user) setCurrentUserId(user.id);
 
     const baseChannels: ChannelSummaryInput[] = (chRows ?? []).map((row) => {
-      const tour = row.tournaments as unknown as { status: string } | null;
+      const tour = row.tournaments as unknown as { status: string; start_date?: string | null } | null;
       return {
         id: row.id,
         club_id: row.club_id,
@@ -171,6 +174,8 @@ export function ZaloChatList({
         channel_type: row.channel_type,
         tournament_id: row.tournament_id,
         tournament_status: tour?.status ?? null,
+        tournament_start_date: tour?.start_date ?? null,
+        created_at: row.created_at,
         last_message_at: row.last_message_at,
         last_message_preview: row.last_message_preview,
         is_pinned_default: row.is_pinned_default,
@@ -265,6 +270,15 @@ export function ZaloChatList({
         (c.last_message_preview ?? '').toLowerCase().includes(q),
     );
   }, [channels, query]);
+
+  const { primary: primaryChannels, pastTournaments: pastTournamentChannels } = useMemo(
+    () => partitionChatChannels(filtered),
+    [filtered],
+  );
+
+  const isSearching = query.trim().length > 0;
+  const effectivePastExpanded =
+    (isSearching && pastTournamentChannels.length > 0) || isPastTournamentsExpanded;
 
   const generalChannelId =
     channels.find((c) => c.channel_type === 'general')?.id ?? channels[0]?.id ?? '';
@@ -445,78 +459,156 @@ export function ZaloChatList({
             Không tìm thấy kênh chat nào.
           </div>
         ) : (
-          filtered.map((ch) => {
-            const unreadCount = ch.unread_count ?? 0;
-            const badgeText = formatUnreadBadge(unreadCount);
-            const isSelected = activeChannelId === ch.id;
-            const isAnnouncement = ch.channel_type === 'announcement';
-            const previewText =
-              ch.last_message_preview ||
-              (isAnnouncement
-                ? 'Kênh thông báo từ Ban Quản trị'
-                : 'Chạm để bắt đầu trò chuyện');
+          <>
+            {primaryChannels.map((ch) => {
+              const unreadCount = ch.unread_count ?? 0;
+              const badgeText = formatUnreadBadge(unreadCount);
+              const isSelected = activeChannelId === ch.id;
+              const isAnnouncement = ch.channel_type === 'announcement';
+              const previewText =
+                ch.last_message_preview ||
+                (isAnnouncement
+                  ? 'Kênh thông báo từ Ban Quản trị'
+                  : 'Chạm để bắt đầu trò chuyện');
 
-            return (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => void handleOpenChannel(ch.id)}
-                className={`w-full px-3.5 py-3 min-h-[72px] flex items-center gap-3 text-left transition-colors bg-white hover:bg-slate-50 active:bg-slate-100 ${
-                  isSelected ? 'lg:bg-[#E5F1FF]' : ''
-                }`}
-              >
-                <div className="w-12 h-12 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0">
-                  {getChannelIcon(ch.channel_type)}
-                </div>
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => void handleOpenChannel(ch.id)}
+                  className={`w-full px-3.5 py-3 min-h-[72px] flex items-center gap-3 text-left transition-colors bg-white hover:bg-slate-50 active:bg-slate-100 ${
+                    isSelected ? 'lg:bg-[#E5F1FF]' : ''
+                  }`}
+                >
+                  <div className="w-12 h-12 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center shrink-0">
+                    {getChannelIcon(ch.channel_type)}
+                  </div>
 
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      {(isAnnouncement || ch.is_pinned || ch.is_pinned_default) && (
-                        <Pin className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
-                      )}
-                      <span
-                        className={`text-[15px] truncate ${
-                          unreadCount > 0
-                            ? 'font-bold text-slate-900'
-                            : 'font-semibold text-slate-800'
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {(isAnnouncement || ch.is_pinned || ch.is_pinned_default) && (
+                          <Pin className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
+                        )}
+                        <span
+                          className={`text-[15px] truncate ${
+                            unreadCount > 0
+                              ? 'font-bold text-slate-900'
+                              : 'font-semibold text-slate-800'
+                          }`}
+                        >
+                          {ch.name}
+                        </span>
+                        {ch.tournament_id && getTournamentBadge(ch.tournament_status)}
+                      </div>
+                      <span className="text-[11px] text-slate-400 shrink-0">
+                        {formatRelativeTimeVi(ch.last_message_at)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 mt-1">
+                      <p
+                        className={`text-xs truncate ${
+                          unreadCount > 0 ? 'font-semibold text-slate-800' : 'text-slate-500'
                         }`}
                       >
-                        {ch.name}
-                      </span>
-                      {ch.tournament_id && getTournamentBadge(ch.tournament_status)}
+                        {previewText}
+                      </p>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {ch.is_muted && <BellOff className="w-3.5 h-3.5 text-slate-400" />}
+                        {ch.has_mention && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#0F3D2E] text-white text-[10px] font-bold leading-none">
+                            @
+                          </span>
+                        )}
+                        {badgeText && (
+                          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#C81E3A] text-white text-xs font-bold flex items-center justify-center leading-none">
+                            {badgeText}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <span className="text-[11px] text-slate-400 shrink-0">
-                      {formatRelativeTimeVi(ch.last_message_at)}
-                    </span>
                   </div>
+                </button>
+              );
+            })}
 
-                  <div className="flex items-center justify-between gap-2 mt-1">
-                    <p
-                      className={`text-xs truncate ${
-                        unreadCount > 0 ? 'font-semibold text-slate-800' : 'text-slate-500'
-                      }`}
-                    >
-                      {previewText}
-                    </p>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {ch.is_muted && <BellOff className="w-3.5 h-3.5 text-slate-400" />}
-                      {ch.has_mention && (
-                        <span className="px-1.5 py-0.5 rounded-full bg-[#0F3D2E] text-white text-[10px] font-bold leading-none">
-                          @
-                        </span>
-                      )}
-                      {badgeText && (
-                        <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#C81E3A] text-white text-xs font-bold flex items-center justify-center leading-none">
-                          {badgeText}
-                        </span>
-                      )}
+            {pastTournamentChannels.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsPastTournamentsExpanded((v) => !v)}
+                  aria-expanded={effectivePastExpanded}
+                  className="w-full min-h-[58px] px-4 py-3 flex items-center justify-between gap-2 bg-slate-50/80 border-y border-slate-100 cursor-pointer hover:bg-slate-100/70 transition text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/15 text-[#0F3D2E] flex items-center justify-center shrink-0">
+                      <Trophy className="w-4 h-4 text-[#C9A227]" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[15px] font-semibold text-[#0F172A] truncate">
+                        Kênh giải đấu đã kết thúc ({pastTournamentChannels.length})
+                      </p>
+                      <p className="text-xs text-slate-500 truncate">
+                        Chạm để xem hoặc thu gọn
+                      </p>
                     </div>
                   </div>
-                </div>
-              </button>
-            );
-          })
+                  <span className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-end gap-1 text-xs font-bold text-[#0F3D2E]">
+                    <span>{effectivePastExpanded ? 'Thu gọn' : 'Mở'}</span>
+                    {effectivePastExpanded ? (
+                      <ChevronUp className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 shrink-0" />
+                    )}
+                  </span>
+                </button>
+
+                {effectivePastExpanded &&
+                  pastTournamentChannels.map((ch) => {
+                    const unreadCount = ch.unread_count ?? 0;
+                    const badgeText = formatUnreadBadge(unreadCount);
+                    const isSelected = activeChannelId === ch.id;
+                    const previewText =
+                      ch.last_message_preview || 'Giải đấu đã kết thúc • Chạm để xem lại';
+
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => void handleOpenChannel(ch.id)}
+                        className={`w-full px-3.5 py-3 min-h-[68px] flex items-center gap-3 text-left transition-colors bg-white hover:bg-slate-50 active:bg-slate-100 ${
+                          isSelected ? 'lg:bg-[#E5F1FF]' : ''
+                        }`}
+                      >
+                        <div className="w-11 h-11 rounded-full bg-[#ECFDF5] border border-[#C9A227]/30 flex items-center justify-center shrink-0">
+                          <Trophy className="w-4 h-4 text-[#0F3D2E]" />
+                        </div>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[14px] font-semibold text-slate-800 truncate">
+                              {ch.name}
+                            </span>
+                            <span className="text-[11px] text-slate-400 shrink-0">
+                              {formatRelativeTimeVi(ch.last_message_at)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 mt-0.5">
+                            <p className="text-xs text-slate-500 truncate">{previewText}</p>
+                            {badgeText && (
+                              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#C81E3A] text-white text-xs font-bold flex items-center justify-center leading-none">
+                                {badgeText}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+              </>
+            )}
+          </>
         )}
       </div>
 
