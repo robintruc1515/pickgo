@@ -773,16 +773,9 @@ export function RegistrationsPanel({
 
   const activeNonMerged = registrations.filter((r) => !r.merged_into_registration_id);
   const reviewRegs = activeNonMerged.filter(
-    (r) =>
-      r.blacklist_review_flag === 'fuzzy_warning' ||
-      r.blacklist_review_flag === 'waived' ||
-      Boolean(r.partner_disputed_at),
+    (r) => r.blacklist_review_flag === 'waived' || Boolean(r.partner_disputed_at),
   );
-  const pairRegs = activeNonMerged.filter(
-    (r) =>
-      !r.partner_disputed_at &&
-      r.blacklist_review_flag !== 'fuzzy_warning',
-  );
+  const pairRegs = activeNonMerged.filter((r) => !r.partner_disputed_at);
   const visibleRegs = regTab === 'review' ? reviewRegs : pairRegs;
 
   const handleApprove = async (reg: OpRegistration) => {
@@ -874,14 +867,8 @@ export function RegistrationsPanel({
                     >
                       {r.status}
                     </Badge>
-                    {r.blacklist_review_flag === 'fuzzy_warning' && (
-                      <Badge variant="warning">⚠️ Kiểm tra Blacklist</Badge>
-                    )}
                     {r.blacklist_review_flag === 'waived' && (
                       <Badge variant="success">✓ Đã miễn trừ</Badge>
-                    )}
-                    {r.pair_mode === 'solo_looking' && (
-                      <Badge variant="info">🟢 Đăng ký lẻ tìm cặp</Badge>
                     )}
                     {r.partner_disputed_at && (
                       <Badge variant="danger">

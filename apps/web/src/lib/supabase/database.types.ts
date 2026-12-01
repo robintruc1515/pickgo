@@ -3814,6 +3814,10 @@ export type Database = {
         Args: { p_category_id: string };
         Returns: Json;
       };
+      get_event_partner_directory: {
+        Args: { p_category_id: string };
+        Returns: Json;
+      };
       get_club_blacklist_series_summary: {
         Args: { p_club_id: string };
         Returns: Json;

@@ -16,7 +16,7 @@ export {
   checkSinglePairBlacklist,
   getBlockedPartnersForPlayer,
   getPartnerBlacklistStatusMap,
-  checkFuzzyPartnerNameWarning,
+  normalizeVietnameseForMatch,
   validateFixedPairsAgainstBlacklist,
   checkDrawFeasibility,
   runConstrainedPartnerDraw,

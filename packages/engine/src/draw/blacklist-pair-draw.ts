@@ -27,6 +27,7 @@ export interface DrawRules {
   rr_variant: RoundRobinVariant;
   team_formation_mode: TeamFormationMode;
   allow_solo_looking: boolean;
+  require_club_directory_partner: boolean;
   enforce_blacklist: boolean;
   blacklist_series_key: string | null;
   blacklist_top_n: number;
@@ -39,6 +40,7 @@ export const DEFAULT_DRAW_RULES: DrawRules = {
   rr_variant: 'random_partner',
   team_formation_mode: 'random_draw',
   allow_solo_looking: false,
+  require_club_directory_partner: true,
   enforce_blacklist: false,
   blacklist_series_key: null,
   blacklist_top_n: 3,
@@ -116,6 +118,10 @@ export function parseDrawRules(
     rr_variant,
     team_formation_mode,
     allow_solo_looking: false,
+    require_club_directory_partner:
+      typeof r.require_club_directory_partner === 'boolean'
+        ? r.require_club_directory_partner
+        : true,
     enforce_blacklist,
     blacklist_series_key,
     blacklist_top_n,
@@ -271,7 +277,7 @@ export function deterministicShuffle<T>(items: readonly T[], seed: string): T[] 
 // Vietnamese text normalization (for fuzzy partner name check)
 // ---------------------------------------------------------------------------
 
-function normalizeVietnameseForMatch(input: string): string {
+export function normalizeVietnameseForMatch(input: string): string {
   return input
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -384,42 +390,6 @@ export function getPartnerBlacklistStatusMap(
     }
   }
   return result;
-}
-
-export function checkFuzzyPartnerNameWarning(
-  playerId: string,
-  typedPartnerName: string,
-  blacklist: BlacklistPairEntry[],
-  scope?: BlacklistScopeConfig,
-): BlacklistPairEntry | null {
-  const normTyped = normalizeVietnameseForMatch(typedPartnerName);
-  if (normTyped.length < 2) return null;
-
-  const blocked = getBlockedPartnersForPlayer(playerId, blacklist, scope);
-  for (const [partnerId, entry] of blocked.entries()) {
-    const partnerName =
-      entry.playerAId === partnerId ? entry.playerAName : entry.playerBName;
-    if (!partnerName) continue;
-    const normPartner = normalizeVietnameseForMatch(partnerName);
-    if (!normPartner) continue;
-
-    if (
-      normTyped === normPartner ||
-      normPartner.includes(normTyped) ||
-      normTyped.includes(normPartner)
-    ) {
-      const typedTokens = normTyped.split(' ');
-      const partnerTokens = normPartner.split(' ');
-      const hasTokenMatch =
-        normTyped === normPartner ||
-        partnerTokens.some((t) => t.length >= 2 && typedTokens.includes(t)) ||
-        normPartner.includes(normTyped);
-      if (hasTokenMatch) {
-        return entry;
-      }
-    }
-  }
-  return null;
 }
 
 // ---------------------------------------------------------------------------

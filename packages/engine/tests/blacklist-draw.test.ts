@@ -3,7 +3,7 @@ import {
   makeCanonicalPairKey,
   checkSinglePairBlacklist,
   getBlockedPartnersForPlayer,
-  checkFuzzyPartnerNameWarning,
+  normalizeVietnameseForMatch,
   validateFixedPairsAgainstBlacklist,
   checkDrawFeasibility,
   runConstrainedPartnerDraw,
@@ -161,23 +161,16 @@ describe('Cross-Season Top-3 Pair Blacklist Engine', () => {
     expect(drawWaived.waivedPairIds).toContain('bl-16');
   });
 
-  it('BL-04: getBlockedPartnersForPlayer và checkFuzzyPartnerNameWarning (bỏ dấu tiếng Việt)', () => {
+  it('BL-04: getBlockedPartnersForPlayer và normalizeVietnameseForMatch tìm kiếm không dấu tiếng Việt', () => {
     const blockedForQuyet = getBlockedPartnersForPlayer('m-quyet', GAY_SOM_18_BLACKLIST);
     expect(blockedForQuyet.has('f-lan')).toBe(true);
     expect(blockedForQuyet.has('f-xinh')).toBe(true);
     expect(blockedForQuyet.has('f-hien')).toBe(true);
     expect(blockedForQuyet.size).toBe(3);
 
-    const fuzzy1 = checkFuzzyPartnerNameWarning('m-chien', 'thuong', GAY_SOM_18_BLACKLIST);
-    expect(fuzzy1).not.toBeNull();
-    expect(fuzzy1?.seasonLabel).toBe('Mùa 1');
-
-    const fuzzy2 = checkFuzzyPartnerNameWarning('m-quyet', 'Hien', GAY_SOM_18_BLACKLIST);
-    expect(fuzzy2).not.toBeNull();
-    expect(fuzzy2?.seasonLabel).toBe('Mùa 6');
-
-    const noMatch = checkFuzzyPartnerNameWarning('m-quyet', 'Thảo', GAY_SOM_18_BLACKLIST);
-    expect(noMatch).toBeNull();
+    expect(normalizeVietnameseForMatch('Thương Khương')).toBe('thuong khuong');
+    expect(normalizeVietnameseForMatch('Quyết Hoàng')).toBe('quyet hoang');
+    expect(normalizeVietnameseForMatch('Mr Đức')).toBe('mr duc');
   });
 
   it('BL-05: Deadlock (0 ứng viên & Hall condition) → checkDrawFeasibility trả feasible: false & suggestedRelaxation', () => {
