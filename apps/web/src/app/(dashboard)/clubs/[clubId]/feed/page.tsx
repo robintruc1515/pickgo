@@ -30,7 +30,7 @@ export default async function ClubFeedPage({
     ['owner', 'admin', 'organizer', 'moderator'].includes(membership.functional_role);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-4">
+    <div className="max-w-3xl -mx-3 sm:mx-auto space-y-0">
       <ClubHeroWall
         clubId={clubId}
         clubName={hero.club.name}
@@ -42,8 +42,11 @@ export default async function ClubFeedPage({
         isStaff={isStaff}
       />
 
-      <StoriesBar clubId={clubId} />
-      <ZaloFeedPanel clubId={clubId} isStaff={isStaff} />
+      <ZaloFeedPanel
+        clubId={clubId}
+        isStaff={isStaff}
+        topSlot={<StoriesBar clubId={clubId} />}
+      />
     </div>
   );
 }

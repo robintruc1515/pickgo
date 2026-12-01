@@ -136,7 +136,7 @@ export function FacebookTopBar({
                 PickGo
               </span>
               {clubs.length > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 group-hover:bg-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#0F3D2E] max-w-[120px] sm:max-w-[180px] truncate transition">
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 group-hover:bg-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#0F3D2E] max-w-[165px] sm:max-w-[220px] truncate transition">
                   <span className="truncate">
                     {currentClub ? currentClub.name : 'Tất cả CLB'}
                   </span>

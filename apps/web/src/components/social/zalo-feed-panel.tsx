@@ -532,9 +532,9 @@ export function ZaloFeedPanel({
 
   return (
     <div className="space-y-0">
-      {/* 1-row Facebook Post Composer (ẩn khi 0 CLB) */}
+      {/* Facebook Post Composer (ẩn khi 0 CLB) */}
       {effectiveClubIds.length > 0 && (
-        <div className="bg-white px-4 py-3 border-b border-slate-100">
+        <div className="bg-white px-4 py-3 border-b-4 border-slate-100">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-full bg-[#ECFDF5] border border-[#C9A227]/50 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
               {myAvatar ? (
@@ -568,6 +568,39 @@ export function ZaloFeedPanel({
               <ImagePlus className="w-5 h-5" />
             </button>
           </div>
+
+          <div className="pt-2.5 mt-2.5 border-t border-slate-100 grid grid-cols-3 gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setComposerMode('media');
+                setComposerOpen(true);
+              }}
+              className="h-[36px] rounded-xl hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition"
+            >
+              <ImagePlus className="w-4 h-4 text-[#165B43]" />
+              <span>📷 Ảnh/Video</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setComposerMode('invite');
+                setComposerOpen(true);
+              }}
+              className="h-[36px] rounded-xl hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition"
+            >
+              <Trophy className="w-4 h-4 text-[#C9A227]" />
+              <span>🤝 Rủ kèo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPollModal(true)}
+              className="h-[36px] rounded-xl hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 transition"
+            >
+              <BarChart3 className="w-4 h-4 text-[#0F3D2E]" />
+              <span>📊 Bình chọn</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -575,7 +608,7 @@ export function ZaloFeedPanel({
       {topSlot}
 
       {/* Thanh lọc Newsfeed */}
-      <div className="bg-white border-b border-slate-100 px-3 py-2 grid grid-cols-3 gap-1">
+      <div className="bg-white border-b border-slate-100 px-4 py-2.5 grid grid-cols-3 gap-1">
         {[
           { key: 'club', label: 'Tất cả' },
           { key: 'invites', label: `Giải & Rủ kèo${pendingInvites.length > 0 ? ` (${pendingInvites.length})` : ''}` },
