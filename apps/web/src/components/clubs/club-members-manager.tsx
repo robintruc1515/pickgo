@@ -8,11 +8,13 @@ import {
   Search,
   ShieldCheck,
   UserCheck,
+  UserMinus,
   UserX,
   Ban,
   Crown,
   Loader2,
   Lock,
+  MoreHorizontal,
   Phone,
   Check,
   X,
@@ -64,6 +66,8 @@ export function ClubMembersManager({
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [ghostSheetOpen, setGhostSheetOpen] = useState(false);
+  const [actionMember, setActionMember] = useState<ManagedMember | null>(null);
+  const [confirmTransfer, setConfirmTransfer] = useState(false);
 
   const isStaff = myRole === 'owner' || myRole === 'admin';
   const isOwner = myRole === 'owner';
@@ -173,9 +177,6 @@ export function ClubMembersManager({
   };
 
   const handleTransferOwnership = async (target: ManagedMember) => {
-    if (!window.confirm(`Chuyển quyền Trưởng nhóm cho ${target.display_name}? Bạn sẽ thành Phó nhóm.`)) {
-      return;
-    }
     setBusyUserId(target.user_id);
     setNotice('');
     try {
@@ -186,6 +187,29 @@ export function ClubMembersManager({
       if (error) setNotice(`Lỗi: ${error.message}`);
       else {
         setNotice(`Đã chuyển quyền Trưởng nhóm cho ${target.display_name}.`);
+        setActionMember(null);
+        setConfirmTransfer(false);
+        await reloadMembers();
+      }
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleRemoveMember = async (target: ManagedMember) => {
+    setBusyUserId(target.user_id);
+    setNotice('');
+    try {
+      const { error } = await supabase.rpc('block_or_unblock_club_member', {
+        p_club_id: clubId,
+        p_target_user_id: target.user_id,
+        p_action: 'remove',
+        p_reason: null,
+      });
+      if (error) setNotice(`Lỗi: ${error.message}`);
+      else {
+        setNotice(`Đã mời ${target.display_name} ra khỏi CLB.`);
+        setActionMember(null);
         await reloadMembers();
       }
     } finally {
@@ -364,108 +388,243 @@ export function ClubMembersManager({
           {displayedList.length === 0 ? (
             <p className="py-10 text-center text-sm text-gray-500">Không có thành viên nào.</p>
           ) : (
-            displayedList.map((m) => (
-              <div key={m.user_id} className="p-3.5 flex flex-wrap items-center justify-between gap-3">
-                <UserProfileLink
-                  userId={m.user_id}
-                  className="flex items-center gap-3 min-w-0 flex-1"
-                >
-                  <div className="w-11 h-11 rounded-full bg-blue-100 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
-                    {m.avatar_url ? (
-                      <img src={m.avatar_url} alt="" className="w-11 h-11 object-cover" />
-                    ) : (
-                      m.display_name.charAt(0).toUpperCase()
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <p className="text-sm font-semibold text-gray-900 truncate">
-                        {m.display_name} {m.user_id === myUserId ? '(Bạn)' : ''}
-                      </p>
-                      {m.gender && (
-                        <Badge variant="default">{GENDER_LABELS[m.gender]}</Badge>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                      {m.role === 'owner' && <Badge variant="warning">Trưởng nhóm</Badge>}
-                      {m.role === 'admin' && <Badge variant="info">Phó nhóm</Badge>}
-                      {m.status === 'blocked' && (
-                        <Badge variant="danger">
-                          Đã chặn{m.blocked_reason ? `: ${m.blocked_reason}` : ''}
-                        </Badge>
-                      )}
-                      {isStaff && m.phone_number && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200/80">
-                          <Lock className="w-3 h-3 text-amber-600" />
-                          <Phone className="w-3 h-3 text-amber-700" />
-                          {m.phone_number}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </UserProfileLink>
+            displayedList.map((m) => {
+              const canManage =
+                m.user_id !== myUserId &&
+                m.role !== 'owner' &&
+                isStaff &&
+                (isOwner || m.role === 'member' || m.status === 'blocked');
 
-                {/* Hành động quản trị */}
-                {m.user_id !== myUserId && m.role !== 'owner' && (
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {busyUserId === m.user_id && <Loader2 className="w-4 h-4 animate-spin" />}
-                    {m.status === 'active' && isOwner && (
-                      <>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() =>
-                            void handleSetRole(m.user_id, m.role === 'admin' ? 'member' : 'admin')
-                          }
-                          className="min-h-[40px] text-xs"
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5 text-[#0F3D2E]" />
-                          {m.role === 'admin' ? 'Gỡ Phó' : 'Bổ nhiệm Phó'}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void handleTransferOwnership(m)}
-                          className="min-h-[40px] text-xs text-amber-700 border-amber-200"
-                        >
-                          <Crown className="w-3.5 h-3.5" />
-                          Nhường Trưởng
-                        </Button>
-                      </>
-                    )}
-                    {m.status === 'active' && isStaff && (isOwner || m.role === 'member') && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void handleBlockToggle(m, true)}
-                        className="min-h-[40px] text-xs text-red-600 border-red-200"
-                      >
-                        <Ban className="w-3.5 h-3.5" />
-                        Chặn
-                      </Button>
-                    )}
-                    {m.status === 'blocked' && isStaff && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void handleBlockToggle(m, false)}
-                        className="min-h-[40px] text-xs text-green-700 border-green-200"
-                      >
-                        <UserX className="w-3.5 h-3.5" />
-                        Bỏ chặn
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))
+              return (
+                <div
+                  key={m.user_id}
+                  className="flex items-start justify-between gap-3 p-3.5 bg-white"
+                >
+                  <UserProfileLink
+                    userId={m.user_id}
+                    className="flex items-start gap-3 flex-1 min-w-0"
+                  >
+                    <div className="w-11 h-11 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0 border border-[#C9A227]/40">
+                      {m.avatar_url ? (
+                        <img src={m.avatar_url} alt="" className="w-11 h-11 object-cover" />
+                      ) : (
+                        m.display_name.charAt(0).toUpperCase()
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <p className="text-[15px] font-bold text-[#0F172A] truncate">
+                          {m.display_name} {m.user_id === myUserId ? '(Bạn)' : ''}
+                        </p>
+                        {m.gender && (
+                          <Badge variant="default" className="shrink-0">
+                            {GENDER_LABELS[m.gender]}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        {m.role === 'owner' && (
+                          <span className="inline-flex items-center rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                            Trưởng nhóm
+                          </span>
+                        )}
+                        {m.role === 'admin' && (
+                          <span className="inline-flex items-center rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F3D2E]">
+                            Phó nhóm
+                          </span>
+                        )}
+                        {m.role === 'member' && m.status === 'active' && (
+                          <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                            Thành viên
+                          </span>
+                        )}
+                        {m.status === 'blocked' && (
+                          <Badge variant="danger">
+                            Đã chặn{m.blocked_reason ? `: ${m.blocked_reason}` : ''}
+                          </Badge>
+                        )}
+                        {isStaff && m.phone_number && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200/80">
+                            <Lock className="w-3 h-3 text-amber-600" />
+                            <Phone className="w-3 h-3 text-amber-700" />
+                            {m.phone_number}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </UserProfileLink>
+
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmTransfer(false);
+                        setActionMember(m);
+                      }}
+                      aria-label={`Thao tác với ${m.display_name}`}
+                      className="min-w-[44px] min-h-[44px] -mr-1.5 rounded-full hover:bg-slate-100 active:bg-slate-200 flex items-center justify-center text-slate-600 shrink-0 transition"
+                    >
+                      {busyUserId === m.user_id ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-[#0F3D2E]" />
+                      ) : (
+                        <MoreHorizontal className="w-5 h-5" />
+                      )}
+                    </button>
+                  )}
+                </div>
+              );
+            })
           )}
         </CardContent>
       </Card>
+
+      {/* Action Bottom Sheet cho Thành viên CLB */}
+      {actionMember && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
+          onClick={() => {
+            setActionMember(null);
+            setConfirmTransfer(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden pb-[max(1rem,env(safe-area-inset-bottom))]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-[#0F172A] truncate">
+                  {actionMember.display_name}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Vai trò hiện tại:{' '}
+                  {actionMember.status === 'blocked'
+                    ? 'Đã chặn'
+                    : actionMember.role === 'admin'
+                      ? 'Phó nhóm'
+                      : 'Thành viên'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActionMember(null);
+                  setConfirmTransfer(false);
+                }}
+                aria-label="Đóng"
+                className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-2">
+              {actionMember.status === 'active' && isOwner && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busyUserId === actionMember.user_id}
+                    onClick={() => {
+                      const nextRole = actionMember.role === 'admin' ? 'member' : 'admin';
+                      setActionMember(null);
+                      void handleSetRole(actionMember.user_id, nextRole);
+                    }}
+                    className="w-full min-h-[48px] px-4 rounded-2xl bg-[#ECFDF5] hover:bg-[#0F3D2E]/10 text-[#0F3D2E] text-sm font-semibold flex items-center gap-3 transition"
+                  >
+                    <ShieldCheck className="w-5 h-5 shrink-0" />
+                    <span>
+                      {actionMember.role === 'admin'
+                        ? 'Gỡ quyền Phó nhóm về Thành viên'
+                        : 'Bổ nhiệm Phó nhóm'}
+                    </span>
+                  </button>
+
+                  {!confirmTransfer ? (
+                    <button
+                      type="button"
+                      disabled={busyUserId === actionMember.user_id}
+                      onClick={() => setConfirmTransfer(true)}
+                      className="w-full min-h-[48px] px-4 rounded-2xl bg-[#FEF3C7]/70 hover:bg-[#FEF3C7] text-amber-900 text-sm font-semibold flex items-center gap-3 transition"
+                    >
+                      <Crown className="w-5 h-5 text-[#C9A227] shrink-0" />
+                      <span>Nhường quyền Trưởng nhóm</span>
+                    </button>
+                  ) : (
+                    <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 space-y-2.5">
+                      <p className="text-xs font-semibold text-amber-950">
+                        Xác nhận nhường quyền Trưởng nhóm cho {actionMember.display_name}? Bạn sẽ trở thành Phó nhóm.
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmTransfer(false)}
+                          className="min-h-[44px] rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyUserId === actionMember.user_id}
+                          onClick={() => void handleTransferOwnership(actionMember)}
+                          className="min-h-[44px] rounded-xl bg-[#0F3D2E] text-white text-xs font-semibold"
+                        >
+                          Xác nhận nhường
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {actionMember.status === 'active' &&
+                isStaff &&
+                (isOwner || actionMember.role === 'member') && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busyUserId === actionMember.user_id}
+                      onClick={() => void handleRemoveMember(actionMember)}
+                      className="w-full min-h-[48px] px-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold flex items-center gap-3 transition"
+                    >
+                      <UserMinus className="w-5 h-5 shrink-0" />
+                      <span>Mời ra khỏi CLB</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busyUserId === actionMember.user_id}
+                      onClick={() => {
+                        const target = actionMember;
+                        setActionMember(null);
+                        void handleBlockToggle(target, true);
+                      }}
+                      className="w-full min-h-[48px] px-4 rounded-2xl bg-[#C81E3A]/10 hover:bg-[#C81E3A]/15 text-[#C81E3A] text-sm font-semibold flex items-center gap-3 transition"
+                    >
+                      <Ban className="w-5 h-5 shrink-0" />
+                      <span>Chặn khỏi CLB</span>
+                    </button>
+                  </>
+                )}
+
+              {actionMember.status === 'blocked' && isStaff && (
+                <button
+                  type="button"
+                  disabled={busyUserId === actionMember.user_id}
+                  onClick={() => {
+                    const target = actionMember;
+                    setActionMember(null);
+                    void handleBlockToggle(target, false);
+                  }}
+                  className="w-full min-h-[48px] px-4 rounded-2xl bg-[#ECFDF5] hover:bg-[#0F3D2E]/10 text-[#0F3D2E] text-sm font-semibold flex items-center gap-3 transition"
+                >
+                  <UserX className="w-5 h-5 shrink-0" />
+                  <span>Bỏ chặn thành viên</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
