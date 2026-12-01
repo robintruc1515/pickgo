@@ -80,7 +80,7 @@ export default async function DashboardLayout({
         {/* Facebook-style Top Header (Menu + PickGo + [+] [🔍] [💬], NO Bell) */}
         <FacebookTopBar clubs={clubs} activeClubId={activeClubId} />
 
-        <main className="flex-1 min-w-0 px-3 pb-24 pt-3 sm:p-5 sm:pb-24 lg:p-8 lg:pb-8">
+        <main className="flex-1 min-w-0 px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-3 sm:p-5 sm:pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:p-8 lg:pb-8">
           <div className="mx-auto max-w-6xl">
             <PushNotificationBanner />
             {children}

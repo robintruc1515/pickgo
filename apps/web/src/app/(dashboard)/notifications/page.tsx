@@ -9,7 +9,7 @@ export default async function NotificationsPage() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-4">
+    <div className="max-w-2xl mx-auto space-y-4 pb-6 lg:pb-0">
       <NotificationBell userId={user.id} mode="page" />
     </div>
   );

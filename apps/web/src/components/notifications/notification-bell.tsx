@@ -133,7 +133,9 @@ export function NotificationBell({
       setUnreadCount((c) => Math.max(0, c - 1));
       prevUnreadRef.current = Math.max(0, (prevUnreadRef.current ?? 1) - 1);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      void (supabase as any).rpc('mark_notification_read', { p_notification_id: item.id });
+      void (supabase as any).rpc('mark_notification_read', { p_notification_id: item.id }).then(() => {
+        window.dispatchEvent(new CustomEvent('pickgo:notifications-changed'));
+      });
     }
 
     if (mode === 'bell') {
@@ -152,6 +154,7 @@ export function NotificationBell({
     prevUnreadRef.current = 0;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (supabase as any).rpc('mark_all_notifications_read');
+    window.dispatchEvent(new CustomEvent('pickgo:notifications-changed'));
   };
 
   if (mode === 'page') {
