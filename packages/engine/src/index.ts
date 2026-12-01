@@ -9,6 +9,28 @@ export * from './brand.js';
 // Modules
 export { randomDraw, serpentineDraw } from './draw/index.js';
 export {
+  PARTNER_DRAW_ALGORITHM_VERSION,
+  REVEAL_PACE_SPECS,
+  normalizeSkillTier,
+  getSkillWeight,
+  getSkillTierLabelVi,
+  preDrawFeasibilityCheck,
+  runPartnerDraw,
+  evaluateReelCardFloat,
+  shouldReplayLiveDraw,
+  type DrawMode,
+  type RevealPace,
+  type UnbalancedStrategy,
+  type PartnerSkillTier,
+  type PartnerDrawPlayer,
+  type PartnerFixedPair,
+  type PartnerDrawTeam,
+  type PartnerDrawInput,
+  type PartnerDrawOutput,
+  type PreDrawFeasibilityResult,
+  type RevealPaceSpec,
+} from './draw/partner-draw.js';
+export {
   DEFAULT_DRAW_RULES,
   parseDrawRules,
   makeCanonicalPairKey,

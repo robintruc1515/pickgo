@@ -56,10 +56,16 @@ export default async function LivePortalPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; draw?: string; view?: string }>;
 }) {
-  const [{ slug }, { tab: rawTab }] = await Promise.all([params, searchParams]);
+  const [{ slug }, { tab: rawTab, draw: rawDraw, view: rawView }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   const { data: tournament } = await supabase
     .from('tournaments')
@@ -274,6 +280,9 @@ export default async function LivePortalPage({
           clubName,
         }}
         initialTab={resolveInitialTab(rawTab, tournament.status)}
+        currentUserId={user?.id ?? null}
+        initialDrawOpen={rawDraw === '1' || rawDraw === 'true' || rawView === 'draw-tv'}
+        initialDrawTvMode={rawView === 'draw-tv'}
         clubSeasons={clubSeasons}
         categories={categories ?? []}
         courts={courts ?? []}

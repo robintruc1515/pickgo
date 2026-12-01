@@ -35,6 +35,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { BlacklistDrawPanel } from './blacklist-draw-panel';
+import { LiveDrawDirectorPanel } from '@/components/draw/live-draw-director-panel';
 
 export interface OpCategory {
   id: string;
@@ -431,6 +432,14 @@ export function DrawAndStandingsPanel({
             }
             return null;
           })()}
+
+          {category && (
+            <LiveDrawDirectorPanel
+              eventId={category.id}
+              isAdmin={isAdmin}
+              onPublished={() => router.refresh()}
+            />
+          )}
 
           {category && (
             <BlacklistDrawPanel

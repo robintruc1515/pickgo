@@ -187,7 +187,7 @@ export function LiveBlacklistReveal({ categoryId }: { categoryId?: string }) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
             {latestDraw.pairs.map((p, i) => (
               <div
-                key={`${p.playerAId}-${p.playerBId}`}
+                key={`${p.playerAId ?? i}-${p.playerBId ?? i}-${i}`}
                 className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#F8F9FA] border border-slate-200"
               >
                 <span className="font-semibold text-slate-900">

@@ -103,8 +103,112 @@ html[data-snow='off'] .header-snow-layer {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .snow-dot {
+  .snow-dot,
+  .draw-shockwave,
+  .draw-count-pop,
+  .draw-micro-shake,
+  .draw-tension-bracket,
+  .draw-card-flip-in,
+  .draw-shimmer-sweep {
     animation: none !important;
+  }
+  .snow-dot {
     opacity: 0 !important;
   }
+}
+
+/* Live Partner Draw Animations (Nordic Sporty Christmas) */
+@keyframes drawShockwave {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+@keyframes drawCountPop {
+  0% {
+    transform: scale(0.45);
+    opacity: 0;
+  }
+  30% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  65% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.86);
+    opacity: 0.25;
+  }
+}
+
+@keyframes drawMicroShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-1.5px, 1px, 0); }
+  50% { transform: translate3d(1.5px, -1px, 0); }
+  75% { transform: translate3d(-1px, -1px, 0); }
+}
+
+@keyframes drawTensionPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(201, 162, 39, 0.55), 0 0 24px rgba(200, 30, 58, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(201, 162, 39, 0.95), 0 0 38px rgba(201, 162, 39, 0.65);
+  }
+}
+
+@keyframes drawCardFlipIn {
+  0% {
+    transform: perspective(1000px) rotateY(-88deg) scale(0.88);
+    opacity: 0;
+  }
+  60% {
+    transform: perspective(1000px) rotateY(8deg) scale(1.02);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(1000px) rotateY(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes drawShimmerSweep {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-20deg);
+  }
+}
+
+.draw-shockwave {
+  animation: drawShockwave 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.draw-count-pop {
+  animation: drawCountPop 0.78s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.draw-micro-shake {
+  animation: drawMicroShake 0.14s linear infinite;
+}
+
+.draw-tension-bracket {
+  animation: drawTensionPulse 0.42s ease-in-out infinite;
+}
+
+.draw-card-flip-in {
+  animation: drawCardFlipIn 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform-style: preserve-3d;
+}
+
+.draw-shimmer-sweep {
+  animation: drawShimmerSweep 2.4s ease-in-out infinite;
 }

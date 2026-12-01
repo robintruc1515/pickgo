@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { Tv, Smartphone, Trophy, Radio, CalendarClock, ListOrdered } from 'lucide-react';
+import { Tv, Smartphone, Trophy, Radio, CalendarClock, ListOrdered, Sparkles } from 'lucide-react';
 import {
   computeStandings,
   parseScoringRules,
@@ -20,6 +20,8 @@ import {
   type GhostPlayerSummary,
 } from '@/components/social/ghost-player-sheet';
 import { LiveBlacklistReveal } from '@/components/live/live-blacklist-reveal';
+import { LiveDrawRoomOverlay } from '@/components/draw/live-draw-room-overlay';
+import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { STATUS_LABELS } from '@/lib/utils';
 
 interface LiveTournament {
@@ -119,6 +121,9 @@ function formatTieBreakMethod(method: string): string {
 export function LivePortalClient({
   tournament,
   initialTab = 'live',
+  currentUserId = null,
+  initialDrawOpen = false,
+  initialDrawTvMode = false,
   clubSeasons = [],
   categories,
   courts,
@@ -129,6 +134,9 @@ export function LivePortalClient({
 }: {
   tournament: LiveTournament;
   initialTab?: 'live' | 'standings' | 'schedule';
+  currentUserId?: string | null;
+  initialDrawOpen?: boolean;
+  initialDrawTvMode?: boolean;
   clubSeasons?: ClubSeasonOption[];
   categories: LiveCategory[];
   courts: LiveCourt[];
@@ -143,6 +151,33 @@ export function LivePortalClient({
   const [tab, setTab] = useState<'live' | 'standings' | 'schedule'>(initialTab);
   const [selectedCatId, setSelectedCatId] = useState(categories[0]?.id ?? '');
   const [ghostPlayer, setGhostPlayer] = useState<GhostPlayerSummary | null>(null);
+  const [drawOverlayOpen, setDrawOverlayOpen] = useState<boolean>(initialDrawOpen);
+  const [drawOverlayTvMode, setDrawOverlayTvMode] = useState<boolean>(initialDrawTvMode);
+  const [activeDrawPlayerId, setActiveDrawPlayerId] = useState<string | null>(null);
+
+  const {
+    roomState: drawRoomState,
+    onlineCount: drawOnlineCount,
+    onlinePlayerIds: drawOnlinePlayerIds,
+    shouldReplayActiveDraw,
+    markDrawSeen,
+  } = useLiveDrawRoom({
+    eventId: selectedCatId || null,
+    currentUserId,
+    activePlayerId: activeDrawPlayerId,
+    role: activeDrawPlayerId ? 'player' : 'spectator',
+    enabled: Boolean(selectedCatId),
+    onDrawStarted: () => {
+      setDrawOverlayOpen(true);
+    },
+  });
+
+  // Auto-open overlay if iPhone unlocks within the 120s replay window of an unseen draw
+  useEffect(() => {
+    if (shouldReplayActiveDraw && drawRoomState?.draw?.reveal_status === 'revealing') {
+      setDrawOverlayOpen(true);
+    }
+  }, [shouldReplayActiveDraw, drawRoomState?.draw?.reveal_status]);
 
   const refetchMatches = useCallback(async () => {
     const { data } = await supabase
@@ -335,6 +370,21 @@ export function LivePortalClient({
             );
           })}
         </div>
+
+        {drawRoomState && (
+          <LiveDrawRoomOverlay
+            open={drawOverlayOpen}
+            onClose={() => setDrawOverlayOpen(false)}
+            roomState={drawRoomState}
+            currentUserId={currentUserId}
+            onlineCount={drawOnlineCount}
+            onlinePlayerIds={drawOnlinePlayerIds}
+            shouldReplayActiveDraw={shouldReplayActiveDraw}
+            initialTvMode={true}
+            onSelectPlayerId={setActiveDrawPlayerId}
+            onMarkDrawSeen={markDrawSeen}
+          />
+        )}
       </div>
     );
   }
@@ -435,6 +485,58 @@ export function LivePortalClient({
       </header>
 
       <main className="max-w-4xl mx-auto p-4 space-y-6">
+        {drawRoomState?.draw &&
+          (drawRoomState.draw.reveal_status === 'lobby' ||
+            drawRoomState.draw.reveal_status === 'revealing' ||
+            (drawRoomState.draw.reveal_status === 'published' &&
+              (drawRoomState.draw.snapshot?.teams?.length ?? 0) > 0)) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#C9A227] bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-4 py-3.5 text-white shadow-md">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#C9A227]" />
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-[#FDE68A]">
+                    {drawRoomState.draw.reveal_status === 'lobby'
+                      ? `Phòng Bốc Thăm Partner Đang Mở • ${drawOnlineCount} đang chờ`
+                      : drawRoomState.draw.reveal_status === 'revealing'
+                        ? '🔥 Đang Bốc Thăm Chọn Partner Trực Tiếp!'
+                        : `🎯 Kết Quả Bốc Thăm Partner (Lần #${drawRoomState.draw.version})`}
+                  </p>
+                </div>
+                <p className="mt-0.5 text-xs text-emerald-100/90">
+                  {drawRoomState.draw.reveal_status === 'lobby'
+                    ? 'Vào phòng chờ & bật âm thanh ngay để đồng loạt quay tên đồng đội!'
+                    : 'Xem thẻ cặp đôi 3D của bạn & tải ảnh 9:16 khoe lên Zalo.'}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawOverlayTvMode(false);
+                    setDrawOverlayOpen(true);
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#C9A227] px-3.5 py-2 text-xs font-black text-[#071D15] shadow-sm hover:brightness-105"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  {drawRoomState.draw.reveal_status === 'lobby'
+                    ? 'Vào phòng quay'
+                    : 'Mở thẻ Partner'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawOverlayTvMode(true);
+                    setDrawOverlayOpen(true);
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20"
+                >
+                  <Tv className="h-4 w-4" />
+                  TV
+                </button>
+              </div>
+            </div>
+          )}
+
         <LiveBlacklistReveal categoryId={categories[0]?.id} />
         {tab === 'live' && (
           <div className="space-y-4">
@@ -813,6 +915,21 @@ export function LivePortalClient({
       </main>
 
       <GhostPlayerSheet player={ghostPlayer} onClose={() => setGhostPlayer(null)} />
+
+      {drawRoomState && (
+        <LiveDrawRoomOverlay
+          open={drawOverlayOpen}
+          onClose={() => setDrawOverlayOpen(false)}
+          roomState={drawRoomState}
+          currentUserId={currentUserId}
+          onlineCount={drawOnlineCount}
+          onlinePlayerIds={drawOnlinePlayerIds}
+          shouldReplayActiveDraw={shouldReplayActiveDraw}
+          initialTvMode={drawOverlayTvMode}
+          onSelectPlayerId={setActiveDrawPlayerId}
+          onMarkDrawSeen={markDrawSeen}
+        />
+      )}
     </div>
   );
 }
