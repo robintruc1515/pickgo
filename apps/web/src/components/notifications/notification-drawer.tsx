@@ -1,7 +1,9 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Bell, CheckCheck, Loader2, Sparkles } from 'lucide-react';
+import { ArrowLeft, Bell, BellRing, CheckCheck, Loader2, Share, Sparkles } from 'lucide-react';
+import { usePushNotifications } from '@/hooks/use-push-notifications';
 import {
   filterNotifications,
   formatRelativeTimeVi,
@@ -76,6 +78,9 @@ export function NotificationDrawer({
   onMarkAllRead,
   onLoadMore,
 }: NotificationDrawerProps) {
+  const { pushStatus, isLoading: pushLoading, subscribe: subscribeWebPush } = usePushNotifications();
+  const [showIosGuide, setShowIosGuide] = useState(false);
+
   if (!open && mode === 'overlay') return null;
 
   const filtered = filterNotifications(notifications, activeTab);
@@ -201,6 +206,50 @@ export function NotificationDrawer({
           </button>
         ))}
       </div>
+
+      {/* Lock-screen PWA Web Push shortcut */}
+      {(pushStatus === 'unsubscribed' || pushStatus === 'ios_needs_install') && (
+        <div className="px-4 py-2.5 bg-gradient-to-r from-[#0F3D2E]/5 via-amber-50/60 to-white border-b border-slate-100 shrink-0">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-start gap-2 min-w-0">
+              <BellRing className="w-4 h-4 text-[#0F3D2E] shrink-0 mt-0.5" />
+              <p className="text-[11px] leading-snug text-slate-700">
+                Bật thông báo màn hình khóa để không lỡ gọi sân, lời mời giải &amp; @tag
+              </p>
+            </div>
+            {pushStatus === 'ios_needs_install' ? (
+              <button
+                type="button"
+                onClick={() => setShowIosGuide((v) => !v)}
+                className="min-h-[44px] px-3 rounded-xl bg-[#0F3D2E] text-white text-[11px] font-semibold shrink-0 hover:bg-[#165B43] transition"
+              >
+                {showIosGuide ? 'Ẩn hướng dẫn' : 'Cài PWA iOS'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void subscribeWebPush()}
+                disabled={pushLoading}
+                className="min-h-[44px] px-3 rounded-xl bg-[#0F3D2E] text-white text-[11px] font-semibold shrink-0 hover:bg-[#165B43] transition disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                {pushLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                <span>{pushLoading ? 'Đang bật...' : 'Bật ngay'}</span>
+              </button>
+            )}
+          </div>
+          {showIosGuide && pushStatus === 'ios_needs_install' && (
+            <ol className="mt-2 text-[11px] text-slate-600 space-y-1 pl-4 list-decimal">
+              <li className="flex items-center gap-1">
+                <span>1. Chạm biểu tượng Chia sẻ</span>
+                <Share className="w-3 h-3 inline text-[#0F3D2E]" />
+                <span>trên Safari</span>
+              </li>
+              <li>Chọn &ldquo;Thêm vào MH chính&rdquo; (Add to Home Screen)</li>
+              <li>Mở app PickGo từ Màn hình chính để bật thông báo khóa màn hình</li>
+            </ol>
+          )}
+        </div>
+      )}
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto divide-y divide-slate-100/60">

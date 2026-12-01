@@ -28,12 +28,15 @@ self.addEventListener('push', (event: any) => {
   try {
     const data = event.data.json();
     const title = data.title || 'PickGo Thông Báo';
+    const targetUrl = data.url || data.data?.url || '/notifications';
     const options: any = {
       body: data.body || '',
-      icon: data.icon || '/icon-192.png',
-      badge: data.badge || '/icon-192.png',
-      data: data.data || { url: '/' },
+      icon: data.icon || '/icons/icon-192x192.png',
+      badge: data.badge || '/icons/badge-72x72.png',
+      data: { url: targetUrl },
       tag: data.tag || undefined,
+      renotify: Boolean(data.renotify),
+      requireInteraction: data.priority === 'urgent',
     };
     event.waitUntil(self.registration.showNotification(title, options));
   } catch (_e) {
@@ -41,7 +44,9 @@ self.addEventListener('push', (event: any) => {
     event.waitUntil(
       self.registration.showNotification('PickGo', {
         body: text,
-        icon: '/icon-192.png',
+        icon: '/icons/icon-192x192.png',
+        badge: '/icons/badge-72x72.png',
+        data: { url: '/notifications' },
       })
     );
   }
@@ -49,12 +54,20 @@ self.addEventListener('push', (event: any) => {
 
 self.addEventListener('notificationclick', (event: any) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || '/';
+  const targetUrl = event.notification.data?.url || '/notifications';
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients: any[]) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (windowClients: any[]) => {
+      const origin = self.location.origin;
       for (const client of windowClients) {
-        if (client.url.includes(targetUrl) && 'focus' in client) {
+        if (client.url && client.url.startsWith(origin) && 'focus' in client) {
+          if ('navigate' in client && typeof client.navigate === 'function') {
+            try {
+              await client.navigate(targetUrl);
+            } catch {
+              // ignore navigate failures on some browsers
+            }
+          }
           return client.focus();
         }
       }

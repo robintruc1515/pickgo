@@ -16,12 +16,24 @@ function urlBase64ToUint8Array(base64String: string) {
 export function usePushNotifications() {
   const [isSupported, setIsSupported] = useState(false);
   const [isSubscribed, setIsSubscribed] = useState(false);
+  const [isIosNeedsInstall, setIsIosNeedsInstall] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>('default');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window) {
+    if (typeof window === 'undefined') return;
+    const ua = navigator.userAgent || '';
+    const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isStandalone =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      Boolean((navigator as unknown as { standalone?: boolean }).standalone);
+
+    if (isIos && !isStandalone) {
+      setIsIosNeedsInstall(true);
+    }
+
+    if ('serviceWorker' in navigator && 'PushManager' in window) {
       setIsSupported(true);
       setPermission(Notification.permission);
 
@@ -126,9 +138,21 @@ export function usePushNotifications() {
     }
   }, []);
 
+  const pushStatus = isIosNeedsInstall
+    ? ('ios_needs_install' as const)
+    : !isSupported
+      ? ('unsupported' as const)
+      : permission === 'denied'
+        ? ('denied' as const)
+        : isSubscribed
+          ? ('subscribed' as const)
+          : ('unsubscribed' as const);
+
   return {
     isSupported,
     isSubscribed,
+    isIosNeedsInstall,
+    pushStatus,
     permission,
     isLoading,
     error,
