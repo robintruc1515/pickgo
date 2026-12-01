@@ -3825,6 +3825,27 @@ export type Database = {
         };
         Returns: Json;
       };
+      register_event_entry_with_blacklist_check: {
+        Args: {
+          p_tournament_id: string;
+          p_category_id: string;
+          p_player_name: string;
+          p_player_id?: string | null;
+          p_self_gender?: string | null;
+          p_phone?: string | null;
+          p_partner_player_id?: string | null;
+          p_partner_name?: string | null;
+          p_partner_phone?: string | null;
+          p_pair_mode?: string;
+          p_fee_payment_scope?: string;
+          p_blacklist_review_flag?: string;
+          p_bill_image_url?: string | null;
+          p_notes?: string | null;
+          p_allow_gender_override?: boolean;
+          p_gender_override_reason?: string | null;
+        };
+        Returns: Json;
+      };
       check_pair_blacklist_for_event: {
         Args: {
           p_category_id: string;

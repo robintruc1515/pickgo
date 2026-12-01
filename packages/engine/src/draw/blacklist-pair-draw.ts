@@ -923,3 +923,121 @@ export function runConstrainedPartnerDraw(
     relaxedPairs,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Partner Picker Eligibility Evaluator (Gender + Taken + Blacklist + Solo)
+// ---------------------------------------------------------------------------
+
+export type PartnerCategoryType =
+  | 'mixed_doubles'
+  | 'mens_doubles'
+  | 'womens_doubles'
+  | 'open_doubles'
+  | string;
+
+export type PartnerEligibilityStatus =
+  | 'hidden_gender_mismatch'
+  | 'blocked_already_paired'
+  | 'blocked_blacklist'
+  | 'eligible_solo_looking'
+  | 'eligible'
+  | 'needs_gender_verify';
+
+export interface PartnerEligibilityContext {
+  categoryType: PartnerCategoryType;
+  enforceBlacklist: boolean;
+  blacklist: BlacklistPairEntry[];
+  scope?: BlacklistScopeConfig;
+  takenPartnerMap?: Map<string, { regId?: string; pairedWithName: string }>;
+  soloLookingSet?: Set<string>;
+}
+
+export interface PartnerEligibilityResult {
+  status: PartnerEligibilityStatus;
+  priority: number;
+  pairedWithName?: string;
+  blacklistEntry?: BlacklistPairEntry;
+  wasWaived?: boolean;
+}
+
+export function getRequiredPartnerGender(
+  categoryType: PartnerCategoryType,
+  selfGender?: 'male' | 'female' | 'other' | null,
+): 'male' | 'female' | null {
+  if (categoryType === 'mens_doubles') return 'male';
+  if (categoryType === 'womens_doubles') return 'female';
+  if (categoryType === 'mixed_doubles') {
+    if (selfGender === 'male') return 'female';
+    if (selfGender === 'female') return 'male';
+  }
+  return null;
+}
+
+export function evaluatePartnerEligibility(
+  selfPlayer: { id?: string | null; gender?: 'male' | 'female' | 'other' | null },
+  candidate: { id: string; gender?: 'male' | 'female' | 'other' | null },
+  context: PartnerEligibilityContext,
+): PartnerEligibilityResult {
+  const requiredGender = getRequiredPartnerGender(
+    context.categoryType,
+    selfPlayer.gender,
+  );
+
+  // 1. Gender check: hide definite mismatch; flag missing gender on candidate
+  if (requiredGender) {
+    if (candidate.gender === 'male' || candidate.gender === 'female') {
+      if (candidate.gender !== requiredGender) {
+        return { status: 'hidden_gender_mismatch', priority: 99 };
+      }
+    } else {
+      return { status: 'needs_gender_verify', priority: 4 };
+    }
+  }
+
+  // 2. Already paired in active registration
+  const taken = context.takenPartnerMap?.get(candidate.id);
+  if (taken) {
+    return {
+      status: 'blocked_already_paired',
+      priority: 3,
+      pairedWithName: taken.pairedWithName,
+    };
+  }
+
+  // 3. Blacklist Top 3 (only when enforceBlacklist is active and selfPlayer.id is known)
+  let wasWaived = false;
+  if (context.enforceBlacklist && selfPlayer.id) {
+    const check = checkSinglePairBlacklist(
+      selfPlayer.id,
+      candidate.id,
+      context.blacklist,
+      context.scope,
+    );
+    if (check.blocked && check.entry) {
+      return {
+        status: 'blocked_blacklist',
+        priority: 2,
+        blacklistEntry: check.entry,
+      };
+    }
+    if (check.status === 'waived') {
+      wasWaived = true;
+    }
+  }
+
+  // 4. Solo looking (top priority)
+  if (context.soloLookingSet?.has(candidate.id)) {
+    return {
+      status: 'eligible_solo_looking',
+      priority: 0,
+      wasWaived,
+    };
+  }
+
+  // 5. Eligible
+  return {
+    status: 'eligible',
+    priority: 1,
+    wasWaived,
+  };
+}

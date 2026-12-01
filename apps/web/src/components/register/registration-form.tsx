@@ -19,10 +19,13 @@ import {
 import {
   checkFuzzyPartnerNameWarning,
   checkSinglePairBlacklist,
+  evaluatePartnerEligibility,
   getPartnerBlacklistStatusMap,
+  getRequiredPartnerGender,
   parseDrawRules,
   type BlacklistPairEntry,
   type DrawRules,
+  type PartnerEligibilityResult,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { CATEGORY_TYPE_LABELS, FORMAT_LABELS } from '@/lib/utils';
@@ -110,7 +113,7 @@ export function RegistrationForm({
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>('');
   const [playerName, setPlayerName] = useState('');
   const [phone, setPhone] = useState('');
-  const [gender, setGender] = useState<'male' | 'female' | 'other'>('male');
+  const [gender, setGender] = useState<'' | 'male' | 'female' | 'other'>('');
 
   // Partner picker state
   const [pairMode, setPairMode] = useState<'pair' | 'solo_looking'>('pair');
@@ -365,6 +368,8 @@ export function RegistrationForm({
       setPlayerName(found.name);
       if (found.gender === 'male' || found.gender === 'female' || found.gender === 'other') {
         setGender(found.gender);
+      } else {
+        setGender('');
       }
     }
   };
@@ -402,24 +407,55 @@ export function RegistrationForm({
     return { soloLookingMap: solo, takenPartnerMap: taken, myActivePairReg: myPair };
   }, [activeRegs, selectedPlayerId]);
 
+  const categoryType = selectedCategory?.type ?? '';
+  const requiresGenderedCategory = ['mixed_doubles', 'mens_doubles', 'womens_doubles'].includes(
+    categoryType,
+  );
+  const effectiveSelfGender: 'male' | 'female' | null =
+    gender === 'male' || gender === 'female' ? gender : null;
+  const requiredPartnerGender = getRequiredPartnerGender(categoryType, effectiveSelfGender);
+  const missingSelfGender = requiresGenderedCategory && !effectiveSelfGender;
+
   const sortedPartners = useMemo(() => {
-    return clubPlayers
-      .filter((p) => p.id !== selectedPlayerId)
-      .sort((a, b) => {
-        const rankOf = (p: PublicClubPlayer) => {
-          const isTaken = takenPartnerMap.has(p.id);
-          const bl = partnerStatusMap.get(p.id);
-          const isBlocked = bl?.status === 'active';
-          const isSolo = soloLookingMap.has(p.id);
-          if (isSolo && !isBlocked && !isTaken) return 0; // 🟢 Đang tìm cặp
-          if (!isBlocked && !isTaken) return 1; // Khả dụng
-          if (isBlocked) return 2; // 🚫 Top 3 Mùa X
-          return 3; // 🔒 Đã ghép với [Tên]
-        };
-        const diff = rankOf(a) - rankOf(b);
-        return diff !== 0 ? diff : a.name.localeCompare(b.name, 'vi');
-      });
-  }, [clubPlayers, selectedPlayerId, takenPartnerMap, partnerStatusMap, soloLookingMap]);
+    const soloSet = new Set(soloLookingMap.keys());
+    const evaluated: Array<{
+      partner: PublicClubPlayer;
+      eligibility: PartnerEligibilityResult;
+    }> = [];
+
+    for (const p of clubPlayers) {
+      if (p.id === selectedPlayerId) continue;
+      const eligibility = evaluatePartnerEligibility(
+        { id: selectedPlayerId || null, gender: effectiveSelfGender },
+        { id: p.id, gender: p.gender },
+        {
+          categoryType,
+          enforceBlacklist: showBlacklistUI,
+          blacklist: blacklistEntries,
+          scope: scopeConfig,
+          takenPartnerMap,
+          soloLookingSet: soloSet,
+        },
+      );
+      if (eligibility.status === 'hidden_gender_mismatch') continue;
+      evaluated.push({ partner: p, eligibility });
+    }
+
+    return evaluated.sort((a, b) => {
+      const diff = a.eligibility.priority - b.eligibility.priority;
+      return diff !== 0 ? diff : a.partner.name.localeCompare(b.partner.name, 'vi');
+    });
+  }, [
+    clubPlayers,
+    selectedPlayerId,
+    effectiveSelfGender,
+    categoryType,
+    showBlacklistUI,
+    blacklistEntries,
+    scopeConfig,
+    takenPartnerMap,
+    soloLookingMap,
+  ]);
 
   const handleDisputeMyPair = async () => {
     if (!myActivePairReg) return;
@@ -471,8 +507,20 @@ export function RegistrationForm({
     if (rawMessage.includes('SELF_PARTNER_NOT_ALLOWED')) {
       return 'Bạn không thể chọn chính mình làm đồng đội.';
     }
-    if (rawMessage.includes('MIXED_DOUBLES_GENDER_MISMATCH')) {
-      return 'Nội dung Đôi Nam Nữ yêu cầu ghép cặp 1 Nam và 1 Nữ.';
+    if (rawMessage.includes('GENDER_REQUIRED_SELF')) {
+      return 'Vui lòng chọn giới tính (Nam hoặc Nữ) của bạn trước khi đăng ký nội dung này.';
+    }
+    if (
+      rawMessage.includes('GENDER_MISMATCH_MIXED') ||
+      rawMessage.includes('MIXED_DOUBLES_GENDER_MISMATCH')
+    ) {
+      return 'Nội dung Đôi Hỗn Hợp yêu cầu 1 Nam và 1 Nữ. Vui lòng chọn lại đồng đội khác giới.';
+    }
+    if (rawMessage.includes('GENDER_MISMATCH_MENS')) {
+      return 'Nội dung Đôi Nam yêu cầu cả 2 VĐV là Nam.';
+    }
+    if (rawMessage.includes('GENDER_MISMATCH_WOMENS')) {
+      return 'Nội dung Đôi Nữ yêu cầu cả 2 VĐV là Nữ.';
     }
     if (rawMessage.includes('PARTNER_ALREADY_TAKEN:')) {
       const parts = rawMessage.split('PARTNER_ALREADY_TAKEN:')[1]?.split(':') ?? [];
@@ -543,36 +591,37 @@ export function RegistrationForm({
 
     const effectivePairMode = showPartnerPicker ? pairMode : 'pair';
 
-    const { error: insertErr } = await supabase.from('registrations').insert({
-      tournament_id: tournament.id,
-      category_id: categoryId || null,
-      user_id: userId,
-      player_id: selectedPlayerId || null,
-      player_name: playerName.trim(),
-      phone: phone.trim() || null,
-      gender,
-      pair_mode: effectivePairMode,
-      fee_payment_scope: showPartnerPicker ? feePaymentScope : 'individual',
-      partner_player_id:
-        showPartnerPicker &&
-        effectivePairMode === 'pair' &&
-        partnerMode === 'roster' &&
-        selectedPartnerId
-          ? selectedPartnerId
-          : null,
-      partner_name:
-        showPartnerPicker && effectivePairMode === 'pair' && partnerName.trim()
-          ? partnerName.trim()
-          : null,
-      partner_phone:
-        showPartnerPicker && effectivePairMode === 'pair' && partnerPhone.trim()
-          ? partnerPhone.trim()
-          : null,
-      blacklist_review_flag: reviewFlag,
-      bill_image_url: billImageUrl,
-      notes: notes.trim() || null,
-      status: 'pending',
-    } as never);
+    const { error: insertErr } = await supabase.rpc(
+      'register_event_entry_with_blacklist_check',
+      {
+        p_tournament_id: tournament.id,
+        p_category_id: categoryId,
+        p_player_id: selectedPlayerId || null,
+        p_player_name: playerName.trim(),
+        p_self_gender: effectiveSelfGender,
+        p_phone: phone.trim() || null,
+        p_pair_mode: effectivePairMode,
+        p_fee_payment_scope: showPartnerPicker ? feePaymentScope : 'individual',
+        p_partner_player_id:
+          showPartnerPicker &&
+          effectivePairMode === 'pair' &&
+          partnerMode === 'roster' &&
+          selectedPartnerId
+            ? selectedPartnerId
+            : null,
+        p_partner_name:
+          showPartnerPicker && effectivePairMode === 'pair' && partnerName.trim()
+            ? partnerName.trim()
+            : null,
+        p_partner_phone:
+          showPartnerPicker && effectivePairMode === 'pair' && partnerPhone.trim()
+            ? partnerPhone.trim()
+            : null,
+        p_blacklist_review_flag: reviewFlag,
+        p_bill_image_url: billImageUrl,
+        p_notes: notes.trim() || null,
+      },
+    );
 
     setSubmitting(false);
     if (insertErr) {
@@ -803,17 +852,57 @@ export function RegistrationForm({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="player-gender">Giới tính</Label>
-                  <select
-                    id="player-gender"
-                    value={gender}
-                    onChange={(e) => setGender(e.target.value as 'male' | 'female')}
-                    className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm"
-                    disabled={submitting}
-                  >
-                    <option value="male">Nam</option>
-                    <option value="female">Nữ</option>
-                  </select>
+                  <Label htmlFor="player-gender">Giới tính *</Label>
+                  {missingSelfGender ? (
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
+                      <p className="text-xs font-semibold text-amber-950">
+                        Giới tính của bạn (chọn nhanh để lọc đồng đội phù hợp):
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGender('male');
+                            setSelectedPartnerId('');
+                            setPartnerName('');
+                            setBlockedAttempt(null);
+                          }}
+                          className="min-h-[44px] rounded-xl border-2 border-emerald-200 bg-white hover:border-[#0F3D2E] text-sm font-bold text-[#0F3D2E] transition-colors"
+                        >
+                          👨 Nam
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGender('female');
+                            setSelectedPartnerId('');
+                            setPartnerName('');
+                            setBlockedAttempt(null);
+                          }}
+                          className="min-h-[44px] rounded-xl border-2 border-emerald-200 bg-white hover:border-[#0F3D2E] text-sm font-bold text-[#0F3D2E] transition-colors"
+                        >
+                          👩 Nữ
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <select
+                      id="player-gender"
+                      value={gender}
+                      onChange={(e) => {
+                        setGender(e.target.value as '' | 'male' | 'female');
+                        setSelectedPartnerId('');
+                        setPartnerName('');
+                        setBlockedAttempt(null);
+                      }}
+                      className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm"
+                      disabled={submitting}
+                    >
+                      <option value="">-- Chọn giới tính --</option>
+                      <option value="male">Nam</option>
+                      <option value="female">Nữ</option>
+                    </select>
+                  )}
                 </div>
 
                 {/* Chế độ Random Partner: Ẩn ô chọn đồng đội */}
@@ -864,9 +953,16 @@ export function RegistrationForm({
                 {showPartnerPicker && (
                   <div className="p-3.5 sm:p-4 rounded-xl bg-white border border-emerald-200 space-y-3 shadow-2xs">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <p className="text-xs font-bold text-[#0F3D2E] uppercase tracking-wide">
-                        Chọn đồng đội ({drawRules.team_formation_mode === 'hybrid' ? 'Tùy chọn khóa cặp' : 'Nội dung đôi'})
-                      </p>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-xs font-bold text-[#0F3D2E] uppercase tracking-wide">
+                          Chọn đồng đội ({drawRules.team_formation_mode === 'hybrid' ? 'Tùy chọn khóa cặp' : 'Nội dung đôi'})
+                        </p>
+                        {requiredPartnerGender && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-[#0F3D2E] text-[11px] font-bold">
+                            Đang lọc: VĐV {requiredPartnerGender === 'female' ? 'Nữ' : 'Nam'}
+                          </span>
+                        )}
+                      </div>
                       <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F3D2E] cursor-pointer select-none">
                         <input
                           type="checkbox"
@@ -931,15 +1027,14 @@ export function RegistrationForm({
                         {partnerMode === 'roster' && clubPlayers.length > 0 ? (
                           <div className="space-y-2">
                             <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/40">
-                              {sortedPartners.map((partner) => {
-                                const takenInfo = takenPartnerMap.get(partner.id);
-                                const soloInfo = soloLookingMap.get(partner.id);
-                                const blEntry = partnerStatusMap.get(partner.id);
-                                const isTaken = Boolean(takenInfo);
-                                const isBlocked = !isTaken && blEntry?.status === 'active';
-                                const isWaived = !isTaken && blEntry?.status === 'waived';
-                                const isSolo = !isTaken && !isBlocked && Boolean(soloInfo);
+                              {sortedPartners.map(({ partner, eligibility }) => {
+                                const isTaken = eligibility.status === 'blocked_already_paired';
+                                const isBlocked = eligibility.status === 'blocked_blacklist';
+                                const isSolo = eligibility.status === 'eligible_solo_looking';
+                                const isNeedsVerify = eligibility.status === 'needs_gender_verify';
+                                const isWaived = Boolean(eligibility.wasWaived);
                                 const isSelected = selectedPartnerId === partner.id;
+                                const blEntry = eligibility.blacklistEntry;
 
                                 return (
                                   <button
@@ -952,11 +1047,13 @@ export function RegistrationForm({
                                         ? 'bg-slate-100/80 text-slate-400 cursor-not-allowed'
                                         : isBlocked
                                           ? 'bg-red-50/40 text-slate-400 cursor-not-allowed'
-                                          : isSelected
-                                            ? 'bg-emerald-50 text-[#0F3D2E] font-semibold'
-                                            : isSolo
-                                              ? 'bg-emerald-50/40 hover:bg-emerald-50 text-slate-900'
-                                              : 'bg-white hover:bg-slate-50 text-slate-800'
+                                          : isNeedsVerify
+                                            ? 'bg-slate-50/70 text-slate-500 hover:bg-slate-100'
+                                            : isSelected
+                                              ? 'bg-emerald-50 text-[#0F3D2E] font-semibold'
+                                              : isSolo
+                                                ? 'bg-emerald-50/40 hover:bg-emerald-50 text-slate-900'
+                                                : 'bg-white hover:bg-slate-50 text-slate-800'
                                     }`}
                                   >
                                     <span className="truncate">
@@ -967,9 +1064,9 @@ export function RegistrationForm({
                                           ? ' · Nữ'
                                           : ''}
                                     </span>
-                                    {isTaken && takenInfo && (
+                                    {isTaken && (
                                       <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-semibold">
-                                        🔒 Đã ghép với {takenInfo.pairedWithName}
+                                        🔒 Đã ghép với {eligibility.pairedWithName}
                                       </span>
                                     )}
                                     {isBlocked && blEntry && (
@@ -982,7 +1079,12 @@ export function RegistrationForm({
                                         🟢 Đang tìm cặp
                                       </span>
                                     )}
-                                    {isWaived && !isSelected && (
+                                    {isNeedsVerify && !isSelected && (
+                                      <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold">
+                                        ⚠️ Chưa rõ giới tính
+                                      </span>
+                                    )}
+                                    {isWaived && !isSelected && !isTaken && !isBlocked && (
                                       <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
                                         <ShieldCheck className="w-3 h-3" />
                                         Đã được BTC miễn trừ
@@ -1016,6 +1118,12 @@ export function RegistrationForm({
                           </div>
                         ) : (
                           <div className="space-y-3">
+                            {requiredPartnerGender && (
+                              <p className="text-xs font-semibold text-[#0F3D2E] bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                                Giới tính đồng đội bắt buộc:{' '}
+                                <strong>{requiredPartnerGender === 'female' ? 'Nữ' : 'Nam'}</strong>
+                              </p>
+                            )}
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div className="space-y-1.5">
                                 <Label htmlFor="partner-name">Họ tên đồng đội *</Label>

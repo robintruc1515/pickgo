@@ -8,6 +8,8 @@ import {
   checkDrawFeasibility,
   runConstrainedPartnerDraw,
   parseDrawRules,
+  evaluatePartnerEligibility,
+  getRequiredPartnerGender,
   type BlacklistPairEntry,
   type DrawPlayer,
 } from '../src/draw/blacklist-pair-draw.js';
@@ -273,5 +275,113 @@ describe('Cross-Season Top-3 Pair Blacklist Engine', () => {
     expect(chooseBL.rr_variant).toBe('choose_partner_blacklist');
     expect(chooseBL.team_formation_mode).toBe('self_register');
     expect(chooseBL.enforce_blacklist).toBe(true);
+  });
+});
+
+describe('Partner Eligibility & Gender Filtering (GEN-01..04)', () => {
+  it('GEN-01: mixed_doubles ẩn cùng giới, giữ Blacklist & Đã ghép & Ưu tiên Đang tìm cặp', () => {
+    const selfMale = { id: 'm-quyet', gender: 'male' as const };
+    const ctx = {
+      categoryType: 'mixed_doubles',
+      enforceBlacklist: true,
+      blacklist: GAY_SOM_18_BLACKLIST,
+      takenPartnerMap: new Map([['f-thao', { pairedWithName: 'Hưng' }]]),
+      soloLookingSet: new Set(['f-dieu']),
+    };
+
+    expect(getRequiredPartnerGender('mixed_doubles', 'male')).toBe('female');
+    expect(getRequiredPartnerGender('mixed_doubles', 'female')).toBe('male');
+
+    // Nam khác -> ẩn
+    expect(evaluatePartnerEligibility(selfMale, { id: 'm-chien', gender: 'male' }, ctx).status).toBe(
+      'hidden_gender_mismatch',
+    );
+    // Nữ đang tìm cặp -> ưu tiên đầu
+    expect(evaluatePartnerEligibility(selfMale, { id: 'f-dieu', gender: 'female' }, ctx).status).toBe(
+      'eligible_solo_looking',
+    );
+    // Nữ bị Blacklist (Hiền ANC) -> blocked_blacklist
+    expect(evaluatePartnerEligibility(selfMale, { id: 'f-hien', gender: 'female' }, ctx).status).toBe(
+      'blocked_blacklist',
+    );
+    // Nữ đã ghép -> blocked_already_paired
+    expect(evaluatePartnerEligibility(selfMale, { id: 'f-thao', gender: 'female' }, ctx).status).toBe(
+      'blocked_already_paired',
+    );
+    // Nữ khả dụng bình thường -> eligible
+    expect(evaluatePartnerEligibility(selfMale, { id: 'f-hue', gender: 'female' }, ctx).status).toBe(
+      'eligible',
+    );
+  });
+
+  it('GEN-02: mens_doubles & womens_doubles lọc chặt đúng giới tính', () => {
+    const baseCtx = {
+      enforceBlacklist: false,
+      blacklist: [],
+    };
+    expect(
+      evaluatePartnerEligibility(
+        { id: 'm1', gender: 'male' },
+        { id: 'f1', gender: 'female' },
+        { ...baseCtx, categoryType: 'mens_doubles' },
+      ).status,
+    ).toBe('hidden_gender_mismatch');
+    expect(
+      evaluatePartnerEligibility(
+        { id: 'm1', gender: 'male' },
+        { id: 'm2', gender: 'male' },
+        { ...baseCtx, categoryType: 'mens_doubles' },
+      ).status,
+    ).toBe('eligible');
+
+    expect(
+      evaluatePartnerEligibility(
+        { id: 'f1', gender: 'female' },
+        { id: 'm1', gender: 'male' },
+        { ...baseCtx, categoryType: 'womens_doubles' },
+      ).status,
+    ).toBe('hidden_gender_mismatch');
+    expect(
+      evaluatePartnerEligibility(
+        { id: 'f1', gender: 'female' },
+        { id: 'f2', gender: 'female' },
+        { ...baseCtx, categoryType: 'womens_doubles' },
+      ).status,
+    ).toBe('eligible');
+  });
+
+  it('GEN-03: open_doubles không chặn giới tính', () => {
+    const ctx = {
+      categoryType: 'open_doubles',
+      enforceBlacklist: false,
+      blacklist: [],
+    };
+    expect(
+      evaluatePartnerEligibility({ id: 'm1', gender: 'male' }, { id: 'm2', gender: 'male' }, ctx)
+        .status,
+    ).toBe('eligible');
+    expect(
+      evaluatePartnerEligibility({ id: 'm1', gender: 'male' }, { id: 'f1', gender: 'female' }, ctx)
+        .status,
+    ).toBe('eligible');
+    expect(
+      evaluatePartnerEligibility({ id: 'm1', gender: 'male' }, { id: 'g1', gender: null }, ctx)
+        .status,
+    ).toBe('eligible');
+  });
+
+  it('GEN-04: Ghost Player thiếu giới tính ở mixed_doubles trả về needs_gender_verify', () => {
+    const ctx = {
+      categoryType: 'mixed_doubles',
+      enforceBlacklist: false,
+      blacklist: [],
+    };
+    const res = evaluatePartnerEligibility(
+      { id: 'm1', gender: 'male' },
+      { id: 'ghost-1', gender: null },
+      ctx,
+    );
+    expect(res.status).toBe('needs_gender_verify');
+    expect(res.priority).toBe(4);
   });
 });
