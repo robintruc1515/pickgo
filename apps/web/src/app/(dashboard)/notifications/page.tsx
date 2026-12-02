@@ -1,9 +1,9 @@
 import { redirect } from 'next/navigation';
-import { getServerUser } from '@/lib/supabase/server';
+import { getCachedAuthUser } from '@/lib/supabase/server-cache';
 import { NotificationBell } from '@/components/notifications/notification-bell';
 
 export default async function NotificationsPage() {
-  const user = await getServerUser();
+  const user = await getCachedAuthUser();
   if (!user) {
     redirect('/login');
   }

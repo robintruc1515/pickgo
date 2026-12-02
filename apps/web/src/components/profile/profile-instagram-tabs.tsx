@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Grid3X3,
@@ -18,7 +19,12 @@ import { createClient } from '@/lib/supabase/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { StoryViewerModal, type StoryItem } from '@/components/social/story-viewer-modal';
+import type { StoryItem } from '@/components/social/story-viewer-modal';
+
+const StoryViewerModal = dynamic(
+  () => import('@/components/social/story-viewer-modal').then((m) => m.StoryViewerModal),
+  { ssr: false },
+);
 import { ClubHistoryPanel } from '@/components/profile/club-history-panel';
 import { TrophyCabinetPanel } from '@/components/social/trophy-cabinet-panel';
 import { SmartImage } from '@/components/ui/smart-image';

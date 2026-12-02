@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import {
   TournamentsHubClient,
   type TournamentHubItem,
@@ -10,17 +11,19 @@ export default async function TournamentsHubPage({
 }: {
   searchParams: Promise<{ club?: string }>;
 }) {
-  const { club: initialClubFilter } = await searchParams;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ club: initialClubFilter }, supabase, ctx] = await Promise.all([
+    searchParams,
+    createClient(),
+    getCachedUserContext(),
+  ]);
 
-  if (!user) {
+  if (!ctx) {
     redirect('/login');
   }
 
-  const [{ data: rawTournaments }, { data: staffRows }, { data: memberships }] = await Promise.all([
+  const { user, staffClubIds: cachedStaffClubIds } = ctx;
+
+  const [{ data: rawTournaments }, { data: staffRows }] = await Promise.all([
     supabase
       .from('tournaments')
       .select(
@@ -33,19 +36,10 @@ export default async function TournamentsHubPage({
       .select('tournament_id, role')
       .eq('user_id', user.id)
       .in('role', ['director', 'coordinator']),
-    supabase
-      .from('club_members')
-      .select('club_id, role')
-      .eq('user_id', user.id)
-      .eq('status', 'active'),
   ]);
 
   const staffTournamentIds = new Set((staffRows ?? []).map((r) => r.tournament_id));
-  const staffClubIds = new Set(
-    (memberships ?? [])
-      .filter((m) => m.role === 'owner' || m.role === 'admin')
-      .map((m) => m.club_id),
-  );
+  const staffClubIds = new Set(cachedStaffClubIds);
 
   const tournaments: TournamentHubItem[] = (rawTournaments ?? []).map((t) => {
     const clubObj = t.clubs as unknown as { name: string; slug: string } | null;

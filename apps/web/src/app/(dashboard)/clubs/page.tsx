@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import {
   DashboardClient,
   type MyClubItem,
@@ -8,53 +9,27 @@ import {
 import type { PendingJoinRequestItem } from '@/components/dashboard/club-action-center';
 
 export default async function ClubsHubPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
 
-  if (!user) {
+  if (!ctx) {
     redirect('/login');
   }
 
-  const [{ data: profile }, { data: memberships }, recruitingRes] = await Promise.all([
-    supabase
-      .from('profiles')
-      .select('onboarding_completed_at, display_name, name')
-      .eq('id', user.id)
-      .maybeSingle(),
-    supabase
-      .from('club_members')
-      .select('role, clubs(id, name, slug, logo_url, created_at)')
-      .eq('user_id', user.id)
-      .eq('status', 'active')
-      .order('joined_at', { ascending: false })
-      .limit(20),
-    supabase.rpc('list_recruiting_clubs', { p_search: null }),
-  ]);
+  const { user, profile, clubs } = ctx;
 
   if (profile && !profile.onboarding_completed_at) {
     redirect('/onboarding/profile');
   }
 
-  const myClubs: MyClubItem[] = (memberships ?? [])
-    .map((m) => {
-      const club = m.clubs as unknown as {
-        id: string;
-        name: string;
-        slug: string;
-        logo_url: string | null;
-      } | null;
-      if (!club) return null;
-      return {
-        id: club.id,
-        name: club.name,
-        slug: club.slug,
-        logo_url: club.logo_url ?? null,
-        role: m.role,
-      };
-    })
-    .filter((c): c is NonNullable<typeof c> => c !== null);
+  const recruitingRes = await supabase.rpc('list_recruiting_clubs', { p_search: null });
+
+  const myClubs: MyClubItem[] = clubs.map((c) => ({
+    id: c.id,
+    name: c.name,
+    slug: c.slug,
+    logo_url: c.logo_url,
+    role: c.role,
+  }));
 
   let recruitingClubs: RecruitingClubItem[] = [];
   if (!recruitingRes.error && Array.isArray(recruitingRes.data)) {

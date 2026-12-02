@@ -1,13 +1,23 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import type { ActiveClubSummary } from '@/components/clubs/active-club-context';
-import { StoryComposerModal, type StorySticker } from '@/components/social/story-composer-modal';
-import { StoryViewerModal, type StoryItem } from '@/components/social/story-viewer-modal';
+import type { StorySticker } from '@/components/social/story-composer-modal';
+import type { StoryItem } from '@/components/social/story-viewer-modal';
+
+const StoryComposerModal = dynamic(
+  () => import('@/components/social/story-composer-modal').then((m) => m.StoryComposerModal),
+  { ssr: false },
+);
+const StoryViewerModal = dynamic(
+  () => import('@/components/social/story-viewer-modal').then((m) => m.StoryViewerModal),
+  { ssr: false },
+);
 import { SmartImage } from '@/components/ui/smart-image';
 
 export function StoriesBar({

@@ -6,6 +6,21 @@ import { NextResponse, type NextRequest } from 'next/server';
  * Also redirects unauthenticated users away from protected routes.
  */
 export async function updateSession(request: NextRequest) {
+  // Public routes — no auth check needed (webhook authenticates via x-webhook-secret)
+  const publicPaths = ['/', '/login', '/register', '/live', '/referee', '/auth', '/join', '/api/push/dispatch'];
+  const isPublic = publicPaths.some(
+    (path) =>
+      request.nextUrl.pathname === path ||
+      request.nextUrl.pathname.startsWith(path + '/'),
+  );
+
+  // Fast-path: anonymous visitors on public routes with no Supabase auth cookies
+  // bypass Supabase client creation and session parsing completely (0ms overhead).
+  const hasAuthCookie = request.cookies.getAll().some((c) => c.name.startsWith('sb-'));
+  if (isPublic && !hasAuthCookie) {
+    return NextResponse.next({ request });
+  }
+
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -27,18 +42,6 @@ export async function updateSession(request: NextRequest) {
         },
       },
     },
-  );
-
-  // IMPORTANT: Do not write logic between createServerClient and getUser().
-  // A subtle bug can cause random session loss if something triggers a cookie
-  // set before getUser() refreshes the token.
-
-  // Public routes — no auth check needed (webhook authenticates via x-webhook-secret)
-  const publicPaths = ['/', '/login', '/register', '/live', '/referee', '/auth', '/join', '/api/push/dispatch'];
-  const isPublic = publicPaths.some(
-    (path) =>
-      request.nextUrl.pathname === path ||
-      request.nextUrl.pathname.startsWith(path + '/'),
   );
 
   // Use local JWT session read in middleware (0ms) instead of blocking every

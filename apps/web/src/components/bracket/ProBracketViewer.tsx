@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   AlertTriangle,
   ArrowRight,
@@ -17,7 +18,10 @@ import {
 } from 'lucide-react';
 import { checkKnockoutEditSafety } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
-import { BracketExportModal } from '@/components/bracket/BracketExportModal';
+const BracketExportModal = dynamic(
+  () => import('@/components/bracket/BracketExportModal').then((m) => m.BracketExportModal),
+  { ssr: false },
+);
 import type {
   BracketMatchItem,
   BracketTeamItem,

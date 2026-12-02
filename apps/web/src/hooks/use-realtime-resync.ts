@@ -19,6 +19,7 @@ export function useRealtimeResync(
 
   useEffect(() => {
     let isActive = true;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const supabase = createClient();
     const uniqueChannelName = `${channelName}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     let channel = supabase.channel(uniqueChannelName);
@@ -28,6 +29,17 @@ export function useRealtimeResync(
       table: string;
       filter?: string;
     }>;
+
+    const triggerDebouncedResync = () => {
+      if (!isActive) return;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null;
+        if (isActive) {
+          void onResyncRef.current();
+        }
+      }, 300);
+    };
 
     if (parsedFilters.length > 0) {
       for (const tf of parsedFilters) {
@@ -39,11 +51,7 @@ export function useRealtimeResync(
             table: tf.table,
             ...(tf.filter ? { filter: tf.filter } : {}),
           },
-          () => {
-            if (isActive) {
-              void onResyncRef.current();
-            }
-          },
+          triggerDebouncedResync,
         );
       }
     }
@@ -68,6 +76,7 @@ export function useRealtimeResync(
 
     return () => {
       isActive = false;
+      if (debounceTimer) clearTimeout(debounceTimer);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', handleReconnect);
       void supabase.removeChannel(channel);

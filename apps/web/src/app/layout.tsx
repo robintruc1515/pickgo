@@ -14,6 +14,8 @@ import {
   BRAND_TAGLINE,
 } from '@/lib/brand';
 
+export const preferredRegion = 'sin1';
+
 export const metadata: Metadata = {
   title: {
     default: `${BRAND_NAME} — ${BRAND_TAGLINE}`,

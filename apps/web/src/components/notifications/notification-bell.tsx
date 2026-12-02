@@ -8,6 +8,7 @@ import {
   type NotificationFilterTab,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { getSwrCache, setSwrCache } from '@/lib/cache/swr-cache';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { cn } from '@/lib/utils';
 import {
@@ -60,8 +61,10 @@ export function NotificationBell({
     ]);
 
     const list = (rows ?? []) as unknown as UserNotificationItem[];
-    setHasMore(list.length > PAGE_SIZE);
-    setNotifications(list.slice(0, PAGE_SIZE));
+    const nextHasMore = list.length > PAGE_SIZE;
+    const sliced = list.slice(0, PAGE_SIZE);
+    setHasMore(nextHasMore);
+    setNotifications(sliced);
     const nextUnread = count ?? 0;
     if (prevUnreadRef.current !== null && nextUnread > prevUnreadRef.current) {
       setRinging(true);
@@ -70,11 +73,28 @@ export function NotificationBell({
     prevUnreadRef.current = nextUnread;
     setUnreadCount(nextUnread);
     setLoading(false);
+    setSwrCache(`notifications:${userId}`, {
+      items: sliced,
+      unreadCount: nextUnread,
+      hasMore: nextHasMore,
+    });
   }, [supabase, userId]);
 
   useEffect(() => {
+    const cached = getSwrCache<{
+      items: UserNotificationItem[];
+      unreadCount: number;
+      hasMore: boolean;
+    }>(`notifications:${userId}`);
+    if (cached) {
+      setNotifications(cached.items);
+      setUnreadCount(cached.unreadCount);
+      setHasMore(cached.hasMore);
+      prevUnreadRef.current = cached.unreadCount;
+      setLoading(false);
+    }
     void loadNotifications();
-  }, [loadNotifications]);
+  }, [loadNotifications, userId]);
 
   // Unique channel per mount + auto resync on iOS unlock / reconnect
   const realtimeFilters = useMemo(

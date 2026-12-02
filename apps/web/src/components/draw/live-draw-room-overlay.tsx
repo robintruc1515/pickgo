@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Volume2,
   VolumeX,
@@ -25,7 +26,10 @@ import { AvatarWithFrame } from '@/components/ui/avatar-with-frame';
 import { drawAudioEngine } from '@/components/draw/draw-audio-engine';
 import { PartnerSlotReel } from '@/components/draw/partner-slot-reel';
 import { PartnerRevealCard } from '@/components/draw/partner-reveal-card';
-import { PartnerShareCard9x16 } from '@/components/draw/partner-share-card-9x16';
+const PartnerShareCard9x16 = dynamic(
+  () => import('@/components/draw/partner-share-card-9x16').then((m) => m.PartnerShareCard9x16),
+  { ssr: false },
+);
 import {
   normalizeRevealPace,
   type PublicDrawPlayer,

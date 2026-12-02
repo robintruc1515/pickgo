@@ -1,0 +1,95 @@
+import { cache } from 'react';
+import { createClient, getServerUser } from './server';
+
+export interface CachedClubSummary {
+  id: string;
+  name: string;
+  slug: string;
+  logo_url: string | null;
+  role: string;
+}
+
+export interface CachedUserContext {
+  user: NonNullable<Awaited<ReturnType<typeof getServerUser>>>;
+  profile: {
+    name: string | null;
+    display_name: string | null;
+    avatar_url: string | null;
+    onboarding_completed_at: string | null;
+  } | null;
+  clubs: CachedClubSummary[];
+  activeClubId: string | null;
+  staffClubIds: string[];
+  userName: string;
+}
+
+/**
+ * Request-scoped deduplicated auth user lookup via React.cache().
+ */
+export const getCachedAuthUser = cache(async () => {
+  return getServerUser();
+});
+
+/**
+ * Request-scoped deduplicated user + profile + active clubs context via React.cache().
+ * Shared between (dashboard)/layout.tsx and child Server Component pages so
+ * auth.getUser(), profiles, and club_members are queried at most once per SSR request.
+ */
+export const getCachedUserContext = cache(async (): Promise<CachedUserContext | null> => {
+  const [supabase, user] = await Promise.all([createClient(), getCachedAuthUser()]);
+  if (!user) return null;
+
+  const [{ data: profile }, { data: memberships }] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('name, display_name, avatar_url, onboarding_completed_at')
+      .eq('id', user.id)
+      .maybeSingle(),
+    supabase
+      .from('club_members')
+      .select('role, clubs(id, name, slug, logo_url)')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
+      .order('joined_at', { ascending: true }),
+  ]);
+
+  const clubs: CachedClubSummary[] = (memberships ?? [])
+    .map((m) => {
+      const club = m.clubs as unknown as {
+        id: string;
+        name: string;
+        slug: string;
+        logo_url: string | null;
+      } | null;
+      if (!club) return null;
+      return {
+        id: club.id,
+        name: club.name,
+        slug: club.slug,
+        logo_url: club.logo_url ?? null,
+        role: m.role,
+      };
+    })
+    .filter((c): c is NonNullable<typeof c> => c !== null);
+
+  const userName =
+    profile?.display_name ||
+    profile?.name ||
+    (user.user_metadata?.full_name as string | undefined) ||
+    user.email ||
+    'Người dùng';
+
+  const activeClubId = clubs[0]?.id ?? null;
+  const staffClubIds = clubs
+    .filter((c) => ['owner', 'admin'].includes(c.role))
+    .map((c) => c.id);
+
+  return {
+    user,
+    profile,
+    clubs,
+    activeClubId,
+    staffClubIds,
+    userName,
+  };
+});

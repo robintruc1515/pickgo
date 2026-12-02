@@ -1,15 +1,22 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { MessageCircle, Users, Trophy } from 'lucide-react';
-import { getServerUser } from '@/lib/supabase/server';
-import { loadActiveClubsForUser } from '@/lib/clubs/load-active-clubs';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { ChatClubRedirector } from '@/components/social/chat-club-redirector';
 
 export default async function ChatRedirectPage() {
-  const user = await getServerUser();
-  if (!user) redirect('/login');
+  const ctx = await getCachedUserContext();
+  if (!ctx) redirect('/login');
 
-  const activeClubs = await loadActiveClubsForUser(user.id);
+  const activeClubs = ctx.clubs.map((c) => ({
+    id: c.id,
+    name: c.name,
+    slug: c.slug,
+    logo_url: c.logo_url,
+    role: c.role,
+    member_count: 0,
+    pending_count: 0,
+  }));
 
   if (activeClubs.length > 0) {
     return <ChatClubRedirector clubs={activeClubs} />;

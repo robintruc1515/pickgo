@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Bell,
@@ -13,12 +14,19 @@ import {
   XCircle,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { getSwrCache, setSwrCache } from '@/lib/cache/swr-cache';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import type { ActiveClubSummary } from '@/components/clubs/active-club-context';
-import { PollCreatorModal } from '@/components/social/poll-creator-modal';
-import { FeedComposerModal } from '@/components/social/feed-composer-modal';
+const PollCreatorModal = dynamic(
+  () => import('@/components/social/poll-creator-modal').then((m) => m.PollCreatorModal),
+  { ssr: false },
+);
+const FeedComposerModal = dynamic(
+  () => import('@/components/social/feed-composer-modal').then((m) => m.FeedComposerModal),
+  { ssr: false },
+);
 import type { AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 import {
   FeedPostCard,
@@ -445,11 +453,19 @@ export function ZaloFeedPanel({
 
     setPosts(hydratedPosts);
     setLoading(false);
+    setSwrCache(`feed:${effectiveClubIds.join(',') || 'all'}:${filterTab}`, hydratedPosts);
   }, [effectiveClubIds, clubNameMap, pageLimit, filterTab, supabase]);
 
   useEffect(() => {
+    const cached = getSwrCache<FeedPostData[]>(
+      `feed:${effectiveClubIds.join(',') || 'all'}:${filterTab}`,
+    );
+    if (cached) {
+      setPosts(cached);
+      setLoading(false);
+    }
     void loadFeed();
-  }, [loadFeed]);
+  }, [loadFeed, effectiveClubIds, filterTab]);
 
   const realtimeKey =
     effectiveClubIds.length === 1

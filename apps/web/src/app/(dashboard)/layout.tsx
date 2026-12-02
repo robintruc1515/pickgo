@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
-import { createClient, getServerUser } from '@/lib/supabase/server';
+import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { Sidebar } from '@/components/layout/sidebar';
 import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 import { PushNotificationBanner } from '@/components/notifications/push-notification-banner';
@@ -13,50 +14,13 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
+  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
 
-  if (!user) {
+  if (!ctx) {
     redirect('/login');
   }
 
-  const [{ data: profile }, { data: memberships }] = await Promise.all([
-    supabase
-      .from('profiles')
-      .select('name, display_name, avatar_url')
-      .eq('id', user.id)
-      .single(),
-    supabase
-      .from('club_members')
-      .select('role, clubs(id, name, slug)')
-      .eq('user_id', user.id)
-      .eq('status', 'active')
-      .order('joined_at', { ascending: true }),
-  ]);
-
-  const clubs = (memberships ?? [])
-    .map((m) => {
-      const club = m.clubs as unknown as { id: string; name: string; slug: string } | null;
-      if (!club) return null;
-      return {
-        id: club.id,
-        name: club.name,
-        slug: club.slug,
-        role: m.role,
-      };
-    })
-    .filter((c): c is NonNullable<typeof c> => c !== null);
-
-  const userName =
-    profile?.name ||
-    (user.user_metadata?.full_name as string | undefined) ||
-    user.email ||
-    'Người dùng';
-
-  const activeClubId = clubs[0]?.id ?? null;
-
-  const staffClubIds = clubs
-    .filter((c) => ['owner', 'admin'].includes(c.role))
-    .map((c) => c.id);
+  const { user, profile, clubs, activeClubId, staffClubIds, userName } = ctx;
 
   let pendingClubRequests = 0;
   if (staffClubIds.length > 0) {

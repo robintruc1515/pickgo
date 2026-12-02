@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -28,11 +29,26 @@ import { formatZaloRegistrationPost } from '@tournament-os/engine';
 import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { resolveEntitlements, type EntitlementStatus } from '@/lib/saas/entitlements';
-import { ZaloPastePanel } from './zalo-paste-panel';
-import { QuickAddGhostPlayerSheet } from '@/components/clubs/quick-add-ghost-player-sheet';
+const ZaloPastePanel = dynamic(
+  () => import('./zalo-paste-panel').then((m) => m.ZaloPastePanel),
+  { ssr: false },
+);
+const QuickAddGhostPlayerSheet = dynamic(
+  () =>
+    import('@/components/clubs/quick-add-ghost-player-sheet').then(
+      (m) => m.QuickAddGhostPlayerSheet,
+    ),
+  { ssr: false },
+);
 import { QuickOperatorPanel } from './hot-swap-and-override';
-import { FinanceGalaPanel } from './finance-gala-panel';
-import { SponsorsAndSharePanel } from './sponsors-and-share-panel';
+const FinanceGalaPanel = dynamic(
+  () => import('./finance-gala-panel').then((m) => m.FinanceGalaPanel),
+  { ssr: false },
+);
+const SponsorsAndSharePanel = dynamic(
+  () => import('./sponsors-and-share-panel').then((m) => m.SponsorsAndSharePanel),
+  { ssr: false },
+);
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge, statusVariant } from '@/components/ui/badge';

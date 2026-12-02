@@ -1,6 +1,5 @@
 import { redirect } from 'next/navigation';
-import { getServerUser } from '@/lib/supabase/server';
-import { loadActiveClubsForUser } from '@/lib/clubs/load-active-clubs';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { UnifiedFeedClient } from '@/components/social/unified-feed-client';
 
 export default async function FeedPage({
@@ -8,10 +7,18 @@ export default async function FeedPage({
 }: {
   searchParams: Promise<{ club?: string }>;
 }) {
-  const [{ club }, user] = await Promise.all([searchParams, getServerUser()]);
-  if (!user) redirect('/login');
+  const [{ club }, ctx] = await Promise.all([searchParams, getCachedUserContext()]);
+  if (!ctx) redirect('/login');
 
-  const clubs = await loadActiveClubsForUser(user.id);
+  const clubs = ctx.clubs.map((c) => ({
+    id: c.id,
+    name: c.name,
+    slug: c.slug,
+    logo_url: c.logo_url,
+    role: c.role,
+    member_count: 0,
+    pending_count: 0,
+  }));
 
   return <UnifiedFeedClient clubs={clubs} initialClubSlug={club ?? null} />;
 }

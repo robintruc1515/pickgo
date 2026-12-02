@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -23,10 +24,12 @@ import { HEADER_SNOW_STORAGE_KEY } from '@/components/layout/header-snowfall';
 import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { usePushNotifications } from '@/hooks/use-push-notifications';
-import {
-  PlayerCardPanel,
-  type CardPrivacy,
-} from '@/components/profile/player-card-panel';
+import type { CardPrivacy } from '@/components/profile/player-card-panel';
+
+const PlayerCardPanel = dynamic(
+  () => import('@/components/profile/player-card-panel').then((m) => m.PlayerCardPanel),
+  { ssr: false },
+);
 import type { PlayerCardBadgeItem } from '@/lib/player-card-export';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 import { SmartImage } from '@/components/ui/smart-image';
