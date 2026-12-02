@@ -9,33 +9,35 @@ export const RARITY_META: Record<string, RarityMeta> = {
     badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
   },
   uncommon: {
-    label: 'Không phổ biến',
-    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    label: 'Nổi bật',
+    badgeClass: 'bg-emerald-50 text-[#0F3D2E] border-emerald-200',
   },
   rare: {
     label: 'Hiếm',
     badgeClass: 'bg-sky-50 text-sky-800 border-sky-200',
   },
   epic: {
-    label: 'Sử thi',
-    badgeClass: 'bg-purple-50 text-purple-800 border-purple-200',
+    label: 'Đẳng cấp',
+    badgeClass: 'bg-red-50 text-[#C81E3A] border-red-200',
   },
   legendary: {
     label: 'Huyền thoại',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-300',
+    badgeClass: 'bg-[#FEF3C7] text-[#92400E] border-[#C9A227]/60',
   },
   mythic: {
-    label: 'Thần thoại',
+    label: 'Độc tôn',
     badgeClass: 'bg-rose-50 text-rose-800 border-rose-300',
   },
 };
 
-export function getRarityMeta(rarity: string | null | undefined): RarityMeta {
+export function getRarityMeta(rarity?: string | null): RarityMeta {
   const key = (rarity ?? 'common').toLowerCase();
-  return RARITY_META[key] ?? {
-    label: 'Phổ thông',
-    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
-  };
+  return (
+    RARITY_META[key] ?? {
+      label: 'Phổ thông',
+      badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+    }
+  );
 }
 
 export const CELEBRATION_EVENT_LABELS: Record<string, string> = {

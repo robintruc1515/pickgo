@@ -8,6 +8,14 @@ import { Badge } from '@/components/ui/badge';
 import { AvatarWithFrame } from '@/components/ui/avatar-with-frame';
 import { getRarityMeta } from '@/lib/prestige-labels';
 import { dispatchHonorReplay } from '@/lib/honor-reveal-logic';
+import { PickleballTitleIcon } from '@/components/prestige/PickleballTitleIcon';
+import { GroupedTitleDetailSheet } from '@/components/prestige/GroupedTitleDetailSheet';
+import {
+  getScopeViLabel,
+  groupEarnedTitles,
+  localizeTitleName,
+  type GroupedEarnedTitle,
+} from '@/lib/prestige-vi';
 
 interface UnlockedFrameItem {
   assetKey: string;
@@ -21,6 +29,7 @@ interface EarnedTitleItem {
   id: string;
   scopeType: 'global' | 'club';
   clubName: string | null;
+  titleKey: string;
   titleName: string;
   rarity: string;
   iconAsset: string | null;
@@ -45,6 +54,7 @@ export function TitlesAndFramesSection({
   const [featuredTitleId, setFeaturedTitleId] = useState<string | null>(null);
   const [cabinetVisibility, setCabinetVisibility] = useState<'public' | 'club_only' | 'private'>('club_only');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'global' | 'club'>('all');
+  const [selectedTitleGroup, setSelectedTitleGroup] = useState<GroupedEarnedTitle<EarnedTitleItem> | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -87,7 +97,7 @@ export function TitlesAndFramesSection({
     const [{ data: awardRows }, { data: ownershipRows }] = await Promise.all([
       supabase
         .from('title_awards')
-        .select('id, scope_type, awarded_at, reason, clubs(name), title_definitions(name, rarity, icon_asset)')
+        .select('id, scope_type, awarded_at, reason, clubs(name), title_definitions(key, name, rarity, icon_asset)')
         .in('player_id', playerIds)
         .eq('status', 'approved')
         .order('awarded_at', { ascending: false }),
@@ -101,6 +111,7 @@ export function TitlesAndFramesSection({
     setTitles(
       (awardRows ?? []).map((a) => {
         const def = a.title_definitions as unknown as {
+          key?: string | null;
           name: string;
           rarity: string;
           icon_asset: string | null;
@@ -110,7 +121,8 @@ export function TitlesAndFramesSection({
           id: a.id,
           scopeType: a.scope_type,
           clubName: club?.name ?? null,
-          titleName: def?.name ?? 'Danh hiệu',
+          titleKey: def?.key ?? '',
+          titleName: localizeTitleName(def?.key, def?.name),
           rarity: def?.rarity ?? 'common',
           iconAsset: def?.icon_asset ?? null,
           awardedAt: a.awarded_at,
@@ -198,7 +210,7 @@ export function TitlesAndFramesSection({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F3D2E]">
           <Crown className="h-4 w-4 text-[#C9A227]" />
-          Danh hiệu &amp; Khung Avatar (PickGo Titles v1.0)
+          Danh hiệu &amp; Khung đại diện
         </div>
         <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
           {([
@@ -329,22 +341,29 @@ export function TitlesAndFramesSection({
       </div>
 
       {/* Bộ sưu tập Danh hiệu vĩnh viễn */}
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-            Danh hiệu sở hữu vĩnh viễn ({filteredTitles.length})
+            Danh hiệu sở hữu vĩnh viễn ({groupEarnedTitles(filteredTitles, (t) => ({
+              key: t.titleKey,
+              name: t.titleName,
+              rarity: t.rarity,
+              scopeType: t.scopeType,
+              clubName: t.clubName,
+              awardedAt: t.awardedAt,
+            })).length})
           </p>
           <div className="flex gap-1">
             {([
               { id: 'all', label: 'Tất cả' },
-              { id: 'global', label: 'Global' },
-              { id: 'club', label: 'CLB' },
+              { id: 'global', label: 'Toàn hệ thống' },
+              { id: 'club', label: 'Theo CLB' },
             ] as const).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setScopeFilter(tab.id)}
-                className={`rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
                   scopeFilter === tab.id ? 'bg-[#0F3D2E] text-white' : 'bg-slate-100 text-slate-600'
                 }`}
               >
@@ -360,25 +379,48 @@ export function TitlesAndFramesSection({
             Chưa có danh hiệu nào ở mục này.
           </p>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {filteredTitles.map((t) => {
-              const isFeatured = featuredTitleId === t.id;
-              const rarityMeta = getRarityMeta(t.rarity);
+          <div className="grid grid-cols-2 gap-3">
+            {groupEarnedTitles(filteredTitles, (t) => ({
+              key: t.titleKey,
+              name: t.titleName,
+              rarity: t.rarity,
+              scopeType: t.scopeType,
+              clubName: t.clubName,
+              awardedAt: t.awardedAt,
+            })).map((group) => {
+              const latestItem = group.items[0]!;
+              const isFeatured = group.items.some((it) => it.id === featuredTitleId);
+              const rarityMeta = getRarityMeta(group.rarity);
               return (
                 <div
-                  key={t.id}
-                  className="flex items-start justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs"
+                  key={group.groupKey}
+                  className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/75 p-3 text-xs"
                 >
-                  <div className="flex items-start gap-2 min-w-0">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-base shadow-sm">
-                      {t.iconAsset || <Sparkles className="h-4 w-4 text-[#C9A227]" />}
-                    </span>
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="font-bold text-[#0F172A] truncate">{t.titleName}</p>
-                      <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
-                        <span className="truncate">
-                          {t.scopeType === 'global' ? 'PickGo Toàn cầu' : t.clubName ?? 'CLB'}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTitleGroup(group)}
+                    className="flex flex-col items-start gap-2 text-left w-full"
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white border border-slate-200/80 shadow-sm">
+                        <PickleballTitleIcon
+                          titleKey={group.titleKey}
+                          rarity={group.rarity}
+                          size={20}
+                        />
+                      </span>
+                      {group.count > 1 && (
+                        <span className="rounded-full bg-[#C9A227] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                          ×{group.count}
                         </span>
+                      )}
+                    </div>
+                    <div className="w-full min-w-0 space-y-1">
+                      <p className="font-bold text-[#0F172A] line-clamp-2 leading-snug">
+                        {group.titleName}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
+                        <span className="truncate">{group.primaryScopeLabel}</span>
                         <span
                           className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${rarityMeta.badgeClass}`}
                         >
@@ -386,13 +428,13 @@ export function TitlesAndFramesSection({
                         </span>
                       </div>
                     </div>
-                  </div>
+                  </button>
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void handleSetFeatured(t.id)}
+                    onClick={() => void handleSetFeatured(latestItem.id)}
                     title="Ghim làm Danh hiệu nổi bật"
-                    className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                    className={`w-full rounded-lg px-2 py-1 text-[11px] font-semibold ${
                       isFeatured ? 'bg-[#C9A227] text-[#0F172A]' : 'bg-white text-slate-600 border border-slate-200'
                     }`}
                   >
@@ -405,6 +447,21 @@ export function TitlesAndFramesSection({
           </div>
         )}
       </div>
+
+      <GroupedTitleDetailSheet
+        group={selectedTitleGroup}
+        onClose={() => setSelectedTitleGroup(null)}
+        extractInstance={(t) => ({
+          id: t.id,
+          scopeType: t.scopeType,
+          clubName: t.clubName,
+          awardedAt: t.awardedAt,
+          reason: t.reason,
+          titleKey: t.titleKey,
+          titleName: t.titleName,
+          rarity: t.rarity,
+        })}
+      />
     </div>
   );
 }

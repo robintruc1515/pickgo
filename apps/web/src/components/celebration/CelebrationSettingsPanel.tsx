@@ -82,7 +82,7 @@ export function CelebrationSettingsPanel({ currentUserId }: { currentUserId: str
         </label>
 
         <label className="flex items-center justify-between text-xs font-medium text-slate-700">
-          <span>Giảm chuyển động (Reduced Motion)</span>
+          <span>Giảm hiệu ứng chuyển động</span>
           <input
             type="checkbox"
             checked={reducedMotion}

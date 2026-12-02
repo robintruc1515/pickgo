@@ -300,12 +300,12 @@ export function ClubTitlesPanel({
                 onChange={(e) => setNewTitleRarity(e.target.value as typeof newTitleRarity)}
                 className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold"
               >
-                <option value="common">Common</option>
-                <option value="uncommon">Uncommon</option>
-                <option value="rare">Rare</option>
-                <option value="epic">Epic</option>
-                <option value="legendary">Legendary</option>
-                <option value="mythic">Mythic</option>
+                <option value="common">Phổ thông</option>
+                <option value="uncommon">Nổi bật</option>
+                <option value="rare">Hiếm</option>
+                <option value="epic">Đẳng cấp</option>
+                <option value="legendary">Huyền thoại</option>
+                <option value="mythic">Độc tôn</option>
               </select>
               <select
                 value={newTitleFrameId}
@@ -351,7 +351,7 @@ export function ClubTitlesPanel({
               >
                 {defs.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.name} ({d.scope_type === 'global' ? 'Global' : 'CLB'} • {d.rarity})
+                    {d.name} ({d.scope_type === 'global' ? 'Toàn hệ thống' : 'Theo CLB'})
                   </option>
                 ))}
               </select>

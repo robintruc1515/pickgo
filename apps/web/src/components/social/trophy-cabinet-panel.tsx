@@ -12,6 +12,11 @@ import { CelebrationSettingsPanel } from '@/components/celebration/CelebrationSe
 import { CelebrationHistoryPanel } from '@/components/celebration/CelebrationHistoryPanel';
 import { dispatchHonorReplay } from '@/lib/honor-reveal-logic';
 import { getRarityMeta } from '@/lib/prestige-labels';
+import {
+  TournamentTrophyCard,
+  TrophyCertificateSheet,
+  type TournamentTrophyData,
+} from '@/components/prestige/TournamentTrophyCard';
 
 interface PlayerOption {
   id: string;
@@ -68,6 +73,7 @@ export function TrophyCabinetPanel({
   const [players, setPlayers] = useState<PlayerOption[]>([]);
   const [achievements, setAchievements] = useState<ExternalAchievementItem[]>([]);
   const [grants, setGrants] = useState<AwardGrantItem[]>([]);
+  const [trophies, setTrophies] = useState<TournamentTrophyData[]>([]);
   const [loading, setLoading] = useState(true);
   const [clubFilter, setClubFilter] = useState<string>('all');
 
@@ -85,6 +91,7 @@ export function TrophyCabinetPanel({
   const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [selectedGrant, setSelectedGrant] = useState<AwardGrantItem | null>(null);
+  const [selectedTrophy, setSelectedTrophy] = useState<TournamentTrophyData | null>(null);
 
   const loadCabinet = useCallback(async () => {
     const { data: myPlayers } = await supabase
@@ -101,12 +108,13 @@ export function TrophyCabinetPanel({
     if (playerList.length === 0) {
       setAchievements([]);
       setGrants([]);
+      setTrophies([]);
       setLoading(false);
       return;
     }
 
     const playerIds = playerList.map((p) => p.id);
-    const [{ data: achRows }, { data: grantRows }] = await Promise.all([
+    const [{ data: achRows }, { data: grantRows }, { data: trophyRows }] = await Promise.all([
       supabase
         .from('external_achievements')
         .select('id, player_id, event_name, organizer, event_date, discipline, result, verification_status, verification_note, created_via')
@@ -118,6 +126,14 @@ export function TrophyCabinetPanel({
         .in('player_id', playerIds)
         .neq('grant_status', 'revoked')
         .order('created_at', { ascending: false }),
+      supabase
+        .from('trophy_awards')
+        .select(
+          'id, tournament_id, tier_key, placement, asset_key, awarded_at, tournaments(name, clubs(name)), tournament_tiers(name), prestige_asset_definitions(name, asset_url, rarity)',
+        )
+        .in('player_id', playerIds)
+        .eq('status', 'granted')
+        .order('awarded_at', { ascending: false }),
     ]);
 
     const uniqueAchievements = Array.from(
@@ -141,6 +157,38 @@ export function TrophyCabinetPanel({
       });
     }
     setGrants(uniqueGrants);
+
+    const mappedTrophies: TournamentTrophyData[] = [];
+    const seenTrophyIds = new Set<string>();
+    for (const row of trophyRows ?? []) {
+      if (seenTrophyIds.has(row.id)) continue;
+      seenTrophyIds.add(row.id);
+      const t = row.tournaments as unknown as {
+        name?: string;
+        clubs?: { name?: string } | null;
+      } | null;
+      const tier = row.tournament_tiers as unknown as { name?: string } | null;
+      const asset = row.prestige_asset_definitions as unknown as {
+        name?: string;
+        asset_url?: string | null;
+        rarity?: string | null;
+      } | null;
+      mappedTrophies.push({
+        id: row.id,
+        tournament_id: row.tournament_id,
+        tournament_name: t?.name ?? 'Giải đấu PickGo',
+        tier_key: row.tier_key,
+        tier_name: tier?.name ?? null,
+        placement: row.placement,
+        asset_key: row.asset_key,
+        asset_name: asset?.name ?? 'Cúp Giải Đấu',
+        asset_url: asset?.asset_url ?? null,
+        rarity: asset?.rarity ?? 'legendary',
+        awarded_at: row.awarded_at,
+        club_name: t?.clubs?.name ?? null,
+      });
+    }
+    setTrophies(mappedTrophies);
     setLoading(false);
   }, [currentUserId, selectedPlayerId, supabase]);
 
@@ -268,7 +316,29 @@ export function TrophyCabinetPanel({
             Đang tải tủ cúp...
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-4">
+            {/* Tủ Cúp Giải Đấu (Tournament-First Horizontal Trophy Cards) */}
+            {trophies.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                    <Trophy className="h-3.5 w-3.5 text-[#C9A227]" />
+                    Tủ Cúp Giải Đấu ({trophies.length})
+                  </p>
+                  <span className="text-[11px] text-slate-500">Chạm để xem chứng nhận</span>
+                </div>
+                <div className="space-y-2.5">
+                  {trophies.map((tr) => (
+                    <TournamentTrophyCard
+                      key={tr.id}
+                      trophy={tr}
+                      onSelect={setSelectedTrophy}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Kệ Tủ Cúp Nổi Bật (Velvet Nordic Pine Showcase Shelf — tối đa 4 Cup/Danh hiệu) */}
             {filteredGrants.length > 0 && (
               <div className="space-y-3">
@@ -611,6 +681,11 @@ export function TrophyCabinetPanel({
             </div>
           </div>
         )}
+
+        <TrophyCertificateSheet
+          trophy={selectedTrophy}
+          onClose={() => setSelectedTrophy(null)}
+        />
       </CardContent>
     </Card>
   );

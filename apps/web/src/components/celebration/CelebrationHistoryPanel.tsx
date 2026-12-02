@@ -10,6 +10,7 @@ import {
   getCelebrationStatusMeta,
   getRarityMeta,
 } from '@/lib/prestige-labels';
+import { localizeTitleName } from '@/lib/prestige-vi';
 
 interface HistoryItem {
   id: string;
@@ -56,7 +57,7 @@ export function CelebrationHistoryPanel({ currentUserId }: { currentUserId: stri
                 <div key={r.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0 space-y-1">
                     <p className="font-bold text-[#0F172A] truncate">
-                      {r.payload?.title || eventLabel}
+                      {r.payload?.title ? localizeTitleName(null, r.payload.title) : eventLabel}
                     </p>
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                       <span>{eventLabel}</span>

@@ -19,12 +19,12 @@ interface UncelebratedHonor {
 }
 
 const RARITY_STYLES: Record<string, { badge: string; glow: string; label: string }> = {
-  common: { badge: 'bg-emerald-100 text-[#0F3D2E]', glow: 'from-[#0F3D2E] to-[#165B43]', label: 'Common' },
-  uncommon: { badge: 'bg-emerald-200 text-[#0F3D2E]', glow: 'from-[#0F3D2E] to-emerald-700', label: 'Uncommon' },
-  rare: { badge: 'bg-[#FEF3C7] text-[#92400E]', glow: 'from-[#0F3D2E] via-[#165B43] to-[#C9A227]/60', label: 'Rare' },
-  epic: { badge: 'bg-red-100 text-[#C81E3A]', glow: 'from-[#0F3D2E] via-[#7F1D1D] to-[#C81E3A]', label: 'Epic' },
-  legendary: { badge: 'bg-[#FEF3C7] text-[#78350F]', glow: 'from-[#0F3D2E] via-[#92400E] to-[#C9A227]', label: 'Legendary' },
-  mythic: { badge: 'bg-amber-100 text-amber-900', glow: 'from-[#0F172A] via-[#0F3D2E] to-[#C9A227]', label: 'Mythic' },
+  common: { badge: 'bg-emerald-100 text-[#0F3D2E]', glow: 'from-[#0F3D2E] to-[#165B43]', label: 'Phổ thông' },
+  uncommon: { badge: 'bg-emerald-200 text-[#0F3D2E]', glow: 'from-[#0F3D2E] to-emerald-700', label: 'Nổi bật' },
+  rare: { badge: 'bg-[#FEF3C7] text-[#92400E]', glow: 'from-[#0F3D2E] via-[#165B43] to-[#C9A227]/60', label: 'Hiếm' },
+  epic: { badge: 'bg-red-100 text-[#C81E3A]', glow: 'from-[#0F3D2E] via-[#7F1D1D] to-[#C81E3A]', label: 'Đẳng cấp' },
+  legendary: { badge: 'bg-[#FEF3C7] text-[#78350F]', glow: 'from-[#0F3D2E] via-[#92400E] to-[#C9A227]', label: 'Huyền thoại' },
+  mythic: { badge: 'bg-amber-100 text-amber-900', glow: 'from-[#0F172A] via-[#0F3D2E] to-[#C9A227]', label: 'Độc tôn' },
 };
 
 export function HonorRevealOverlay({ currentUserId }: { currentUserId: string }) {
