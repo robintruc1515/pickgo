@@ -212,3 +212,69 @@ html[data-snow='off'] .header-snow-layer {
 .draw-shimmer-sweep {
   animation: drawShimmerSweep 2.4s ease-in-out infinite;
 }
+
+/* Landscape Pickleball Referee Court Utilities */
+.court-surround-texture {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 0),
+    radial-gradient(rgba(0, 0, 0, 0.08) 1px, transparent 0);
+  background-size: 10px 10px;
+  background-position: 0 0, 5px 5px;
+}
+
+.net-mesh-vertical {
+  background-image:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.22) 0px, rgba(255, 255, 255, 0.22) 1px, transparent 1px, transparent 6px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.18) 0px, rgba(255, 255, 255, 0.18) 1px, transparent 1px, transparent 5px);
+  background-color: rgba(15, 23, 42, 0.55);
+}
+
+@keyframes serverTokenPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(201, 162, 39, 0.75), 0 4px 12px rgba(0, 0, 0, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(201, 162, 39, 0), 0 4px 16px rgba(201, 162, 39, 0.5);
+  }
+}
+
+.server-token-glow {
+  animation: serverTokenPulse 1.7s ease-in-out infinite;
+}
+
+@keyframes finishBtnGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(250, 204, 21, 0);
+  }
+}
+
+.finish-btn-glow {
+  animation: finishBtnGlow 1.5s ease-in-out infinite;
+}
+
+@keyframes serveDashFlow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+
+.serve-path-dash {
+  stroke-dasharray: 7 7;
+  animation: serveDashFlow 0.9s linear infinite;
+}
+
+.writing-vertical {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .server-token-glow,
+  .finish-btn-glow,
+  .serve-path-dash {
+    animation: none !important;
+  }
+}

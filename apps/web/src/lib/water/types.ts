@@ -1,5 +1,6 @@
 import {
   formatWaterScoringRuleBadge,
+  type PickleballLiveStateJson,
   type WaterDrinkRule,
   type WaterMatchFormat,
   type WaterMatchStatus,
@@ -51,6 +52,7 @@ export interface WaterMatchView {
   court_label: string | null;
   match_format: WaterMatchFormat;
   scoring_rules: WaterScoringRules;
+  live_state?: PickleballLiveStateJson | null;
   drink_rule: WaterDrinkRule;
   status: WaterMatchStatus;
   sets: WaterSetScore[];
