@@ -12,6 +12,8 @@ import {
   X,
   Copy,
   AlertTriangle,
+  Minus,
+  Plus,
 } from 'lucide-react';
 import {
   randomDraw,
@@ -660,15 +662,37 @@ export function SchedulerPanel({
   const [avgMinutes, setAvgMinutes] = useState(25);
   const [breakMinutes, setBreakMinutes] = useState(10);
   const [scheduling, setScheduling] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [scheduleResult, setScheduleResult] = useState<{
+    type: 'success' | 'empty' | 'error';
+    text: string;
+  } | null>(null);
 
   const teamMap = new Map(teams.map((t) => [t.id, t.name]));
   const courtMap = new Map(courts.map((c) => [c.id, c.name]));
+  const [datePartRaw, timePartRaw] = startTimeLocal.split('T');
+  const datePart = datePartRaw || startDate;
+  const timePart = (timePartRaw || '08:00').slice(0, 5);
+
+  const addMinutesToStartTime = (deltaMins: number) => {
+    const base = new Date(`${datePart}T${timePart}:00`);
+    if (Number.isNaN(base.getTime())) return;
+    base.setMinutes(base.getMinutes() + deltaMins);
+    const yyyy = base.getFullYear();
+    const mm = String(base.getMonth() + 1).padStart(2, '0');
+    const dd = String(base.getDate()).padStart(2, '0');
+    const hh = String(base.getHours()).padStart(2, '0');
+    const mi = String(base.getMinutes()).padStart(2, '0');
+    setStartTimeLocal(`${yyyy}-${mm}-${dd}T${hh}:${mi}`);
+  };
+
+  const pendingMatchesCount = matches.filter(
+    (m) => m.team1_id && m.team2_id && m.status !== 'completed' && m.status !== 'walkover',
+  ).length;
 
   const handleAutoSchedule = async () => {
-    setMsg('');
+    setScheduleResult(null);
     if (courts.length === 0) {
-      setMsg('Chưa có sân thi đấu.');
+      setScheduleResult({ type: 'error', text: 'Chưa có sân thi đấu.' });
       return;
     }
 
@@ -683,7 +707,7 @@ export function SchedulerPanel({
 
       const slots = scheduleMatches(engineMatches, {
         courts: engineCourts,
-        startTime: new Date(startTimeLocal).toISOString(),
+        startTime: new Date(`${datePart}T${timePart}:00`).toISOString(),
         avgMatchMinutes: avgMinutes,
         breakMinutes,
       });
@@ -699,10 +723,23 @@ export function SchedulerPanel({
           .eq('id', slot.matchId);
       }
 
-      setMsg(`Đã xếp lịch tự động thành công ${slots.length} trận (không trùng sân/đội).`);
+      if (slots.length === 0) {
+        setScheduleResult({
+          type: 'empty',
+          text: 'Chưa có trận chờ — hãy chốt bốc thăm / sinh cặp đấu trước.',
+        });
+      } else {
+        setScheduleResult({
+          type: 'success',
+          text: `Đã xếp lịch tự động thành công ${slots.length} trận (không trùng sân/đội).`,
+        });
+      }
       router.refresh();
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : 'Lỗi khi xếp lịch.');
+      setScheduleResult({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Lỗi khi xếp lịch.',
+      });
     } finally {
       setScheduling(false);
     }
@@ -725,44 +762,194 @@ export function SchedulerPanel({
               Tự động phân bổ sân trống sớm nhất, đảm bảo VĐV có thời gian nghỉ giữa 2 trận.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="space-y-1.5">
-                <Label>Giờ bắt đầu</Label>
-                <Input
-                  type="datetime-local"
-                  value={startTimeLocal}
-                  onChange={(e) => setStartTimeLocal(e.target.value)}
+          <CardContent className="space-y-5">
+            {/* 1. Giờ bắt đầu (Date + Time grid chống tràn iOS + Quick pills + +15p) */}
+            <div className="space-y-2 min-w-0">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Giờ bắt đầu
+              </Label>
+              <div className="grid grid-cols-2 gap-2 w-full max-w-full min-w-0">
+                <input
+                  type="date"
+                  aria-label="Ngày bắt đầu"
+                  data-testid="schedule-date-input"
+                  value={datePart}
+                  onChange={(e) => setStartTimeLocal(`${e.target.value || startDate}T${timePart}`)}
+                  className="w-full max-w-full min-w-0 box-border min-h-[46px] rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
+                />
+                <input
+                  type="time"
+                  aria-label="Giờ bắt đầu"
+                  data-testid="schedule-time-input"
+                  value={timePart}
+                  onChange={(e) => setStartTimeLocal(`${datePart}T${e.target.value || '08:00'}`)}
+                  className="w-full max-w-full min-w-0 box-border min-h-[46px] rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label>Thời lượng TB (phút/trận)</Label>
-                <Input
-                  type="number"
-                  min={10}
-                  max={120}
-                  value={avgMinutes}
-                  onChange={(e) => setAvgMinutes(Number(e.target.value) || 25)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Nghỉ tối thiểu (phút)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={60}
-                  value={breakMinutes}
-                  onChange={(e) => setBreakMinutes(Number(e.target.value) || 10)}
-                />
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {['06:00', '07:30', '14:00', '17:30', '19:00'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setStartTimeLocal(`${datePart}T${preset}`)}
+                    data-testid={`schedule-time-preset-${preset}`}
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold tabular-nums transition-colors ${
+                      timePart === preset
+                        ? 'bg-[#0F3D2E] text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => addMinutesToStartTime(15)}
+                  data-testid="schedule-time-plus-15"
+                  className="min-h-[36px] px-3 rounded-xl text-xs font-semibold tabular-nums bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+                >
+                  +15p
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-4">
-              <Button onClick={handleAutoSchedule} disabled={scheduling}>
-                {scheduling && <Loader2 className="w-4 h-4 animate-spin" />}
-                Tự động xếp lịch ({matches.filter((m) => m.team1_id && m.team2_id && m.status !== 'completed' && m.status !== 'walkover').length} trận chờ)
+            {/* 2. Thời lượng TB (phút/trận) */}
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Thời lượng TB (phút/trận)
+              </Label>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[12, 15, 20, 25, 30].map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => setAvgMinutes(mins)}
+                      data-testid={`avg-minutes-pill-${mins}`}
+                      className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold tabular-nums transition-colors ${
+                        avgMinutes === mins
+                          ? 'bg-[#0F3D2E] text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {mins}p
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setAvgMinutes((v) => Math.max(5, v - 1))}
+                    disabled={avgMinutes <= 5}
+                    aria-label="Giảm thời lượng TB"
+                    data-testid="avg-minutes-minus"
+                    className="w-[38px] h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 disabled:opacity-40"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <span
+                    data-testid="avg-minutes-value"
+                    className="min-w-[42px] text-center text-sm font-bold text-[#0F3D2E] tabular-nums"
+                  >
+                    {avgMinutes}p
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAvgMinutes((v) => Math.min(60, v + 1))}
+                    disabled={avgMinutes >= 60}
+                    aria-label="Tăng thời lượng TB"
+                    data-testid="avg-minutes-plus"
+                    className="w-[38px] h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 disabled:opacity-40"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Nghỉ tối thiểu (phút) */}
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Nghỉ tối thiểu (phút)
+              </Label>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[0, 5, 10, 15, 20].map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => setBreakMinutes(mins)}
+                      data-testid={`break-minutes-pill-${mins}`}
+                      className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold tabular-nums transition-colors ${
+                        breakMinutes === mins
+                          ? 'bg-[#0F3D2E] text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {mins === 0 ? '0p (Liên tục)' : `${mins}p`}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setBreakMinutes((v) => Math.max(0, v - 1))}
+                    disabled={breakMinutes <= 0}
+                    aria-label="Giảm nghỉ tối thiểu"
+                    data-testid="break-minutes-minus"
+                    className="w-[38px] h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 disabled:opacity-40"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <span
+                    data-testid="break-minutes-value"
+                    className="min-w-[42px] text-center text-sm font-bold text-[#0F3D2E] tabular-nums"
+                  >
+                    {breakMinutes}p
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setBreakMinutes((v) => Math.min(60, v + 1))}
+                    disabled={breakMinutes >= 60}
+                    aria-label="Tăng nghỉ tối thiểu"
+                    data-testid="break-minutes-plus"
+                    className="w-[38px] h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 disabled:opacity-40"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* 4. Full-width CTA & Result Banner */}
+            <div className="space-y-2.5 pt-1">
+              <Button
+                type="button"
+                onClick={handleAutoSchedule}
+                disabled={scheduling}
+                data-testid="auto-schedule-submit-btn"
+                className="w-full min-h-[48px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-sm"
+              >
+                {scheduling && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
+                Tự động xếp lịch ({pendingMatchesCount} trận chờ)
               </Button>
-              {msg && <p className="text-sm text-green-700">{msg}</p>}
+
+              {scheduleResult && (
+                <div
+                  data-testid="auto-schedule-result-banner"
+                  className={`px-3.5 py-2.5 rounded-xl text-xs font-medium border ${
+                    scheduleResult.type === 'success'
+                      ? 'bg-[#ECFDF5] border-emerald-200 text-[#0F3D2E]'
+                      : scheduleResult.type === 'empty'
+                        ? 'bg-[#FEF3C7] border-amber-200 text-[#92400E]'
+                        : 'bg-red-50 border-red-200 text-red-700'
+                  }`}
+                >
+                  {scheduleResult.text}
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>
