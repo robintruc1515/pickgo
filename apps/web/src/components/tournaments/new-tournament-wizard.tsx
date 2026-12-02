@@ -8,7 +8,10 @@ import {
   ArrowRight,
   Check,
   Loader2,
+  Minus,
+  Pencil,
   Plus,
+  RotateCcw,
   Trash2,
   Trophy,
 } from 'lucide-react';
@@ -200,6 +203,9 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
     'Sân 3',
     'Sân 4',
   ]);
+  const [editingCourtNames, setEditingCourtNames] = useState(false);
+  const [customCountMode, setCustomCountMode] = useState(false);
+  const [courtCountDraft, setCourtCountDraft] = useState('4');
 
   const applyTemplate = (tpl: TournamentTemplateId) => {
     setSelectedTemplate(tpl);
@@ -322,13 +328,24 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
   };
 
   const handleCourtCountChange = (count: number) => {
-    const safe = Math.max(1, Math.min(32, count || 1));
+    const safe = Math.max(1, Math.min(50, Math.round(count || 1)));
     setCourtCount(safe);
+    setCourtCountDraft(String(safe));
     setCourtNames((prev) => {
       const next = [...prev];
       while (next.length < safe) next.push(`Sân ${next.length + 1}`);
       return next.slice(0, safe);
     });
+  };
+
+  const commitCustomCourtDraft = () => {
+    const parsed = Number.parseInt(courtCountDraft.trim(), 10);
+    if (Number.isFinite(parsed)) {
+      handleCourtCountChange(parsed);
+    } else {
+      setCourtCountDraft(String(courtCount));
+    }
+    setCustomCountMode(false);
   };
 
   const addCategory = () => {
@@ -1191,33 +1208,178 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
               Thiết lập số lượng và tên các sân để phục vụ xếp lịch thi đấu.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="space-y-2 max-w-xs">
-              <Label htmlFor="court-count">Số lượng sân *</Label>
-              <Input
-                id="court-count"
-                type="number"
-                min={1}
-                max={32}
-                value={courtCount}
-                onChange={(e) => handleCourtCountChange(Number(e.target.value))}
-              />
+          <CardContent className="space-y-5">
+            {/* Stepper + Quick Presets */}
+            <div className="space-y-3">
+              <Label className="text-sm font-semibold text-slate-800">Số lượng sân *</Label>
+
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-2">
+                <button
+                  type="button"
+                  aria-label="Giảm số lượng sân"
+                  disabled={courtCount <= 1}
+                  onClick={() => handleCourtCountChange(courtCount - 1)}
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0F3D2E] shadow-2xs transition hover:bg-slate-50 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Minus className="h-5 w-5" />
+                </button>
+
+                {customCountMode ? (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      autoFocus
+                      aria-label="Nhập số lượng sân"
+                      value={courtCountDraft}
+                      onChange={(e) => {
+                        const cleaned = e.target.value.replace(/[^0-9]/g, '');
+                        setCourtCountDraft(cleaned);
+                      }}
+                      onBlur={commitCustomCourtDraft}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          commitCustomCourtDraft();
+                        }
+                      }}
+                      className="h-11 w-20 rounded-xl border border-[#0F3D2E] bg-white px-2 text-center text-xl font-black text-[#0F3D2E] tabular-nums focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={commitCustomCourtDraft}
+                      className="h-10 rounded-xl bg-[#0F3D2E] px-3 text-xs font-bold text-white"
+                    >
+                      Xong
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCourtCountDraft(String(courtCount));
+                      setCustomCountMode(true);
+                    }}
+                    className="flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-2xl font-black text-[#0F3D2E] tabular-nums hover:bg-white/70"
+                    title="Chạm để nhập số sân khác"
+                  >
+                    <span>{courtCount}</span>
+                    <span className="text-sm font-bold text-slate-500">sân</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  aria-label="Tăng số lượng sân"
+                  disabled={courtCount >= 50}
+                  onClick={() => handleCourtCountChange(courtCount + 1)}
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#0F3D2E] shadow-2xs transition hover:bg-slate-50 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Plus className="h-5 w-5" />
+                </button>
+              </div>
+
+              {/* Quick Presets */}
+              <div className="flex flex-wrap items-center gap-2">
+                {[2, 3, 4, 6, 8, 10].map((preset) => {
+                  const active = courtCount === preset && !customCountMode;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        setCustomCountMode(false);
+                        handleCourtCountChange(preset);
+                      }}
+                      className={`min-h-[38px] min-w-[44px] rounded-full px-3.5 text-xs font-bold tabular-nums transition ${
+                        active
+                          ? 'bg-[#0F3D2E] text-white shadow-xs'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCourtCountDraft(String(courtCount));
+                    setCustomCountMode((v) => !v);
+                  }}
+                  className={`min-h-[38px] rounded-full px-3.5 text-xs font-bold transition ${
+                    customCountMode || ![2, 3, 4, 6, 8, 10].includes(courtCount)
+                      ? 'bg-[#0F3D2E] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  Khác...
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {courtNames.map((cname, idx) => (
-                <div key={idx} className="space-y-1">
-                  <Label className="text-xs text-gray-500">Sân #{idx + 1}</Label>
-                  <Input
-                    value={cname}
-                    onChange={(e) => {
-                      const next = [...courtNames];
-                      next[idx] = e.target.value;
-                      setCourtNames(next);
-                    }}
-                  />
+            {/* Collapsible Court Naming */}
+            <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-700">
+                  Tên các sân ({courtCount})
+                </span>
+                <div className="flex items-center gap-2">
+                  {editingCourtNames && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCourtNames(Array.from({ length: courtCount }, (_, i) => `Sân ${i + 1}`))
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Đặt lại mặc định
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setEditingCourtNames((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-[#0F3D2E] hover:bg-slate-200"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    {editingCourtNames ? 'Xong' : 'Đổi tên sân'}
+                  </button>
                 </div>
-              ))}
+              </div>
+
+              {editingCourtNames ? (
+                <div className="grid grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-0.5">
+                  {courtNames.map((cname, idx) => (
+                    <div key={idx} className="space-y-1">
+                      <Label className="text-[11px] text-slate-500">Sân #{idx + 1}</Label>
+                      <Input
+                        value={cname}
+                        onChange={(e) => {
+                          const next = [...courtNames];
+                          next[idx] = e.target.value;
+                          setCourtNames(next);
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {courtNames.map((cname, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setEditingCourtNames(true)}
+                      className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-200"
+                    >
+                      {cname || `Sân ${idx + 1}`}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="rounded-lg bg-gray-50 border border-gray-200 p-4 space-y-2 text-sm">
