@@ -694,6 +694,7 @@ export function TournamentOverviewClient({
           tournamentStatus={tournament.status}
           isAdmin={isAdmin}
           categories={categories}
+          courts={courts}
           teams={teams}
           groups={groups}
           matches={matches}

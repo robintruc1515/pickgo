@@ -42,6 +42,7 @@ import { LiveDrawDirectorPanel } from '@/components/draw/live-draw-director-pane
 import { LiveGroupDrawDirectorPanel } from '@/components/draw/live-group-draw-director-panel';
 import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
+import { MatchListSection } from '@/components/tournaments/match-list-section';
 
 export interface OpCategory {
   id: string;
@@ -200,6 +201,7 @@ export function DrawAndStandingsPanel({
   tournamentStatus,
   isAdmin,
   categories,
+  courts = [],
   teams,
   groups,
   matches,
@@ -209,6 +211,7 @@ export function DrawAndStandingsPanel({
   tournamentStatus?: string;
   isAdmin: boolean;
   categories: OpCategory[];
+  courts?: OpCourt[];
   teams: OpTeam[];
   groups: OpGroup[];
   matches: OpMatch[];
@@ -227,6 +230,7 @@ export function DrawAndStandingsPanel({
   const catGroups = groups.filter((g) => g.category_id === catId);
   const catMatches = matches.filter((m) => m.category_id === catId);
   const teamMap = new Map(teams.map((t) => [t.id, t.name]));
+  const courtMap = new Map(courts.map((c) => [c.id, c.name]));
 
   const isGroupOrKoFormat =
     category?.format === 'rr_to_ko' ||
@@ -678,49 +682,16 @@ export function DrawAndStandingsPanel({
         </div>
       )}
 
-      {/* Danh sách trận đấu */}
+      {/* Danh sách trận đấu (2-row stacked cards + filters + Zalo copy + quick edit) */}
       {catMatches.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
-              Danh sách trận đấu ({catMatches.length} trận)
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="divide-y divide-gray-100">
-            {catMatches.map((m) => (
-              <div key={m.id} className="py-2.5 flex items-center justify-between text-sm gap-2">
-                <div className="flex items-center gap-3 min-w-0">
-                  <Badge variant="default">V{m.round}</Badge>
-                  <span className="font-medium truncate">
-                    {m.team1_id ? teamMap.get(m.team1_id) ?? 'TBD' : 'Chờ kết quả'}
-                  </span>
-                  <span className="text-gray-400 text-xs">vs</span>
-                  <span className="font-medium truncate">
-                    {m.team2_id ? teamMap.get(m.team2_id) ?? 'TBD' : 'Chờ kết quả'}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  {m.scores.length > 0 && (
-                    <span className="text-xs font-mono bg-gray-100 px-2 py-0.5 rounded">
-                      {m.scores.map((s) => `${s.team1_score}-${s.team2_score}`).join(', ')}
-                    </span>
-                  )}
-                  <Badge
-                    variant={
-                      m.status === 'completed' || m.status === 'walkover'
-                        ? 'success'
-                        : m.status === 'in_progress'
-                          ? 'warning'
-                          : 'default'
-                    }
-                  >
-                    {m.status}
-                  </Badge>
-                </div>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
+        <MatchListSection
+          title={`Danh sách trận đấu (${catMatches.length} trận)`}
+          matches={catMatches}
+          teamMap={teamMap}
+          courtMap={courtMap}
+          courts={courts}
+          isAdmin={isAdmin}
+        />
       )}
     </div>
   );
@@ -1165,45 +1136,16 @@ export function SchedulerPanel({
         </Card>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Lịch thi đấu ({scheduledMatches.length} trận đã xếp)</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {scheduledMatches.length === 0 ? (
-            <p className="py-6 text-center text-sm text-gray-500">
-              Chưa có trận nào được xếp lịch.
-            </p>
-          ) : (
-            <div className="divide-y divide-gray-100">
-              {scheduledMatches.map((m) => (
-                <div key={m.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
-                  <div className="flex items-center gap-3">
-                    <Badge variant="info">
-                      {m.court_id ? courtMap.get(m.court_id) ?? 'Sân' : 'Chưa gán'}
-                    </Badge>
-                    <span className="font-mono text-xs text-gray-500">
-                      {m.scheduled_time
-                        ? new Date(m.scheduled_time).toLocaleTimeString('vi-VN', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : '--:--'}
-                    </span>
-                    <span className="font-medium text-gray-900">
-                      {teamMap.get(m.team1_id ?? '') ?? 'TBD'} vs{' '}
-                      {teamMap.get(m.team2_id ?? '') ?? 'TBD'}
-                    </span>
-                  </div>
-                  <Badge variant={m.status === 'completed' ? 'success' : 'default'}>
-                    {m.status}
-                  </Badge>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <MatchListSection
+        title={`Lịch thi đấu (${matches.length} trận)`}
+        matches={matches}
+        teamMap={teamMap}
+        courtMap={courtMap}
+        courts={courts}
+        categoryMap={new Map(categories.map((c) => [c.id, c.name]))}
+        isAdmin={isAdmin}
+        emptyText="Chưa có trận nào được tạo."
+      />
     </div>
   );
 }

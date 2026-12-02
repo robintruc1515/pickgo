@@ -23,6 +23,7 @@ import { LiveBlacklistReveal } from '@/components/live/live-blacklist-reveal';
 import { LiveDrawRoomOverlay } from '@/components/draw/live-draw-room-overlay';
 import { LiveGroupDrawRoomOverlay } from '@/components/draw/live-group-draw-room-overlay';
 import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
+import { MatchListSection } from '@/components/tournaments/match-list-section';
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import { STATUS_LABELS } from '@/lib/utils';
@@ -996,44 +997,23 @@ export function LivePortalClient({
         )}
 
         {tab === 'schedule' && (
-          <Card>
-            <CardContent className="divide-y divide-gray-100 p-4">
-              {matches.length === 0 ? (
-                <p className="py-8 text-center text-sm text-gray-500">Chưa có lịch thi đấu.</p>
-              ) : (
-                matches.map((m) => (
-                  <div key={m.id} className="py-3 flex items-center justify-between gap-2 text-sm">
-                    <div className="space-y-0.5 min-w-0">
-                      <p className="text-xs text-gray-400">
-                        {catMap.get(m.category_id)?.name} •{' '}
-                        {courts.find((c) => c.id === m.court_id)?.name ?? 'Chưa xếp sân'}{' '}
-                        {m.scheduled_time
-                          ? `• ${new Date(m.scheduled_time).toLocaleTimeString('vi-VN', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}`
-                          : ''}
-                      </p>
-                      <p className="font-medium text-gray-900 truncate">
-                        {teamMap.get(m.team1_id ?? '') ?? 'TBD'} vs{' '}
-                        {teamMap.get(m.team2_id ?? '') ?? 'TBD'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {m.scores.length > 0 && (
-                        <span className="font-mono text-xs bg-gray-100 px-2 py-1 rounded">
-                          {m.scores.map((s) => `${s.team1_score}-${s.team2_score}`).join(', ')}
-                        </span>
-                      )}
-                      <Badge variant={m.status === 'completed' ? 'success' : 'default'}>
-                        {STATUS_LABELS[m.status] ?? m.status}
-                      </Badge>
-                    </div>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
+          <MatchListSection
+            title={`Lịch thi đấu (${matches.length} trận)`}
+            matches={matches}
+            teamMap={teamMap}
+            courtMap={new Map(courts.map((c) => [c.id, c.name]))}
+            categoryMap={new Map(categories.map((c) => [c.id, c.name]))}
+            rosterByTeam={
+              new Map(
+                Array.from(rosterByTeam.entries()).map(([tid, list]) => [
+                  tid,
+                  list.map((mb) => mb.player_name),
+                ]),
+              )
+            }
+            isAdmin={false}
+            emptyText="Chưa có lịch thi đấu."
+          />
         )}
       </main>
 
