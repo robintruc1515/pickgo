@@ -359,6 +359,8 @@ export interface ScheduleSlot {
   courtId: UUID;
   startTime: string;      // ISO datetime
   estimatedEndTime: string;
+  slotNumber?: number;    // 1-based lượt sân (Lượt 1, Lượt 2...)
+  isConsecutive?: boolean; // true nếu có đội đánh liền lượt với lượt ngay trước
 }
 
 export interface ScheduleConfig {

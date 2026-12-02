@@ -160,11 +160,42 @@ export function MatchListSection({
     [matches],
   );
 
-  // Sequential match number map (#01, #02...)
-  const matchNumberMap = useMemo(() => {
-    const map = new Map<string, number>();
-    orderedMatches.forEach((m, idx) => map.set(m.id, idx + 1));
-    return map;
+  // Sequential match number map (#01, #02...) + Lượt sân map + consecutive-slot detection
+  const { matchNumberMap, slotNumberMap, consecutiveMatchIds } = useMemo(() => {
+    const numMap = new Map<string, number>();
+    orderedMatches.forEach((m, idx) => numMap.set(m.id, idx + 1));
+
+    const distinctTimes = Array.from(
+      new Set(orderedMatches.map((m) => m.scheduled_time).filter((t): t is string => Boolean(t))),
+    ).sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
+
+    const sMap = new Map<string, number>();
+    const timeToTeams = new Map<string, Set<string>>();
+    distinctTimes.forEach((iso, idx) => {
+      sMap.set(iso, idx + 1);
+      timeToTeams.set(iso, new Set());
+    });
+    for (const m of orderedMatches) {
+      if (!m.scheduled_time) continue;
+      const set = timeToTeams.get(m.scheduled_time);
+      if (!set) continue;
+      if (m.team1_id) set.add(m.team1_id);
+      if (m.team2_id) set.add(m.team2_id);
+    }
+
+    const consec = new Set<string>();
+    for (let i = 1; i < distinctTimes.length; i++) {
+      const prevTeams = timeToTeams.get(distinctTimes[i - 1])!;
+      const curTime = distinctTimes[i];
+      for (const m of orderedMatches) {
+        if (m.scheduled_time !== curTime) continue;
+        if ((m.team1_id && prevTeams.has(m.team1_id)) || (m.team2_id && prevTeams.has(m.team2_id))) {
+          consec.add(m.id);
+        }
+      }
+    }
+
+    return { matchNumberMap: numMap, slotNumberMap: sMap, consecutiveMatchIds: consec };
   }, [orderedMatches]);
 
   const filteredMatches = useMemo(() => {
@@ -480,6 +511,8 @@ export function MatchListSection({
             <div className="space-y-2.5">
               {filteredMatches.map((m) => {
                 const matchNum = matchNumberMap.get(m.id) ?? 1;
+                const slotNum = m.scheduled_time ? (slotNumberMap.get(m.scheduled_time) ?? null) : null;
+                const isConsec = consecutiveMatchIds.has(m.id);
                 const meta = getMatchStatusMetaVi(m.status);
                 const courtName = m.court_id ? (courtMap.get(m.court_id) ?? '') : '';
                 const timeStr = formatTimeHm(m.scheduled_time);
@@ -515,21 +548,29 @@ export function MatchListSection({
                     {/* Top metadata row */}
                     <div className="flex items-center justify-between gap-2 text-[12px] mb-2">
                       <span className="font-semibold text-slate-600 truncate">
-                        V{m.round} • Trận #{String(matchNum).padStart(2, '0')} •{' '}
+                        V{m.round} •{' '}
+                        {slotNum ? `Lượt ${slotNum}` : `Trận #${String(matchNum).padStart(2, '0')}`} •{' '}
                         {courtName
                           ? `${courtName}${timeStr ? ` • ${timeStr}` : ''}`
                           : 'Chưa xếp sân'}
                         {catName && categoryMap && categoryMap.size > 1 ? ` • ${catName}` : ''}
                       </span>
 
-                      <span
-                        className={cn(
-                          'text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0',
-                          meta.badgeClass,
+                      <div className="flex items-center gap-1 shrink-0">
+                        {isConsec && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                            Đánh liền lượt
+                          </span>
                         )}
-                      >
-                        {meta.label}
-                      </span>
+                        <span
+                          className={cn(
+                            'text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0',
+                            meta.badgeClass,
+                          )}
+                        >
+                          {meta.label}
+                        </span>
+                      </div>
                     </div>
 
                     {/* Stacked 2-row team layout (full names, no truncation of second player) */}

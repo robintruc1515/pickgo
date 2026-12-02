@@ -244,4 +244,63 @@ describe('scheduleMatches', () => {
       }
     }
   });
+
+  it('8 đội (28 trận, 7 vòng) xếp vào 2 sân: giữ đúng thứ tự V1 → V7 và không trùng sân cùng giờ', () => {
+    const courts = [makeCourt('Sân 1'), makeCourt('Sân 2')];
+    const teamIds = Array.from({ length: 8 }, () => createUUID());
+
+    // Sinh 7 vòng circle-method (4 trận mỗi vòng = 28 trận)
+    const fixed = teamIds[0];
+    const rotating = teamIds.slice(1);
+    const matches: Match[] = [];
+
+    for (let r = 1; r <= 7; r++) {
+      const order = [fixed, ...rotating];
+      for (let i = 0; i < 4; i++) {
+        matches.push(makeMatch(order[i], order[7 - i], r, i));
+      }
+      rotating.unshift(rotating.pop()!);
+    }
+    expect(matches).toHaveLength(28);
+
+    const slots = scheduleMatches(matches, {
+      courts,
+      startTime: START_TIME,
+      avgMatchMinutes: 15,
+      breakMinutes: 15,
+    });
+
+    expect(slots).toHaveLength(28);
+
+    // 1. Giữ đúng thứ tự vòng V1 -> V7 (4 trận mỗi vòng)
+    const matchById = new Map(matches.map(m => [m.id, m]));
+    for (let idx = 0; idx < slots.length; idx++) {
+      const expectedRound = Math.floor(idx / 4) + 1;
+      const m = matchById.get(slots[idx].matchId)!;
+      expect(m.round).toBe(expectedRound);
+    }
+
+    // 2. Không đội nào đấu 2 trận trong cùng khung giờ
+    const byStart = new Map<string, typeof slots>();
+    for (const s of slots) {
+      const arr = byStart.get(s.startTime) ?? [];
+      arr.push(s);
+      byStart.set(s.startTime, arr);
+    }
+    for (const group of byStart.values()) {
+      expect(group.length).toBeLessThanOrEqual(2);
+      const seenTeams = new Set<UUID>();
+      for (const s of group) {
+        const m = matchById.get(s.matchId)!;
+        expect(seenTeams.has(m.team1Id!)).toBe(false);
+        expect(seenTeams.has(m.team2Id!)).toBe(false);
+        seenTeams.add(m.team1Id!);
+        seenTeams.add(m.team2Id!);
+      }
+    }
+
+    // 3. Nội bộ từng vòng có 0 trận đánh liền lượt
+    const consecutiveInsideRound = slots.filter((s, idx) => idx % 4 >= 2 && s.isConsecutive);
+    expect(consecutiveInsideRound).toHaveLength(0);
+  });
 });

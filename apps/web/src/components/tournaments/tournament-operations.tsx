@@ -724,9 +724,10 @@ export function SchedulerPanel({
   const supabase = createClient();
 
   const [startTimeLocal, setStartTimeLocal] = useState(`${startDate}T08:00`);
-  const [avgMinutes, setAvgMinutes] = useState(25);
-  const [breakMinutes, setBreakMinutes] = useState(10);
+  const [avgMinutes, setAvgMinutes] = useState(15);
+  const [breakMinutes, setBreakMinutes] = useState(15);
   const [scheduling, setScheduling] = useState(false);
+  const [clearingAssignments, setClearingAssignments] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState(false);
   const [confirmDeleteDraft, setConfirmDeleteDraft] = useState(false);
   const [scheduleResult, setScheduleResult] = useState<{
@@ -751,6 +752,33 @@ export function SchedulerPanel({
       m.scores.length > 0,
   );
   const canDeleteDraftSchedule = matches.length > 0 && !hasStartedMatches;
+  const hasAssignedCourtsOrTimes =
+    matches.some((m) => Boolean(m.court_id || m.scheduled_time)) && !hasStartedMatches;
+
+  const handleClearCourtAssignments = async () => {
+    if (clearingAssignments || !hasAssignedCourtsOrTimes) return;
+    setClearingAssignments(true);
+    setScheduleResult(null);
+    try {
+      const { error } = await supabase
+        .from('matches')
+        .update({ court_id: null, scheduled_time: null, status: 'pending' })
+        .eq('tournament_id', tournamentId)
+        .in('status', ['pending', 'scheduled']);
+
+      if (error) {
+        setScheduleResult({ type: 'error', text: `Lỗi xóa phân sân: ${error.message}` });
+        return;
+      }
+      setScheduleResult({
+        type: 'success',
+        text: 'Đã xóa phân sân & giờ dự kiến. Bạn có thể chọn giờ mới và bấm Tự động xếp lịch lại.',
+      });
+      router.refresh();
+    } finally {
+      setClearingAssignments(false);
+    }
+  };
 
   const handleDeleteDraftSchedule = async () => {
     if (deletingDraft || !canDeleteDraftSchedule) return;
@@ -843,9 +871,24 @@ export function SchedulerPanel({
           text: 'Chưa có trận chờ — hãy chốt bốc thăm / sinh cặp đấu trước.',
         });
       } else {
+        const distinctTimes = Array.from(new Set(slots.map((s) => s.startTime))).sort();
+        const firstHm = distinctTimes[0]
+          ? new Date(distinctTimes[0]).toLocaleTimeString('vi-VN', {
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : timePart;
+        const lastEnd = slots[slots.length - 1]?.estimatedEndTime;
+        const lastHm = lastEnd
+          ? new Date(lastEnd).toLocaleTimeString('vi-VN', {
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : '';
+        const consecutiveCount = slots.filter((s) => s.isConsecutive).length;
         setScheduleResult({
           type: 'success',
-          text: `Đã xếp lịch tự động thành công ${slots.length} trận (không trùng sân/đội).`,
+          text: `Đã xếp lịch ${slots.length} trận • ${distinctTimes.length} lượt sân (${firstHm} → ${lastHm}) • Đánh liên tiếp: ${consecutiveCount} lượt.`,
         });
       }
       router.refresh();
@@ -1072,6 +1115,24 @@ export function SchedulerPanel({
                 {scheduling && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
                 Tự động xếp lịch ({pendingMatchesCount} trận chờ)
               </Button>
+
+              {hasAssignedCourtsOrTimes && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleClearCourtAssignments()}
+                  disabled={clearingAssignments}
+                  data-testid="clear-court-assignments-btn"
+                  className="w-full min-h-[44px] rounded-xl border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold text-xs"
+                >
+                  {clearingAssignments ? (
+                    <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+                  ) : (
+                    <Trash2 className="w-4 h-4 mr-1.5 text-slate-500" />
+                  )}
+                  Xóa phân sân &amp; Xếp lại
+                </Button>
+              )}
 
               {canDeleteDraftSchedule && !confirmDeleteDraft && (
                 <Button
