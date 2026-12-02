@@ -62,6 +62,12 @@ export function WaterFeedCard({ payload }: { payload: WaterMatchCardSharePayload
           </p>
         )}
 
+        {payload.ruleBadge && (
+          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+            🎯 {payload.ruleBadge}
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FEF3C7]/70 px-3 py-2 text-[11px] font-semibold text-amber-950">
           <span>
             🎁 {payload.drinkCount} phần <strong>{payload.drinkLabel}</strong>

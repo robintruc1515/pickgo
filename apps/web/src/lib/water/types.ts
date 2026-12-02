@@ -1,12 +1,13 @@
-import type {
-  WaterDrinkRule,
-  WaterMatchFormat,
-  WaterMatchStatus,
-  WaterMatchSummaryInput,
-  WaterScoringRules,
-  WaterSetScore,
-  WaterSide,
-  WaterTreatStatus,
+import {
+  formatWaterScoringRuleBadge,
+  type WaterDrinkRule,
+  type WaterMatchFormat,
+  type WaterMatchStatus,
+  type WaterMatchSummaryInput,
+  type WaterScoringRules,
+  type WaterSetScore,
+  type WaterSide,
+  type WaterTreatStatus,
 } from '@tournament-os/engine';
 
 export interface ClubWaterPlayerOption {
@@ -125,6 +126,7 @@ export interface WaterMatchCardSharePayload {
   scoreA: number;
   scoreB: number;
   winnerSide: WaterSide | null;
+  ruleBadge?: string | null;
   drinkLabel: string;
   drinkCount: number;
   treatStatus: WaterTreatStatus;
@@ -148,6 +150,7 @@ export function toWaterEngineInput(m: WaterMatchView): WaterMatchSummaryInput {
     winnerSide: m.winner_side,
     treatStatus: m.treat_status,
     sets: m.sets,
+    scoringRules: m.scoring_rules,
     drinkRule: m.drink_rule,
     playedAt: m.played_at,
     participants: m.participants.map((p) => ({
@@ -193,6 +196,7 @@ export function buildWaterCardPayload(
     scoreA: lastSet.score_a,
     scoreB: lastSet.score_b,
     winnerSide: m.winner_side,
+    ruleBadge: formatWaterScoringRuleBadge(m.scoring_rules),
     drinkLabel: m.drink_rule.item_label,
     drinkCount: m.drink_rule.drink_count,
     treatStatus: m.treat_status,

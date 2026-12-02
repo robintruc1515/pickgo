@@ -17,6 +17,7 @@ import {
 import {
   computeClubWaterLeaderboard,
   computeWaterRecipients,
+  formatWaterScoringRuleBadge,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
@@ -458,6 +459,9 @@ export function WaterMatchesHub({
                 <span className="font-medium text-amber-700">Không trọng tài</span>
               )}
             </p>
+            <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+              {formatWaterScoringRuleBadge(m.scoring_rules)}
+            </p>
           </div>
 
           <div className="shrink-0">
@@ -581,14 +585,15 @@ export function WaterMatchesHub({
         <div className="space-y-2.5 px-3.5 pb-3.5">
           {isLive && (
             <>
-              <div className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-1 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
                 <span>
                   🎁 Kèo{' '}
                   <strong className="text-slate-900">
                     {m.drink_rule.drink_count} phần {m.drink_rule.item_label}
-                  </strong>{' '}
-                  (Chạm {m.scoring_rules?.target_score ?? 11}
-                  {m.scoring_rules?.win_by_two ? ', cách 2' : ''})
+                  </strong>
+                </span>
+                <span className="text-[11px] font-semibold text-[#0F3D2E]">
+                  {formatWaterScoringRuleBadge(m.scoring_rules)}
                 </span>
               </div>
               <button

@@ -6,6 +6,7 @@
 // ============================================================================
 
 export type WaterMatchFormat = 'singles' | 'doubles';
+export type WaterScoringMode = 'side_out' | 'rally';
 export type WaterMatchStatus =
   | 'open'
   | 'playing'
@@ -16,9 +17,12 @@ export type WaterTreatStatus = 'pending' | 'settled' | 'waived';
 export type WaterSide = 'a' | 'b';
 
 export interface WaterScoringRules {
+  scoring_mode: WaterScoringMode;
+  rally_scoring: boolean;
   best_of_sets: number;
   target_score: number;
   win_by_two: boolean;
+  cap_score: number | null;
 }
 
 export interface WaterDrinkRule {
@@ -50,6 +54,7 @@ export interface WaterMatchSummaryInput {
   winnerSide: WaterSide | null;
   treatStatus: WaterTreatStatus;
   sets: WaterSetScore[];
+  scoringRules?: Partial<WaterScoringRules> | null;
   drinkRule: WaterDrinkRule;
   playedAt: string;
   participants: WaterParticipantSummary[];
@@ -70,8 +75,71 @@ export interface WaterPlayerStatRow {
 export interface WaterSetCompletionCheck {
   reachedTarget: boolean;
   winByTwoWarning: boolean;
+  cappedFinish: boolean;
   canFinish: boolean;
   leadingSide: WaterSide | null;
+}
+
+/**
+ * Normalizes partial/legacy scoring_rules into canonical 6-field WaterScoringRules.
+ */
+export function normalizeWaterScoringRules(
+  raw?: Partial<WaterScoringRules> | null,
+): WaterScoringRules {
+  const scoringMode: WaterScoringMode =
+    raw?.scoring_mode === 'rally' || raw?.scoring_mode === 'side_out'
+      ? raw.scoring_mode
+      : raw?.rally_scoring
+        ? 'rally'
+        : 'side_out';
+  const targetRaw = Number(raw?.target_score ?? 11);
+  const targetScore = targetRaw === 15 || targetRaw === 21 ? targetRaw : 11;
+  const bestOfRaw = Number(raw?.best_of_sets ?? 1);
+  const bestOfSets = bestOfRaw === 3 ? 3 : 1;
+  const winByTwo = Boolean(raw?.win_by_two);
+  const capRaw =
+    raw?.cap_score !== null && raw?.cap_score !== undefined
+      ? Number(raw.cap_score)
+      : null;
+  const capScore =
+    winByTwo && capRaw !== null && Number.isFinite(capRaw) && capRaw > targetScore && capRaw <= 50
+      ? Math.floor(capRaw)
+      : null;
+
+  return {
+    scoring_mode: scoringMode,
+    rally_scoring: scoringMode === 'rally',
+    best_of_sets: bestOfSets,
+    target_score: targetScore,
+    win_by_two: winByTwo,
+    cap_score: capScore,
+  };
+}
+
+/**
+ * Suggests valid cap scores for a target_score when win_by_two is enabled.
+ */
+export function getWaterCapOptions(targetScore: number): Array<number | null> {
+  if (targetScore === 15) return [null, 17, 20];
+  if (targetScore === 21) return [null, 23, 25];
+  return [null, 13, 15];
+}
+
+/**
+ * Formats a concise Vietnamese rule summary for cards, live header & Zalo shares.
+ */
+export function formatWaterScoringRuleBadge(
+  raw?: Partial<WaterScoringRules> | null,
+): string {
+  const r = normalizeWaterScoringRules(raw);
+  const modeLabel = r.rally_scoring ? 'Rally' : 'Quốc tế (Side-out)';
+  const endLabel = r.win_by_two
+    ? r.cap_score
+      ? `Cách 2 · Trần ${r.cap_score}`
+      : 'Cách 2'
+    : 'Chạm là ăn';
+  const setLabel = r.best_of_sets === 3 ? ' · Bo3' : '';
+  return `${modeLabel} · Chạm ${r.target_score} · ${endLabel}${setLabel}`;
 }
 
 /**
@@ -96,27 +164,47 @@ export function calculateWaterDrinkCount(
 }
 
 /**
- * Evaluates whether the active set has reached finish condition under target_score + win_by_two.
+ * Evaluates whether the active set has reached finish condition under target_score + win_by_two + optional cap_score.
  */
 export function evaluateWaterSetCompletion(
   scoreA: number,
   scoreB: number,
-  rules: Pick<WaterScoringRules, 'target_score' | 'win_by_two'>,
+  rules: Pick<WaterScoringRules, 'target_score' | 'win_by_two'> & {
+    cap_score?: number | null;
+  },
 ): WaterSetCompletionCheck {
   const safeA = Math.max(0, Math.floor(scoreA));
   const safeB = Math.max(0, Math.floor(scoreB));
   const maxScore = Math.max(safeA, safeB);
   const diff = Math.abs(safeA - safeB);
+  const capScore =
+    typeof rules.cap_score === 'number' &&
+    Number.isFinite(rules.cap_score) &&
+    rules.cap_score > rules.target_score
+      ? Math.floor(rules.cap_score)
+      : null;
+
   const reachedTarget = maxScore >= rules.target_score;
-  const winByTwoWarning = Boolean(rules.win_by_two) && reachedTarget && diff < 2;
+  const cappedFinish = Boolean(
+    rules.win_by_two && capScore !== null && maxScore >= capScore && safeA !== safeB,
+  );
+  const winByTwoWarning = Boolean(
+    rules.win_by_two &&
+      reachedTarget &&
+      diff < 2 &&
+      (capScore === null || maxScore < capScore),
+  );
   const canFinish =
-    reachedTarget && (!rules.win_by_two || diff >= 2) && safeA !== safeB;
+    safeA !== safeB &&
+    reachedTarget &&
+    (!rules.win_by_two || diff >= 2 || cappedFinish);
   const leadingSide: WaterSide | null =
     safeA > safeB ? 'a' : safeB > safeA ? 'b' : null;
 
   return {
     reachedTarget,
     winByTwoWarning,
+    cappedFinish,
     canFinish,
     leadingSide,
   };
@@ -312,9 +400,14 @@ export function formatWaterZaloText(
         ? '🤝 Giao lưu miễn mời'
         : '⏳ Chờ mời nước';
 
+  const ruleSummary = match.scoringRules
+    ? formatWaterScoringRuleBadge(match.scoringRules)
+    : null;
+
   const lines = [
     `🥤 KÈO NƯỚC PICKGO • ${clubName.toUpperCase()}`,
     `📍 ${match.courtLabel || 'Sân CLB'} • ${timeStr}`,
+    ...(ruleSummary ? [`🎯 Thể thức: ${ruleSummary}`] : []),
     match.winnerSide
       ? `🏆 Thắng: ${winners} (${scoreLine})`
       : `🏓 Đội A: ${teamA.map((p) => p.displayName).join(' – ')}`,

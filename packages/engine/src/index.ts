@@ -199,6 +199,9 @@ export * from './celebration/queue.js';
 export * from './notifications.js';
 export {
   calculateWaterDrinkCount,
+  normalizeWaterScoringRules,
+  getWaterCapOptions,
+  formatWaterScoringRuleBadge,
   evaluateWaterSetCompletion,
   determineWaterMatchWinner,
   computeWaterRecipients,
@@ -206,6 +209,7 @@ export {
   computeClubWaterLeaderboard,
   formatWaterZaloText,
   type WaterMatchFormat,
+  type WaterScoringMode,
   type WaterMatchStatus,
   type WaterTreatStatus,
   type WaterSide,

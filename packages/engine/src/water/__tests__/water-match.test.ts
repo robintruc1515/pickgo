@@ -5,7 +5,10 @@ import {
   computeWaterRecipients,
   determineWaterMatchWinner,
   evaluateWaterSetCompletion,
+  formatWaterScoringRuleBadge,
   formatWaterZaloText,
+  getWaterCapOptions,
+  normalizeWaterScoringRules,
   shuffleDoublesPairIds,
   type WaterMatchSummaryInput,
 } from '../water-match.js';
@@ -41,8 +44,53 @@ describe('Water Match ("Kèo Nước") Engine Helpers', () => {
       win_by_two: true,
     });
     expect(wonByTwo.winByTwoWarning).toBe(false);
+    expect(wonByTwo.cappedFinish).toBe(false);
     expect(wonByTwo.canFinish).toBe(true);
     expect(wonByTwo.leadingSide).toBe('a');
+
+    // Win-by-two with cap_score = 15 (sudden death at 15)
+    const waitingBeforeCap = evaluateWaterSetCompletion(14, 13, {
+      target_score: 11,
+      win_by_two: true,
+      cap_score: 15,
+    });
+    expect(waitingBeforeCap.canFinish).toBe(false);
+    expect(waitingBeforeCap.winByTwoWarning).toBe(true);
+
+    const cappedWinner = evaluateWaterSetCompletion(15, 14, {
+      target_score: 11,
+      win_by_two: true,
+      cap_score: 15,
+    });
+    expect(cappedWinner.cappedFinish).toBe(true);
+    expect(cappedWinner.winByTwoWarning).toBe(false);
+    expect(cappedWinner.canFinish).toBe(true);
+    expect(cappedWinner.leadingSide).toBe('a');
+  });
+
+  it('normalizes Rally vs Quốc tế (Side-out) scoring rules and formats rule badges cleanly', () => {
+    expect(normalizeWaterScoringRules(null)).toEqual({
+      scoring_mode: 'side_out',
+      rally_scoring: false,
+      best_of_sets: 1,
+      target_score: 11,
+      win_by_two: false,
+      cap_score: null,
+    });
+
+    const rally15 = normalizeWaterScoringRules({
+      scoring_mode: 'rally',
+      target_score: 15,
+      win_by_two: true,
+      cap_score: 17,
+      best_of_sets: 3,
+    });
+    expect(rally15.rally_scoring).toBe(true);
+    expect(formatWaterScoringRuleBadge(rally15)).toBe(
+      'Rally · Chạm 15 · Cách 2 · Trần 17 · Bo3',
+    );
+    expect(getWaterCapOptions(11)).toEqual([null, 13, 15]);
+    expect(getWaterCapOptions(15)).toEqual([null, 17, 20]);
   });
 
   it('determines winners for Bo1 and Bo3 formats and rejects ties', () => {

@@ -14,8 +14,12 @@ import {
 } from 'lucide-react';
 import {
   calculateWaterDrinkCount,
+  formatWaterScoringRuleBadge,
+  getWaterCapOptions,
+  normalizeWaterScoringRules,
   shuffleDoublesPairIds,
   type WaterMatchFormat,
+  type WaterScoringMode,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -70,8 +74,10 @@ export function WaterMatchCreateSheet({
   const [customDrink, setCustomDrink] = useState<string>('');
   const [courtLabel, setCourtLabel] = useState<string>('Sân 1');
   const [activityId, setActivityId] = useState<string>(defaultActivityId ?? '');
-  const [targetScore, setTargetScore] = useState<number>(11);
+  const [scoringMode, setScoringMode] = useState<WaterScoringMode>('side_out');
+  const [targetScore, setTargetScore] = useState<11 | 15>(11);
   const [winByTwo, setWinByTwo] = useState<boolean>(false);
+  const [capScore, setCapScore] = useState<number | null>(null);
   const [bestOfSets, setBestOfSets] = useState<1 | 3>(1);
 
   const [quickMode, setQuickMode] = useState<boolean>(false);
@@ -112,12 +118,15 @@ export function WaterMatchCreateSheet({
       setDrinkLabel(rematchFrom.drink_rule?.item_label || 'Nước tự chọn');
       setCourtLabel(rematchFrom.court_label || 'Sân 1');
       setActivityId(rematchFrom.activity_id || defaultActivityId || '');
-      setTargetScore(rematchFrom.scoring_rules?.target_score || 11);
-      setWinByTwo(Boolean(rematchFrom.scoring_rules?.win_by_two));
-      setBestOfSets(rematchFrom.scoring_rules?.best_of_sets === 3 ? 3 : 1);
+      const normRules = normalizeWaterScoringRules(rematchFrom.scoring_rules);
+      setScoringMode(normRules.scoring_mode);
+      setTargetScore(normRules.target_score === 15 ? 15 : 11);
+      setWinByTwo(normRules.win_by_two);
+      setCapScore(normRules.cap_score);
+      setBestOfSets(normRules.best_of_sets === 3 ? 3 : 1);
       setQuickMode(false);
-      setQuickScoreA(String(rematchFrom.scoring_rules?.target_score || 11));
-      setQuickScoreB(String(Math.max(0, (rematchFrom.scoring_rules?.target_score || 11) - 3)));
+      setQuickScoreA(String(normRules.target_score));
+      setQuickScoreB(String(Math.max(0, normRules.target_score - 3)));
     } else {
       setFormat('doubles');
       setTeamAIds([]);
@@ -128,8 +137,10 @@ export function WaterMatchCreateSheet({
       setCustomDrink('');
       setCourtLabel('Sân 1');
       setActivityId(defaultActivityId ?? '');
+      setScoringMode('side_out');
       setTargetScore(11);
       setWinByTwo(false);
+      setCapScore(null);
       setBestOfSets(1);
       setQuickMode(false);
       setQuickScoreA('11');
@@ -267,9 +278,12 @@ export function WaterMatchCreateSheet({
         p_match_format: format,
         p_court_label: courtLabel,
         p_scoring_rules: {
+          scoring_mode: scoringMode,
+          rally_scoring: scoringMode === 'rally',
           best_of_sets: bestOfSets,
           target_score: targetScore,
           win_by_two: winByTwo,
+          cap_score: winByTwo ? capScore : null,
         },
         p_drink_rule: {
           loser_pays_for: ['winner', 'referee'],
@@ -584,41 +598,117 @@ export function WaterMatchCreateSheet({
             />
           </div>
 
-          {/* Court + Scoring Rules */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Chọn Sân
+          {/* Court Selection */}
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Chọn Sân
+            </span>
+            <div className="grid grid-cols-4 gap-1.5">
+              {COURT_CHOICES.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setCourtLabel(c)}
+                  className={`min-h-[38px] rounded-xl border text-xs font-bold transition ${
+                    courtLabel === c
+                      ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                      : 'border-slate-200 bg-white text-slate-700'
+                  }`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 3-Part Scoring Rules: Chế độ (Rally/Quốc tế) • Mốc điểm (11/15) • Chạm ăn / Cách 2 + Cap */}
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                Luật đấu Kèo Nước
+              </span>
+              <span className="rounded-lg bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-bold text-[#0F3D2E]">
+                {formatWaterScoringRuleBadge({
+                  scoring_mode: scoringMode,
+                  rally_scoring: scoringMode === 'rally',
+                  target_score: targetScore,
+                  win_by_two: winByTwo,
+                  cap_score: winByTwo ? capScore : null,
+                  best_of_sets: bestOfSets,
+                })}
+              </span>
+            </div>
+
+            {/* 1. Scoring Mode */}
+            <div className="space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-500">
+                1. Chế độ tính điểm
               </span>
               <div className="grid grid-cols-2 gap-1.5">
-                {COURT_CHOICES.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setCourtLabel(c)}
-                    className={`min-h-[38px] rounded-xl border text-xs font-bold transition ${
-                      courtLabel === c
-                        ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
-                        : 'border-slate-200 bg-white text-slate-700'
+                <button
+                  type="button"
+                  onClick={() => setScoringMode('side_out')}
+                  className={`flex min-h-[46px] flex-col items-start justify-center rounded-xl border px-3 py-1.5 text-left transition ${
+                    scoringMode === 'side_out'
+                      ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                      : 'border-slate-200 bg-white text-slate-800'
+                  }`}
+                >
+                  <span className="text-xs font-extrabold leading-tight">
+                    Quốc tế (Side-out)
+                  </span>
+                  <span
+                    className={`text-[10px] ${
+                      scoringMode === 'side_out' ? 'text-emerald-100' : 'text-slate-500'
                     }`}
                   >
-                    {c}
-                  </button>
-                ))}
+                    Giao bóng mới ăn điểm
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScoringMode('rally')}
+                  className={`flex min-h-[46px] flex-col items-start justify-center rounded-xl border px-3 py-1.5 text-left transition ${
+                    scoringMode === 'rally'
+                      ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                      : 'border-slate-200 bg-white text-slate-800'
+                  }`}
+                >
+                  <span className="text-xs font-extrabold leading-tight">
+                    Rally (Bóng sống)
+                  </span>
+                  <span
+                    className={`text-[10px] ${
+                      scoringMode === 'rally' ? 'text-emerald-100' : 'text-slate-500'
+                    }`}
+                  >
+                    Thắng pha bóng = +1 điểm
+                  </span>
+                </button>
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Luật điểm
+            {/* 2. Target Score & Best-of-Sets */}
+            <div className="space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-500">
+                2. Mốc điểm &amp; Số ván
               </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {[11, 15].map((pts) => (
+              <div className="grid grid-cols-3 gap-1.5">
+                {([11, 15] as const).map((pts) => (
                   <button
                     key={pts}
                     type="button"
-                    onClick={() => setTargetScore(pts)}
-                    className={`min-h-[38px] rounded-xl border text-xs font-bold transition ${
+                    onClick={() => {
+                      setTargetScore(pts);
+                      if (capScore !== null && capScore <= pts) {
+                        setCapScore(null);
+                      }
+                      if (!quickMode) {
+                        setQuickScoreA(String(pts));
+                        setQuickScoreB(String(Math.max(0, pts - 3)));
+                      }
+                    }}
+                    className={`min-h-[38px] rounded-xl border text-xs font-extrabold transition ${
                       targetScore === pts
                         ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
                         : 'border-slate-200 bg-white text-slate-700'
@@ -627,31 +717,77 @@ export function WaterMatchCreateSheet({
                     Chạm {pts}
                   </button>
                 ))}
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setWinByTwo((v) => !v)}
-                  className={`min-h-[36px] rounded-xl border px-2 text-[11px] font-bold transition ${
-                    winByTwo
-                      ? 'border-amber-400 bg-amber-100 text-amber-950'
-                      : 'border-slate-200 bg-slate-50 text-slate-600'
-                  }`}
-                >
-                  {winByTwo ? '✓ Cách 2' : '○ Cách 2'}
-                </button>
                 <button
                   type="button"
                   onClick={() => setBestOfSets((s) => (s === 1 ? 3 : 1))}
-                  className={`min-h-[36px] rounded-xl border px-2 text-[11px] font-bold transition ${
+                  className={`min-h-[38px] rounded-xl border px-2 text-xs font-bold transition ${
                     bestOfSets === 3
-                      ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
-                      : 'border-slate-200 bg-slate-50 text-slate-600'
+                      ? 'border-[#C9A227] bg-[#FEF3C7] text-amber-950'
+                      : 'border-slate-200 bg-white text-slate-700'
                   }`}
                 >
                   {bestOfSets === 3 ? '3 Ván (Bo3)' : '1 Ván (Bo1)'}
                 </button>
               </div>
+            </div>
+
+            {/* 3. End Rule: Chạm là ăn vs Cách 2 (+ Cap Score) */}
+            <div className="space-y-1.5">
+              <span className="block text-[11px] font-semibold text-slate-500">
+                3. Luật kết thúc ván
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWinByTwo(false);
+                    setCapScore(null);
+                  }}
+                  className={`min-h-[38px] rounded-xl border px-2.5 text-xs font-extrabold transition ${
+                    !winByTwo
+                      ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                      : 'border-slate-200 bg-white text-slate-700'
+                  }`}
+                >
+                  Chạm {targetScore} là ăn
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWinByTwo(true)}
+                  className={`min-h-[38px] rounded-xl border px-2.5 text-xs font-extrabold transition ${
+                    winByTwo
+                      ? 'border-amber-500 bg-amber-100 text-amber-950'
+                      : 'border-slate-200 bg-white text-slate-700'
+                  }`}
+                >
+                  Cách 2 điểm (Deuce)
+                </button>
+              </div>
+
+              {winByTwo && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[11px] font-semibold text-slate-600">
+                    Điểm trần:
+                  </span>
+                  {getWaterCapOptions(targetScore).map((capOpt) => {
+                    const active = capScore === capOpt;
+                    return (
+                      <button
+                        key={capOpt ?? 'none'}
+                        type="button"
+                        onClick={() => setCapScore(capOpt)}
+                        className={`min-h-[32px] rounded-lg border px-2.5 text-[11px] font-bold transition ${
+                          active
+                            ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
+                            : 'border-slate-200 bg-white text-slate-600'
+                        }`}
+                      >
+                        {capOpt === null ? 'Không trần (∞)' : `Trần ${capOpt}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
