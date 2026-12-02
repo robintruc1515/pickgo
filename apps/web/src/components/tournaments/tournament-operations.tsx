@@ -282,6 +282,37 @@ export function DrawAndStandingsPanel({
         }));
         const { error: mErr } = await supabase.from('matches').insert(rows);
         if (mErr) throw mErr;
+      } else if (category.format === 'round_robin') {
+        // Round Robin chuẩn PickGo: 1 bảng chung duy nhất, KHÔNG tạo bản ghi groups "Bảng A"
+        const singleGroup = {
+          id: category.id as UUID,
+          categoryId: category.id as UUID,
+          name: category.name,
+          teamIds: engineTeams.map((t) => t.id),
+        };
+        const allMatches = generateRoundRobinMatches(
+          singleGroup,
+          category.id as UUID,
+          tournamentId as UUID,
+          rules,
+        );
+
+        if (allMatches.length > 0) {
+          const { error: mErr } = await supabase.from('matches').insert(
+            allMatches.map((m) => ({
+              id: m.id,
+              category_id: category.id,
+              tournament_id: tournamentId,
+              group_id: null,
+              round: m.round,
+              match_index: m.matchIndex,
+              team1_id: m.team1Id,
+              team2_id: m.team2Id,
+              status: m.status,
+            })),
+          );
+          if (mErr) throw mErr;
+        }
       } else {
         const safeGroupCount = Math.min(category.group_count, engineTeams.length);
         const drawnGroups = useSerpentine
@@ -393,7 +424,7 @@ export function DrawAndStandingsPanel({
               </select>
             </div>
 
-            {category?.format !== 'knockout' && (
+            {category?.format !== 'knockout' && category?.format !== 'round_robin' && (
               <label className="flex items-center gap-2 text-sm text-gray-700 h-10 px-2">
                 <input
                   type="checkbox"
@@ -515,12 +546,29 @@ export function DrawAndStandingsPanel({
         />
       )}
 
-      {/* Bảng xếp hạng các bảng */}
-      {catGroups.length > 0 && category && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {catGroups.map((grp) => {
+      {/* Bảng xếp hạng: Round Robin luôn 1 bảng chung (không hiện "Bảng A"); rr_to_ko hiện từng bảng */}
+      {category && (category.format === 'round_robin' ? catTeams.length > 0 : catGroups.length > 0) && (
+        <div
+          className={`grid grid-cols-1 gap-4 ${
+            category.format !== 'round_robin' && catGroups.length > 1 ? 'lg:grid-cols-2' : ''
+          }`}
+        >
+          {(category.format === 'round_robin'
+            ? [
+                {
+                  id: 'single-table',
+                  name: `Bảng xếp hạng — ${category.name}`,
+                  teamIds: catTeams.map((t) => t.id),
+                },
+              ]
+            : catGroups
+          ).map((grp) => {
             const rules = parseRules(category.scoring_rules);
-            const engineMatches = catMatches.map((m) => toEngineMatch(m, tournamentId));
+            const isSingle = category.format === 'round_robin';
+            const engineMatches = catMatches.map((m) => ({
+              ...toEngineMatch(m, tournamentId),
+              groupId: ((isSingle ? 'single-table' : m.group_id) as UUID) ?? null,
+            }));
             const standingsRes = computeStandings(
               engineMatches,
               grp.id as UUID,
@@ -553,7 +601,17 @@ export function DrawAndStandingsPanel({
                           return (
                             <tr key={s.teamId}>
                               <td className="py-2 font-semibold text-gray-700">{s.rank}</td>
-                              <td className="py-2 font-medium text-gray-900">{tName}</td>
+                              <td className="py-2 font-medium text-gray-900">
+                                <span>{tName}</span>
+                                {s.needsPlayoffOrDraw && (
+                                  <span
+                                    title="Bằng mọi chỉ số, cần Playoff / Bốc thăm"
+                                    className="ml-1 text-amber-600"
+                                  >
+                                    ⚠️
+                                  </span>
+                                )}
+                              </td>
                               <td className="py-2 text-center text-gray-600">{s.played}</td>
                               <td className="py-2 text-center text-gray-600">
                                 {s.won}-{s.lost}

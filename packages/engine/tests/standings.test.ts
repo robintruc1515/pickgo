@@ -335,4 +335,18 @@ describe('computeStandings – dynamic tie_breakers & parseScoringRules', () => 
       'point_diff',
     ]);
   });
+
+  it('khi chưa đấu trận nào (played === 0, 0 điểm) → needsPlayoffOrDraw === false cho 100% các đội và không sinh miniTableResolutions', () => {
+    const teams = Array.from({ length: 16 }, () => createUUID());
+    const result = computeStandings([], groupId, teams, DEFAULT_SCORING_RULES);
+
+    expect(result.standings).toHaveLength(16);
+    expect(result.miniTableResolutions).toHaveLength(0);
+    for (const s of result.standings) {
+      expect(s.played).toBe(0);
+      expect(s.standingPoints).toBe(0);
+      expect(s.needsPlayoffOrDraw).toBe(false);
+      expect(s.tieBreakNote).toBe('Chưa thi đấu');
+    }
+  });
 });

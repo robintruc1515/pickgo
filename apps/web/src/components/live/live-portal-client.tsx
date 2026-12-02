@@ -455,16 +455,20 @@ export function LivePortalClient({
   const selectedCategory = catMap.get(selectedCatId);
   const categoryTeams = teams.filter((t) => t.category_id === selectedCatId && !t.withdrawn);
   const selectedGroups = groups.filter((g) => g.category_id === selectedCatId);
-  const isSingleTableFallback = selectedGroups.length === 0 && categoryTeams.length > 0;
+  const isRoundRobinSingleTable = selectedCategory?.format === 'round_robin';
+  const isSingleTableFallback =
+    (isRoundRobinSingleTable || selectedGroups.length === 0) && categoryTeams.length > 0;
   const effectiveGroups: LiveGroup[] =
-    selectedGroups.length > 0
+    !isRoundRobinSingleTable && selectedGroups.length > 0
       ? selectedGroups
       : isSingleTableFallback
         ? [
             {
               id: 'single-table',
               category_id: selectedCatId,
-              name: 'Bảng xếp hạng chung cuộc',
+              name: selectedCategory?.name
+                ? `Bảng xếp hạng — ${selectedCategory.name}`
+                : 'Bảng xếp hạng chung',
               teamIds: categoryTeams.map((t) => t.id),
             },
           ]
@@ -724,7 +728,7 @@ export function LivePortalClient({
                       id: m.id as UUID,
                       categoryId: m.category_id as UUID,
                       tournamentId: tournament.id as UUID,
-                      groupId: ((m.group_id ?? (isSingleTableFallback ? 'single-table' : null)) as UUID) ?? null,
+                      groupId: ((isSingleTableFallback ? 'single-table' : m.group_id) as UUID) ?? null,
                       bracketPosition: null,
                       round: m.round,
                       matchIndex: m.match_index,
@@ -824,8 +828,16 @@ export function LivePortalClient({
                                 >
                                   <td className="py-2.5 pl-3 pr-1 align-middle">{rankBadge}</td>
                                   <td className="py-2.5 px-1.5 align-middle min-w-0">
-                                    <p className="font-bold text-[#0F172A] truncate">
-                                      {teamMap.get(s.teamId) ?? 'TBD'}
+                                    <p className="font-bold text-[#0F172A] truncate flex items-center gap-1">
+                                      <span className="truncate">{teamMap.get(s.teamId) ?? 'TBD'}</span>
+                                      {s.needsPlayoffOrDraw && (
+                                        <span
+                                          title="Bằng mọi chỉ số, cần Playoff / Bốc thăm"
+                                          className="text-amber-600 shrink-0"
+                                        >
+                                          ⚠️
+                                        </span>
+                                      )}
                                     </p>
                                     {members.length > 0 && (
                                       <p className="text-[11px] text-slate-500 truncate">

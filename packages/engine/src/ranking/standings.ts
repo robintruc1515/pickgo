@@ -379,10 +379,30 @@ export function computeStandings(
 
   for (const group of groups) {
     if (group.length === 1) {
-      finalOrder.push({ ...group[0], rank });
+      finalOrder.push({
+        ...group[0],
+        rank,
+        needsPlayoffOrDraw: false,
+        tieBreakNote: group[0].played === 0 ? 'Chưa thi đấu' : undefined,
+      });
       rank++;
     } else {
-      // Resolve tied group
+      const allUnplayed = group.every(s => s.played === 0);
+      if (allUnplayed) {
+        // Chưa đấu trận nào: không bật cảnh báo Playoff/Bốc thăm và không ghi mini-table tie-break
+        for (const standing of group) {
+          finalOrder.push({
+            ...standing,
+            rank,
+            needsPlayoffOrDraw: false,
+            tieBreakNote: 'Chưa thi đấu',
+          });
+          rank++;
+        }
+        continue;
+      }
+
+      // Resolve tied group (at least 1 team has played > 0)
       const tiedIds = group.map(s => s.teamId);
       const { resolvedOrder, method } = resolveTiedGroup(
         group,
@@ -397,10 +417,37 @@ export function computeStandings(
         method,
       });
 
+      // Only flag needsPlayoffOrDraw for played > 0 teams that remain identical across all metrics & H2H
+      const playedMembers = group.filter(s => s.played > 0);
+      const unresolvedIds = new Set<UUID>();
+      if (playedMembers.length > 1) {
+        for (let i = 0; i < playedMembers.length; i++) {
+          for (let j = i + 1; j < playedMembers.length; j++) {
+            const a = playedMembers[i];
+            const b = playedMembers[j];
+            const sameMetrics =
+              a.standingPoints === b.standingPoints &&
+              a.gameDiff === b.gameDiff &&
+              a.pointsDiff === b.pointsDiff &&
+              a.pointsScored === b.pointsScored &&
+              headToHead(a.teamId, b.teamId, results) === 0;
+            if (sameMetrics) {
+              unresolvedIds.add(a.teamId);
+              unresolvedIds.add(b.teamId);
+            }
+          }
+        }
+      }
+
       // Apply resolved order
       for (const teamId of resolvedOrder) {
         const standing = group.find(s => s.teamId === teamId)!;
-        finalOrder.push({ ...standing, rank });
+        finalOrder.push({
+          ...standing,
+          rank,
+          needsPlayoffOrDraw: standing.played > 0 && unresolvedIds.has(standing.teamId),
+          tieBreakNote: standing.played === 0 ? 'Chưa thi đấu' : undefined,
+        });
         rank++;
       }
     }

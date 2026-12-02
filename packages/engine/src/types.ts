@@ -344,6 +344,10 @@ export interface Standing {
   pointsScored: number;
   pointsConceded: number;
   pointsDiff: number;
+
+  /** Cần Playoff / Bốc thăm phân định khi đã đấu (played > 0) mà vẫn bằng mọi chỉ số */
+  needsPlayoffOrDraw?: boolean;
+  tieBreakNote?: string;
 }
 
 // ---------------------------------------------------------------------------
