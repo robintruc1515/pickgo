@@ -57,12 +57,21 @@ export interface OpCourt {
   display_order: number;
 }
 
+export interface OpTeamMember {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+  gender: string | null;
+}
+
 export interface OpTeam {
   id: string;
   category_id: string;
   name: string;
   seed: number | null;
   withdrawn: boolean;
+  members?: OpTeamMember[];
+  gender?: string | null;
 }
 
 export interface OpGroup {
@@ -819,49 +828,87 @@ export function RegistrationsPanel({
 }) {
   const router = useRouter();
   const supabase = createClient();
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [processingIds, setProcessingIds] = useState<Set<string>>(() => new Set());
+  const [statusOverrides, setStatusOverrides] = useState<Record<string, 'approved' | 'rejected'>>({});
+  const [notice, setNotice] = useState<{ type: 'error' | 'info' | 'success'; text: string } | null>(null);
   const [regTab, setRegTab] = useState<'pairs' | 'review'>('pairs');
 
   const catMap = new Map(categories.map((c) => [c.id, c.name]));
 
-  const activeNonMerged = registrations.filter((r) => !r.merged_into_registration_id);
+  const mergedRegistrations = registrations.map((r) => ({
+    ...r,
+    status: (statusOverrides[r.id] ?? r.status) as OpRegistration['status'],
+  }));
+
+  const activeNonMerged = mergedRegistrations.filter((r) => !r.merged_into_registration_id);
   const reviewRegs = activeNonMerged.filter(
     (r) => r.blacklist_review_flag === 'waived' || Boolean(r.partner_disputed_at),
   );
   const pairRegs = activeNonMerged.filter((r) => !r.partner_disputed_at);
   const visibleRegs = regTab === 'review' ? reviewRegs : pairRegs;
 
-  const handleApprove = async (reg: OpRegistration) => {
-    if (!reg.category_id) return;
-    setBusyId(reg.id);
-
-    const teamName = reg.partner_name
-      ? `${reg.player_name} - ${reg.partner_name}`
-      : reg.player_name;
-
-    await supabase.from('teams').insert({
-      tournament_id: tournamentId,
-      category_id: reg.category_id,
-      name: teamName,
+  const setItemProcessing = (id: string, busy: boolean) => {
+    setProcessingIds((prev) => {
+      const next = new Set(prev);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
     });
+  };
 
-    await supabase
-      .from('registrations')
-      .update({ status: 'approved' } as never)
-      .eq('id', reg.id);
+  const handleApprove = async (reg: OpRegistration) => {
+    if (!reg.category_id || processingIds.has(reg.id)) return;
+    setNotice(null);
+    setItemProcessing(reg.id, true);
 
-    setBusyId(null);
-    router.refresh();
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data, error } = await (supabase as any).rpc('approve_registration', {
+        p_registration_id: reg.id,
+      });
+
+      if (error) {
+        setNotice({ type: 'error', text: `Không thể duyệt đơn: ${error.message}` });
+        return;
+      }
+
+      const res = (data ?? {}) as { status?: string; code?: string; message?: string };
+      if (res.code === 'PLAYER_ALREADY_IN_EVENT') {
+        setNotice({
+          type: 'info',
+          text: 'VĐV này đã có trong danh sách thi đấu.',
+        });
+        return;
+      }
+
+      setStatusOverrides((prev) => ({ ...prev, [reg.id]: 'approved' }));
+      setNotice({
+        type: 'success',
+        text:
+          res.status === 'already_approved'
+            ? 'Đơn này đã được duyệt trước đó.'
+            : `Đã duyệt & thêm ${reg.player_name}${reg.partner_name ? ` - ${reg.partner_name}` : ''} vào giải.`,
+      });
+      router.refresh();
+    } finally {
+      setItemProcessing(reg.id, false);
+    }
   };
 
   const handleReject = async (regId: string) => {
-    setBusyId(regId);
-    await supabase
-      .from('registrations')
-      .update({ status: 'rejected' } as never)
-      .eq('id', regId);
-    setBusyId(null);
-    router.refresh();
+    if (processingIds.has(regId)) return;
+    setNotice(null);
+    setItemProcessing(regId, true);
+    try {
+      await supabase
+        .from('registrations')
+        .update({ status: 'rejected' } as never)
+        .eq('id', regId);
+      setStatusOverrides((prev) => ({ ...prev, [regId]: 'rejected' }));
+      router.refresh();
+    } finally {
+      setItemProcessing(regId, false);
+    }
   };
 
   return (
@@ -891,7 +938,21 @@ export function RegistrationsPanel({
           ))}
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-3">
+        {notice && (
+          <div
+            data-testid="registration-approval-notice"
+            className={`px-3 py-2.5 rounded-xl text-xs font-medium border ${
+              notice.type === 'error'
+                ? 'bg-red-50 border-red-200 text-red-700'
+                : notice.type === 'info'
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-emerald-50 border-emerald-200 text-[#0F3D2E]'
+            }`}
+          >
+            {notice.text}
+          </div>
+        )}
         {visibleRegs.length === 0 ? (
           <p className="py-6 text-center text-sm text-gray-500">
             Không có đơn đăng ký nào trong mục này.
@@ -951,16 +1012,21 @@ export function RegistrationsPanel({
                   <div className="flex items-center gap-2">
                     <Button
                       size="sm"
-                      disabled={busyId === r.id}
+                      disabled={processingIds.has(r.id)}
                       onClick={() => handleApprove(r)}
+                      data-testid={`approve-reg-${r.id}`}
                     >
-                      <Check className="w-3.5 h-3.5" />
-                      Duyệt & Thêm đội
+                      {processingIds.has(r.id) ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Check className="w-3.5 h-3.5" />
+                      )}
+                      {processingIds.has(r.id) ? 'Đang duyệt...' : 'Duyệt & Thêm đội'}
                     </Button>
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={busyId === r.id}
+                      disabled={processingIds.has(r.id)}
                       onClick={() => handleReject(r.id)}
                     >
                       <X className="w-3.5 h-3.5" />

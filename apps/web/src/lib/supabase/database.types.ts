@@ -1701,6 +1701,7 @@ export type Database = {
           partner_phone: string | null;
           bill_image_url: string | null;
           status: Database['public']['Enums']['registration_status'];
+          team_id: string | null;
           notes: string | null;
           created_at: string;
         };

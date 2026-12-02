@@ -23,6 +23,9 @@ import {
   Zap,
   Wallet,
   Award,
+  Trash2,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { formatZaloRegistrationPost } from '@tournament-os/engine';
@@ -49,6 +52,14 @@ const SponsorsAndSharePanel = dynamic(
   () => import('./sponsors-and-share-panel').then((m) => m.SponsorsAndSharePanel),
   { ssr: false },
 );
+const ClubMemberEventPickerSheet = dynamic(
+  () =>
+    import('./club-member-event-picker-sheet').then(
+      (m) => m.ClubMemberEventPickerSheet,
+    ),
+  { ssr: false },
+);
+import { AvatarWithFrame } from '@/components/ui/avatar-with-frame';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge, statusVariant } from '@/components/ui/badge';
@@ -135,6 +146,62 @@ export function TournamentOverviewClient({
 
   const [honorNotice, setHonorNotice] = useState('');
   const [ghostSheetOpen, setGhostSheetOpen] = useState(false);
+  const [memberPickerOpen, setMemberPickerOpen] = useState(false);
+  const [manualAddOpen, setManualAddOpen] = useState(false);
+  const [confirmRemoveTeamId, setConfirmRemoveTeamId] = useState<string | null>(null);
+  const [removingTeamId, setRemovingTeamId] = useState<string | null>(null);
+  const [removedTeamIds, setRemovedTeamIds] = useState<Set<string>>(() => new Set());
+  const [teamActionError, setTeamActionError] = useState('');
+
+  const selectedCat = categories.find((c) => c.id === selectedCatId) ?? null;
+  const visibleCategoryTeams = teams.filter(
+    (t) => t.category_id === selectedCatId && !removedTeamIds.has(t.id),
+  );
+
+  const genderCounts = (() => {
+    let male = 0;
+    let female = 0;
+    for (const t of visibleCategoryTeams) {
+      if (t.members && t.members.length > 0) {
+        for (const m of t.members) {
+          if (m.gender === 'male') male += 1;
+          else if (m.gender === 'female') female += 1;
+        }
+      } else if (t.gender === 'male') {
+        male += 1;
+      } else if (t.gender === 'female') {
+        female += 1;
+      }
+    }
+    return { male, female };
+  })();
+
+  const handleRemoveTeam = async (teamId: string) => {
+    if (!selectedCatId || removingTeamId) return;
+    setTeamActionError('');
+    setRemovingTeamId(teamId);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any).rpc('remove_event_team', {
+        p_event_id: selectedCatId,
+        p_team_id: teamId,
+      });
+      if (error) {
+        const msg = error.message || '';
+        setTeamActionError(
+          msg.includes('TEAM_HAS_PLAYED_MATCHES')
+            ? 'Không thể gỡ đội đã có trận đấu đang diễn ra hoặc đã hoàn thành.'
+            : `Không thể gỡ đội: ${msg}`,
+        );
+        return;
+      }
+      setRemovedTeamIds((prev) => new Set(prev).add(teamId));
+      setConfirmRemoveTeamId(null);
+      router.refresh();
+    } finally {
+      setRemovingTeamId(null);
+    }
+  };
 
   const handleStatusChange = async (newStatus: string) => {
     setUpdatingStatus(true);
@@ -415,68 +482,184 @@ export function TournamentOverviewClient({
             </Card>
 
             <Card className="lg:col-span-2">
-              <CardHeader>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Users className="w-4 h-4 text-green-600" />
-                  Đội / VĐV tham gia
-                </CardTitle>
-                <CardDescription>
-                  Thêm đội trực tiếp hoặc duyệt ở tab &ldquo;Duyệt đăng ký&rdquo;.
-                </CardDescription>
+              <CardHeader className="flex flex-row items-start justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <Users className="w-4 h-4 text-green-600" />
+                    Đội / VĐV tham gia ({visibleCategoryTeams.length})
+                  </CardTitle>
+                  <CardDescription>
+                    Thêm nhanh từ thành viên CLB hoặc duyệt ở tab &ldquo;Duyệt đăng ký&rdquo;.
+                  </CardDescription>
+                </div>
+                {(genderCounts.male > 0 || genderCounts.female > 0) && (
+                  <span
+                    data-testid="category-gender-balance"
+                    className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 shrink-0 tabular-nums"
+                  >
+                    {genderCounts.male} Nam • {genderCounts.female} Nữ
+                  </span>
+                )}
               </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent className="space-y-3">
                 {isAdmin && selectedCatId && (
-                  <form onSubmit={handleAddTeam} className="flex flex-col sm:flex-row gap-2">
-                    <div className="flex-1">
-                      <Label htmlFor="team-name" className="sr-only">
-                        Tên đội / VĐV
-                      </Label>
-                      <Input
-                        id="team-name"
-                        value={teamName}
-                        onChange={(e) => setTeamName(e.target.value)}
-                        placeholder="Tên đội hoặc cặp VĐV (VD: An - Bình)"
-                        disabled={addingTeam}
-                      />
-                    </div>
-                    <Input
-                      type="number"
-                      min={1}
-                      value={teamSeed}
-                      onChange={(e) => setTeamSeed(e.target.value)}
-                      placeholder="Hạt giống"
-                      className="w-full sm:w-28"
-                      disabled={addingTeam}
-                    />
-                    <Button type="submit" disabled={addingTeam || !teamName.trim()}>
-                      {addingTeam ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                  <div className="space-y-2.5">
+                    {tournament.clubId && (
+                      <Button
+                        type="button"
+                        onClick={() => setMemberPickerOpen(true)}
+                        data-testid="open-club-member-picker-btn"
+                        className="w-full min-h-[48px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-sm flex items-center justify-center gap-2"
+                      >
+                        <Users className="w-4 h-4" />
+                        <span>Thêm nhanh thành viên CLB</span>
+                      </Button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setManualAddOpen((v) => !v)}
+                      className="w-full flex items-center justify-between px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors"
+                    >
+                      <span>+ Nhập tay tên đội / khách ngoài CLB</span>
+                      {manualAddOpen ? (
+                        <ChevronUp className="w-4 h-4 text-slate-500" />
                       ) : (
-                        <Plus className="w-4 h-4" />
+                        <ChevronDown className="w-4 h-4 text-slate-500" />
                       )}
-                      Thêm đội
-                    </Button>
-                  </form>
+                    </button>
+
+                    {manualAddOpen && (
+                      <form onSubmit={handleAddTeam} className="flex flex-col sm:flex-row gap-2 pt-1">
+                        <div className="flex-1">
+                          <Label htmlFor="team-name" className="sr-only">
+                            Tên đội / VĐV
+                          </Label>
+                          <Input
+                            id="team-name"
+                            value={teamName}
+                            onChange={(e) => setTeamName(e.target.value)}
+                            placeholder="Tên đội hoặc cặp VĐV (VD: An - Bình)"
+                            disabled={addingTeam}
+                          />
+                        </div>
+                        <Input
+                          type="number"
+                          min={1}
+                          value={teamSeed}
+                          onChange={(e) => setTeamSeed(e.target.value)}
+                          placeholder="Hạt giống"
+                          className="w-full sm:w-28"
+                          disabled={addingTeam}
+                        />
+                        <Button type="submit" disabled={addingTeam || !teamName.trim()}>
+                          {addingTeam ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Plus className="w-4 h-4" />
+                          )}
+                          Thêm đội
+                        </Button>
+                      </form>
+                    )}
+                  </div>
+                )}
+
+                {teamActionError && (
+                  <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+                    {teamActionError}
+                  </div>
                 )}
 
                 <div className="divide-y divide-gray-100">
-                  {teams.filter((t) => t.category_id === selectedCatId).length === 0 ? (
+                  {visibleCategoryTeams.length === 0 ? (
                     <p className="py-6 text-center text-sm text-gray-500">
                       Chưa có đội nào trong nội dung này.
                     </p>
                   ) : (
-                    teams
-                      .filter((t) => t.category_id === selectedCatId)
-                      .map((t, idx) => (
-                        <div key={t.id} className="py-2.5 flex items-center justify-between text-sm">
-                          <div className="flex items-center gap-2.5">
-                            <span className="text-xs text-gray-400 w-6">#{idx + 1}</span>
-                            <span className="font-medium text-gray-900">{t.name}</span>
-                            {t.seed && <Badge variant="warning">Seed {t.seed}</Badge>}
+                    visibleCategoryTeams.map((t, idx) => {
+                      const primaryAvatar = t.members?.[0]?.avatar_url ?? null;
+                      const primaryGender = t.members?.[0]?.gender ?? t.gender ?? null;
+                      const isConfirming = confirmRemoveTeamId === t.id;
+                      const isRemoving = removingTeamId === t.id;
+
+                      return (
+                        <div key={t.id} className="py-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-sm">
+                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                              <span className="text-xs text-gray-400 w-6 shrink-0 tabular-nums">
+                                #{idx + 1}
+                              </span>
+                              {primaryAvatar && (
+                                <AvatarWithFrame
+                                  src={primaryAvatar}
+                                  name={t.name}
+                                  size="xs"
+                                />
+                              )}
+                              <span className="font-medium text-gray-900 truncate">
+                                {t.name}
+                              </span>
+                              {primaryGender === 'male' && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-800 shrink-0">
+                                  Nam
+                                </span>
+                              )}
+                              {primaryGender === 'female' && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-pink-100 text-pink-800 shrink-0">
+                                  Nữ
+                                </span>
+                              )}
+                              {t.seed && <Badge variant="warning">Seed {t.seed}</Badge>}
+                              {t.withdrawn && <Badge variant="danger">Bỏ cuộc</Badge>}
+                            </div>
+
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmRemoveTeamId(isConfirming ? null : t.id)
+                                }
+                                disabled={isRemoving}
+                                aria-label={`Gỡ ${t.name}`}
+                                data-testid={`remove-team-${t.id}`}
+                                className="min-w-[40px] min-h-[40px] rounded-lg flex items-center justify-center text-slate-400 hover:text-[#C81E3A] hover:bg-[#C81E3A]/10 transition-colors shrink-0"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
-                          {t.withdrawn && <Badge variant="danger">Bỏ cuộc</Badge>}
+
+                          {isConfirming && (
+                            <div className="ml-8 px-3 py-2 rounded-xl bg-[#C81E3A]/[0.06] border border-[#C81E3A]/20 flex items-center justify-between gap-2">
+                              <span className="text-xs font-medium text-slate-800 truncate">
+                                Gỡ <strong>{t.name}</strong> khỏi giải đấu này?
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmRemoveTeamId(null)}
+                                  disabled={isRemoving}
+                                  className="min-h-[32px] px-2.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-white"
+                                >
+                                  Hủy
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleRemoveTeam(t.id)}
+                                  disabled={isRemoving}
+                                  data-testid={`confirm-remove-team-${t.id}`}
+                                  className="min-h-[32px] px-3 rounded-lg bg-[#C81E3A] text-white text-xs font-semibold hover:bg-[#a91830] inline-flex items-center gap-1"
+                                >
+                                  {isRemoving && <Loader2 className="w-3 h-3 animate-spin" />}
+                                  <span>Gỡ</span>
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
-                      ))
+                      );
+                    })
                   )}
                 </div>
               </CardContent>
@@ -572,6 +755,19 @@ export function TournamentOverviewClient({
           open={ghostSheetOpen}
           onClose={() => setGhostSheetOpen(false)}
           onCreated={() => router.refresh()}
+        />
+      )}
+
+      {isAdmin && tournament.clubId && selectedCat && (
+        <ClubMemberEventPickerSheet
+          open={memberPickerOpen}
+          onClose={() => setMemberPickerOpen(false)}
+          eventId={selectedCat.id}
+          eventName={selectedCat.name}
+          categoryType={selectedCat.type}
+          categoryFormat={selectedCat.format}
+          drawRules={selectedCat.draw_rules}
+          onAdded={() => router.refresh()}
         />
       )}
     </div>

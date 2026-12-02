@@ -51,7 +51,7 @@ export default async function TournamentPage({
       .order('display_order', { ascending: true }),
     supabase
       .from('teams')
-      .select('id, category_id, name, seed, withdrawn')
+      .select('id, category_id, name, seed, withdrawn, team_players(player_id, profiles(display_name, full_name, name, avatar_url, gender))')
       .eq('tournament_id', tournamentId)
       .order('created_at', { ascending: true }),
     supabase
@@ -64,7 +64,7 @@ export default async function TournamentPage({
       .order('match_index', { ascending: true }),
     supabase
       .from('registrations')
-      .select('id, category_id, user_id, player_id, partner_player_id, blacklist_review_flag, pair_mode, fee_payment_scope, partner_disputed_at, partner_dispute_reason, merged_into_registration_id, player_name, phone, partner_name, bill_image_url, status, notes, created_at')
+      .select('id, category_id, user_id, player_id, partner_player_id, blacklist_review_flag, pair_mode, fee_payment_scope, partner_disputed_at, partner_dispute_reason, merged_into_registration_id, player_name, phone, partner_name, gender, team_id, bill_image_url, status, notes, created_at')
       .eq('tournament_id', tournamentId)
       .order('created_at', { ascending: false }),
     isAdmin
@@ -185,6 +185,51 @@ export default async function TournamentPage({
     hasTournamentPass: Boolean(tourPass?.is_active),
   });
 
+  const regGenderByTeamId = new Map<string, string>();
+  for (const r of registrations ?? []) {
+    const tid = (r as unknown as { team_id?: string | null }).team_id;
+    const g = (r as unknown as { gender?: string | null }).gender;
+    if (tid && g && !regGenderByTeamId.has(tid)) {
+      regGenderByTeamId.set(tid, g);
+    }
+  }
+
+  const formattedTeams = (teams ?? []).map((t) => {
+    const tpRows = (
+      (t as unknown as {
+        team_players?: Array<{
+          player_id: string;
+          profiles?: {
+            display_name?: string | null;
+            full_name?: string | null;
+            name?: string | null;
+            avatar_url?: string | null;
+            gender?: string | null;
+          } | null;
+        }>;
+      }).team_players ?? []
+    ).map((tp) => ({
+      id: tp.player_id,
+      name:
+        tp.profiles?.display_name ||
+        tp.profiles?.full_name ||
+        tp.profiles?.name ||
+        t.name,
+      avatar_url: tp.profiles?.avatar_url ?? null,
+      gender: tp.profiles?.gender ?? null,
+    }));
+
+    return {
+      id: t.id,
+      category_id: t.category_id,
+      name: t.name,
+      seed: t.seed,
+      withdrawn: t.withdrawn,
+      members: tpRows,
+      gender: tpRows[0]?.gender ?? regGenderByTeamId.get(t.id) ?? null,
+    };
+  });
+
   return (
     <TournamentOverviewClient
       tournament={{
@@ -203,7 +248,7 @@ export default async function TournamentPage({
       entitlement={entitlement}
       categories={categories ?? []}
       courts={courts ?? []}
-      teams={teams ?? []}
+      teams={formattedTeams}
       groups={groupsData}
       matches={formattedMatches}
       registrations={safeRegistrations}
