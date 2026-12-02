@@ -707,9 +707,11 @@ export function TournamentOverviewClient({
           tournamentId={tournament.id}
           startDate={tournament.startDate}
           isAdmin={isAdmin}
+          categories={categories}
           courts={courts}
           matches={matches}
           teams={teams}
+          onGoToDraw={() => setTab('draw')}
         />
       )}
 

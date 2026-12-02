@@ -61,6 +61,11 @@ export function circleMethodRounds(teamIds: UUID[]): [UUID | null, UUID | null][
   return rounds;
 }
 
+export interface RoundRobinScheduleGuardOptions {
+  teamSize?: 1 | 2;
+  teamMemberCounts?: Record<string, number>;
+}
+
 /**
  * Tạo danh sách Match objects cho 1 bảng round-robin.
  * Mỗi Match có status = 'pending', chưa có score.
@@ -71,7 +76,19 @@ export function generateRoundRobinMatches(
   categoryId: UUID,
   tournamentId: UUID,
   _scoringRules: ScoringRules,
+  options?: RoundRobinScheduleGuardOptions,
 ): Match[] {
+  if (options?.teamSize === 2 && options?.teamMemberCounts) {
+    const hasUnpairedTeam = group.teamIds.some(
+      (tid) => (options.teamMemberCounts?.[tid] ?? 0) !== 2,
+    );
+    if (hasUnpairedTeam) {
+      throw new Error(
+        'UNPAIRED_DOUBLES_PLAYERS: Nội dung Đôi hiện có VĐV lẻ chưa ghép cặp. Vui lòng hoàn tất Bốc thăm ghép cặp thành các đội 2 người trước khi tạo lịch.',
+      );
+    }
+  }
+
   const rounds = circleMethodRounds(group.teamIds as UUID[]);
   const matches: Match[] = [];
 

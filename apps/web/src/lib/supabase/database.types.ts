@@ -1527,6 +1527,7 @@ export type Database = {
           seed: number | null;
           name: string;
           withdrawn: boolean;
+          is_fixed_pair: boolean;
           created_at: string;
         };
         Insert: {

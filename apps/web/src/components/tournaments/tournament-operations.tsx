@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   Minus,
   Plus,
+  Trash2,
 } from 'lucide-react';
 import {
   randomDraw,
@@ -72,8 +73,20 @@ export interface OpTeam {
   name: string;
   seed: number | null;
   withdrawn: boolean;
+  is_fixed_pair?: boolean;
   members?: OpTeamMember[];
   gender?: string | null;
+}
+
+function isDoublesCategoryType(catType: string): boolean {
+  return ['mens_doubles', 'womens_doubles', 'mixed_doubles', 'open_doubles'].includes(catType);
+}
+
+function getTeamMemberCount(t: OpTeam): number {
+  if (t.members && t.members.length > 0) return t.members.length;
+  if (t.is_fixed_pair) return 2;
+  if (t.name.includes(' - ') || t.name.includes(' – ')) return 2;
+  return 1;
 }
 
 export interface OpGroup {
@@ -237,6 +250,21 @@ export function DrawAndStandingsPanel({
       return;
     }
 
+    const isDoubles = isDoublesCategoryType(category.type);
+    const teamMemberCounts: Record<string, number> = Object.fromEntries(
+      catTeams.map((t) => [t.id, getTeamMemberCount(t)]),
+    );
+
+    if (isDoubles) {
+      const unpairedCount = catTeams.filter((t) => teamMemberCounts[t.id] !== 2).length;
+      if (unpairedCount > 0) {
+        setError(
+          `Nội dung Đôi hiện có ${unpairedCount} VĐV lẻ chưa ghép cặp. Vui lòng hoàn tất Bốc thăm ghép cặp thành các đội 2 người trước khi tạo lịch.`,
+        );
+        return;
+      }
+    }
+
     setRunning(true);
     try {
       // Clear existing groups & matches for this category if re-drawing
@@ -295,6 +323,10 @@ export function DrawAndStandingsPanel({
           category.id as UUID,
           tournamentId as UUID,
           rules,
+          {
+            teamSize: isDoubles ? 2 : 1,
+            teamMemberCounts,
+          },
         );
 
         if (allMatches.length > 0) {
@@ -702,16 +734,20 @@ export function SchedulerPanel({
   tournamentId,
   startDate,
   isAdmin,
+  categories,
   courts,
   matches,
   teams,
+  onGoToDraw,
 }: {
   tournamentId: string;
   startDate: string;
   isAdmin: boolean;
+  categories: OpCategory[];
   courts: OpCourt[];
   matches: OpMatch[];
   teams: OpTeam[];
+  onGoToDraw?: () => void;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -720,6 +756,8 @@ export function SchedulerPanel({
   const [avgMinutes, setAvgMinutes] = useState(25);
   const [breakMinutes, setBreakMinutes] = useState(10);
   const [scheduling, setScheduling] = useState(false);
+  const [deletingDraft, setDeletingDraft] = useState(false);
+  const [confirmDeleteDraft, setConfirmDeleteDraft] = useState(false);
   const [scheduleResult, setScheduleResult] = useState<{
     type: 'success' | 'empty' | 'error';
     text: string;
@@ -727,6 +765,53 @@ export function SchedulerPanel({
 
   const teamMap = new Map(teams.map((t) => [t.id, t.name]));
   const courtMap = new Map(courts.map((c) => [c.id, c.name]));
+  const catMap = new Map(categories.map((c) => [c.id, c]));
+
+  const unpairedPlayersCount = teams.filter((t) => {
+    if (t.withdrawn) return false;
+    const cat = catMap.get(t.category_id);
+    if (!cat || !isDoublesCategoryType(cat.type)) return false;
+    return getTeamMemberCount(t) !== 2;
+  }).length;
+
+  const hasStartedMatches = matches.some(
+    (m) =>
+      ['in_progress', 'completed', 'walkover', 'submitted', 'confirmed'].includes(m.status) ||
+      m.scores.length > 0,
+  );
+  const canDeleteDraftSchedule = matches.length > 0 && !hasStartedMatches;
+
+  const handleDeleteDraftSchedule = async () => {
+    if (deletingDraft || !canDeleteDraftSchedule) return;
+    setDeletingDraft(true);
+    setScheduleResult(null);
+    try {
+      const catIdsWithMatches = Array.from(new Set(matches.map((m) => m.category_id)));
+      let totalDeleted = 0;
+      for (const cid of catIdsWithMatches) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { data, error } = await (supabase as any).rpc('delete_draft_schedule', {
+          p_event_id: cid,
+        });
+        if (error) {
+          setScheduleResult({
+            type: 'error',
+            text: `Không thể xóa lịch chưa đấu: ${error.message}`,
+          });
+          return;
+        }
+        totalDeleted += Number((data as { deleted_count?: number } | null)?.deleted_count ?? 0);
+      }
+      setConfirmDeleteDraft(false);
+      setScheduleResult({
+        type: 'success',
+        text: `Đã xóa sạch ${totalDeleted} trận chưa đấu. Hãy vào tab Bốc thăm để ghép cặp / sinh lại lịch.`,
+      });
+      router.refresh();
+    } finally {
+      setDeletingDraft(false);
+    }
+  };
   const [datePartRaw, timePartRaw] = startTimeLocal.split('T');
   const datePart = datePartRaw || startDate;
   const timePart = (timePartRaw || '08:00').slice(0, 5);
@@ -981,18 +1066,85 @@ export function SchedulerPanel({
               </div>
             </div>
 
-            {/* 4. Full-width CTA & Result Banner */}
+            {/* 4. Full-width CTA, Unpaired Guard & Draft Schedule Reset */}
             <div className="space-y-2.5 pt-1">
+              {unpairedPlayersCount > 0 && (
+                <div
+                  data-testid="unpaired-doubles-warning"
+                  className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs sm:text-sm text-amber-950 space-y-2.5"
+                >
+                  <p className="font-medium leading-snug">
+                    ⚠️ Hiện có <strong>{unpairedPlayersCount}</strong> VĐV lẻ chưa được ghép thành đội 2 người. Hãy bốc thăm ghép cặp trước để tạo lịch thi đấu theo đội.
+                  </p>
+                  {onGoToDraw && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={onGoToDraw}
+                      data-testid="go-to-draw-btn"
+                      className="min-h-[40px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-xs"
+                    >
+                      <Shuffle className="w-3.5 h-3.5 mr-1.5" />
+                      🎲 Đi tới Bốc thăm ghép cặp
+                    </Button>
+                  )}
+                </div>
+              )}
+
               <Button
                 type="button"
                 onClick={handleAutoSchedule}
-                disabled={scheduling}
+                disabled={scheduling || unpairedPlayersCount > 0}
                 data-testid="auto-schedule-submit-btn"
-                className="w-full min-h-[48px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-sm"
+                className="w-full min-h-[48px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-sm disabled:opacity-45"
               >
                 {scheduling && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
                 Tự động xếp lịch ({pendingMatchesCount} trận chờ)
               </Button>
+
+              {canDeleteDraftSchedule && !confirmDeleteDraft && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setConfirmDeleteDraft(true)}
+                  data-testid="delete-draft-schedule-btn"
+                  className="w-full min-h-[44px] rounded-xl border-red-200 text-[#C81E3A] hover:bg-red-50 font-semibold text-xs"
+                >
+                  <Trash2 className="w-4 h-4 mr-1.5" />
+                  Xóa lịch chưa đấu ({matches.length} trận)
+                </Button>
+              )}
+
+              {canDeleteDraftSchedule && confirmDeleteDraft && (
+                <div
+                  data-testid="confirm-delete-draft-banner"
+                  className="p-3 rounded-xl bg-red-50 border border-red-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <span className="text-xs font-medium text-red-900">
+                    Xóa toàn bộ <strong>{matches.length}</strong> trận chưa đấu để ghép cặp / xếp lịch lại?
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteDraft(false)}
+                      disabled={deletingDraft}
+                      className="min-h-[34px] px-3 rounded-lg text-xs font-semibold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteDraftSchedule()}
+                      disabled={deletingDraft}
+                      data-testid="confirm-delete-draft-submit"
+                      className="min-h-[34px] px-3 rounded-lg bg-[#C81E3A] text-white text-xs font-semibold hover:bg-[#a91830] inline-flex items-center gap-1"
+                    >
+                      {deletingDraft && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>Xác nhận xóa</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {scheduleResult && (
                 <div

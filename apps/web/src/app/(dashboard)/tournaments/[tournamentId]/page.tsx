@@ -51,7 +51,7 @@ export default async function TournamentPage({
       .order('display_order', { ascending: true }),
     supabase
       .from('teams')
-      .select('id, category_id, name, seed, withdrawn, team_players(player_id, profiles(display_name, full_name, name, avatar_url, gender))')
+      .select('id, category_id, name, seed, withdrawn, is_fixed_pair, team_players(player_id, profiles(display_name, full_name, name, avatar_url, gender))')
       .eq('tournament_id', tournamentId)
       .order('created_at', { ascending: true }),
     supabase
@@ -194,6 +194,38 @@ export default async function TournamentPage({
     }
   }
 
+  const teamIdsList = (teams ?? []).map((t) => t.id);
+  const rosterByTeamId = new Map<
+    string,
+    Array<{ id: string; name: string; avatar_url: string | null; gender: string | null }>
+  >();
+
+  if (teamIdsList.length > 0) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: rosterRows } = await (supabase as any)
+      .from('team_roster')
+      .select('team_id, player_id, profile_id, player_name, gender, is_active')
+      .in('team_id', teamIdsList)
+      .eq('is_active', true);
+
+    for (const rr of (rosterRows ?? []) as Array<{
+      team_id: string;
+      player_id: string | null;
+      profile_id: string | null;
+      player_name: string;
+      gender: string | null;
+    }>) {
+      const list = rosterByTeamId.get(rr.team_id) ?? [];
+      list.push({
+        id: rr.profile_id ?? rr.player_id ?? rr.player_name,
+        name: rr.player_name,
+        avatar_url: null,
+        gender: rr.gender ?? null,
+      });
+      rosterByTeamId.set(rr.team_id, list);
+    }
+  }
+
   const formattedTeams = (teams ?? []).map((t) => {
     const tpRows = (
       (t as unknown as {
@@ -219,14 +251,28 @@ export default async function TournamentPage({
       gender: tp.profiles?.gender ?? null,
     }));
 
+    const rosterRows = rosterByTeamId.get(t.id) ?? [];
+    const mergedMembers =
+      rosterRows.length >= tpRows.length
+        ? rosterRows.map((rm) => {
+            const matchedTp = tpRows.find((tp) => tp.id === rm.id);
+            return {
+              ...rm,
+              avatar_url: matchedTp?.avatar_url ?? rm.avatar_url,
+              gender: rm.gender ?? matchedTp?.gender ?? null,
+            };
+          })
+        : tpRows;
+
     return {
       id: t.id,
       category_id: t.category_id,
       name: t.name,
       seed: t.seed,
       withdrawn: t.withdrawn,
-      members: tpRows,
-      gender: tpRows[0]?.gender ?? regGenderByTeamId.get(t.id) ?? null,
+      is_fixed_pair: Boolean((t as unknown as { is_fixed_pair?: boolean }).is_fixed_pair),
+      members: mergedMembers,
+      gender: mergedMembers[0]?.gender ?? regGenderByTeamId.get(t.id) ?? null,
     };
   });
 

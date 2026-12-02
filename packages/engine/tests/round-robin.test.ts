@@ -180,4 +180,43 @@ describe('generateRoundRobinMatches', () => {
     const matchIds = matches.map(m => m.id);
     expect(new Set(matchIds).size).toBe(matchIds.length);
   });
+
+  it('nội dung Đôi (teamSize=2) chặn sinh lịch khi còn VĐV lẻ chưa ghép cặp và sinh đúng 28 trận cho 8 đội 2 người', () => {
+    const singleIds = makeIds(16);
+    const singleCounts = Object.fromEntries(singleIds.map(id => [id, 1]));
+    const unpairedGroup: Group = {
+      id: createUUID(),
+      categoryId: 'cat-1' as UUID,
+      name: 'Đôi nam nữ',
+      teamIds: singleIds,
+    };
+
+    expect(() =>
+      generateRoundRobinMatches(
+        unpairedGroup,
+        unpairedGroup.categoryId,
+        'tour-1' as UUID,
+        DEFAULT_SCORING_RULES,
+        { teamSize: 2, teamMemberCounts: singleCounts },
+      ),
+    ).toThrow(/UNPAIRED_DOUBLES_PLAYERS/);
+
+    const pairIds = makeIds(8);
+    const pairCounts = Object.fromEntries(pairIds.map(id => [id, 2]));
+    const pairedGroup: Group = {
+      id: createUUID(),
+      categoryId: 'cat-1' as UUID,
+      name: 'Đôi nam nữ',
+      teamIds: pairIds,
+    };
+
+    const matches = generateRoundRobinMatches(
+      pairedGroup,
+      pairedGroup.categoryId,
+      'tour-1' as UUID,
+      DEFAULT_SCORING_RULES,
+      { teamSize: 2, teamMemberCounts: pairCounts },
+    );
+    expect(matches).toHaveLength(28);
+  });
 });
