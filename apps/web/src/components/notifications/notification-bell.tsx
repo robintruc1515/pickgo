@@ -157,6 +157,81 @@ export function NotificationBell({
     window.dispatchEvent(new CustomEvent('pickgo:notifications-changed'));
   };
 
+  const handleDeleteOne = async (id: string) => {
+    const prevNotifications = notifications;
+    const prevUnread = unreadCount;
+    const target = notifications.find((n) => n.id === id);
+    const wasUnread = Boolean(target && !target.is_read);
+
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+    if (wasUnread) {
+      const nextUnread = Math.max(0, prevUnread - 1);
+      setUnreadCount(nextUnread);
+      prevUnreadRef.current = nextUnread;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any).rpc('delete_notification', {
+      p_notification_id: id,
+    });
+
+    if (error) {
+      setNotifications(prevNotifications);
+      setUnreadCount(prevUnread);
+      prevUnreadRef.current = prevUnread;
+      return;
+    }
+
+    window.dispatchEvent(new CustomEvent('pickgo:notifications-changed'));
+  };
+
+  const handleDeleteRead = async () => {
+    const hasRead = notifications.some((n) => n.is_read);
+    if (!hasRead) return;
+
+    const prevNotifications = notifications;
+    setNotifications((prev) => prev.filter((n) => !n.is_read));
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any).rpc('delete_read_notifications');
+
+    if (error) {
+      setNotifications(prevNotifications);
+      return;
+    }
+
+    window.dispatchEvent(new CustomEvent('pickgo:notifications-changed'));
+  };
+
+  const handleDeleteBulk = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    const prevNotifications = notifications;
+    const prevUnread = unreadCount;
+    const idSet = new Set(ids);
+    const removedUnread = notifications.filter((n) => idSet.has(n.id) && !n.is_read).length;
+
+    setNotifications((prev) => prev.filter((n) => !idSet.has(n.id)));
+    if (removedUnread > 0) {
+      const nextUnread = Math.max(0, prevUnread - removedUnread);
+      setUnreadCount(nextUnread);
+      prevUnreadRef.current = nextUnread;
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any).rpc('delete_notifications_bulk', {
+      p_notification_ids: ids,
+    });
+
+    if (error) {
+      setNotifications(prevNotifications);
+      setUnreadCount(prevUnread);
+      prevUnreadRef.current = prevUnread;
+      return;
+    }
+
+    window.dispatchEvent(new CustomEvent('pickgo:notifications-changed'));
+  };
+
   if (mode === 'page') {
     return (
       <NotificationDrawer
@@ -171,6 +246,9 @@ export function NotificationBell({
         onTabChange={setActiveTab}
         onSelectNotification={handleSelectNotification}
         onMarkAllRead={handleMarkAllRead}
+        onDeleteOne={handleDeleteOne}
+        onDeleteRead={handleDeleteRead}
+        onDeleteBulk={handleDeleteBulk}
         onLoadMore={handleLoadMore}
       />
     );
@@ -223,6 +301,9 @@ export function NotificationBell({
         onClose={() => setOpen(false)}
         onSelectNotification={handleSelectNotification}
         onMarkAllRead={handleMarkAllRead}
+        onDeleteOne={handleDeleteOne}
+        onDeleteRead={handleDeleteRead}
+        onDeleteBulk={handleDeleteBulk}
         onLoadMore={handleLoadMore}
       />
     </div>

@@ -2,7 +2,22 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Bell, BellRing, CheckCheck, Loader2, Newspaper, Share, Sparkles, Trophy, Users } from 'lucide-react';
+import {
+  ArrowLeft,
+  Bell,
+  BellRing,
+  Check,
+  CheckCheck,
+  ListChecks,
+  Loader2,
+  Newspaper,
+  Share,
+  Sparkles,
+  Trash2,
+  Trophy,
+  Users,
+  X,
+} from 'lucide-react';
 import { usePushNotifications } from '@/hooks/use-push-notifications';
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
 import {
@@ -55,6 +70,9 @@ interface NotificationDrawerProps {
   onClose?: () => void;
   onSelectNotification: (item: UserNotificationItem) => void;
   onMarkAllRead: () => void;
+  onDeleteOne: (id: string) => void | Promise<void>;
+  onDeleteRead: () => void | Promise<void>;
+  onDeleteBulk: (ids: string[]) => void | Promise<void>;
   onLoadMore: () => void;
 }
 
@@ -77,117 +95,308 @@ export function NotificationDrawer({
   onClose,
   onSelectNotification,
   onMarkAllRead,
+  onDeleteOne,
+  onDeleteRead,
+  onDeleteBulk,
   onLoadMore,
 }: NotificationDrawerProps) {
   const { pushStatus, isLoading: pushLoading, subscribe: subscribeWebPush } = usePushNotifications();
   const [showIosGuide, setShowIosGuide] = useState(false);
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [confirmDeleteRead, setConfirmDeleteRead] = useState(false);
+  const [busyDelete, setBusyDelete] = useState(false);
 
   if (!open && mode === 'overlay') return null;
 
   const filtered = filterNotifications(notifications, activeTab);
   const { recent, earlier } = partitionNotificationsByRecency(filtered);
+  const readNotifications = notifications.filter((n) => n.is_read);
+  const filteredReadIds = filtered.filter((n) => n.is_read).map((n) => n.id);
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((n) => selectedIds.has(n.id));
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const exitSelectMode = () => {
+    setIsSelectMode(false);
+    setSelectedIds(new Set());
+  };
+
+  const handleConfirmDeleteRead = async () => {
+    if (busyDelete) return;
+    setBusyDelete(true);
+    try {
+      await onDeleteRead();
+      setConfirmDeleteRead(false);
+    } finally {
+      setBusyDelete(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (busyDelete || selectedIds.size === 0) return;
+    const ids = Array.from(selectedIds).slice(0, 200);
+    setBusyDelete(true);
+    try {
+      await onDeleteBulk(ids);
+      exitSelectMode();
+    } finally {
+      setBusyDelete(false);
+    }
+  };
 
   const renderItem = (item: UserNotificationItem) => {
     const meta = getNotificationBadgeMeta(item.type);
     const actorName = item.metadata?.actor_name || 'PickGo';
     const actorAvatar = item.metadata?.actor_avatar_url || null;
+    const isSelected = selectedIds.has(item.id);
 
     return (
-      <button
+      <div
         key={item.id}
-        type="button"
-        onClick={() => onSelectNotification(item)}
         className={cn(
-          'w-full text-left flex items-start gap-3 px-4 py-3 transition-colors border-b border-slate-100/80 last:border-b-0',
-          item.is_read
-            ? 'bg-white hover:bg-slate-50'
-            : 'bg-[#0F3D2E]/[0.05] hover:bg-[#0F3D2E]/[0.08]',
+          'w-full flex items-start gap-2 px-3.5 py-3 transition-colors border-b border-slate-100/80 last:border-b-0',
+          isSelectMode && isSelected
+            ? 'bg-[#0F3D2E]/[0.08]'
+            : item.is_read
+              ? 'bg-white hover:bg-slate-50'
+              : 'bg-[#0F3D2E]/[0.05] hover:bg-[#0F3D2E]/[0.08]',
         )}
       >
-        <div className="relative shrink-0">
-          <AvatarWithFrame src={actorAvatar} name={actorName} size="md" />
-          <span
-            className={cn(
-              'absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ring-2 ring-white shadow-xs',
-              meta.bgClass,
-              meta.textClass,
-            )}
-            aria-label={meta.label}
+        {isSelectMode && (
+          <button
+            type="button"
+            onClick={() => toggleSelectId(item.id)}
+            aria-label={isSelected ? 'Bỏ chọn thông báo' : 'Chọn thông báo'}
+            aria-pressed={isSelected}
+            className="min-w-[32px] min-h-[36px] flex items-center justify-center shrink-0 mt-1"
           >
-            {meta.symbol}
-          </span>
-        </div>
-
-        <div className="flex-1 min-w-0">
-          <p
-            className={cn(
-              'text-[13px] leading-snug text-slate-900 line-clamp-2',
-              !item.is_read ? 'font-semibold' : 'font-normal',
-            )}
-          >
-            {item.title}
-          </p>
-          {item.body && (
-            <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">{item.body}</p>
-          )}
-          <p
-            className={cn(
-              'text-[11px] mt-1',
-              !item.is_read ? 'font-semibold text-[#0F3D2E]' : 'text-slate-400',
-            )}
-          >
-            {formatRelativeTimeVi(item.updated_at)}
-          </p>
-        </div>
-
-        {!item.is_read && (
-          <span
-            className="w-2.5 h-2.5 rounded-full bg-[#165B43] shrink-0 mt-2"
-            aria-label="Chưa đọc"
-          />
+            <span
+              className={cn(
+                'w-[22px] h-[22px] rounded-full border-2 flex items-center justify-center transition-colors',
+                isSelected
+                  ? 'bg-[#0F3D2E] border-[#0F3D2E] text-white'
+                  : 'border-slate-300 bg-white text-transparent',
+              )}
+            >
+              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+            </span>
+          </button>
         )}
-      </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (isSelectMode) {
+              toggleSelectId(item.id);
+            } else {
+              onSelectNotification(item);
+            }
+          }}
+          className="flex-1 min-w-0 flex items-start gap-3 text-left"
+        >
+          <div className="relative shrink-0">
+            <AvatarWithFrame src={actorAvatar} name={actorName} size="md" />
+            <span
+              className={cn(
+                'absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ring-2 ring-white shadow-xs',
+                meta.bgClass,
+                meta.textClass,
+              )}
+              aria-label={meta.label}
+            >
+              {meta.symbol}
+            </span>
+          </div>
+
+          <div className="flex-1 min-w-0">
+            <p
+              className={cn(
+                'text-[13px] leading-snug text-slate-900 line-clamp-2',
+                !item.is_read ? 'font-semibold' : 'font-normal',
+              )}
+            >
+              {item.title}
+            </p>
+            {item.body && (
+              <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">{item.body}</p>
+            )}
+            <p
+              className={cn(
+                'text-[11px] mt-1',
+                !item.is_read ? 'font-semibold text-[#0F3D2E]' : 'text-slate-400',
+              )}
+            >
+              {formatRelativeTimeVi(item.updated_at)}
+            </p>
+          </div>
+        </button>
+
+        {!isSelectMode && (
+          <div className="flex items-center gap-1 shrink-0 mt-0.5">
+            {!item.is_read && (
+              <span
+                className="w-2 h-2 rounded-full bg-[#165B43] shrink-0"
+                aria-label="Chưa đọc"
+              />
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void onDeleteOne(item.id);
+              }}
+              aria-label="Xóa thông báo"
+              data-testid={`delete-notification-${item.id}`}
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-[#C81E3A] hover:bg-[#C81E3A]/10 transition-colors"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
     );
   };
 
   const content = (
     <>
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-100 bg-white shrink-0">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-1.5 px-3.5 py-2.5 border-b border-slate-100 bg-white shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {mode === 'overlay' && onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="md:hidden min-w-[44px] min-h-[44px] -ml-2 rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100"
+              className="md:hidden min-w-[40px] min-h-[40px] -ml-1.5 rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100"
               aria-label="Đóng thông báo"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
-          <h2 className="text-base font-bold text-slate-900">Thông báo</h2>
+          <h2 className="text-base font-bold text-slate-900 whitespace-nowrap">Thông báo</h2>
           {unreadCount > 0 && (
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#C81E3A]/10 text-[#C81E3A]">
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#C81E3A]/10 text-[#C81E3A] shrink-0">
               {unreadCount} mới
             </span>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onMarkAllRead}
-          disabled={unreadCount === 0}
-          className={cn(
-            'inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl text-xs font-semibold transition',
-            unreadCount > 0
-              ? 'text-[#0F3D2E] hover:bg-[#ECFDF5]'
-              : 'text-slate-400 cursor-not-allowed',
+        <div className="flex items-center gap-1 shrink-0">
+          {!isSelectMode && (
+            <>
+              <button
+                type="button"
+                onClick={onMarkAllRead}
+                disabled={unreadCount === 0}
+                title="Đọc tất cả"
+                aria-label="Đọc tất cả"
+                className={cn(
+                  'inline-flex items-center gap-1 min-h-[38px] px-2 rounded-xl text-[11px] font-semibold transition',
+                  unreadCount > 0
+                    ? 'text-[#0F3D2E] hover:bg-[#ECFDF5]'
+                    : 'text-slate-400 cursor-not-allowed',
+                )}
+              >
+                <CheckCheck className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">Đọc tất cả</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteRead((v) => !v)}
+                disabled={readNotifications.length === 0 || busyDelete}
+                title="Xóa đã đọc"
+                data-testid="delete-read-notifications-btn"
+                className={cn(
+                  'inline-flex items-center gap-1 min-h-[38px] px-2 rounded-xl text-[11px] font-semibold transition whitespace-nowrap',
+                  readNotifications.length > 0 && !busyDelete
+                    ? 'text-[#C81E3A] hover:bg-[#C81E3A]/10'
+                    : 'text-slate-400 cursor-not-allowed',
+                )}
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Xóa đã đọc</span>
+              </button>
+            </>
           )}
-        >
-          <CheckCheck className="w-4 h-4" />
-          <span>Đọc tất cả</span>
-        </button>
+
+          {notifications.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isSelectMode) {
+                  exitSelectMode();
+                } else {
+                  setConfirmDeleteRead(false);
+                  setIsSelectMode(true);
+                }
+              }}
+              data-testid="toggle-select-mode-btn"
+              className={cn(
+                'inline-flex items-center gap-1 min-h-[38px] px-2 rounded-xl text-[11px] font-semibold transition whitespace-nowrap',
+                isSelectMode
+                  ? 'bg-[#0F3D2E] text-white'
+                  : 'text-slate-700 hover:bg-slate-100',
+              )}
+            >
+              {isSelectMode ? (
+                <>
+                  <X className="w-3.5 h-3.5 shrink-0" />
+                  <span>Hủy</span>
+                </>
+              ) : (
+                <>
+                  <ListChecks className="w-3.5 h-3.5 shrink-0" />
+                  <span>Chọn xóa</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Confirm delete all read strip */}
+      {confirmDeleteRead && readNotifications.length > 0 && !isSelectMode && (
+        <div
+          data-testid="confirm-delete-read-banner"
+          className="flex items-center justify-between gap-2 px-4 py-2.5 bg-[#C81E3A]/[0.06] border-b border-[#C81E3A]/20 shrink-0"
+        >
+          <p className="text-xs font-medium text-slate-800">
+            Xóa <span className="font-bold text-[#C81E3A]">{readNotifications.length}</span> thông báo đã đọc?
+          </p>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteRead(false)}
+              disabled={busyDelete}
+              className="min-h-[34px] px-3 rounded-lg text-xs font-semibold text-slate-600 hover:bg-white transition"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleConfirmDeleteRead()}
+              disabled={busyDelete}
+              data-testid="confirm-delete-read-submit"
+              className="min-h-[34px] px-3 rounded-lg bg-[#C81E3A] text-white text-xs font-semibold hover:bg-[#a91830] transition disabled:opacity-50 inline-flex items-center gap-1"
+            >
+              {busyDelete && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Xóa tất cả</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Filter pills */}
       <div className="flex items-center gap-1.5 px-4 py-2.5 border-b border-slate-100 bg-slate-50/60 shrink-0 overflow-x-auto no-scrollbar">
@@ -253,7 +462,12 @@ export function NotificationDrawer({
       )}
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-100/60">
+      <div
+        className={cn(
+          'flex-1 overflow-y-auto divide-y divide-slate-100/60',
+          isSelectMode && 'pb-24',
+        )}
+      >
         {loading ? (
           <div className="flex items-center justify-center py-12 text-slate-400 gap-2 text-xs">
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -350,6 +564,62 @@ export function NotificationDrawer({
           </div>
         )}
       </div>
+
+      {/* Floating Bulk Action Bar */}
+      {isSelectMode && (
+        <div
+          data-testid="bulk-delete-action-bar"
+          className={cn(
+            'bg-white/95 backdrop-blur border border-slate-200 shadow-lg rounded-2xl px-3 py-2.5 flex flex-wrap items-center justify-between gap-2',
+            mode === 'page'
+              ? 'fixed left-3 right-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 md:sticky md:bottom-3 md:mx-3'
+              : 'sticky bottom-2 mx-3 mb-2 z-30',
+          )}
+        >
+          <span className="text-xs font-bold text-[#0F3D2E] tabular-nums">
+            Đã chọn {selectedIds.size}
+          </span>
+
+          <div className="flex items-center gap-1.5">
+            {filteredReadIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set(filteredReadIds))}
+                className="min-h-[36px] px-2.5 rounded-xl text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition"
+              >
+                Chọn đã đọc
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (allFilteredSelected) {
+                  setSelectedIds(new Set());
+                } else {
+                  setSelectedIds(new Set(filtered.map((n) => n.id).slice(0, 200)));
+                }
+              }}
+              className="min-h-[36px] px-2.5 rounded-xl text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition"
+            >
+              {allFilteredSelected ? 'Bỏ chọn' : 'Chọn tất cả'}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleBulkDelete()}
+              disabled={selectedIds.size === 0 || busyDelete}
+              data-testid="bulk-delete-submit-btn"
+              className="min-h-[36px] px-3 rounded-xl bg-[#C81E3A] text-white text-xs font-semibold hover:bg-[#a91830] transition disabled:opacity-40 inline-flex items-center gap-1"
+            >
+              {busyDelete ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+              <span>Xóa ({selectedIds.size})</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Footer link on desktop overlay */}
       {mode === 'overlay' && (
