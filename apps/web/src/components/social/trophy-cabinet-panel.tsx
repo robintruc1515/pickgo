@@ -129,7 +129,7 @@ export function TrophyCabinetPanel({
       supabase
         .from('trophy_awards')
         .select(
-          'id, tournament_id, tier_key, placement, asset_key, awarded_at, tournaments(name, clubs(name)), tournament_tiers(name), prestige_asset_definitions(name, asset_url, rarity)',
+          'id, tournament_id, tier_key, placement, asset_key, awarded_at, tournaments(name, slug, clubs(name)), tournament_tiers(name), prestige_asset_definitions(name, asset_url, rarity)',
         )
         .in('player_id', playerIds)
         .eq('status', 'granted')
@@ -165,6 +165,7 @@ export function TrophyCabinetPanel({
       seenTrophyIds.add(row.id);
       const t = row.tournaments as unknown as {
         name?: string;
+        slug?: string | null;
         clubs?: { name?: string } | null;
       } | null;
       const tier = row.tournament_tiers as unknown as { name?: string } | null;
@@ -176,6 +177,7 @@ export function TrophyCabinetPanel({
       mappedTrophies.push({
         id: row.id,
         tournament_id: row.tournament_id,
+        tournament_slug: t?.slug ?? null,
         tournament_name: t?.name ?? 'Giải đấu PickGo',
         tier_key: row.tier_key,
         tier_name: tier?.name ?? null,

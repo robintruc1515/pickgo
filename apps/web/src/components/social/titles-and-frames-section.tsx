@@ -11,7 +11,8 @@ import { dispatchHonorReplay } from '@/lib/honor-reveal-logic';
 import { PickleballTitleIcon } from '@/components/prestige/PickleballTitleIcon';
 import { GroupedTitleDetailSheet } from '@/components/prestige/GroupedTitleDetailSheet';
 import {
-  getScopeViLabel,
+  getRarityDotClass,
+  getTitleCategoryGroup,
   groupEarnedTitles,
   localizeTitleName,
   type GroupedEarnedTitle,
@@ -31,6 +32,7 @@ interface EarnedTitleItem {
   clubName: string | null;
   titleKey: string;
   titleName: string;
+  category: string | null;
   rarity: string;
   iconAsset: string | null;
   awardedAt: string | null;
@@ -53,7 +55,7 @@ export function TitlesAndFramesSection({
   const [userDisplayName, setUserDisplayName] = useState<string>('VĐV');
   const [featuredTitleId, setFeaturedTitleId] = useState<string | null>(null);
   const [cabinetVisibility, setCabinetVisibility] = useState<'public' | 'club_only' | 'private'>('club_only');
-  const [scopeFilter, setScopeFilter] = useState<'all' | 'global' | 'club'>('all');
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'tournament' | 'social_club'>('all');
   const [selectedTitleGroup, setSelectedTitleGroup] = useState<GroupedEarnedTitle<EarnedTitleItem> | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -97,7 +99,7 @@ export function TitlesAndFramesSection({
     const [{ data: awardRows }, { data: ownershipRows }] = await Promise.all([
       supabase
         .from('title_awards')
-        .select('id, scope_type, awarded_at, reason, clubs(name), title_definitions(key, name, rarity, icon_asset)')
+        .select('id, scope_type, awarded_at, reason, clubs(name), title_definitions(key, name, category, rarity, icon_asset)')
         .in('player_id', playerIds)
         .eq('status', 'approved')
         .order('awarded_at', { ascending: false }),
@@ -113,20 +115,23 @@ export function TitlesAndFramesSection({
         const def = a.title_definitions as unknown as {
           key?: string | null;
           name: string;
+          category?: string | null;
           rarity: string;
           icon_asset: string | null;
         } | null;
         const club = a.clubs as unknown as { name: string } | null;
+        const row = a as unknown as { award_note?: string | null };
         return {
           id: a.id,
           scopeType: a.scope_type,
           clubName: club?.name ?? null,
           titleKey: def?.key ?? '',
           titleName: localizeTitleName(def?.key, def?.name),
+          category: def?.category ?? null,
           rarity: def?.rarity ?? 'common',
           iconAsset: def?.icon_asset ?? null,
           awardedAt: a.awarded_at,
-          reason: a.reason,
+          reason: row.award_note || a.reason,
         };
       }),
     );
@@ -161,7 +166,9 @@ export function TitlesAndFramesSection({
 
   const filteredTitles = useMemo(() => {
     if (scopeFilter === 'all') return titles;
-    return titles.filter((t) => t.scopeType === scopeFilter);
+    return titles.filter(
+      (t) => getTitleCategoryGroup(t.titleKey, t.category) === scopeFilter,
+    );
   }, [scopeFilter, titles]);
 
   const handleEquipFrame = async (assetKey: string | null) => {
@@ -347,17 +354,18 @@ export function TitlesAndFramesSection({
             Danh hiệu sở hữu vĩnh viễn ({groupEarnedTitles(filteredTitles, (t) => ({
               key: t.titleKey,
               name: t.titleName,
+              category: t.category,
               rarity: t.rarity,
               scopeType: t.scopeType,
               clubName: t.clubName,
               awardedAt: t.awardedAt,
             })).length})
           </p>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             {([
               { id: 'all', label: 'Tất cả' },
-              { id: 'global', label: 'Toàn hệ thống' },
-              { id: 'club', label: 'Theo CLB' },
+              { id: 'tournament', label: 'Giải đấu' },
+              { id: 'social_club', label: 'Giao lưu & CLB' },
             ] as const).map((tab) => (
               <button
                 key={tab.id}
@@ -383,6 +391,7 @@ export function TitlesAndFramesSection({
             {groupEarnedTitles(filteredTitles, (t) => ({
               key: t.titleKey,
               name: t.titleName,
+              category: t.category,
               rarity: t.rarity,
               scopeType: t.scopeType,
               clubName: t.clubName,
@@ -390,11 +399,10 @@ export function TitlesAndFramesSection({
             })).map((group) => {
               const latestItem = group.items[0]!;
               const isFeatured = group.items.some((it) => it.id === featuredTitleId);
-              const rarityMeta = getRarityMeta(group.rarity);
               return (
                 <div
                   key={group.groupKey}
-                  className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50/75 p-3 text-xs"
+                  className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3 text-xs"
                 >
                   <button
                     type="button"
@@ -402,7 +410,7 @@ export function TitlesAndFramesSection({
                     className="flex flex-col items-start gap-2 text-left w-full"
                   >
                     <div className="flex w-full items-center justify-between gap-2">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white border border-slate-200/80 shadow-sm">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F8F9FA] border border-slate-200/80">
                         <PickleballTitleIcon
                           titleKey={group.titleKey}
                           rarity={group.rarity}
@@ -419,14 +427,10 @@ export function TitlesAndFramesSection({
                       <p className="font-bold text-[#0F172A] line-clamp-2 leading-snug">
                         {group.titleName}
                       </p>
-                      <div className="flex flex-wrap items-center gap-1 text-[11px] text-slate-500">
+                      <p className="flex items-center gap-1.5 text-[11px] text-slate-500 truncate">
+                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${getRarityDotClass(group.rarity)}`} />
                         <span className="truncate">{group.primaryScopeLabel}</span>
-                        <span
-                          className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${rarityMeta.badgeClass}`}
-                        >
-                          {rarityMeta.label}
-                        </span>
-                      </div>
+                      </p>
                     </div>
                   </button>
                   <button

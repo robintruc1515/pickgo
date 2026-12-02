@@ -32,9 +32,11 @@ import {
   type TournamentTrophyData,
 } from '@/components/prestige/TournamentTrophyCard';
 import { GroupedTitleDetailSheet } from '@/components/prestige/GroupedTitleDetailSheet';
+import { ClubQuickAwardSheet } from '@/components/prestige/ClubQuickAwardSheet';
 import {
+  getRarityDotClass,
   getRarityViLabel,
-  getScopeViLabel,
+  getTitleCategoryGroup,
   groupEarnedTitles,
   localizeTitleName,
   type GroupedEarnedTitle,
@@ -89,7 +91,9 @@ interface VisitorCabinetPayload {
   trophies?: Array<{
     id: string;
     tournament_id: string;
+    tournament_slug?: string | null;
     tournament_name: string;
+    club_name?: string | null;
     tier_key: string;
     tier_name: string;
     placement: number;
@@ -140,11 +144,14 @@ export function VisitorTrophyProfile({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'posts' | 'tagged' | 'awards'>('awards');
-  const [filter, setFilter] = useState<'all' | 'global' | 'club'>('all');
+  const [filter, setFilter] = useState<'all' | 'tournament' | 'social_club'>('all');
   const [selectedTitleGroup, setSelectedTitleGroup] = useState<
     GroupedEarnedTitle<VisitorCabinetPayload['titles'][number]> | null
   >(null);
   const [selectedTrophy, setSelectedTrophy] = useState<TournamentTrophyData | null>(null);
+  const [staffClubs, setStaffClubs] = useState<Array<{ clubId: string; clubName: string }>>([]);
+  const [quickAwardOpen, setQuickAwardOpen] = useState(false);
+  const [awardToast, setAwardToast] = useState<string | null>(null);
   const [coverLightbox, setCoverLightbox] = useState(false);
   const [myUserId, setMyUserId] = useState<string | null>(null);
   const [friendState, setFriendState] = useState<{
@@ -198,14 +205,30 @@ export function VisitorTrophyProfile({
       setData((res as unknown as VisitorCabinetPayload | null) ?? null);
       setGender(profExtra?.gender ?? null);
 
-      setSharedClubs(
-        (memberClubs ?? [])
-          .map((m): SharedClubBadge | null => {
-            const c = m.clubs as unknown as { name: string } | null;
-            return c ? { clubId: m.club_id, clubName: c.name, role: String(m.role) } : null;
-          })
-          .filter((x): x is SharedClubBadge => x !== null),
-      );
+      const targetShared = (memberClubs ?? [])
+        .map((m): SharedClubBadge | null => {
+          const c = m.clubs as unknown as { name: string } | null;
+          return c ? { clubId: m.club_id, clubName: c.name, role: String(m.role) } : null;
+        })
+        .filter((x): x is SharedClubBadge => x !== null);
+      setSharedClubs(targetShared);
+
+      if (authData.user?.id && authData.user.id !== targetUserId && targetShared.length > 0) {
+        const { data: myStaffRows } = await supabase
+          .from('club_members')
+          .select('club_id, role')
+          .eq('user_id', authData.user.id)
+          .eq('status', 'active')
+          .in('role', ['owner', 'admin']);
+        if (mounted && myStaffRows) {
+          const myStaffIds = new Set(myStaffRows.map((r) => r.club_id));
+          setStaffClubs(
+            targetShared
+              .filter((c) => myStaffIds.has(c.clubId))
+              .map((c) => ({ clubId: c.clubId, clubName: c.clubName })),
+          );
+        }
+      }
 
       setPosts(
         (postRows ?? []).map((p) => ({
@@ -292,13 +315,16 @@ export function VisitorTrophyProfile({
   const filteredTitles = useMemo(() => {
     if (!data) return [];
     if (filter === 'all') return data.titles;
-    return data.titles.filter((t) => t.scope_type === filter);
+    return data.titles.filter(
+      (t) => getTitleCategoryGroup(t.title_key, t.category) === filter,
+    );
   }, [data, filter]);
 
   const groupedFilteredTitles = useMemo(() => {
     return groupEarnedTitles(filteredTitles, (t) => ({
       key: t.title_key,
       name: t.title_name,
+      category: t.category,
       rarity: t.rarity,
       scopeType: t.scope_type,
       clubName: t.club_name,
@@ -311,6 +337,7 @@ export function VisitorTrophyProfile({
     return groupEarnedTitles(data.titles, (t) => ({
       key: t.title_key,
       name: t.title_name,
+      category: t.category,
       rarity: t.rarity,
       scopeType: t.scope_type,
       clubName: t.club_name,
@@ -662,7 +689,8 @@ export function VisitorTrophyProfile({
                       <p className="mt-1.5 w-full text-xs font-bold text-white truncate">
                         {group.titleName}
                       </p>
-                      <span className="mt-1 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium text-[#FDE68A]">
+                      <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium text-[#FDE68A]">
+                        <span className={`h-1.5 w-1.5 rounded-full ${getRarityDotClass(group.rarity)}`} />
                         {getRarityViLabel(group.rarity)}
                       </span>
                     </button>
@@ -701,28 +729,45 @@ export function VisitorTrophyProfile({
                     <Award className="h-4 w-4 text-[#C9A227]" />
                     Bộ sưu tập Danh hiệu ({groupedFilteredTitles.length})
                   </h2>
-                  <div className="flex gap-1">
-                    {([
-                      { id: 'all', label: 'Tất cả' },
-                      { id: 'global', label: 'Toàn hệ thống' },
-                      { id: 'club', label: 'Theo CLB' },
-                    ] as const).map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setFilter(tab.id)}
-                        className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                          filter === tab.id ? 'bg-[#0F3D2E] text-white' : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
+                  {!data.is_owner && staffClubs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setQuickAwardOpen(true)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#C9A227]/60 bg-[#FFFDF5] px-2.5 py-1.5 text-xs font-bold text-[#0F3D2E] hover:bg-[#FEF3C7] transition"
+                    >
+                      <Award className="h-3.5 w-3.5 text-[#C9A227]" />
+                      Trao danh hiệu CLB
+                    </button>
+                  )}
+                </div>
+
+                {awardToast && (
+                  <p className="rounded-xl bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#0F3D2E]">
+                    {awardToast}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap gap-1.5">
+                  {([
+                    { id: 'all', label: 'Tất cả' },
+                    { id: 'tournament', label: 'Giải đấu' },
+                    { id: 'social_club', label: 'Giao lưu & CLB' },
+                  ] as const).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setFilter(tab.id)}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                        filter === tab.id ? 'bg-[#0F3D2E] text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
                 </div>
 
                 {groupedFilteredTitles.length === 0 ? (
-                  <p className="text-xs text-slate-500">Chưa có danh hiệu công khai nào.</p>
+                  <p className="text-xs text-slate-500">Chưa có danh hiệu nào ở mục này.</p>
                 ) : (
                   <div className="grid grid-cols-2 gap-3">
                     {groupedFilteredTitles.map((group) => (
@@ -730,10 +775,10 @@ export function VisitorTrophyProfile({
                         key={group.groupKey}
                         type="button"
                         onClick={() => setSelectedTitleGroup(group)}
-                        className="relative flex flex-col items-start gap-2 rounded-2xl border border-slate-200 bg-slate-50/75 p-3 text-left hover:border-[#C9A227] transition"
+                        className="relative flex flex-col items-start gap-2 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-xs hover:border-[#C9A227] transition"
                       >
                         <div className="flex w-full items-center justify-between gap-2">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white border border-slate-200/80 shadow-sm">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F8F9FA] border border-slate-200/80">
                             <PickleballTitleIcon
                               titleKey={group.titleKey}
                               rarity={group.rarity}
@@ -746,12 +791,13 @@ export function VisitorTrophyProfile({
                             </span>
                           )}
                         </div>
-                        <div className="w-full min-w-0 space-y-0.5">
+                        <div className="w-full min-w-0 space-y-1">
                           <p className="text-xs font-bold text-[#0F172A] line-clamp-2 leading-snug">
                             {group.titleName}
                           </p>
-                          <p className="text-[11px] text-slate-500 truncate">
-                            {group.primaryScopeLabel} · {getRarityViLabel(group.rarity)}
+                          <p className="flex items-center gap-1.5 text-[11px] text-slate-500 truncate">
+                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${getRarityDotClass(group.rarity)}`} />
+                            <span className="truncate">{group.primaryScopeLabel}</span>
                           </p>
                         </div>
                       </button>
@@ -833,6 +879,24 @@ export function VisitorTrophyProfile({
         trophy={selectedTrophy}
         playerName={profile.display_name}
         onClose={() => setSelectedTrophy(null)}
+      />
+
+      {/* Club Staff Quick Social Award Bottom Sheet */}
+      <ClubQuickAwardSheet
+        open={quickAwardOpen}
+        targetUserId={targetUserId}
+        targetName={profile.display_name}
+        staffClubs={staffClubs}
+        onClose={() => setQuickAwardOpen(false)}
+        onAwarded={async (awardedTitleName) => {
+          setAwardToast(`Đã trao danh hiệu "${awardedTitleName}" cho ${profile.display_name}!`);
+          const { data: refreshed } = await supabase.rpc('get_visitor_trophy_cabinet', {
+            p_target_user_id: targetUserId,
+          });
+          if (refreshed) {
+            setData(refreshed as unknown as VisitorCabinetPayload);
+          }
+        }}
       />
     </div>
   );
