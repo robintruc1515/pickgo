@@ -12,7 +12,9 @@ import {
   Search,
   Share2,
   Shield,
+  Trash2,
   Trophy,
+  X,
 } from 'lucide-react';
 import {
   computeClubWaterLeaderboard,
@@ -55,7 +57,9 @@ type HistoryFilter = 'all' | 'pending' | 'settled' | 'mine';
 export function WaterMatchesHub({
   clubId,
   clubName,
+  currentUserId,
   currentUserPlayerIds,
+  isStaff,
   initialPlayers,
   initialActivities,
   initialMatches,
@@ -89,6 +93,10 @@ export function WaterMatchesHub({
 
   const [busyMatchId, setBusyMatchId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<WaterMatchView | null>(null);
+  const [deleteReason, setDeleteReason] = useState<string>('');
+  const [deleteBusy, setDeleteBusy] = useState<boolean>(false);
+  const [winnerBannerMatch, setWinnerBannerMatch] = useState<WaterMatchView | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -97,7 +105,7 @@ export function WaterMatchesHub({
     }, 2800);
   }, []);
 
-  const refreshMatches = useCallback(async () => {
+  const refreshMatches = useCallback(async (): Promise<WaterMatchView[] | null> => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const db = supabase as any;
     const { data: matchRows } = await db
@@ -106,11 +114,12 @@ export function WaterMatchesHub({
         '*, water_match_participants(id, water_match_id, player_id, role, treat_received_at, treat_received_by)',
       )
       .eq('club_id', clubId)
+      .is('deleted_at', null)
       .neq('status', 'cancelled')
       .order('played_at', { ascending: false })
       .limit(120);
 
-    if (!Array.isArray(matchRows)) return;
+    if (!Array.isArray(matchRows)) return null;
 
     // Fetch latest club players so Ghost Players added by teammates appear immediately
     const { data: playerRows } = await supabase
@@ -210,11 +219,14 @@ export function WaterMatchesHub({
     }));
 
     setMatches(hydrated);
+    return hydrated;
   }, [clubId, initialActivities, supabase]);
 
   useRealtimeResync(
     `water-matches-${clubId}-${instanceId}`,
-    refreshMatches,
+    () => {
+      void refreshMatches();
+    },
     [
       { event: '*', table: 'water_matches', filter: `club_id=eq.${clubId}` },
       { event: '*', table: 'water_match_participants' },
@@ -464,7 +476,7 @@ export function WaterMatchesHub({
             </p>
           </div>
 
-          <div className="shrink-0">
+          <div className="shrink-0 flex items-center gap-1.5">
             {isLive ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-[11px] font-bold text-[#16A34A]">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#16A34A]" />
@@ -486,6 +498,21 @@ export function WaterMatchesHub({
               <span className="inline-flex items-center gap-1 rounded-full border border-[#C9A227]/40 bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
                 ⏳ Chờ mời nước
               </span>
+            )}
+            {(isStaff ||
+              (referee !== null && currentUserPlayerIds.includes(referee.player_id)) ||
+              m.created_by === currentUserId) && (
+              <button
+                type="button"
+                aria-label="Xóa kèo nước"
+                onClick={() => {
+                  setDeleteReason('');
+                  setDeleteTarget(m);
+                }}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-[#C81E3A] transition"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             )}
           </div>
         </div>
@@ -1089,6 +1116,7 @@ export function WaterMatchesHub({
         }}
         clubId={clubId}
         clubName={clubName}
+        currentUserId={currentUserId}
         players={players}
         activities={initialActivities}
         defaultActivityId={initialActivityId}
@@ -1107,7 +1135,7 @@ export function WaterMatchesHub({
         onCreated={async (res) => {
           setCreateOpen(false);
           setRematchFrom(null);
-          await refreshMatches();
+          const refreshed = await refreshMatches();
           setActiveTab('board');
           if (res.openScoreboard) {
             setScoreboardMatchId(res.id);
@@ -1126,6 +1154,8 @@ export function WaterMatchesHub({
               summaryText: res.summaryText,
             });
           } else {
+            const done = refreshed?.find((item) => item.id === res.id) ?? null;
+            if (done) setWinnerBannerMatch(done);
             showToast('✓ Đã chốt kèo & sinh Phiếu mời nước!');
             sendNotifyNonBlocking({
               matchId: res.id,
@@ -1141,12 +1171,16 @@ export function WaterMatchesHub({
         open={Boolean(activeScoreboardMatch)}
         match={activeScoreboardMatch}
         onClose={() => setScoreboardMatchId(null)}
-        onUpdated={refreshMatches}
+        onUpdated={() => {
+          void refreshMatches();
+        }}
         onSubmitted={async (res) => {
           setScoreboardMatchId(null);
-          await refreshMatches();
+          const refreshed = await refreshMatches();
           setActiveTab('board');
           if (res.status === 'completed') {
+            const done = refreshed?.find((item) => item.id === res.matchId) ?? null;
+            if (done) setWinnerBannerMatch(done);
             showToast('🥤 Đã chốt trận & tạo Phiếu mời nước!');
             sendNotifyNonBlocking({
               matchId: res.matchId,
@@ -1200,6 +1234,144 @@ export function WaterMatchesHub({
         targetNameHint={profileTarget?.name}
         onClose={() => setProfileTarget(null)}
       />
+
+      {/* Bảng Thông Báo Đội Thắng */}
+      {winnerBannerMatch && (() => {
+        const wm = winnerBannerMatch;
+        const tA = wm.participants.filter((p) => p.role === 'team_a');
+        const tB = wm.participants.filter((p) => p.role === 'team_b');
+        const ref = wm.participants.find((p) => p.role === 'referee') ?? null;
+        const winPlayers = wm.winner_side === 'a' ? tA : tB;
+        const losePlayers = wm.winner_side === 'a' ? tB : tA;
+        const lastSet = wm.sets[wm.sets.length - 1] ?? { score_a: 0, score_b: 0 };
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[105] flex items-center justify-center bg-black/65 p-4"
+            onClick={() => setWinnerBannerMatch(null)}
+          >
+            <div
+              className="w-full max-w-sm rounded-3xl border-2 border-[#C9A227] bg-gradient-to-br from-[#0F3D2E] via-[#165B43] to-[#071D15] p-5 text-white shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C9A227] px-3 py-1 text-xs font-black text-[#071D15]">
+                  <Trophy className="h-3.5 w-3.5" />
+                  ĐỘI THẮNG KÈO NƯỚC!
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setWinnerBannerMatch(null)}
+                  className="rounded-full p-1 text-white/70 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-[#C9A227]/40 bg-black/25 p-4 text-center space-y-2">
+                <p className="text-lg font-black text-[#FDE68A]">
+                  {winPlayers.map((p) => p.display_name).join(' – ')}
+                </p>
+                <p className="text-3xl font-black text-white tabular-nums">
+                  {wm.winner_side === 'a' ? `${lastSet.score_a} – ${lastSet.score_b}` : `${lastSet.score_b} – ${lastSet.score_a}`}
+                </p>
+                <p className="text-xs text-emerald-100/90">
+                  🎁 <strong>{losePlayers.map((p) => p.display_name).join(' – ')}</strong> mời{' '}
+                  <strong>{wm.drink_rule.drink_count} phần {wm.drink_rule.item_label}</strong>
+                  {ref ? ` (gồm Trọng tài ${ref.display_name})` : ''}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWinnerBannerMatch(null);
+                    setRematchFrom(wm);
+                    setCreateOpen(true);
+                  }}
+                  className="min-h-[44px] rounded-xl bg-[#C9A227] text-xs font-extrabold text-[#071D15] flex items-center justify-center gap-1.5"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Gỡ kèo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWinnerBannerMatch(null);
+                    setShareMatch(wm);
+                  }}
+                  className="min-h-[44px] rounded-xl border border-white/25 bg-white/10 text-xs font-bold text-white flex items-center justify-center gap-1.5"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  Chia sẻ Zalo
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Modal Xác nhận Xóa Kèo Nước */}
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[105] flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setDeleteTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 className="text-base font-extrabold text-[#0F172A]">Xóa kèo nước này?</h4>
+            <p className="text-xs text-slate-600">
+              Kèo sẽ được ẩn khỏi danh sách và BXH vui (xóa mềm an toàn và ghi nhận Nhật ký CLB).
+            </p>
+            <input
+              type="text"
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              placeholder="Lý do xóa (tùy chọn, VD: Bấm nhầm cặp)..."
+              className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs text-[#0F172A]"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="min-h-[42px] flex-1 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={async () => {
+                  setDeleteBusy(true);
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  const { error } = await (supabase as any).rpc('delete_water_match', {
+                    p_match_id: deleteTarget.id,
+                    p_reason: deleteReason.trim() || null,
+                  });
+                  setDeleteBusy(false);
+                  if (error) {
+                    showToast(`Không thể xóa: ${error.message}`);
+                    return;
+                  }
+                  setDeleteTarget(null);
+                  setDeleteReason('');
+                  await refreshMatches();
+                  showToast('🗑️ Đã xóa kèo nước.');
+                }}
+                className="min-h-[42px] flex-1 rounded-xl bg-[#C81E3A] text-xs font-extrabold text-white disabled:opacity-50"
+              >
+                {deleteBusy ? 'Đang xóa...' : 'Xác nhận xóa'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

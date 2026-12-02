@@ -34,6 +34,7 @@ export interface WaterMatchCreateSheetProps {
   onClose: () => void;
   clubId: string;
   clubName: string;
+  currentUserId?: string | null;
   players: ClubWaterPlayerOption[];
   activities: WaterActivityOption[];
   defaultActivityId?: string | null;
@@ -55,6 +56,7 @@ export function WaterMatchCreateSheet({
   open,
   onClose,
   clubId,
+  currentUserId = null,
   players,
   activities,
   defaultActivityId = null,
@@ -65,10 +67,17 @@ export function WaterMatchCreateSheet({
 }: WaterMatchCreateSheetProps) {
   const supabase = useMemo(() => createClient(), []);
 
+  const currentPlayerId = useMemo(
+    () => (currentUserId ? players.find((p) => p.userId === currentUserId)?.id ?? null : null),
+    [currentUserId, players],
+  );
+
   const [format, setFormat] = useState<WaterMatchFormat>('doubles');
   const [teamAIds, setTeamAIds] = useState<string[]>([]);
   const [teamBIds, setTeamBIds] = useState<string[]>([]);
   const [refereeId, setRefereeId] = useState<string | null>(null);
+  const [useCreatorAsRef, setUseCreatorAsRef] = useState<boolean>(true);
+  const [refConflictHint, setRefConflictHint] = useState<string | null>(null);
   const [activeSlot, setActiveSlot] = useState<'teamA' | 'teamB' | 'referee'>('teamA');
   const [drinkLabel, setDrinkLabel] = useState<string>('Nước tự chọn');
   const [customDrink, setCustomDrink] = useState<string>('');
@@ -108,12 +117,19 @@ export function WaterMatchCreateSheet({
       const b = rematchFrom.participants
         .filter((p) => p.role === 'team_b')
         .map((p) => p.player_id);
-      const ref = rematchFrom.participants.find((p) => p.role === 'referee')?.player_id ?? null;
+      const refFromPrev = rematchFrom.participants.find((p) => p.role === 'referee')?.player_id ?? null;
+      const suggestedRef =
+        refFromPrev ??
+        (currentPlayerId && !a.includes(currentPlayerId) && !b.includes(currentPlayerId)
+          ? currentPlayerId
+          : null);
 
       setFormat(rematchFrom.match_format);
       setTeamAIds(a);
       setTeamBIds(b);
-      setRefereeId(ref);
+      setRefereeId(suggestedRef);
+      setUseCreatorAsRef(Boolean(suggestedRef && suggestedRef === currentPlayerId));
+      setRefConflictHint(null);
       setActiveSlot('teamA');
       setDrinkLabel(rematchFrom.drink_rule?.item_label || 'Nước tự chọn');
       setCourtLabel(rematchFrom.court_label || 'Sân 1');
@@ -131,7 +147,9 @@ export function WaterMatchCreateSheet({
       setFormat('doubles');
       setTeamAIds([]);
       setTeamBIds([]);
-      setRefereeId(null);
+      setRefereeId(currentPlayerId);
+      setUseCreatorAsRef(Boolean(currentPlayerId));
+      setRefConflictHint(null);
       setActiveSlot('teamA');
       setDrinkLabel('Nước tự chọn');
       setCustomDrink('');
@@ -155,9 +173,11 @@ export function WaterMatchCreateSheet({
 
   const usedIds = useMemo(() => {
     const s = new Set<string>([...teamAIds, ...teamBIds]);
-    if (refereeId) s.add(refereeId);
+    if (refereeId && (activeSlot === 'referee' || refereeId !== currentPlayerId)) {
+      s.add(refereeId);
+    }
     return s;
-  }, [teamAIds, teamBIds, refereeId]);
+  }, [activeSlot, currentPlayerId, refereeId, teamAIds, teamBIds]);
 
   const filteredPlayers = useMemo(() => {
     const q = playerQuery.trim().toLowerCase();
@@ -183,6 +203,13 @@ export function WaterMatchCreateSheet({
     if (usedIds.has(playerId)) return;
     if (activeSlot === 'teamA') {
       if (teamAIds.length < teamLimit) {
+        if (refereeId === playerId) {
+          setRefereeId(null);
+          setUseCreatorAsRef(false);
+          if (playerId === currentPlayerId) {
+            setRefConflictHint('Bạn đang thi đấu — có thể chọn Trọng tài khác hoặc để trống');
+          }
+        }
         const next = [...teamAIds, playerId];
         setTeamAIds(next);
         if (next.length === teamLimit && teamBIds.length < teamLimit) {
@@ -191,21 +218,33 @@ export function WaterMatchCreateSheet({
       }
     } else if (activeSlot === 'teamB') {
       if (teamBIds.length < teamLimit) {
+        if (refereeId === playerId) {
+          setRefereeId(null);
+          setUseCreatorAsRef(false);
+          if (playerId === currentPlayerId) {
+            setRefConflictHint('Bạn đang thi đấu — có thể chọn Trọng tài khác hoặc để trống');
+          }
+        }
         const next = [...teamBIds, playerId];
         setTeamBIds(next);
-        if (next.length === teamLimit && !refereeId) {
+        if (next.length === teamLimit && !refereeId && playerId !== currentPlayerId) {
           setActiveSlot('referee');
         }
       }
     } else {
       setRefereeId(playerId);
+      setUseCreatorAsRef(playerId === currentPlayerId);
+      setRefConflictHint(null);
     }
   };
 
   const handleRemovePlayer = (slot: 'teamA' | 'teamB' | 'referee', playerId: string) => {
     if (slot === 'teamA') setTeamAIds((prev) => prev.filter((id) => id !== playerId));
     if (slot === 'teamB') setTeamBIds((prev) => prev.filter((id) => id !== playerId));
-    if (slot === 'referee') setRefereeId(null);
+    if (slot === 'referee') {
+      setRefereeId(null);
+      setUseCreatorAsRef(false);
+    }
     setActiveSlot(slot);
   };
 
@@ -294,6 +333,7 @@ export function WaterMatchCreateSheet({
         p_initial_sets: initialSets,
         p_quick_finish: isQuickFinish,
         p_note: null,
+        p_use_creator_as_referee: useCreatorAsRef,
       });
 
       if (error || !data?.id) {
@@ -451,12 +491,37 @@ export function WaterMatchCreateSheet({
             {renderSlotBox('teamA', 'Đội A', teamAIds, teamLimit)}
             {renderSlotBox('teamB', 'Đội B', teamBIds, teamLimit)}
           </div>
-          {renderSlotBox(
-            'referee',
-            '⚖️ Trọng tài (Tùy chọn — được mời nước)',
-            refereeId ? [refereeId] : [],
-            1,
-          )}
+          <div className="space-y-1.5">
+            {renderSlotBox(
+              'referee',
+              refereeId && refereeId === currentPlayerId
+                ? '⚖️ Trọng tài (Mặc định • Bạn)'
+                : '⚖️ Trọng tài (Tùy chọn — được mời nước)',
+              refereeId ? [refereeId] : [],
+              1,
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              {refConflictHint ? (
+                <p className="text-[11px] font-medium text-amber-700">{refConflictHint}</p>
+              ) : (
+                <span className="text-[11px] text-slate-500">
+                  {refereeId ? 'Trọng tài chốt điểm trực tiếp' : 'Đánh không trọng tài (đội đối thủ duyệt)'}
+                </span>
+              )}
+              {refereeId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRefereeId(null);
+                    setUseCreatorAsRef(false);
+                  }}
+                  className="text-[11px] font-bold text-slate-600 hover:text-[#C81E3A]"
+                >
+                  ✕ Bỏ trọng tài
+                </button>
+              )}
+            </div>
+          </div>
 
           {/* Player Roster & Quick Ghost Player */}
           <div className="space-y-2">

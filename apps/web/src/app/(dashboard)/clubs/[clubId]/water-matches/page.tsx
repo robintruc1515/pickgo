@@ -49,6 +49,7 @@ export default async function ClubWaterMatchesPage({
       .from('club_activities')
       .select('id, title, start_at, venue_name')
       .eq('club_id', clubId)
+      .is('deleted_at', null)
       .neq('status', 'cancelled')
       .order('start_at', { ascending: false })
       .limit(20),
@@ -58,6 +59,7 @@ export default async function ClubWaterMatchesPage({
         '*, water_match_participants(id, water_match_id, player_id, role, treat_received_at, treat_received_by)',
       )
       .eq('club_id', clubId)
+      .is('deleted_at', null)
       .neq('status', 'cancelled')
       .order('played_at', { ascending: false })
       .limit(120),
