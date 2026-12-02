@@ -206,6 +206,7 @@ export function DrawAndStandingsPanel({
   groups,
   matches,
   registrations = [],
+  viewMode = 'all',
 }: {
   tournamentId: string;
   tournamentStatus?: string;
@@ -216,6 +217,7 @@ export function DrawAndStandingsPanel({
   groups: OpGroup[];
   matches: OpMatch[];
   registrations?: OpRegistration[];
+  viewMode?: 'all' | 'draw' | 'standings';
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -433,6 +435,7 @@ export function DrawAndStandingsPanel({
 
   return (
     <div className="space-y-6">
+      {viewMode !== 'standings' && (
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
@@ -568,9 +571,10 @@ export function DrawAndStandingsPanel({
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* Pro Bracket & Group Stage Viewer (only for rr_to_ko & knockout) */}
-      {category && isGroupOrKoFormat && groupBracketState && (
+      {viewMode !== 'draw' && category && isGroupOrKoFormat && groupBracketState && (
         <ProBracketViewer
           state={groupBracketState}
           isAdmin={isAdmin}
@@ -583,7 +587,7 @@ export function DrawAndStandingsPanel({
       )}
 
       {/* Bảng xếp hạng: Round Robin luôn 1 bảng chung (không hiện "Bảng A"); rr_to_ko hiện từng bảng */}
-      {category && (category.format === 'round_robin' ? catTeams.length > 0 : catGroups.length > 0) && (
+      {viewMode !== 'draw' && category && (category.format === 'round_robin' ? catTeams.length > 0 : catGroups.length > 0) && (
         <div
           className={`grid grid-cols-1 gap-4 ${
             category.format !== 'round_robin' && catGroups.length > 1 ? 'lg:grid-cols-2' : ''
