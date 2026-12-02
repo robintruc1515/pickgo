@@ -36,6 +36,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { BlacklistDrawPanel } from './blacklist-draw-panel';
 import { LiveDrawDirectorPanel } from '@/components/draw/live-draw-director-panel';
+import { LiveGroupDrawDirectorPanel } from '@/components/draw/live-group-draw-director-panel';
+import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
+import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 
 export interface OpCategory {
   id: string;
@@ -200,6 +203,20 @@ export function DrawAndStandingsPanel({
   const catGroups = groups.filter((g) => g.category_id === catId);
   const catMatches = matches.filter((m) => m.category_id === catId);
   const teamMap = new Map(teams.map((t) => [t.id, t.name]));
+
+  const isGroupOrKoFormat =
+    category?.format === 'rr_to_ko' ||
+    category?.format === 'round_robin_knockout' ||
+    category?.format === 'knockout';
+  const {
+    state: groupBracketState,
+    isOfflineCache: groupBracketOffline,
+    refreshState: refreshGroupBracket,
+  } = useLiveGroupDrawRoom({
+    eventId: category?.id ?? null,
+    role: 'director',
+    enabled: Boolean(category && isGroupOrKoFormat),
+  });
 
   const handleGenerateDraw = async () => {
     if (!category) return;
@@ -441,6 +458,20 @@ export function DrawAndStandingsPanel({
             />
           )}
 
+          {category && isGroupOrKoFormat && (
+            <LiveGroupDrawDirectorPanel
+              eventId={category.id}
+              format={category.format}
+              tournamentId={tournamentId}
+              clubId={groupBracketState?.event.club_id ?? null}
+              isAdmin={isAdmin}
+              onPublished={() => {
+                void refreshGroupBracket();
+                router.refresh();
+              }}
+            />
+          )}
+
           {category && (
             <BlacklistDrawPanel
               tournamentId={tournamentId}
@@ -459,6 +490,19 @@ export function DrawAndStandingsPanel({
           )}
         </CardContent>
       </Card>
+
+      {/* Pro Bracket & Group Stage Viewer (only for rr_to_ko & knockout) */}
+      {category && isGroupOrKoFormat && groupBracketState && (
+        <ProBracketViewer
+          state={groupBracketState}
+          isAdmin={isAdmin}
+          isOfflineCache={groupBracketOffline}
+          onRefresh={() => {
+            void refreshGroupBracket();
+            router.refresh();
+          }}
+        />
+      )}
 
       {/* Bảng xếp hạng các bảng */}
       {catGroups.length > 0 && category && (

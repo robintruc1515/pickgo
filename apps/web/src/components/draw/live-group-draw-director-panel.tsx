@@ -1,0 +1,521 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Copy,
+  Loader2,
+  Monitor,
+  Play,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Star,
+  Users,
+} from 'lucide-react';
+import type { GroupDrawRule, RevealPace } from '@tournament-os/engine';
+import { createClient } from '@/lib/supabase/client';
+import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
+import type { GroupDrawResultSnapshot } from '@/lib/draw/group-draw-types';
+
+export interface LiveGroupDrawDirectorPanelProps {
+  eventId: string;
+  format: string;
+  tournamentId: string;
+  clubId: string | null;
+  isAdmin: boolean;
+  onPublished?: () => void;
+}
+
+export function LiveGroupDrawDirectorPanel({
+  eventId,
+  format,
+  tournamentId,
+  clubId,
+  isAdmin,
+  onPublished,
+}: LiveGroupDrawDirectorPanelProps) {
+  const supabase = createClient();
+  const {
+    state,
+    onlineCount,
+    refreshState,
+    sendBroadcast,
+  } = useLiveGroupDrawRoom({
+    eventId,
+    role: 'director',
+    enabled: format === 'rr_to_ko' || format === 'knockout',
+  });
+
+  const [rule, setRule] = useState<GroupDrawRule>('pot_seeding');
+  const [groupCount, setGroupCount] = useState<number>(state?.event.group_count || 2);
+  const [advancePerGroup, setAdvancePerGroup] = useState<number>(state?.event.advancing_per_group || 2);
+  const [hasThirdPlace, setHasThirdPlace] = useState<boolean>(true);
+  const [revealPace, setRevealPace] = useState<RevealPace>('dramatic_9_5s');
+  const [seededIds, setSeededIds] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<'lobby' | 'spin' | 'publish' | 'feed' | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [redrawModalOpen, setRedrawModalOpen] = useState(false);
+  const [redrawReason, setRedrawReason] = useState('');
+  const [previewSnapshot, setPreviewSnapshot] = useState<GroupDrawResultSnapshot | null>(null);
+
+  const teams = state?.teams ?? [];
+  const activeDraw = state?.active_draw ?? null;
+  const effectiveSnapshot = previewSnapshot ?? activeDraw?.result_snapshot ?? null;
+
+  const effectiveSeededIds = useMemo(() => {
+    const out = new Set(seededIds);
+    for (const t of teams) {
+      if (t.seed !== null && t.seed > 0 && seededIds.size === 0) {
+        out.add(t.id);
+      }
+    }
+    return out;
+  }, [seededIds, teams]);
+
+  // Strict guard: NEVER show for single-table round_robin
+  if (format !== 'rr_to_ko' && format !== 'round_robin_knockout' && format !== 'knockout') {
+    return null;
+  }
+
+  if (!isAdmin) return null;
+
+  const drawScope = format === 'knockout' ? 'bracket_draw' : 'group_draw';
+  const hasPriorRevealed =
+    activeDraw?.reveal_status === 'revealing' || activeDraw?.reveal_status === 'published';
+
+  const handleOpenLobby = async () => {
+    setBusy('lobby');
+    setErr(null);
+    setMsg(null);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error: rpcErr } = await (supabase as any).rpc('open_group_draw_lobby', {
+      p_event_id: eventId,
+      p_draw_scope: drawScope,
+      p_group_draw_rule: rule,
+      p_reveal_pace: revealPace,
+      p_config: {
+        groupCount: format === 'knockout' ? 0 : groupCount,
+        advancePerGroup: format === 'knockout' ? 0 : advancePerGroup,
+        hasThirdPlace,
+        seededTeamIds: Array.from(effectiveSeededIds),
+      },
+    });
+    if (rpcErr) {
+      setBusy(null);
+      setErr(rpcErr.message);
+      return;
+    }
+
+    await sendBroadcast('group_lobby_opened', { eventId });
+    await fetch(`/api/tournaments/${eventId}/group-draw/notify-lobby`, { method: 'POST' }).catch(() => {});
+    await refreshState();
+    setBusy(null);
+    setMsg('Đã mở Phòng Chờ Bốc Thăm Bảng & gửi thông báo tới VĐV!');
+  };
+
+  const handleExecuteSpin = async (reasonText?: string) => {
+    setBusy('spin');
+    setErr(null);
+    setMsg(null);
+    try {
+      const res = await fetch(`/api/tournaments/${eventId}/group-draw/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rule,
+          revealPace,
+          groupCount: format === 'knockout' ? 0 : groupCount,
+          advancePerGroup: format === 'knockout' ? 0 : advancePerGroup,
+          hasThirdPlace,
+          seededTeamIds: Array.from(effectiveSeededIds),
+          reason: reasonText ?? null,
+        }),
+      });
+      const json = (await res.json()) as {
+        error?: string;
+        drawId?: string;
+        versionNumber?: number;
+        rngSeed?: string;
+        revealPace?: RevealPace;
+        revealStartedAt?: string;
+        resultSnapshot?: GroupDrawResultSnapshot;
+      };
+      if (!res.ok || !json.drawId || !json.resultSnapshot) {
+        setErr(json.error || 'Không thể quay chia bảng.');
+        setBusy(null);
+        return;
+      }
+
+      setPreviewSnapshot(json.resultSnapshot);
+      await sendBroadcast('group_draw_started', {
+        drawId: json.drawId,
+        versionNumber: json.versionNumber,
+        rngSeed: json.rngSeed,
+        revealPace: json.revealPace ?? revealPace,
+        revealStartedAt: json.revealStartedAt,
+        resultSnapshot: json.resultSnapshot,
+      });
+      await refreshState();
+      setMsg(`Đã quay chia bảng lần #${json.versionNumber} (Seed: ${json.rngSeed})!`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handlePublishBracket = async () => {
+    if (!activeDraw?.id) return;
+    setBusy('publish');
+    setErr(null);
+    setMsg(null);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error: pubErr } = await (supabase as any).rpc('publish_group_draw_and_bracket', {
+      p_event_id: eventId,
+      p_draw_id: activeDraw.id,
+      p_has_third_place: hasThirdPlace,
+    });
+    if (pubErr) {
+      setBusy(null);
+      setErr(pubErr.message);
+      return;
+    }
+
+    await sendBroadcast('group_draw_published', { drawId: activeDraw.id });
+    await refreshState();
+    setBusy(null);
+    setMsg('Đã chốt kết quả chia bảng & sinh Sơ đồ Cây Thi Đấu chính thức!');
+    onPublished?.();
+  };
+
+  const handleCopyZalo = async () => {
+    if (!effectiveSnapshot) return;
+    const lines = [
+      `🏆 KẾT QUẢ BỐC THĂM CHIA BẢNG — ${state?.event.tournament_name ?? ''}`,
+      `Nội dung: ${state?.event.name ?? ''}`,
+      `Seed đối chứng: ${effectiveSnapshot.rngSeed}`,
+      '',
+      ...effectiveSnapshot.groups.map(
+        (g) =>
+          `📌 ${g.name}:\n` +
+          g.teams.map((t) => `  • ${t.slotCode}: ${t.name}`).join('\n'),
+      ),
+    ];
+    await navigator.clipboard?.writeText(lines.join('\n'));
+    setMsg('Đã sao chép bản tin chia bảng chuẩn Zalo!');
+  };
+
+  const handlePostClubFeed = async () => {
+    if (!clubId || !effectiveSnapshot) return;
+    setBusy('feed');
+    const summary = effectiveSnapshot.groups
+      .map((g) => `${g.name}: ${g.teams.map((t) => t.name).join(', ')}`)
+      .join(' | ');
+    const content = `🏆 Đã chốt kết quả bốc thăm chia bảng ${state?.event.tournament_name ?? ''} (${state?.event.name ?? ''})!\n${summary}\nXem trực tiếp trên PickGo!`;
+    const { data: auth } = await supabase.auth.getUser();
+    if (auth.user) {
+      await supabase.from('club_posts').insert({
+        club_id: clubId,
+        author_user_id: auth.user.id,
+        content,
+      });
+      setMsg('Đã đăng bảng đấu lên Tường nhà CLB!');
+    }
+    setBusy(null);
+  };
+
+  const tvUrl = state?.event.tournament_slug
+    ? `/live/${state.event.tournament_slug}?tab=bracket&view=bracket-tv&groupDraw=1`
+    : null;
+
+  return (
+    <div className="rounded-2xl border-2 border-[#C9A227]/50 bg-gradient-to-br from-[#F8FAFC] to-[#FFFDF5] p-4 space-y-4 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-extrabold text-[#0F3D2E] flex items-center gap-1.5">
+            <Sparkles className="h-4 w-4 text-[#C9A227]" />
+            Live Group Draw — Bốc thăm Chia bảng &amp; Nhánh đấu
+          </h3>
+          <p className="text-xs text-slate-600">
+            Đồng bộ trực tiếp lên điện thoại VĐV &amp; TV sân ({teams.length} đội tham gia)
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-[#0F3D2E]">
+            <Users className="h-3.5 w-3.5" />
+            {onlineCount} đang chờ
+          </span>
+          {tvUrl && (
+            <a
+              href={tvUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#0F3D2E]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#0F3D2E] hover:bg-slate-50"
+            >
+              <Monitor className="h-3.5 w-3.5 text-[#C9A227]" />
+              Màn hình TV Chiếu Sân
+            </a>
+          )}
+        </div>
+      </div>
+
+      {/* Config controls */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="space-y-1">
+          <label className="text-xs font-bold text-slate-700">1. Luật chia bảng</label>
+          <select
+            value={rule}
+            onChange={(e) => setRule(e.target.value as GroupDrawRule)}
+            className="w-full h-11 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-[#0F172A]"
+          >
+            <option value="open_random">Ngẫu nhiên 100%</option>
+            <option value="pot_seeding">⭐ Hạt giống (Pot Seeding)</option>
+            <option value="balanced_club_guard">Cân trình &amp; Tránh trùng CLB</option>
+          </select>
+        </div>
+
+        {(format === 'rr_to_ko' || format === 'round_robin_knockout') && (
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-slate-700">Số bảng</label>
+              <select
+                value={groupCount}
+                onChange={(e) => setGroupCount(Number(e.target.value))}
+                className="w-full h-11 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold"
+              >
+                <option value={2}>2 bảng (A–B)</option>
+                <option value={4}>4 bảng (A–D)</option>
+                <option value={8}>8 bảng (A–H)</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-slate-700">Vé đi tiếp</label>
+              <select
+                value={advancePerGroup}
+                onChange={(e) => setAdvancePerGroup(Number(e.target.value))}
+                className="w-full h-11 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold"
+              >
+                <option value={2}>Top 2 / bảng</option>
+                <option value={1}>Top 1 / bảng</option>
+              </select>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-1">
+          <label className="text-xs font-bold text-slate-700">Nhịp độ quay (2 chế độ)</label>
+          <div className="grid grid-cols-2 gap-1.5">
+            {([
+              { id: 'dramatic_9_5s', label: '🔥 Kịch tính (9.5s)' },
+              { id: 'fast_5s', label: '⚡ Nhanh (5s)' },
+            ] as const).map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setRevealPace(p.id)}
+                className={`h-11 rounded-xl px-2 text-xs font-bold border transition ${
+                  revealPace === p.id
+                    ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                    : 'border-slate-200 bg-white text-slate-700'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={hasThirdPlace}
+            onChange={(e) => setHasThirdPlace(e.target.checked)}
+            className="h-4 w-4 accent-[#0F3D2E]"
+          />
+          🥉 Có trận Tranh Hạng 3
+        </label>
+      </div>
+
+      {/* Quick Seed Toggle */}
+      {teams.length > 0 && rule === 'pot_seeding' && (
+        <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+          <p className="text-xs font-bold text-slate-700">
+            Chạm để gắn/bỏ ⭐ Hạt giống (Pot 1 — tối đa 1 hạt giống mỗi bảng):
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {teams.map((t) => {
+              const active = effectiveSeededIds.has(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    const next = new Set(effectiveSeededIds);
+                    if (next.has(t.id)) next.delete(t.id);
+                    else next.add(t.id);
+                    setSeededIds(next);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold border transition ${
+                    active
+                      ? 'border-[#C9A227] bg-[#FEF3C7] text-[#92400E]'
+                      : 'border-slate-200 bg-slate-50 text-slate-600'
+                  }`}
+                >
+                  <Star className={`h-3 w-3 ${active ? 'fill-[#C9A227] text-[#C9A227]' : ''}`} />
+                  {t.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 3 Clear Action Buttons */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <button
+          type="button"
+          disabled={busy !== null || teams.length < 2}
+          onClick={() => void handleOpenLobby()}
+          className="min-h-[48px] rounded-xl border border-[#0F3D2E] bg-white px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] disabled:opacity-50 flex items-center justify-center gap-1.5"
+        >
+          {busy === 'lobby' && <Loader2 className="h-4 w-4 animate-spin" />}
+          1. Mở Phòng Chờ Bốc Thăm Bảng
+        </button>
+
+        <button
+          type="button"
+          disabled={busy !== null || teams.length < 2}
+          onClick={() => {
+            if (hasPriorRevealed) setRedrawModalOpen(true);
+            else void handleExecuteSpin();
+          }}
+          className="min-h-[48px] rounded-xl bg-gradient-to-r from-[#FACC15] via-[#C9A227] to-[#A68217] px-3 text-xs font-extrabold text-[#071D15] shadow-md hover:brightness-105 disabled:opacity-50 flex items-center justify-center gap-1.5"
+        >
+          {busy === 'spin' ? <Loader2 className="h-4 w-4 animate-spin" /> : hasPriorRevealed ? <RefreshCw className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+          {hasPriorRevealed ? 'Bốc thăm lại (Re-draw)' : '2. QUAY CHIA BẢNG NGAY'}
+        </button>
+
+        <button
+          type="button"
+          disabled={busy !== null || !activeDraw?.id || !effectiveSnapshot}
+          onClick={() => void handlePublishBracket()}
+          className="min-h-[48px] rounded-xl bg-[#0F3D2E] px-3 text-xs font-extrabold text-white hover:bg-[#165B43] disabled:opacity-50 flex items-center justify-center gap-1.5"
+        >
+          {busy === 'publish' ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4 text-[#C9A227]" />}
+          3. Chốt &amp; Sinh Sơ Đồ Cây Thi Đấu
+        </button>
+      </div>
+
+      {err && (
+        <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">
+          {err}
+        </p>
+      )}
+      {msg && (
+        <p className="rounded-xl bg-[#ECFDF5] border border-emerald-200 px-3 py-2 text-xs font-semibold text-[#0F3D2E]">
+          {msg}
+        </p>
+      )}
+
+      {/* Preview Columns + Zalo / Club Feed actions */}
+      {effectiveSnapshot && effectiveSnapshot.groups.length > 0 && (
+        <div className="space-y-3 pt-2 border-t border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold text-[#0F3D2E]">
+              Kết quả chia bảng (Seed: {effectiveSnapshot.rngSeed})
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyZalo()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy bản tin Bảng đấu Zalo
+              </button>
+              {clubId && (
+                <button
+                  type="button"
+                  disabled={busy === 'feed'}
+                  onClick={() => void handlePostClubFeed()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#0F3D2E] px-2.5 py-1.5 text-xs font-bold text-white"
+                >
+                  <Send className="h-3.5 w-3.5 text-[#C9A227]" />
+                  Đăng Auto-Feed CLB
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {effectiveSnapshot.groups.map((g) => (
+              <div key={g.code} className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5">
+                <p className="text-xs font-extrabold text-[#0F3D2E]">{g.name}</p>
+                {g.teams.map((t) => (
+                  <div key={t.id} className="flex items-center justify-between text-xs py-0.5">
+                    <span className="truncate font-medium text-slate-800">{t.name}</span>
+                    <span className="font-mono text-[11px] font-bold text-[#C9A227]">{t.slotCode}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Re-draw Reason Modal */}
+      {redrawModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setRedrawModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white p-5 space-y-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h4 className="text-base font-extrabold text-[#0F172A]">
+              Bốc thăm lại (Ghi Nhật ký BTC)
+            </h4>
+            <p className="text-xs text-slate-600">
+              Giải đấu đã có bản bốc thăm trước đó. Vui lòng nhập lý do tối thiểu 5 ký tự để lưu `audit_logs` và phát sóng đồng bộ lại cho VĐV.
+            </p>
+            <textarea
+              rows={3}
+              value={redrawReason}
+              onChange={(e) => setRedrawReason(e.target.value)}
+              placeholder="VD: Bổ sung thêm 1 cặp VĐV đăng ký muộn trước giờ khai mạc..."
+              className="w-full rounded-xl border border-slate-200 p-3 text-xs text-[#0F172A]"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRedrawModalOpen(false)}
+                className="min-h-[42px] rounded-xl border border-slate-200 px-4 text-xs font-bold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={redrawReason.trim().length < 5}
+                onClick={() => {
+                  const r = redrawReason.trim();
+                  setRedrawModalOpen(false);
+                  setRedrawReason('');
+                  void handleExecuteSpin(r);
+                }}
+                className="min-h-[42px] rounded-xl bg-[#C81E3A] px-4 text-xs font-extrabold text-white disabled:opacity-50"
+              >
+                Xác nhận quay lại
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -21,7 +21,10 @@ import {
 } from '@/components/social/ghost-player-sheet';
 import { LiveBlacklistReveal } from '@/components/live/live-blacklist-reveal';
 import { LiveDrawRoomOverlay } from '@/components/draw/live-draw-room-overlay';
+import { LiveGroupDrawRoomOverlay } from '@/components/draw/live-group-draw-room-overlay';
+import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
+import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import { STATUS_LABELS } from '@/lib/utils';
 
 interface LiveTournament {
@@ -148,12 +151,26 @@ export function LivePortalClient({
   const supabase = createClient();
   const [matches, setMatches] = useState<LiveMatch[]>(initialMatches);
   const [tvMode, setTvMode] = useState(false);
-  const [tab, setTab] = useState<'live' | 'standings' | 'schedule'>(initialTab);
+  const [bracketTvMode, setBracketTvMode] = useState(false);
+  const [tab, setTab] = useState<'live' | 'standings' | 'bracket' | 'schedule'>(initialTab);
   const [selectedCatId, setSelectedCatId] = useState(categories[0]?.id ?? '');
   const [ghostPlayer, setGhostPlayer] = useState<GhostPlayerSummary | null>(null);
   const [drawOverlayOpen, setDrawOverlayOpen] = useState<boolean>(initialDrawOpen);
   const [drawOverlayTvMode, setDrawOverlayTvMode] = useState<boolean>(initialDrawTvMode);
   const [activeDrawPlayerId, setActiveDrawPlayerId] = useState<string | null>(null);
+  const [groupDrawOverlayOpen, setGroupDrawOverlayOpen] = useState<boolean>(false);
+  const [activeGroupTeamId, setActiveGroupTeamId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('tab') === 'bracket') setTab('bracket');
+    if (sp.get('view') === 'bracket-tv') {
+      setTab('bracket');
+      setBracketTvMode(true);
+    }
+    if (sp.get('groupDraw') === '1') setGroupDrawOverlayOpen(true);
+  }, []);
 
   const {
     roomState: drawRoomState,
@@ -178,6 +195,36 @@ export function LivePortalClient({
       setDrawOverlayOpen(true);
     }
   }, [shouldReplayActiveDraw, drawRoomState?.draw?.reveal_status]);
+
+  const activeCategoryObj = categories.find((c) => c.id === selectedCatId);
+  const isGroupOrKoCategory =
+    activeCategoryObj?.format === 'rr_to_ko' ||
+    activeCategoryObj?.format === 'round_robin_knockout' ||
+    activeCategoryObj?.format === 'knockout';
+
+  const {
+    state: groupDrawState,
+    isOfflineCache: groupBracketOffline,
+    onlineCount: groupOnlineCount,
+    shouldReplayActiveDraw: shouldReplayGroupDraw,
+    refreshState: refreshGroupDrawState,
+    markDrawSeen: markGroupDrawSeen,
+  } = useLiveGroupDrawRoom({
+    eventId: selectedCatId || null,
+    currentUserId,
+    activeTeamId: activeGroupTeamId,
+    role: activeGroupTeamId ? 'player' : 'spectator',
+    enabled: Boolean(selectedCatId && isGroupOrKoCategory),
+    onGroupDrawStarted: () => {
+      setGroupDrawOverlayOpen(true);
+    },
+  });
+
+  useEffect(() => {
+    if (shouldReplayGroupDraw && groupDrawState?.active_draw?.reveal_status === 'revealing') {
+      setGroupDrawOverlayOpen(true);
+    }
+  }, [groupDrawState?.active_draw?.reveal_status, shouldReplayGroupDraw]);
 
   const refetchMatches = useCallback(async () => {
     const { data } = await supabase
@@ -371,7 +418,22 @@ export function LivePortalClient({
           })}
         </div>
 
-        {drawRoomState && (
+        {groupDrawState && (
+        <LiveGroupDrawRoomOverlay
+          open={groupDrawOverlayOpen}
+          onClose={() => setGroupDrawOverlayOpen(false)}
+          state={groupDrawState}
+          currentUserId={currentUserId}
+          onlineCount={groupOnlineCount}
+          selectedTeamId={activeGroupTeamId}
+          onSelectTeamId={setActiveGroupTeamId}
+          shouldReplayActiveDraw={shouldReplayGroupDraw}
+          onMarkDrawSeen={markGroupDrawSeen}
+          onViewBracket={() => setTab('bracket')}
+        />
+      )}
+
+      {drawRoomState && (
           <LiveDrawRoomOverlay
             open={drawOverlayOpen}
             onClose={() => setDrawOverlayOpen(false)}
@@ -411,7 +473,7 @@ export function LivePortalClient({
   const switchTabQuery = tab === 'schedule' ? 'matches' : tab;
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA]">
+    <div className="min-h-screen bg-[#F8F9FA] overflow-x-hidden">
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
         <div className="max-w-4xl mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -461,10 +523,13 @@ export function LivePortalClient({
           </div>
         )}
 
-        <div className="max-w-4xl mx-auto px-4 flex gap-1 border-t border-slate-100">
+        <div className="max-w-4xl mx-auto px-4 flex gap-1 border-t border-slate-100 overflow-x-auto">
           {[
             { id: 'live', label: `Trực tiếp (${liveMatches.length})`, icon: Radio },
             { id: 'standings', label: 'Bảng xếp hạng', icon: ListOrdered },
+            ...(isGroupOrKoCategory
+              ? [{ id: 'bracket', label: 'Sơ đồ đấu', icon: Trophy }]
+              : []),
             { id: 'schedule', label: 'Lịch & Kết quả', icon: CalendarClock },
           ].map((item) => (
             <button
@@ -485,6 +550,33 @@ export function LivePortalClient({
       </header>
 
       <main className="max-w-4xl mx-auto p-4 space-y-6">
+        {isGroupOrKoCategory &&
+          groupDrawState?.active_draw &&
+          (groupDrawState.active_draw.reveal_status === 'lobby' ||
+            groupDrawState.active_draw.reveal_status === 'revealing' ||
+            groupDrawState.active_draw.reveal_status === 'published') && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#C9A227] bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-4 py-3.5 text-white shadow-md">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#FDE68A]">
+                  {groupDrawState.active_draw.reveal_status === 'lobby'
+                    ? `Phòng Bốc Thăm Chia Bảng Đang Mở • ${groupOnlineCount} đang xem`
+                    : groupDrawState.active_draw.reveal_status === 'revealing'
+                      ? '🔥 Đang Quay Chia Bảng Trực Tiếp!'
+                      : `🏆 Kết Quả Chia Bảng (Lần #${groupDrawState.active_draw.version_number})`}
+                </p>
+                <p className="mt-0.5 text-xs text-emerald-100/90">
+                  Bấm để vào phòng quay đồng bộ &amp; nhận Thẻ Bảng Đấu 3D của đội bạn
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGroupDrawOverlayOpen(true)}
+                className="min-h-[44px] rounded-xl bg-[#C9A227] px-4 text-xs font-extrabold text-[#071D15] shadow"
+              >
+                Vào Phòng Bốc Thăm
+              </button>
+            </div>
+          )}
         {drawRoomState?.draw &&
           (drawRoomState.draw.reveal_status === 'lobby' ||
             drawRoomState.draw.reveal_status === 'revealing' ||
@@ -573,6 +665,25 @@ export function LivePortalClient({
                   </CardContent>
                 </Card>
               ))
+            )}
+          </div>
+        )}
+
+        {tab === 'bracket' && isGroupOrKoCategory && (
+          <div className="space-y-4">
+            {groupDrawState ? (
+              <ProBracketViewer
+                state={groupDrawState}
+                isOfflineCache={groupBracketOffline}
+                tvMode={bracketTvMode}
+                onRefresh={refreshGroupDrawState}
+              />
+            ) : (
+              <Card>
+                <CardContent className="py-10 text-center text-sm text-slate-500">
+                  Đang tải sơ đồ cây thi đấu...
+                </CardContent>
+              </Card>
             )}
           </div>
         )}
@@ -915,6 +1026,21 @@ export function LivePortalClient({
       </main>
 
       <GhostPlayerSheet player={ghostPlayer} onClose={() => setGhostPlayer(null)} />
+
+      {groupDrawState && (
+        <LiveGroupDrawRoomOverlay
+          open={groupDrawOverlayOpen}
+          onClose={() => setGroupDrawOverlayOpen(false)}
+          state={groupDrawState}
+          currentUserId={currentUserId}
+          onlineCount={groupOnlineCount}
+          selectedTeamId={activeGroupTeamId}
+          onSelectTeamId={setActiveGroupTeamId}
+          shouldReplayActiveDraw={shouldReplayGroupDraw}
+          onMarkDrawSeen={markGroupDrawSeen}
+          onViewBracket={() => setTab('bracket')}
+        />
+      )}
 
       {drawRoomState && (
         <LiveDrawRoomOverlay
