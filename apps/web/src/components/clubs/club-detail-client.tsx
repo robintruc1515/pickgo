@@ -13,6 +13,7 @@ import {
   Check,
   Copy,
   Crown,
+  CupSoda,
   Download,
   KeyRound,
   Link2,
@@ -745,6 +746,14 @@ export function ClubDetailClient({
             <Trophy className="h-3.5 w-3.5" />
             <span>Giải đấu ({tournaments.length})</span>
           </button>
+
+          <Link
+            href={`/clubs/${club.id}/water-matches`}
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#C9A227]/50 bg-[#FEF3C7]/75 px-4 text-xs font-bold text-[#0F3D2E] hover:bg-[#FEF3C7]"
+          >
+            <CupSoda className="h-3.5 w-3.5 text-[#B45309]" />
+            <span>Kèo nước</span>
+          </Link>
 
           {isStaff && (
             <button

@@ -51,9 +51,12 @@ import {
   type ReactionDetailEntry,
 } from './messenger-chat-primitives';
 import { cn, ROLE_LABELS } from '@/lib/utils';
+import { WaterFeedCard } from '@/components/water/water-feed-card';
+import type { WaterMatchCardSharePayload } from '@/lib/water/types';
 
 export interface ChatCardPayload {
-  type: 'live_match' | 'standings' | 'fund_qr' | 'activity';
+  type?: 'live_match' | 'standings' | 'fund_qr' | 'activity' | 'water_match';
+  waterMatchId?: string;
   title?: string;
   subtitle?: string;
   slug?: string;
@@ -1438,7 +1441,15 @@ export function ZaloChatRoom({
                                 )}
 
                                 {/* Pickleball Interactive Card */}
-                                {m.card_payload && (
+                                {m.card_payload &&
+                                (m.message_type === 'water_match_card' ||
+                                  Boolean(m.card_payload.waterMatchId)) ? (
+                                  <div className="mt-2 min-w-[240px]">
+                                    <WaterFeedCard
+                                      payload={m.card_payload as unknown as WaterMatchCardSharePayload}
+                                    />
+                                  </div>
+                                ) : m.card_payload && (
                                   <div className="mt-2 rounded-2xl border border-slate-200/90 bg-white p-3 text-[#0F172A] space-y-2 shadow-xs">
                                     {m.card_payload.type === 'live_match' && (
                                       <>

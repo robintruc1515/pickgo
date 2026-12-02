@@ -7,6 +7,7 @@ import {
   CalendarDays,
   ChevronDown,
   ChevronRight,
+  CupSoda,
   Images,
   Layers,
   LogOut,
@@ -217,6 +218,16 @@ export function FacebookTopBar({
                       <Trophy className="w-4 h-4 text-[#C9A227]" />
                       <span>Tạo giải đấu / Rủ kèo</span>
                     </button>
+                    {currentClubId && (
+                      <Link
+                        href={`/clubs/${currentClubId}/water-matches?create=1`}
+                        onClick={() => setCreateOpen(false)}
+                        className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
+                      >
+                        <CupSoda className="w-4 h-4 text-[#0F3D2E]" />
+                        <span>Mở Kèo Nước CLB</span>
+                      </Link>
+                    )}
                   </div>
                 </>
               )}
@@ -321,6 +332,13 @@ export function FacebookTopBar({
                       iconWrap: 'bg-[#ECFDF5] text-[#0F3D2E]',
                     },
                     {
+                      title: 'Kèo nước',
+                      desc: 'Giao lưu & Sổ nước',
+                      href: currentClubId ? `/clubs/${currentClubId}/water-matches` : '/clubs',
+                      icon: CupSoda,
+                      iconWrap: 'bg-[#FEF3C7] text-[#B45309]',
+                    },
+                    {
                       title: 'Quỹ CLB',
                       desc: 'Thu chi & QR',
                       href: currentClubId ? `/clubs/${currentClubId}?tab=fund` : '/clubs',
@@ -340,6 +358,13 @@ export function FacebookTopBar({
                       href: currentClubId ? `/clubs/${currentClubId}/memories` : '/clubs',
                       icon: Images,
                       iconWrap: 'bg-amber-50 text-[#B45309]',
+                    },
+                    {
+                      title: 'Giải đấu CLB',
+                      desc: 'Bảng & Bốc thăm',
+                      href: currentClubId ? `/clubs/${currentClubId}/tournaments` : '/tournaments',
+                      icon: Layers,
+                      iconWrap: 'bg-[#ECFDF5] text-[#0F3D2E]',
                     },
                   ].map((tile) => (
                     <Link

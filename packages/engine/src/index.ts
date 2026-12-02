@@ -197,3 +197,23 @@ export * from './celebration/types.js';
 export * from './celebration/resolver.js';
 export * from './celebration/queue.js';
 export * from './notifications.js';
+export {
+  calculateWaterDrinkCount,
+  evaluateWaterSetCompletion,
+  determineWaterMatchWinner,
+  computeWaterRecipients,
+  shuffleDoublesPairIds,
+  computeClubWaterLeaderboard,
+  formatWaterZaloText,
+  type WaterMatchFormat,
+  type WaterMatchStatus,
+  type WaterTreatStatus,
+  type WaterSide,
+  type WaterScoringRules,
+  type WaterDrinkRule,
+  type WaterSetScore,
+  type WaterParticipantSummary,
+  type WaterMatchSummaryInput,
+  type WaterPlayerStatRow,
+  type WaterSetCompletionCheck,
+} from './water/water-match.js';

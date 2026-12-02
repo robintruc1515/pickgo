@@ -433,6 +433,7 @@ export function ZaloFeedPanel({
         share_count: p.share_count,
         created_at: p.created_at,
         poll_id: pMap[p.id] || metaPollId,
+        metadata: (p.metadata as Record<string, unknown> | null) ?? null,
         tournament: tour,
         media: mediaByPost[p.id] ?? [],
         reactions: reactsByPost[p.id] ?? [],

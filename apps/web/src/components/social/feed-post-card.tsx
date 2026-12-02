@@ -30,6 +30,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { PollCard } from '@/components/social/poll-card';
+import { WaterFeedCard } from '@/components/water/water-feed-card';
+import type { WaterMatchCardSharePayload } from '@/lib/water/types';
 import { renderMentionText, type MentionMember } from '@/components/social/mention-textarea';
 
 const FEED_REACTIONS: Array<{ key: string; icon: string; label: string }> = [
@@ -82,6 +84,7 @@ export interface FeedPostData {
   share_count: number;
   created_at: string;
   poll_id: string | null;
+  metadata?: Record<string, unknown> | null;
   tournament?: {
     id: string;
     name: string;
@@ -424,6 +427,18 @@ export function FeedPostCard({
           <PollCard pollId={post.poll_id} currentUserId={currentUserId} isStaff={isStaff} />
         </div>
       )}
+
+      {/* Water Match Card */}
+      {post.post_type === 'water_match_card' &&
+        Boolean(post.metadata && (post.metadata as { water_card?: unknown }).water_card) && (
+          <div className="px-4 pb-3">
+            <WaterFeedCard
+              payload={
+                (post.metadata as { water_card: WaterMatchCardSharePayload }).water_card
+              }
+            />
+          </div>
+        )}
 
       {/* Tournament Invite Card */}
       {post.tournament && (

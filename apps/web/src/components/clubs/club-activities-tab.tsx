@@ -1,8 +1,10 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
+import Link from 'next/link';
 import {
   CalendarCheck,
+  CupSoda,
   MapPin,
   Clock,
   Users,
@@ -90,6 +92,9 @@ export function ClubActivitiesTab({
   const [qrInput, setQrInput] = useState('');
   const [attendanceBusy, setAttendanceBusy] = useState(false);
   const [attendanceMsg, setAttendanceMsg] = useState<string | null>(null);
+  const [waterStatsByActivity, setWaterStatsByActivity] = useState<
+    Record<string, { total: number; pending: number }>
+  >({});
 
   // Create form
   const [title, setTitle] = useState('');
@@ -119,13 +124,38 @@ export function ClubActivitiesTab({
     setPaymentChannels((payRows ?? []) as PaymentChannelRow[]);
 
     if (acts.length > 0) {
-      const { data: rsvpRows } = await supabase
-        .from('club_activity_rsvps')
-        .select('activity_id, user_id, status')
-        .in('activity_id', acts.map((a) => a.id));
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const db = supabase as any;
+      const [{ data: rsvpRows }, { data: wmRows }] = await Promise.all([
+        supabase
+          .from('club_activity_rsvps')
+          .select('activity_id, user_id, status')
+          .in('activity_id', acts.map((a) => a.id)),
+        db
+          .from('water_matches')
+          .select('activity_id, status, treat_status')
+          .eq('club_id', clubId)
+          .in('activity_id', acts.map((a) => a.id))
+          .neq('status', 'cancelled'),
+      ]);
       setRsvps((rsvpRows ?? []) as RsvpRow[]);
+      const wMap: Record<string, { total: number; pending: number }> = {};
+      for (const wm of (wmRows ?? []) as Array<{
+        activity_id: string | null;
+        status: string;
+        treat_status: string;
+      }>) {
+        if (!wm.activity_id) continue;
+        if (!wMap[wm.activity_id]) wMap[wm.activity_id] = { total: 0, pending: 0 };
+        wMap[wm.activity_id].total += 1;
+        if (wm.status === 'completed' && wm.treat_status === 'pending') {
+          wMap[wm.activity_id].pending += 1;
+        }
+      }
+      setWaterStatsByActivity(wMap);
     } else {
       setRsvps([]);
+      setWaterStatsByActivity({});
     }
     setLoading(false);
   }, [clubId, supabase]);
@@ -485,6 +515,19 @@ export function ClubActivitiesTab({
                         Check-in QR
                       </Button>
                     )}
+
+                    <Link
+                      href={`/clubs/${clubId}/water-matches?activityId=${act.id}&create=1`}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#C9A227]/50 bg-[#FEF3C7]/75 px-3 text-xs font-bold text-[#0F3D2E] hover:bg-[#FEF3C7]"
+                    >
+                      <CupSoda className="w-3.5 h-3.5 text-[#B45309]" />
+                      <span>
+                        Mở Kèo Nước
+                        {waterStatsByActivity[act.id]?.total
+                          ? ` (${waterStatsByActivity[act.id].total})`
+                          : ''}
+                      </span>
+                    </Link>
 
                     {isStaff && (
                       <div className="flex flex-wrap items-center gap-1.5">
