@@ -1,9 +1,11 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { RegistrationForm } from '@/components/register/registration-form';
 import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
 import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
+import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 
 export async function generateMetadata({
   params,
@@ -63,6 +65,39 @@ export default async function PublicRegisterPage({
   const clubName =
     (tournament.clubs as unknown as { name: string } | null)?.name ?? 'CLB';
 
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  let activeClubId: string | null = null;
+  let userAvatar: string | null = null;
+  let userName: string | null = null;
+
+  if (user) {
+    const [{ data: profile }, { data: membership }] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('display_name, full_name, name, avatar_url')
+        .eq('id', user.id)
+        .maybeSingle(),
+      supabase
+        .from('club_members')
+        .select('club_id')
+        .eq('user_id', user.id)
+        .eq('status', 'active')
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    activeClubId = membership?.club_id ?? null;
+    userAvatar = profile?.avatar_url ?? null;
+    userName =
+      profile?.display_name ||
+      profile?.full_name ||
+      profile?.name ||
+      user.email ||
+      null;
+  }
+
   return (
     <>
       <InAppBrowserGuard />
@@ -78,8 +113,19 @@ export default async function PublicRegisterPage({
           clubName,
         }}
         categories={categories ?? []}
+        initialLoggedIn={Boolean(user)}
       />
       <PwaInstallGuide />
+      {user && (
+        <Suspense fallback={null}>
+          <ZaloBottomNav
+            activeClubId={activeClubId}
+            userId={user.id}
+            userAvatar={userAvatar}
+            userName={userName}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

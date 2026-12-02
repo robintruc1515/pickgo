@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
+  ArrowLeft,
   Ban,
   Calendar,
   CheckCircle2,
@@ -15,6 +17,7 @@ import {
   ShieldCheck,
   Trophy,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   checkSinglePairBlacklist,
@@ -102,10 +105,13 @@ function rankLabel(rank: number): string {
 export function RegistrationForm({
   tournament,
   categories,
+  initialLoggedIn = false,
 }: {
   tournament: RegisterTournament;
   categories: CategoryOption[];
+  initialLoggedIn?: boolean;
 }) {
+  const router = useRouter();
   const supabase = createClient();
 
   const [userId, setUserId] = useState<string | null>(null);
@@ -601,40 +607,92 @@ export function RegistrationForm({
     setSubmitted(true);
   };
 
+  const isLoggedIn = Boolean(userId) || initialLoggedIn;
+  const exitHref = isLoggedIn ? '/tournaments' : `/live/${tournament.slug}`;
+
+  const handleBack = () => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      router.back();
+      return;
+    }
+    router.push(exitHref);
+  };
+
+  const handleClose = () => {
+    router.push(exitHref);
+  };
+
+  const stickyHeader = (
+    <header
+      data-testid="register-sticky-header"
+      className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100 pt-[max(0.5rem,env(safe-area-inset-top))] px-3"
+    >
+      <div className="max-w-xl mx-auto h-[52px] flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={handleBack}
+          aria-label="Quay lại"
+          data-testid="register-back-btn"
+          className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-700 transition-colors shrink-0"
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </button>
+
+        <h1 className="text-[16px] font-bold text-[#0F172A] truncate text-center">
+          Đăng ký thi đấu
+        </h1>
+
+        <button
+          type="button"
+          onClick={handleClose}
+          aria-label="Đóng phiếu đăng ký"
+          data-testid="register-close-btn"
+          className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-700 transition-colors shrink-0"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+    </header>
+  );
+
   if (submitted) {
     return (
-      <div className="min-h-screen bg-[#F8F9FA] flex items-center justify-center p-4">
-        <Card className="max-w-md w-full text-center border-slate-200 shadow-sm">
-          <CardContent className="py-10 space-y-4">
-            <CheckCircle2 className="w-14 h-14 text-[#0F3D2E] mx-auto" />
-            <h2 className="text-xl font-bold text-gray-900">Đăng ký thành công!</h2>
-            <p className="text-sm text-gray-600">
-              Đơn đăng ký của bạn cho giải <strong>{tournament.name}</strong> đã được gửi tới Ban Tổ Chức.
-              BTC sẽ kiểm tra và duyệt danh sách thi đấu sớm nhất.
-            </p>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setSubmitted(false);
-                setSelectedPartnerId('');
-                setPartnerName('');
-                setPartnerSearch('');
-                setBlockedAttempt(null);
-                setBillFile(null);
-                setNotes('');
-              }}
-            >
-              Đăng ký thêm VĐV / nội dung khác
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="min-h-screen bg-[#F8F9FA] pb-[calc(6rem+env(safe-area-inset-bottom))]">
+        {stickyHeader}
+        <div className="flex items-center justify-center p-4 pt-8">
+          <Card className="max-w-md w-full text-center border-slate-200 shadow-sm">
+            <CardContent className="py-10 space-y-4">
+              <CheckCircle2 className="w-14 h-14 text-[#0F3D2E] mx-auto" />
+              <h2 className="text-xl font-bold text-gray-900">Đăng ký thành công!</h2>
+              <p className="text-sm text-gray-600">
+                Đơn đăng ký của bạn cho giải <strong>{tournament.name}</strong> đã được gửi tới Ban Tổ Chức.
+                BTC sẽ kiểm tra và duyệt danh sách thi đấu sớm nhất.
+              </p>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setSubmitted(false);
+                  setSelectedPartnerId('');
+                  setPartnerName('');
+                  setPartnerSearch('');
+                  setBlockedAttempt(null);
+                  setBillFile(null);
+                  setNotes('');
+                }}
+              >
+                Đăng ký thêm VĐV / nội dung khác
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] py-6 px-3 sm:px-4">
-      <div className="max-w-xl mx-auto space-y-4">
+    <div className="min-h-screen bg-[#F8F9FA] pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      {stickyHeader}
+      <div className="max-w-xl mx-auto space-y-4 pt-4 px-3 sm:px-4">
         {/* Banner giải đấu — Nordic Sporty Christmas */}
         <Card className="border-slate-200 shadow-xs overflow-hidden">
           <CardHeader className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white">
@@ -886,30 +944,36 @@ export function RegistrationForm({
                   </div>
                 )}
 
-                {/* Thông báo nếu VĐV hiện tại đã được ghép cặp trong nội dung này (kèm nút Tách cặp) */}
-                {myActivePairReg && (
-                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs sm:text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <p>
-                      <strong>
-                        {myActivePairReg.player_id === selectedPlayerId
-                          ? myActivePairReg.partner_name || 'Đồng đội'
-                          : myActivePairReg.player_name}
-                      </strong>{' '}
-                      đã đăng ký ghép cặp cùng bạn ở giải này.
-                    </p>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={disputing}
-                      onClick={handleDisputeMyPair}
-                      className="h-8 text-xs border-red-300 text-red-700 hover:bg-red-50 shrink-0"
+                {/* Thông báo nếu VĐV hiện tại đã được ghép cặp trong nội dung ghép cặp cố định (kèm nút Tách cặp) */}
+                {!isRandomDrawOnly &&
+                  showPartnerPicker &&
+                  myActivePairReg &&
+                  myActivePairReg.partner_player_id && (
+                    <div
+                      data-testid="existing-pair-banner"
+                      className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs sm:text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                     >
-                      {disputing && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />}
-                      Không phải cặp của tôi / Hủy ghép
-                    </Button>
-                  </div>
-                )}
+                      <p>
+                        <strong>
+                          {myActivePairReg.player_id === selectedPlayerId
+                            ? myActivePairReg.partner_name || 'Thành viên CLB'
+                            : myActivePairReg.player_name || 'Thành viên CLB'}
+                        </strong>{' '}
+                        đã đăng ký ghép cặp cùng bạn ở giải này.
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={disputing}
+                        onClick={handleDisputeMyPair}
+                        className="h-8 text-xs border-red-300 text-red-700 hover:bg-red-50 shrink-0"
+                      >
+                        {disputing && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />}
+                        Không phải cặp của tôi / Hủy ghép
+                      </Button>
+                    </div>
+                  )}
 
                 {disputeNotice && (
                   <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">

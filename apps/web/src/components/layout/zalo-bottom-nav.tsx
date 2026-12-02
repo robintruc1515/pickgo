@@ -115,7 +115,9 @@ export function ZaloBottomNav({
   const isFeedActive =
     pathname === '/feed' || pathname.includes('/feed') || pathname.includes('/memories');
   const isTournamentsActive =
-    pathname.includes('/tournaments') || pathname.startsWith('/live');
+    pathname.includes('/tournaments') ||
+    pathname.startsWith('/live') ||
+    pathname.startsWith('/register');
   const isClubsActive =
     (pathname.startsWith('/clubs') || pathname.includes('/activities')) &&
     !pathname.includes('/tournaments') &&
