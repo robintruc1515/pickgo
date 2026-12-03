@@ -4112,6 +4112,33 @@ export type Database = {
         };
         Returns: Json;
       };
+      create_tournament_player_claim_link: {
+        Args: {
+          p_tournament_id: string;
+          p_team_id: string;
+          p_roster_id?: string | null;
+          p_player_id?: string | null;
+        };
+        Returns: Json;
+      };
+      get_public_player_claim_link_preview: {
+        Args: {
+          p_token: string;
+        };
+        Returns: Json;
+      };
+      accept_tournament_player_claim_link: {
+        Args: {
+          p_token: string;
+        };
+        Returns: Json;
+      };
+      revoke_tournament_player_claim_link: {
+        Args: {
+          p_link_id: string;
+        };
+        Returns: Json;
+      };
       sync_match_live_score: {
         Args: {
           p_match_id: string;

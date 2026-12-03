@@ -106,6 +106,13 @@ const TournamentPlayerClaimsPanel = dynamic(
     ),
   { ssr: false },
 );
+const TournamentPlayerClaimLinksSheet = dynamic(
+  () =>
+    import('./tournament-player-claim-links-sheet').then(
+      (m) => m.TournamentPlayerClaimLinksSheet,
+    ),
+  { ssr: false },
+);
 
 interface TournamentData {
   id: string;
@@ -195,6 +202,7 @@ export function TournamentOverviewClient({
   const [ghostSheetOpen, setGhostSheetOpen] = useState(false);
   const [memberPickerOpen, setMemberPickerOpen] = useState(false);
   const [pasteDrawerOpen, setPasteDrawerOpen] = useState(false);
+  const [claimLinksSheetOpen, setClaimLinksSheetOpen] = useState(false);
   const [utilitiesOpen, setUtilitiesOpen] = useState(false);
   const [btcSettingsOpen, setBtcSettingsOpen] = useState(false);
   const [btcSettingsSection, setBtcSettingsSection] = useState<'all' | 'logo'>('all');
@@ -766,6 +774,19 @@ export function TournamentOverviewClient({
                 </div>
               )}
 
+              {isAdmin && selectedCatId && visibleCategoryTeams.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setClaimLinksSheetOpen(true)}
+                  data-testid="open-claim-links-sheet-btn"
+                  className="min-h-[42px] w-full rounded-xl border-[#C9A227]/60 bg-amber-50/70 hover:bg-amber-100/70 text-[#92400E] font-bold text-xs flex items-center justify-center gap-1.5"
+                >
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Gửi link nhận tên riêng cho từng VĐV (Zalo)</span>
+                </Button>
+              )}
+
               {/* Collapsible Zalo Paste + Ghost + Manual Entry Drawer */}
               {isAdmin && selectedCatId && pasteDrawerOpen && (
                 <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
@@ -1217,6 +1238,14 @@ export function TournamentOverviewClient({
             setVenueNameState(next.venueName);
             setVenueAddressState(next.venueAddress);
           }}
+        />
+      )}
+      {isAdmin && (
+        <TournamentPlayerClaimLinksSheet
+          open={claimLinksSheetOpen}
+          tournamentId={tournament.id}
+          tournamentName={tournament.name}
+          onClose={() => setClaimLinksSheetOpen(false)}
         />
       )}
     </div>
