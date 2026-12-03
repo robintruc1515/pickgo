@@ -64,6 +64,14 @@ export function LiveGroupDrawDirectorPanel({
   const activeDraw = state?.active_draw ?? null;
   const effectiveSnapshot = previewSnapshot ?? activeDraw?.result_snapshot ?? null;
 
+  const isDoublesIncomplete = useMemo(
+    () =>
+      state?.event.category_type !== 'singles' &&
+      teams.length > 0 &&
+      teams.some((t) => t.members.length < 2),
+    [state?.event.category_type, teams],
+  );
+
   const effectiveSeededIds = useMemo(() => {
     const out = new Set(seededIds);
     for (const t of teams) {
@@ -260,61 +268,107 @@ export function LiveGroupDrawDirectorPanel({
         </div>
       </div>
 
-      {/* Config controls */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="space-y-1">
+      {/* Doubles Pairing Guard */}
+      {isDoublesIncomplete && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-900">
+          ⚠️ Nội dung Đôi còn đội chưa ghép đủ 2 VĐV. Vui lòng hoàn tất bước ghép cặp trước khi mở phòng chia bảng.
+        </div>
+      )}
+
+      {/* 1-Touch Pill Config Controls (NO <input type="number"> / <select>) */}
+      <div className="space-y-3">
+        <div className="space-y-1.5">
           <label className="text-xs font-bold text-slate-700">1. Luật chia bảng</label>
-          <select
-            value={rule}
-            onChange={(e) => setRule(e.target.value as GroupDrawRule)}
-            className="w-full h-11 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-[#0F172A]"
-          >
-            <option value="open_random">Ngẫu nhiên 100%</option>
-            <option value="pot_seeding">⭐ Hạt giống (Pot Seeding)</option>
-            <option value="balanced_club_guard">Cân trình &amp; Tránh trùng CLB</option>
-          </select>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {([
+              { id: 'open_random', label: 'Ngẫu nhiên 100%', desc: 'Xáo trộn đều toàn bộ đội' },
+              { id: 'pot_seeding', label: '⭐ Hạt giống (Pot 1)', desc: 'Rải mỗi bảng 1 hạt giống' },
+              { id: 'balanced_club_guard', label: 'Cân trình & Tránh CLB', desc: 'Rải rắn & hạn chế trùng CLB' },
+            ] as const).map((opt) => {
+              const active = rule === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setRule(opt.id)}
+                  className={`min-h-[48px] rounded-xl border p-2.5 text-left transition ${
+                    active
+                      ? 'border-[#0F3D2E] bg-[#ECFDF5] ring-1 ring-[#0F3D2E]'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="text-xs font-extrabold text-[#0F172A]">{opt.label}</div>
+                  <div className="text-[11px] text-slate-500">{opt.desc}</div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {(format === 'rr_to_ko' || format === 'round_robin_knockout') && (
-          <div className="grid grid-cols-2 gap-2">
-            <div className="space-y-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700">Số bảng</label>
-              <select
-                value={groupCount}
-                onChange={(e) => setGroupCount(Number(e.target.value))}
-                className="w-full h-11 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold"
-              >
-                <option value={2}>2 bảng (A–B)</option>
-                <option value={4}>4 bảng (A–D)</option>
-                <option value={8}>8 bảng (A–H)</option>
-              </select>
+              <div className="grid grid-cols-4 gap-1.5">
+                {[2, 3, 4, 8].map((cnt) => {
+                  const disabled = teams.length < cnt * 2;
+                  const active = groupCount === cnt;
+                  return (
+                    <button
+                      key={cnt}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => setGroupCount(cnt)}
+                      className={`min-h-[44px] rounded-xl border text-xs font-bold transition disabled:opacity-40 ${
+                        active
+                          ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {cnt} bảng
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-slate-700">Vé đi tiếp</label>
-              <select
-                value={advancePerGroup}
-                onChange={(e) => setAdvancePerGroup(Number(e.target.value))}
-                className="w-full h-11 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold"
-              >
-                <option value={2}>Top 2 / bảng</option>
-                <option value={1}>Top 1 / bảng</option>
-              </select>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">Vé đi tiếp / bảng</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[1, 2, 4].map((adv) => {
+                  const active = advancePerGroup === adv;
+                  return (
+                    <button
+                      key={adv}
+                      type="button"
+                      onClick={() => setAdvancePerGroup(adv)}
+                      className={`min-h-[44px] rounded-xl border text-xs font-bold transition ${
+                        active
+                          ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      Top {adv}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <label className="text-xs font-bold text-slate-700">Nhịp độ quay (2 chế độ)</label>
           <div className="grid grid-cols-2 gap-1.5">
             {([
               { id: 'dramatic_9_5s', label: '🔥 Kịch tính (9.5s)' },
-              { id: 'fast_5s', label: '⚡ Nhanh (5s)' },
+              { id: 'fast_5s', label: '⚡ Nhanh gọn (5s)' },
             ] as const).map((p) => (
               <button
                 key={p.id}
                 type="button"
                 onClick={() => setRevealPace(p.id)}
-                className={`h-11 rounded-xl px-2 text-xs font-bold border transition ${
+                className={`min-h-[44px] rounded-xl px-2 text-xs font-bold border transition ${
                   revealPace === p.id
                     ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
                     : 'border-slate-200 bg-white text-slate-700'
@@ -377,7 +431,7 @@ export function LiveGroupDrawDirectorPanel({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <button
           type="button"
-          disabled={busy !== null || teams.length < 2}
+          disabled={busy !== null || teams.length < 2 || isDoublesIncomplete}
           onClick={() => void handleOpenLobby()}
           className="min-h-[48px] rounded-xl border border-[#0F3D2E] bg-white px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] disabled:opacity-50 flex items-center justify-center gap-1.5"
         >
@@ -387,7 +441,7 @@ export function LiveGroupDrawDirectorPanel({
 
         <button
           type="button"
-          disabled={busy !== null || teams.length < 2}
+          disabled={busy !== null || teams.length < 2 || isDoublesIncomplete}
           onClick={() => {
             if (hasPriorRevealed) setRedrawModalOpen(true);
             else void handleExecuteSpin();

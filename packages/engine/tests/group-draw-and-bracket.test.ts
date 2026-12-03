@@ -150,4 +150,38 @@ describe('Live Group Draw & Pro Knockout Bracket Engine', () => {
     expect(safety.reasonRequired).toBe(true);
     expect(safety.impactedMatchCodes).toEqual(['BK1']);
   });
+
+  it('6. pot_seeding 10 teams / 2 groups / 2 seeds puts 1 seed & 5 teams per group, and throws when teams < groupCount * 2', () => {
+    const teams10 = Array.from({ length: 10 }, (_, i) => ({
+      id: `t-${i + 1}`,
+      name: `Đội ${i + 1}`,
+      isSeeded: i < 2,
+      clubId: i < 4 ? 'club-a' : 'club-b',
+      skillTier: `tier_${(i % 4) + 1}`,
+    }));
+
+    const out = generateGroupDraw({
+      teams: teams10,
+      format: 'rr_to_ko',
+      groupCount: 2,
+      rule: 'pot_seeding',
+      rngSeed: 'PG-GRP-2026-TEST10',
+    });
+
+    expect(out.groups).toHaveLength(2);
+    expect(out.groups[0].teams).toHaveLength(5);
+    expect(out.groups[1].teams).toHaveLength(5);
+    expect(out.groups[0].teams.filter((t) => t.isSeeded)).toHaveLength(1);
+    expect(out.groups[1].teams.filter((t) => t.isSeeded)).toHaveLength(1);
+
+    expect(() =>
+      generateGroupDraw({
+        teams: teams10.slice(0, 3),
+        format: 'rr_to_ko',
+        groupCount: 2,
+        rule: 'open_random',
+        rngSeed: 'PG-GRP-2026-ERR',
+      }),
+    ).toThrow(/tối thiểu 4 đội/);
+  });
 });

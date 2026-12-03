@@ -66,7 +66,7 @@ export async function POST(
 
     const { data: cat, error: catErr } = await supabase
       .from('categories')
-      .select('id, tournament_id, format, group_count, advancing_per_group, tournaments(club_id)')
+      .select('id, tournament_id, type, format, group_count, advancing_per_group, tournaments(club_id)')
       .eq('id', eventId)
       .single();
 
@@ -104,7 +104,7 @@ export async function POST(
     const { data: teamRows, error: teamsErr } = await supabase
       .from('teams')
       .select(
-        'id, name, seed, withdrawn, team_players(player_id, players(club_id, profile_id, profiles(avatar_url)))',
+        'id, name, seed, withdrawn, team_roster(player_id, is_active), team_players(player_id, players(club_id, profile_id, profiles(avatar_url)))',
       )
       .eq('category_id', eventId)
       .eq('withdrawn', false)
@@ -113,6 +113,24 @@ export async function POST(
 
     if (teamsErr) {
       return NextResponse.json({ error: teamsErr.message }, { status: 400 });
+    }
+
+    const isDoublesCategory = String(cat.type) !== 'singles';
+    const unpairedCount = (teamRows ?? []).filter((row) => {
+      const roster = ((row as unknown as { team_roster?: Array<{ is_active?: boolean }> }).team_roster ?? []).filter(
+        (r) => r.is_active !== false,
+      );
+      const tPlayers = (row as unknown as { team_players?: unknown[] }).team_players ?? [];
+      return Math.max(roster.length, tPlayers.length) < 2;
+    }).length;
+
+    if (isDoublesCategory && unpairedCount > 0) {
+      return NextResponse.json(
+        {
+          error: `Nội dung Đôi còn ${unpairedCount} đội chưa ghép đủ 2 VĐV. Vui lòng ghép cặp trước khi quay chia bảng.`,
+        },
+        { status: 400 },
+      );
     }
 
     const seededSet = new Set(body.seededTeamIds ?? []);

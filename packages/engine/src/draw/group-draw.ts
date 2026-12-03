@@ -75,6 +75,11 @@ function resolveTeamWeight(team: GroupDrawTeamInput): number {
     return team.skillTier;
   }
   if (typeof team.skillTier === 'string' && team.skillTier.trim().length > 0) {
+    const raw = team.skillTier.trim().toLowerCase();
+    if (raw === 'tier_1') return 1;
+    if (raw === 'tier_2') return 2;
+    if (raw === 'tier_3') return 3;
+    if (raw === 'tier_4') return 4;
     const tier = normalizeSkillTier(team.skillTier);
     const weights: Record<string, number> = { newbie: 1, intermediate: 2, strong: 3, advanced: 4, pro: 5 };
     return weights[tier] ?? 2;
@@ -184,7 +189,13 @@ export function generateGroupDraw(input: GroupDrawInput): GroupDrawOutput {
   }
 
   // rr_to_ko Group Draw
-  const groupCount = Math.max(2, Math.min(input.groupCount ?? 2, teams.length));
+  const requestedGroupCount = Math.max(2, input.groupCount ?? 2);
+  if (teams.length < requestedGroupCount * 2) {
+    throw new Error(
+      `Cần tối thiểu ${requestedGroupCount * 2} đội để chia thành ${requestedGroupCount} bảng đấu (hiện có ${teams.length} đội).`,
+    );
+  }
+  const groupCount = requestedGroupCount;
   const groups: GroupDrawGroup[] = Array.from({ length: groupCount }, (_, i) => ({
     code: getGroupCode(i),
     name: `Bảng ${getGroupCode(i)}`,
