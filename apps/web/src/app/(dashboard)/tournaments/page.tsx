@@ -27,7 +27,7 @@ export default async function TournamentsHubPage({
     supabase
       .from('tournaments')
       .select(
-        'id, name, slug, status, start_date, end_date, location, court_count, club_id, created_by, organizer_type, organizer_name, logo_url, clubs!tournaments_club_id_fkey(name, slug, logo_url), categories(id), teams(id)',
+        'id, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, court_count, club_id, created_by, organizer_type, organizer_name, logo_url, clubs!tournaments_club_id_fkey(name, slug, logo_url), categories(id), teams(id)',
       )
       .order('start_date', { ascending: false })
       .limit(50),
@@ -58,7 +58,10 @@ export default async function TournamentsHubPage({
       status: t.status,
       start_date: t.start_date,
       end_date: t.end_date,
+      start_time: (t as unknown as { start_time?: string | null }).start_time ?? null,
       location: t.location,
+      venue_name: (t as unknown as { venue_name?: string | null }).venue_name ?? null,
+      venue_address: (t as unknown as { venue_address?: string | null }).venue_address ?? null,
       court_count: t.court_count,
       club_id: t.club_id,
       club_name: clubObj?.name ?? null,

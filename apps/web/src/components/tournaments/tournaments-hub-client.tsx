@@ -21,7 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Badge, statusVariant } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
-import { cn, STATUS_LABELS } from '@/lib/utils';
+import { cn, formatDateVN, STATUS_LABELS } from '@/lib/utils';
 
 export interface TournamentHubItem {
   id: string;
@@ -30,7 +30,10 @@ export interface TournamentHubItem {
   status: string;
   start_date: string;
   end_date: string | null;
+  start_time?: string | null;
   location: string;
+  venue_name?: string | null;
+  venue_address?: string | null;
   court_count: number;
   club_id: string | null;
   club_name: string | null;
@@ -207,24 +210,36 @@ export function TournamentsHubClient({
                 <span className="inline-flex items-center gap-1">
                   <Calendar className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
                   <span>
-                    {t.start_date}
-                    {t.end_date && t.end_date !== t.start_date ? ` → ${t.end_date}` : ''}
+                    {formatDateVN(t.start_date)}
+                    {t.end_date && t.end_date !== t.start_date
+                      ? ` → ${formatDateVN(t.end_date)}`
+                      : ''}
                   </span>
                 </span>
                 <span className="text-slate-300">•</span>
-                <span>{t.court_count} sân</span>
+                {t.start_time ? (
+                  <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                    <span>⏰ {t.start_time}</span>
+                  </span>
+                ) : (
+                  <span className="text-slate-400">⏰ Chưa chốt giờ</span>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                {t.location && (
-                  <>
-                    <span className="inline-flex items-center gap-1 min-w-0">
-                      <MapPin className="h-3.5 w-3.5 shrink-0 text-[#C9A227]" />
-                      <span className="truncate max-w-[140px] sm:max-w-none">{t.location}</span>
+                <span className="inline-flex items-center gap-1 min-w-0">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-[#C9A227]" />
+                  {t.venue_name || t.location ? (
+                    <span className="truncate max-w-[160px] sm:max-w-none">
+                      {t.venue_name || t.location}
                     </span>
-                    <span className="text-slate-300">•</span>
-                  </>
-                )}
+                  ) : (
+                    <span className="text-slate-400">Chưa có sân thi đấu</span>
+                  )}
+                </span>
+                <span className="text-slate-300">•</span>
+                <span>{t.court_count} sân</span>
+                <span className="text-slate-300">•</span>
                 <span className="inline-flex items-center gap-1">
                   <Layers className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
                   <span>{t.categories_count} nội dung</span>

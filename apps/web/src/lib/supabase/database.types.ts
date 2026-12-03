@@ -1449,7 +1449,10 @@ export type Database = {
           status: Database['public']['Enums']['tournament_status'];
           start_date: string;
           end_date: string | null;
+          start_time: string | null;
           location: string;
+          venue_name: string | null;
+          venue_address: string | null;
           court_count: number;
           logo_url: string | null;
           player_score_mode: 'director_only' | 'player_submit_confirm';
@@ -1470,7 +1473,10 @@ export type Database = {
           status?: Database['public']['Enums']['tournament_status'];
           start_date: string;
           end_date?: string | null;
+          start_time?: string | null;
           location?: string;
+          venue_name?: string | null;
+          venue_address?: string | null;
           court_count?: number;
           logo_url?: string | null;
           player_score_mode?: 'director_only' | 'player_submit_confirm';
@@ -1486,7 +1492,10 @@ export type Database = {
           status?: Database['public']['Enums']['tournament_status'];
           start_date?: string;
           end_date?: string | null;
+          start_time?: string | null;
           location?: string;
+          venue_name?: string | null;
+          venue_address?: string | null;
           court_count?: number;
           logo_url?: string | null;
           player_score_mode?: 'director_only' | 'player_submit_confirm';
@@ -4061,6 +4070,16 @@ export type Database = {
         Args: {
           p_tournament_id: string;
           p_mode: 'director_only' | 'player_submit_confirm';
+        };
+        Returns: Json;
+      };
+      update_tournament_venue_schedule: {
+        Args: {
+          p_tournament_id: string;
+          p_start_date: string;
+          p_start_time?: string | null;
+          p_venue_name?: string | null;
+          p_venue_address?: string | null;
         };
         Returns: Json;
       };

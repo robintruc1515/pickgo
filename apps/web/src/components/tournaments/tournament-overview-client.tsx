@@ -50,6 +50,7 @@ import {
   CATEGORY_TYPE_LABELS,
   FORMAT_LABELS,
   cn,
+  formatDateVN,
 } from '@/lib/utils';
 import {
   DrawAndStandingsPanel,
@@ -108,7 +109,10 @@ interface TournamentData {
   status: string;
   startDate: string;
   endDate: string | null;
+  startTime?: string | null;
   location: string;
+  venueName?: string | null;
+  venueAddress?: string | null;
   courtCount: number;
   logoUrl: string | null;
   clubLogoUrl: string | null;
@@ -190,6 +194,14 @@ export function TournamentOverviewClient({
   const [logoUrl, setLogoUrl] = useState<string | null>(tournament.logoUrl);
   const [playerScoreMode, setPlayerScoreMode] = useState<'director_only' | 'player_submit_confirm'>(
     tournament.playerScoreMode,
+  );
+  const [startDateState, setStartDateState] = useState(tournament.startDate);
+  const [startTimeState, setStartTimeState] = useState<string | null>(tournament.startTime ?? null);
+  const [venueNameState, setVenueNameState] = useState<string | null>(
+    tournament.venueName ?? (tournament.location?.trim() || null),
+  );
+  const [venueAddressState, setVenueAddressState] = useState<string | null>(
+    tournament.venueAddress ?? null,
   );
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -465,22 +477,48 @@ export function TournamentOverviewClient({
             <h1 className="text-[20px] font-extrabold text-[#0F172A] leading-tight">
               {tournament.name}
             </h1>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 tabular-nums">
               <span className="inline-flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                {tournament.startDate}
-                {tournament.endDate ? ` → ${tournament.endDate}` : ''}
+                {formatDateVN(startDateState)}
+                {tournament.endDate && tournament.endDate !== startDateState
+                  ? ` → ${formatDateVN(tournament.endDate)}`
+                  : ''}
+                {startTimeState ? ` • ⏰ ${startTimeState}` : ''}
               </span>
-              {tournament.location && (
+              {venueNameState ? (
                 <span className="inline-flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                  {tournament.location}
+                  <MapPin className="w-3.5 h-3.5 text-[#C9A227]" />
+                  {venueAddressState && /^https?:\/\//i.test(venueAddressState) ? (
+                    <a
+                      href={venueAddressState}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline decoration-dotted hover:text-[#0F3D2E]"
+                    >
+                      {venueNameState}
+                    </a>
+                  ) : (
+                    <span>{venueNameState}</span>
+                  )}
                 </span>
-              )}
+              ) : null}
               <span className="inline-flex items-center gap-1">
                 <Grid3X3 className="w-3.5 h-3.5 text-slate-400" />
                 {courts.length} sân
               </span>
+              {isAdmin && (!startTimeState || !venueNameState) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBtcSettingsSection('all');
+                    setBtcSettingsOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-bold text-[#92400E] hover:bg-amber-200/70 transition-colors"
+                >
+                  + Thêm giờ &amp; sân thi đấu
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1153,12 +1191,23 @@ export function TournamentOverviewClient({
           initialSection={btcSettingsSection}
           tournamentId={tournament.id}
           tournamentName={tournament.name}
+          clubName={tournament.clubName}
           currentLogoUrl={logoUrl}
           clubLogoUrl={tournament.clubLogoUrl}
           currentScoreMode={playerScoreMode}
+          currentStartDate={startDateState}
+          currentStartTime={startTimeState}
+          currentVenueName={venueNameState}
+          currentVenueAddress={venueAddressState}
           onClose={() => setBtcSettingsOpen(false)}
           onLogoUpdated={(nextUrl) => setLogoUrl(nextUrl)}
           onScoreModeUpdated={(nextMode) => setPlayerScoreMode(nextMode)}
+          onVenueScheduleUpdated={(next) => {
+            setStartDateState(next.startDate);
+            setStartTimeState(next.startTime);
+            setVenueNameState(next.venueName);
+            setVenueAddressState(next.venueAddress);
+          }}
         />
       )}
     </div>

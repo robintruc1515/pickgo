@@ -3,11 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  Calendar,
   Camera,
   Check,
+  Clock,
   Eye,
   ImagePlus,
   Loader2,
+  MapPin,
   Pencil,
   Settings,
   Trash2,
@@ -17,7 +20,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { cropAndCompressClubLogo } from '@/lib/image-compress';
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import { cn, formatDateVN } from '@/lib/utils';
 
 export type PlayerScoreMode = 'director_only' | 'player_submit_confirm';
 
@@ -26,12 +29,23 @@ interface TournamentBtcSettingsSheetProps {
   initialSection?: 'all' | 'logo';
   tournamentId: string;
   tournamentName: string;
+  clubName?: string | null;
   currentLogoUrl: string | null;
   clubLogoUrl?: string | null;
   currentScoreMode: PlayerScoreMode;
+  currentStartDate: string;
+  currentStartTime?: string | null;
+  currentVenueName?: string | null;
+  currentVenueAddress?: string | null;
   onClose: () => void;
   onLogoUpdated: (nextLogoUrl: string | null) => void;
   onScoreModeUpdated: (nextMode: PlayerScoreMode) => void;
+  onVenueScheduleUpdated?: (next: {
+    startDate: string;
+    startTime: string | null;
+    venueName: string | null;
+    venueAddress: string | null;
+  }) => void;
 }
 
 function extractTournamentLogoPath(url: string | null, tournamentId: string): string | null {
@@ -58,12 +72,18 @@ export function TournamentBtcSettingsSheet({
   initialSection = 'all',
   tournamentId,
   tournamentName,
+  clubName,
   currentLogoUrl,
   clubLogoUrl,
   currentScoreMode,
+  currentStartDate,
+  currentStartTime,
+  currentVenueName,
+  currentVenueAddress,
   onClose,
   onLogoUpdated,
   onScoreModeUpdated,
+  onVenueScheduleUpdated,
 }: TournamentBtcSettingsSheetProps) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
@@ -77,11 +97,24 @@ export function TournamentBtcSettingsSheet({
   const [scoreMode, setScoreMode] = useState<PlayerScoreMode>(currentScoreMode);
   const [modeBusy, setModeBusy] = useState(false);
 
+  const [startDate, setStartDate] = useState(currentStartDate);
+  const [startTime, setStartTime] = useState(currentStartTime ?? '');
+  const [venueName, setVenueName] = useState(currentVenueName ?? '');
+  const [venueAddress, setVenueAddress] = useState(currentVenueAddress ?? '');
+  const [venueBusy, setVenueBusy] = useState(false);
+
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     setScoreMode(currentScoreMode);
   }, [currentScoreMode]);
+
+  useEffect(() => {
+    setStartDate(currentStartDate);
+    setStartTime(currentStartTime ?? '');
+    setVenueName(currentVenueName ?? '');
+    setVenueAddress(currentVenueAddress ?? '');
+  }, [currentStartDate, currentStartTime, currentVenueName, currentVenueAddress, open]);
 
   useEffect(() => {
     if (!open) {
@@ -232,6 +265,52 @@ export function TournamentBtcSettingsSheet({
       });
     } finally {
       setModeBusy(false);
+    }
+  };
+
+  const handleSaveVenueSchedule = async () => {
+    if (venueBusy) return;
+    if (!startDate) {
+      setStatusMsg({ type: 'err', text: 'Vui lòng chọn ngày thi đấu.' });
+      return;
+    }
+    setVenueBusy(true);
+    setStatusMsg(null);
+    try {
+      const { data, error } = await supabase.rpc('update_tournament_venue_schedule', {
+        p_tournament_id: tournamentId,
+        p_start_date: startDate,
+        p_start_time: startTime.trim() || null,
+        p_venue_name: venueName.trim() || null,
+        p_venue_address: venueAddress.trim() || null,
+      });
+      if (error) {
+        throw new Error(error.message);
+      }
+      const res = data as {
+        start_date?: string;
+        start_time?: string | null;
+        venue_name?: string | null;
+        venue_address?: string | null;
+      } | null;
+      onVenueScheduleUpdated?.({
+        startDate: res?.start_date ?? startDate,
+        startTime: res?.start_time ?? (startTime.trim() || null),
+        venueName: res?.venue_name ?? (venueName.trim() || null),
+        venueAddress: res?.venue_address ?? (venueAddress.trim() || null),
+      });
+      setStatusMsg({ type: 'ok', text: 'Đã lưu ngày, giờ & sân thi đấu!' });
+      router.refresh();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Không thể lưu thời gian & sân.';
+      setStatusMsg({
+        type: 'err',
+        text: msg.includes('INVALID_TIME_FORMAT')
+          ? 'Giờ thi đấu không đúng định dạng HH:mm (VD: 08:00).'
+          : mapBtcSettingsErrorVi(msg),
+      });
+    } finally {
+      setVenueBusy(false);
     }
   };
 
@@ -407,12 +486,124 @@ export function TournamentBtcSettingsSheet({
             </div>
           </section>
 
-          {/* Khối 2: Quyền nhập điểm của VĐV */}
+          {/* Khối 2: Thời gian & Sân thi đấu */}
+          {initialSection !== 'logo' && (
+            <section className="space-y-3 border-t border-slate-100 pt-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                  2. Thời gian &amp; Sân thi đấu
+                </h3>
+                {startDate && (
+                  <span className="text-[11px] font-semibold text-[#0F3D2E] tabular-nums">
+                    {formatDateVN(startDate)}
+                    {startTime ? ` • ${startTime}` : ''}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+                    <Calendar className="w-3 h-3 text-[#0F3D2E]" />
+                    Ngày thi đấu
+                  </span>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-sm tabular-nums"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-[#C9A227]" />
+                    Giờ khai mạc
+                  </span>
+                  <input
+                    type="time"
+                    step={900}
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-sm tabular-nums"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {['07:30', '08:00', '14:00', '18:30'].map((tPreset) => (
+                  <button
+                    key={tPreset}
+                    type="button"
+                    onClick={() => setStartTime(tPreset)}
+                    className={cn(
+                      'min-h-[32px] px-2.5 rounded-full text-xs font-semibold border tabular-nums transition-colors',
+                      startTime === tPreset
+                        ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100',
+                    )}
+                  >
+                    ⏰ {tPreset}
+                  </button>
+                ))}
+              </div>
+
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+                  <MapPin className="w-3 h-3 text-[#C9A227]" />
+                  Sân thi đấu (Cụm sân / Địa điểm)
+                </span>
+                <input
+                  type="text"
+                  value={venueName}
+                  onChange={(e) => setVenueName(e.target.value)}
+                  placeholder="VD: Cụm sân 91 Club, Sân Pickleball Thanh Khê..."
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                />
+              </label>
+
+              {clubName && clubName !== 'CLB' && clubName !== 'Giải độc lập' && (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setVenueName(`Sân ${clubName}`)}
+                    className="min-h-[32px] px-2.5 rounded-full text-xs font-semibold border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                  >
+                    📍 Gợi ý: Sân {clubName}
+                  </button>
+                </div>
+              )}
+
+              <label className="block space-y-1">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  Địa chỉ / Link bản đồ (tùy chọn)
+                </span>
+                <input
+                  type="text"
+                  value={venueAddress}
+                  onChange={(e) => setVenueAddress(e.target.value)}
+                  placeholder="VD: 91 Nguyễn Văn Linh hoặc link Google Maps"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                />
+              </label>
+
+              <Button
+                type="button"
+                disabled={venueBusy}
+                onClick={() => void handleSaveVenueSchedule()}
+                className="w-full min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-semibold"
+              >
+                {venueBusy && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
+                ✓ Lưu thời gian &amp; sân thi đấu
+              </Button>
+            </section>
+          )}
+
+          {/* Khối 3: Quyền nhập điểm của VĐV */}
           {initialSection !== 'logo' && (
             <section className="space-y-2.5 border-t border-slate-100 pt-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wide">
-                  2. Quyền nhập điểm của VĐV
+                  3. Quyền nhập điểm của VĐV
                 </h3>
                 {modeBusy && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-[#0F3D2E] font-medium">

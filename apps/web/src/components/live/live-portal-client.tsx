@@ -27,7 +27,7 @@ import { MatchListSection } from '@/components/tournaments/match-list-section';
 import { TeamPlayersStack } from '@/components/tournaments/team-players-stack';
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
-import { STATUS_LABELS } from '@/lib/utils';
+import { formatDateVN, STATUS_LABELS } from '@/lib/utils';
 
 interface LiveTournament {
   id: string;
@@ -35,7 +35,10 @@ interface LiveTournament {
   slug: string;
   status: string;
   startDate: string;
+  startTime?: string | null;
   location: string;
+  venueName?: string | null;
+  venueAddress?: string | null;
   clubName: string;
   logoUrl?: string | null;
   clubLogoUrl?: string | null;
@@ -166,6 +169,14 @@ export function LivePortalClient({
   const [playerScoreMode, setPlayerScoreMode] = useState<'director_only' | 'player_submit_confirm'>(
     tournament.playerScoreMode ?? 'director_only',
   );
+  const [startDateState, setStartDateState] = useState(tournament.startDate);
+  const [startTimeState, setStartTimeState] = useState<string | null>(tournament.startTime ?? null);
+  const [venueNameState, setVenueNameState] = useState<string | null>(
+    tournament.venueName ?? (tournament.location?.trim() || null),
+  );
+  const [venueAddressState, setVenueAddressState] = useState<string | null>(
+    tournament.venueAddress ?? null,
+  );
   const [tvMode, setTvMode] = useState(false);
   const [bracketTvMode, setBracketTvMode] = useState(false);
   const [tab, setTab] = useState<'live' | 'standings' | 'bracket' | 'schedule'>(initialTab);
@@ -200,6 +211,11 @@ export function LivePortalClient({
           const nextRow = payload.new as {
             logo_url?: string | null;
             player_score_mode?: 'director_only' | 'player_submit_confirm';
+            start_date?: string;
+            start_time?: string | null;
+            venue_name?: string | null;
+            venue_address?: string | null;
+            location?: string | null;
           };
           if (nextRow.logo_url !== undefined) {
             setLogoUrl(nextRow.logo_url ?? null);
@@ -209,6 +225,14 @@ export function LivePortalClient({
             nextRow.player_score_mode === 'player_submit_confirm'
           ) {
             setPlayerScoreMode(nextRow.player_score_mode);
+          }
+          if (nextRow.start_date) setStartDateState(nextRow.start_date);
+          if (nextRow.start_time !== undefined) setStartTimeState(nextRow.start_time ?? null);
+          if (nextRow.venue_name !== undefined || nextRow.location !== undefined) {
+            setVenueNameState(nextRow.venue_name ?? (nextRow.location?.trim() || null));
+          }
+          if (nextRow.venue_address !== undefined) {
+            setVenueAddressState(nextRow.venue_address ?? null);
           }
         },
       )
@@ -401,6 +425,11 @@ export function LivePortalClient({
                 {tournament.clubName} • LIVE SCOREBOARD
               </p>
               <h1 className="text-2xl font-bold">{tournament.name}</h1>
+              <p className="text-xs text-gray-300 tabular-nums mt-0.5">
+                📅 {formatDateVN(startDateState)}
+                {startTimeState ? ` • ⏰ ${startTimeState}` : ''}
+                {venueNameState ? ` • 📍 ${venueNameState}` : ''}
+              </p>
             </div>
           </div>
           <Button
@@ -601,6 +630,27 @@ export function LivePortalClient({
               <h1 className="text-lg sm:text-xl font-extrabold text-[#0F172A] truncate">
                 {tournament.name}
               </h1>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-600 tabular-nums mt-0.5">
+                <span>📅 {formatDateVN(startDateState)}</span>
+                {startTimeState && <span>• ⏰ {startTimeState}</span>}
+                {venueNameState && (
+                  <span>
+                    • 📍{' '}
+                    {venueAddressState && /^https?:\/\//i.test(venueAddressState) ? (
+                      <a
+                        href={venueAddressState}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline decoration-dotted text-[#0F3D2E]"
+                      >
+                        {venueNameState}
+                      </a>
+                    ) : (
+                      venueNameState
+                    )}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 

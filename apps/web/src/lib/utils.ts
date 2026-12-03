@@ -64,3 +64,24 @@ export function hasTeamBattleFormat(
     return fmt === 'team_battle' || fmt === 'club_dual_meet';
   });
 }
+
+/**
+ * Format ISO date string (YYYY-MM-DD or full ISO timestamp) to Vietnamese DD/MM/YYYY
+ * without UTC timezone day-shift bugs.
+ */
+export function formatDateVN(dateStr?: string | null): string {
+  if (!dateStr) return '';
+  const trimmed = dateStr.trim();
+  const isoDateMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (isoDateMatch) {
+    return `${isoDateMatch[3]}/${isoDateMatch[2]}/${isoDateMatch[1]}`;
+  }
+  const d = new Date(trimmed);
+  if (Number.isNaN(d.getTime())) return trimmed;
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'Asia/Ho_Chi_Minh',
+  }).format(d);
+}

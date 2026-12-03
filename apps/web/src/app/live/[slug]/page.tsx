@@ -70,7 +70,7 @@ export default async function LivePortalPage({
   const { data: tournament } = await supabase
     .from('tournaments')
     .select(
-      'id, club_id, name, slug, status, start_date, end_date, location, logo_url, player_score_mode, clubs!tournaments_club_id_fkey(name, logo_url)',
+      'id, club_id, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, logo_url, player_score_mode, clubs!tournaments_club_id_fkey(name, logo_url)',
     )
     .eq('slug', slug)
     .order('created_at', { ascending: false })
@@ -277,7 +277,10 @@ export default async function LivePortalPage({
           slug: tournament.slug,
           status: tournament.status,
           startDate: tournament.start_date,
+          startTime: (tournament as unknown as { start_time?: string | null }).start_time ?? null,
           location: tournament.location,
+          venueName: (tournament as unknown as { venue_name?: string | null }).venue_name ?? null,
+          venueAddress: (tournament as unknown as { venue_address?: string | null }).venue_address ?? null,
           clubName,
           logoUrl: tournament.logo_url ?? null,
           clubLogoUrl: (tournament.clubs as unknown as { name?: string; logo_url?: string | null } | null)?.logo_url ?? null,
