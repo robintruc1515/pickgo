@@ -699,6 +699,14 @@ export function DrawAndStandingsPanel({
           teamMap={teamMap}
           courtMap={courtMap}
           courts={courts}
+          scoringRulesByCategory={
+            new Map(
+              categories.map((c) => [
+                c.id,
+                parseScoringRules(c.scoring_rules as Record<string, unknown> | null | undefined),
+              ]),
+            )
+          }
           isAdmin={isAdmin}
         />
       )}
@@ -1213,6 +1221,14 @@ export function SchedulerPanel({
         courtMap={courtMap}
         courts={courts}
         categoryMap={new Map(categories.map((c) => [c.id, c.name]))}
+        scoringRulesByCategory={
+          new Map(
+            categories.map((c) => [
+              c.id,
+              parseScoringRules(c.scoring_rules as Record<string, unknown> | null | undefined),
+            ]),
+          )
+        }
         isAdmin={isAdmin}
         emptyText="Chưa có trận nào được tạo."
       />

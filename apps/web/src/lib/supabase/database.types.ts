@@ -4035,6 +4035,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      reset_match_score: {
+        Args: {
+          p_match_id: string;
+          p_expected_version: number;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
       create_club_recognition: {
         Args: {
           p_club_id: string;

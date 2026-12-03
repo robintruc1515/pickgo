@@ -13,12 +13,13 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
-import { normalizeVietnameseForMatch } from '@tournament-os/engine';
+import { normalizeVietnameseForMatch, type ScoringRules } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { PlayerSelfScoreModal } from '@/components/tournaments/player-self-score-modal';
+import { BtcMatchScoreSheet } from '@/components/tournaments/btc-match-score-sheet';
 
 export interface MatchListItem {
   id: string;
@@ -32,6 +33,7 @@ export interface MatchListItem {
   court_id: string | null;
   scheduled_time: string | null;
   walkover?: boolean;
+  version?: number;
   scores: Array<{
     game_number: number;
     team1_score: number;
@@ -51,6 +53,7 @@ interface MatchListSectionProps {
   courtMap: Map<string, string>;
   courts?: MatchCourtOption[];
   categoryMap?: Map<string, string>;
+  scoringRulesByCategory?: Map<string, Partial<ScoringRules>>;
   rosterByTeam?: Map<string, string[]>;
   isAdmin?: boolean;
   emptyText?: string;
@@ -122,6 +125,7 @@ export function MatchListSection({
   courtMap,
   courts = [],
   categoryMap,
+  scoringRulesByCategory,
   rosterByTeam,
   isAdmin = false,
   emptyText = 'Chưa có trận đấu nào.',
@@ -139,8 +143,6 @@ export function MatchListSection({
   const [activeMatch, setActiveMatch] = useState<MatchListItem | null>(null);
   const [editCourtId, setEditCourtId] = useState('');
   const [editTimeHm, setEditTimeHm] = useState('');
-  const [score1, setScore1] = useState('');
-  const [score2, setScore2] = useState('');
   const [saving, setSaving] = useState(false);
   const [sheetMsg, setSheetMsg] = useState('');
 
@@ -263,9 +265,6 @@ export function MatchListSection({
     setActiveMatch(m);
     setEditCourtId(m.court_id ?? '');
     setEditTimeHm(formatTimeHm(m.scheduled_time) || '08:00');
-    const firstGame = m.scores[0];
-    setScore1(firstGame ? String(firstGame.team1_score) : '');
-    setScore2(firstGame ? String(firstGame.team2_score) : '');
     setSheetMsg('');
   };
 
@@ -331,56 +330,6 @@ export function MatchListSection({
         return;
       }
       setSheetMsg('Đã gọi trận vào sân (Đang đấu).');
-      refreshData();
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleSubmitScore = async () => {
-    if (!activeMatch || saving) return;
-    const s1 = Number(score1);
-    const s2 = Number(score2);
-    if (!Number.isFinite(s1) || !Number.isFinite(s2) || s1 === s2 || s1 < 0 || s2 < 0) {
-      setSheetMsg('Vui lòng nhập tỷ số hợp lệ (2 đội không hòa).');
-      return;
-    }
-    if (!activeMatch.team1_id || !activeMatch.team2_id) {
-      setSheetMsg('Trận đấu chưa đủ 2 đội.');
-      return;
-    }
-
-    setSaving(true);
-    setSheetMsg('');
-    try {
-      const winnerId = s1 > s2 ? activeMatch.team1_id : activeMatch.team2_id;
-      const loserId = s1 > s2 ? activeMatch.team2_id : activeMatch.team1_id;
-
-      await supabase.from('game_scores').upsert(
-        {
-          match_id: activeMatch.id,
-          game_number: 1,
-          team1_score: s1,
-          team2_score: s2,
-        },
-        { onConflict: 'match_id,game_number' },
-      );
-
-      const { error } = await supabase
-        .from('matches')
-        .update({
-          winner_id: winnerId,
-          loser_id: loserId,
-          status: 'completed',
-          completed_at: new Date().toISOString(),
-        })
-        .eq('id', activeMatch.id);
-
-      if (error) {
-        setSheetMsg(`Lỗi chốt tỷ số: ${error.message}`);
-        return;
-      }
-      setActiveMatch(null);
       refreshData();
     } finally {
       setSaving(false);
@@ -852,38 +801,25 @@ export function MatchListSection({
                     </div>
                   </div>
 
-                  <div className="space-y-2 border-t border-slate-100 pt-3">
-                    <p className="text-xs font-bold text-slate-700 uppercase">
-                      Nhập / Chốt tỷ số trận đấu
-                    </p>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="number"
-                        min={0}
-                        value={score1}
-                        onChange={(e) => setScore1(e.target.value)}
-                        placeholder="Điểm Đội 1"
-                        className="min-h-[44px] rounded-xl border border-slate-200 px-3 text-base tabular-nums"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        value={score2}
-                        onChange={(e) => setScore2(e.target.value)}
-                        placeholder="Điểm Đội 2"
-                        className="min-h-[44px] rounded-xl border border-slate-200 px-3 text-base tabular-nums"
-                      />
-                    </div>
-                    <Button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => void handleSubmitScore()}
-                      className="w-full min-h-[46px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-sm"
-                    >
-                      {saving && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
-                      ✓ Chốt tỷ số trận đấu
-                    </Button>
-                  </div>
+                  <BtcMatchScoreSheet
+                    match={activeMatch}
+                    team1Name={
+                      activeMatch.team1_id
+                        ? (teamMap.get(activeMatch.team1_id) ?? 'Đội 1')
+                        : 'Chờ kết quả'
+                    }
+                    team2Name={
+                      activeMatch.team2_id
+                        ? (teamMap.get(activeMatch.team2_id) ?? 'Đội 2')
+                        : 'Chờ kết quả'
+                    }
+                    scoringRules={scoringRulesByCategory?.get(activeMatch.category_id)}
+                    onSuccess={(msg) => {
+                      setSheetMsg(msg);
+                      setActiveMatch(null);
+                      refreshData();
+                    }}
+                  />
                 </div>
               )}
 
