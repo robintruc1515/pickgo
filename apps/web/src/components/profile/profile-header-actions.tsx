@@ -33,6 +33,12 @@ const PlayerCardPanel = dynamic(
 import type { PlayerCardBadgeItem } from '@/lib/player-card-export';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 import { SmartImage } from '@/components/ui/smart-image';
+import {
+  ClubTopBadge,
+  SkillTierBadge,
+  type ClubTopHonorData,
+  type PublicSkillTierCode,
+} from '@/components/skill/skill-badges';
 
 interface ProfileHeaderActionsProps {
   profileId: string;
@@ -45,6 +51,8 @@ interface ProfileHeaderActionsProps {
   dominantHand: string | null;
   playStyle: string | null;
   skillTierLabel: string | null;
+  skillTierCode?: PublicSkillTierCode | null;
+  clubTopHonors?: ClubTopHonorData[];
   tournamentsPlayed: number;
   totalMatches: number;
   winRate: number;
@@ -76,6 +84,8 @@ export function ProfileHeaderActions({
   dominantHand,
   playStyle,
   skillTierLabel,
+  skillTierCode = null,
+  clubTopHonors = [],
   tournamentsPlayed,
   totalMatches,
   winRate,
@@ -216,11 +226,23 @@ export function ProfileHeaderActions({
 
           {/* Concise Badges */}
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {skillTierLabel && (
-              <span className="rounded-full bg-[#C9A227]/20 border border-[#C9A227]/50 px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D2E]">
-                {skillTierLabel}
-              </span>
+            {skillTierCode ? (
+              <SkillTierBadge tierCode={skillTierCode} tierName={skillTierLabel} size="xs" />
+            ) : (
+              skillTierLabel && (
+                <span className="rounded-full bg-[#C9A227]/20 border border-[#C9A227]/50 px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D2E]">
+                  {skillTierLabel}
+                </span>
+              )
             )}
+            {clubTopHonors.map((h) => (
+              <ClubTopBadge
+                key={`${h.club_id ?? 'club'}-${h.top_rank}`}
+                topRank={h.top_rank}
+                titleLabel={h.title_label}
+                size="xs"
+              />
+            ))}
             {gender && (
               <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
                 {GENDER_LABEL[gender]}

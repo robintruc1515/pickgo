@@ -1,6 +1,12 @@
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { ClubDetailClient } from '@/components/clubs/club-detail-client';
+import {
+  ClubSkillShowcase,
+  type ClubPlayerBadgeItem,
+  type ClubTopHonorItem,
+} from '@/components/skill/club-skill-showcase';
+import type { PublicSkillTierCode } from '@/components/skill/skill-badges';
 import type { ClubPermissions } from '@/components/clubs/club-options-panel';
 
 const DEFAULT_PERMS: ClubPermissions = {
@@ -104,27 +110,66 @@ export default async function ClubDetailPage({
     };
   });
 
+  const [{ data: clubTopRows }, { data: clubBadgeRows }] = await Promise.all([
+    supabase
+      .from('club_top_tier_honors')
+      .select('top_rank, title_label, tier_code, tier_name, player_id, profile_id, players(name)')
+      .eq('club_id', clubId)
+      .order('top_rank', { ascending: true }),
+    supabase
+      .from('player_skill_badges')
+      .select('player_id, profile_id, tier_code, tier_name, tier_order, players(name)')
+      .eq('club_id', clubId)
+      .not('player_id', 'is', null),
+  ]);
+
+  const topHonors: ClubTopHonorItem[] = (clubTopRows ?? []).map((row) => ({
+    top_rank: row.top_rank as 1 | 2 | 3,
+    title_label: row.title_label,
+    tier_code: row.tier_code as PublicSkillTierCode,
+    tier_name: row.tier_name,
+    player_id: row.player_id,
+    profile_id: row.profile_id,
+    player_name:
+      (row.players as unknown as { name?: string } | null)?.name ?? 'VĐV CLB',
+  }));
+
+  const playerBadges: ClubPlayerBadgeItem[] = (clubBadgeRows ?? [])
+    .filter((row) => Boolean(row.player_id))
+    .map((row) => ({
+      player_id: row.player_id as string,
+      profile_id: row.profile_id,
+      player_name:
+        (row.players as unknown as { name?: string } | null)?.name ?? 'VĐV CLB',
+      tier_code: row.tier_code as PublicSkillTierCode,
+      tier_name: row.tier_name,
+      tier_order: row.tier_order,
+    }));
+
   return (
-    <ClubDetailClient
-      club={{
-        id: club.id,
-        name: club.name,
-        slug: club.slug,
-        logo_url: club.logo_url,
-        description: club.description ?? null,
-        invite_code: club.invite_code ?? null,
-        invite_link_enabled: club.invite_link_enabled ?? true,
-        require_member_approval: club.require_member_approval ?? false,
-        is_recruiting: recruitingMeta?.is_recruiting ?? true,
-        location_label: recruitingMeta?.location_label ?? null,
-        recruiting_note: recruitingMeta?.recruiting_note ?? null,
-        chat_wallpaper_url: club.chat_wallpaper_url ?? null,
-        permissions: (club.permissions as ClubPermissions | null) ?? DEFAULT_PERMS,
-      }}
-      myUserId={user.id}
-      myRole={myMembership.role as 'owner' | 'admin' | 'member'}
-      tournaments={tournaments ?? []}
-      initialMembers={formattedMembers}
-    />
+    <div className="space-y-4">
+      <ClubDetailClient
+        club={{
+          id: club.id,
+          name: club.name,
+          slug: club.slug,
+          logo_url: club.logo_url,
+          description: club.description ?? null,
+          invite_code: club.invite_code ?? null,
+          invite_link_enabled: club.invite_link_enabled ?? true,
+          require_member_approval: club.require_member_approval ?? false,
+          is_recruiting: recruitingMeta?.is_recruiting ?? true,
+          location_label: recruitingMeta?.location_label ?? null,
+          recruiting_note: recruitingMeta?.recruiting_note ?? null,
+          chat_wallpaper_url: club.chat_wallpaper_url ?? null,
+          permissions: (club.permissions as ClubPermissions | null) ?? DEFAULT_PERMS,
+        }}
+        myUserId={user.id}
+        myRole={myMembership.role as 'owner' | 'admin' | 'member'}
+        tournaments={tournaments ?? []}
+        initialMembers={formattedMembers}
+      />
+      <ClubSkillShowcase topHonors={topHonors} playerBadges={playerBadges} />
+    </div>
   );
 }

@@ -24,6 +24,12 @@ import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-wi
 import { SmartImage } from '@/components/ui/smart-image';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import {
+  ClubTopBadge,
+  SkillTierBadge,
+  type ClubTopHonorData,
+  type PublicSkillBadgeData,
+} from '@/components/skill/skill-badges';
 import { MemberH2HCard } from '@/components/social/member-h2h-card';
 import { PickleballTitleIcon } from '@/components/prestige/PickleballTitleIcon';
 import {
@@ -137,6 +143,8 @@ export function VisitorTrophyProfile({
   const supabase = createClient();
   const [data, setData] = useState<VisitorCabinetPayload | null>(null);
   const [gender, setGender] = useState<string | null>(null);
+  const [skillBadge, setSkillBadge] = useState<PublicSkillBadgeData | null>(null);
+  const [clubTopHonors, setClubTopHonors] = useState<ClubTopHonorData[]>([]);
   const [sharedClubs, setSharedClubs] = useState<SharedClubBadge[]>([]);
   const [career, setCareer] = useState<{ tournaments: number; matches: number; winRate: number } | null>(null);
   const [posts, setPosts] = useState<MemberPostPreview[]>([]);
@@ -172,7 +180,7 @@ export function VisitorTrophyProfile({
   useEffect(() => {
     let mounted = true;
     const load = async () => {
-      const [{ data: authData }, { data: res, error }, { data: friendRes }, { data: profExtra }, { data: memberClubs }, { data: playerRows }, { data: postRows }, { count: tagCount }] =
+      const [{ data: authData }, { data: res, error }, { data: friendRes }, { data: profExtra }, { data: memberClubs }, { data: playerRows }, { data: postRows }, { count: tagCount }, { data: skillBadgeRow }, { data: honorRows }] =
         await Promise.all([
           supabase.auth.getUser(),
           supabase.rpc('get_visitor_trophy_cabinet', { p_target_user_id: targetUserId }),
@@ -194,6 +202,18 @@ export function VisitorTrophyProfile({
             .from('club_post_media_tags')
             .select('id', { count: 'exact', head: true })
             .eq('tagged_user_id', targetUserId),
+          supabase
+            .from('player_skill_badges')
+            .select('tier_code, tier_name, tier_order')
+            .eq('profile_id', targetUserId)
+            .order('tier_order', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          supabase
+            .from('club_top_tier_honors')
+            .select('club_id, top_rank, title_label, tier_code, tier_name')
+            .eq('profile_id', targetUserId)
+            .order('top_rank', { ascending: true }),
         ]);
 
       if (!mounted) return;
@@ -204,6 +224,8 @@ export function VisitorTrophyProfile({
       }
       setData((res as unknown as VisitorCabinetPayload | null) ?? null);
       setGender(profExtra?.gender ?? null);
+      setSkillBadge((skillBadgeRow as PublicSkillBadgeData | null) ?? null);
+      setClubTopHonors((honorRows as ClubTopHonorData[] | null) ?? []);
 
       const targetShared = (memberClubs ?? [])
         .map((m): SharedClubBadge | null => {
@@ -441,6 +463,21 @@ export function VisitorTrophyProfile({
           {profile.bio && <p className="mt-1 text-sm text-slate-600">{profile.bio}</p>}
 
           <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {skillBadge && (
+              <SkillTierBadge
+                tierCode={skillBadge.tier_code}
+                tierName={skillBadge.tier_name}
+                size="xs"
+              />
+            )}
+            {clubTopHonors.map((h) => (
+              <ClubTopBadge
+                key={`${h.club_id ?? 'club'}-${h.top_rank}`}
+                topRank={h.top_rank}
+                titleLabel={h.title_label}
+                size="xs"
+              />
+            ))}
             {gender && GENDER_LABEL[gender] && (
               <Badge variant="default" className="text-xs">
                 {GENDER_LABEL[gender]}

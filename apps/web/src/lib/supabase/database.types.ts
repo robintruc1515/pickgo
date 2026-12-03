@@ -35,6 +35,113 @@ export type Database = {
         };
         Relationships: [];
       };
+      player_skill_badges: {
+        Row: {
+          id: string;
+          player_id: string | null;
+          profile_id: string | null;
+          club_id: string | null;
+          tier_code: string;
+          tier_name: string;
+          tier_order: number;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          player_id?: string | null;
+          profile_id?: string | null;
+          club_id?: string | null;
+          tier_code: string;
+          tier_name: string;
+          tier_order: number;
+          updated_at?: string;
+        };
+        Update: {
+          tier_code?: string;
+          tier_name?: string;
+          tier_order?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'player_skill_badges_player_id_fkey';
+            columns: ['player_id'];
+            isOneToOne: true;
+            referencedRelation: 'players';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      club_top_tier_honors: {
+        Row: {
+          id: string;
+          club_id: string;
+          player_id: string;
+          profile_id: string | null;
+          top_rank: number;
+          title_label: string;
+          tier_code: string;
+          tier_name: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          player_id: string;
+          profile_id?: string | null;
+          top_rank: number;
+          title_label: string;
+          tier_code: string;
+          tier_name: string;
+          updated_at?: string;
+        };
+        Update: {
+          top_rank?: number;
+          title_label?: string;
+          tier_code?: string;
+          tier_name?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'club_top_tier_honors_player_id_fkey';
+            columns: ['player_id'];
+            isOneToOne: false;
+            referencedRelation: 'players';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      skill_promotion_notifications: {
+        Row: {
+          id: string;
+          user_id: string;
+          club_id: string | null;
+          notification_type: string;
+          new_tier_code: string;
+          new_tier_name: string;
+          top_rank: number | null;
+          title_label: string | null;
+          celebrated_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          club_id?: string | null;
+          notification_type: string;
+          new_tier_code: string;
+          new_tier_name: string;
+          top_rank?: number | null;
+          title_label?: string | null;
+          celebrated_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          celebrated_at?: string | null;
+        };
+        Relationships: [];
+      };
       external_achievements: {
         Row: {
           id: string;
@@ -4021,6 +4128,29 @@ export type Database = {
           p_target_user_id: string;
         };
         Returns: Json;
+      };
+      set_initial_hidden_skill_tier: {
+        Args: {
+          p_tier_code: string;
+        };
+        Returns: Json;
+      };
+      generate_balanced_pairs_for_club: {
+        Args: {
+          p_club_id: string;
+          p_player_ids: string[];
+        };
+        Returns: Array<{
+          pair_index: number;
+          player_a_id: string;
+          player_a_name: string;
+          tier_a_code: string;
+          tier_a_name: string;
+          player_b_id: string;
+          player_b_name: string;
+          tier_b_code: string;
+          tier_b_name: string;
+        }>;
       };
       get_friendship_status: {
         Args: {

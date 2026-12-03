@@ -5,6 +5,7 @@
 // Types & Brand
 export * from './types.js';
 export * from './brand.js';
+export * from './hidden-skill-engine.js';
 
 // Modules
 export { randomDraw, serpentineDraw } from './draw/index.js';

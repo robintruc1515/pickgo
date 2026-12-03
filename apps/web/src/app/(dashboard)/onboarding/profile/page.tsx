@@ -29,17 +29,19 @@ interface GhostCandidate {
   matchedBy: 'phone' | 'name';
 }
 
-type SkillTierValue = 'so_cap' | 'trung_cap' | 'nang_cao';
+import {
+  MetallicRacketIcon,
+  PUBLIC_SKILL_TIERS,
+  type PublicSkillTierCode,
+} from '@/components/skill/skill-badges';
 
-const SKILL_TIERS: Array<{
-  value: SkillTierValue;
-  label: string;
-  desc: string;
-}> = [
-  { value: 'so_cap', label: 'Sơ cấp', desc: 'Mới chơi / làm quen' },
-  { value: 'trung_cap', label: 'Trung cấp', desc: 'Ổn định / phong trào' },
-  { value: 'nang_cao', label: 'Nâng cao', desc: 'Kỹ thuật / mở rộng' },
-];
+type SkillTierValue = PublicSkillTierCode;
+
+const SKILL_TIERS = PUBLIC_SKILL_TIERS.map((t) => ({
+  value: t.code,
+  label: t.name,
+  desc: t.shortDesc,
+}));
 
 const COURT_POSITIONS = ['Ô 1', 'Ô 2'] as const;
 type CourtPosition = (typeof COURT_POSITIONS)[number];
@@ -62,7 +64,7 @@ export default function OnboardingProfilePage() {
   const [metaFullName, setMetaFullName] = useState<string | null>(null);
   const [gender, setGender] = useState<'male' | 'female' | 'other' | null>(null);
   const [phoneNumber, setPhoneNumber] = useState('');
-  const [skillTier, setSkillTier] = useState<SkillTierValue>('trung_cap');
+  const [skillTier, setSkillTier] = useState<SkillTierValue>('tier_2');
   const [dominantHand, setDominantHand] = useState<'right' | 'left'>('right');
   const [courtPosition, setCourtPosition] = useState<CourtPosition | null>(null);
   const [bio, setBio] = useState('');
@@ -93,9 +95,15 @@ export default function OnboardingProfilePage() {
         null;
       setMetaFullName(metaName);
 
-      const metaSkill = user.user_metadata?.skill_tier as SkillTierValue | undefined;
-      if (metaSkill === 'so_cap' || metaSkill === 'trung_cap' || metaSkill === 'nang_cao') {
-        setSkillTier(metaSkill);
+      const rawMetaSkill = user.user_metadata?.skill_tier as string | undefined;
+      if (rawMetaSkill === 'tier_1' || rawMetaSkill === 'so_cap') {
+        setSkillTier('tier_1');
+      } else if (rawMetaSkill === 'tier_2' || rawMetaSkill === 'trung_cap') {
+        setSkillTier('tier_2');
+      } else if (rawMetaSkill === 'tier_3' || rawMetaSkill === 'nang_cao') {
+        setSkillTier('tier_3');
+      } else if (rawMetaSkill === 'tier_4') {
+        setSkillTier('tier_4');
       }
 
       const [{ data: prof }, { data: privateContact }] = await Promise.all([
@@ -310,6 +318,7 @@ export default function OnboardingProfilePage() {
         { onConflict: 'user_id' },
       ),
       supabase.auth.updateUser({ data: { skill_tier: skillTier } }),
+      supabase.rpc('set_initial_hidden_skill_tier', { p_tier_code: skillTier }),
       supabase
         .from('players')
         .update({ skill_tier: skillTier, ...(gender ? { gender } : {}) })
@@ -566,12 +575,12 @@ export default function OnboardingProfilePage() {
           </p>
         </div>
 
-        {/* Step 4: Skill Tier (3 cards in 1 row) */}
+        {/* Step 4: Skill Tier (4 Metallic Rackets in 2x2 grid) */}
         <div className="space-y-2 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
           <span className="block text-xs font-bold uppercase tracking-wider text-[#0F3D2E]">
             4. Trình độ hiện tại
           </span>
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
             {SKILL_TIERS.map((tier) => {
               const active = skillTier === tier.value;
               return (
@@ -580,19 +589,22 @@ export default function OnboardingProfilePage() {
                   type="button"
                   onClick={() => setSkillTier(tier.value)}
                   className={cn(
-                    'relative flex min-h-[68px] flex-col items-start justify-center rounded-xl border p-2.5 text-left transition-all',
+                    'relative flex min-h-[72px] flex-col items-start justify-center rounded-xl border p-3 text-left transition-all',
                     active
                       ? 'border-[#0F3D2E] bg-[#ECFDF5] ring-1 ring-[#0F3D2E]'
                       : 'border-slate-200 bg-white hover:bg-slate-50',
                   )}
                 >
                   {active && (
-                    <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#0F3D2E] text-white">
+                    <span className="absolute right-2 top-2 flex h-4 w-4 items-center justify-center rounded-full bg-[#0F3D2E] text-white">
                       <Check className="h-2.5 w-2.5" />
                     </span>
                   )}
-                  <span className="text-xs font-extrabold text-[#0F172A]">{tier.label}</span>
-                  <span className="mt-0.5 text-[10px] leading-tight text-[#64748B]">
+                  <div className="flex items-center gap-1.5">
+                    <MetallicRacketIcon tierCode={tier.value} className="h-4 w-4 shrink-0" />
+                    <span className="text-xs font-extrabold text-[#0F172A]">{tier.label}</span>
+                  </div>
+                  <span className="mt-1 text-[11px] leading-tight text-[#64748B]">
                     {tier.desc}
                   </span>
                 </button>
@@ -600,7 +612,7 @@ export default function OnboardingProfilePage() {
             })}
           </div>
           <p className="text-[11px] text-[#64748B]">
-            Ban quản trị CLB sẽ xác thực trình độ sau
+            Hệ thống tự động hiệu chỉnh khi bạn thi đấu các trận xác minh
           </p>
         </div>
 

@@ -7,6 +7,7 @@ import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 import { PushNotificationBanner } from '@/components/notifications/push-notification-banner';
 import { CelebrationOverlay } from '@/components/celebration/CelebrationOverlay';
 import { HonorRevealOverlay } from '@/components/HonorRevealOverlay';
+import { SkillPromotionModal } from '@/components/skill/skill-promotion-modal';
 import { FacebookTopBar } from '@/components/layout/facebook-top-bar';
 
 export default async function DashboardLayout({
@@ -70,6 +71,7 @@ export default async function DashboardLayout({
       </Suspense>
       <CelebrationOverlay currentUserId={user.id} />
       <HonorRevealOverlay currentUserId={user.id} />
+      <SkillPromotionModal />
     </div>
   );
 }

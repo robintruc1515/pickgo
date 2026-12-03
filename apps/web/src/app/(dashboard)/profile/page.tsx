@@ -302,7 +302,13 @@ export default async function MyProfilePage() {
           ? 'Trung cấp'
           : null;
 
-  const [{ data: activePrestigeRow }, { data: equippedFrameRow }, { data: featuredTitleRow }] = await Promise.all([
+  const [
+    { data: activePrestigeRow },
+    { data: equippedFrameRow },
+    { data: featuredTitleRow },
+    { data: skillBadgeRow },
+    { data: clubTopHonorRows },
+  ] = await Promise.all([
     supabase
       .from('player_active_frame')
       .select('asset_key, prestige_asset_definitions(asset_key, name, rarity, asset_url, css_fallback_ring)')
@@ -323,7 +329,43 @@ export default async function MyProfilePage() {
           .eq('status', 'approved')
           .maybeSingle()
       : Promise.resolve({ data: null }),
+    supabase
+      .from('player_skill_badges')
+      .select('tier_code, tier_name, tier_order')
+      .eq('profile_id', user.id)
+      .order('tier_order', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from('club_top_tier_honors')
+      .select('club_id, top_rank, title_label, tier_code, tier_name')
+      .eq('profile_id', user.id)
+      .order('top_rank', { ascending: true }),
   ]);
+
+  const resolvedSkillTierCode =
+    (skillBadgeRow?.tier_code as 'tier_1' | 'tier_2' | 'tier_3' | 'tier_4' | undefined) ??
+    (skillTierRaw === 'tier_1' || skillTierRaw === 'so_cap'
+      ? 'tier_1'
+      : skillTierRaw === 'tier_2' || skillTierRaw === 'trung_cap'
+        ? 'tier_2'
+        : skillTierRaw === 'tier_3' || skillTierRaw === 'nang_cao'
+          ? 'tier_3'
+          : skillTierRaw === 'tier_4'
+            ? 'tier_4'
+            : null);
+
+  const resolvedSkillTierLabel =
+    skillBadgeRow?.tier_name ??
+    (resolvedSkillTierCode === 'tier_1'
+      ? 'Vợt Đồng'
+      : resolvedSkillTierCode === 'tier_2'
+        ? 'Vợt Bạc'
+        : resolvedSkillTierCode === 'tier_3'
+          ? 'Vợt Vàng'
+          : resolvedSkillTierCode === 'tier_4'
+            ? 'Vợt Bạch Kim'
+            : skillTierLabel);
 
   const prestigeAsset = activePrestigeRow?.prestige_asset_definitions as unknown as {
     asset_key: string;
@@ -363,7 +405,15 @@ export default async function MyProfilePage() {
         gender={(profile?.gender as 'male' | 'female' | 'other' | null) ?? null}
         dominantHand={profile?.dominant_hand ?? null}
         playStyle={profile?.play_style ?? null}
-        skillTierLabel={skillTierLabel}
+        skillTierLabel={resolvedSkillTierLabel}
+        skillTierCode={resolvedSkillTierCode}
+        clubTopHonors={(clubTopHonorRows ?? []) as Array<{
+          club_id: string;
+          top_rank: 1 | 2 | 3;
+          title_label: string;
+          tier_code: 'tier_1' | 'tier_2' | 'tier_3' | 'tier_4';
+          tier_name: string;
+        }>}
         tournamentsPlayed={totalTours}
         totalMatches={totalMatches}
         winRate={overallWinRate}
