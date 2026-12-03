@@ -51,17 +51,19 @@ function buildPlayersFromNames(
   teamName: string,
   provided?: PickleballCourtPlayer[],
 ): PickleballCourtPlayer[] {
-  if (provided && provided.length > 0) return provided;
+  if (provided && provided.length >= 2) return provided;
   const parts = teamName
-    .split(/\s*[–—-]\s*|\s*\/\s*/)
+    .split(/\s*(?:\s[-–—/&+]\s|[-–—/&+])\s*/)
     .map((s) => s.trim())
     .filter(Boolean);
   if (parts.length >= 2) {
-    return [
-      { id: `${teamId}-p1`, name: parts[0] },
-      { id: `${teamId}-p2`, name: parts[1] },
-    ];
+    return parts.map((name, idx) => ({
+      id: provided?.[idx]?.id ?? `${teamId}-p${idx + 1}`,
+      name,
+      avatarUrl: provided?.[idx]?.avatarUrl ?? null,
+    }));
   }
+  if (provided && provided.length === 1) return provided;
   return [{ id: `${teamId}-p1`, name: teamName || 'VĐV' }];
 }
 

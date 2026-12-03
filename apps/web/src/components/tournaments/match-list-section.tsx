@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 import { PlayerSelfScoreModal } from '@/components/tournaments/player-self-score-modal';
 import { BtcMatchScoreSheet } from '@/components/tournaments/btc-match-score-sheet';
 import { TournamentLandscapeRefereeModal } from '@/components/tournaments/tournament-landscape-referee-modal';
+import { TeamPlayersStack } from '@/components/tournaments/team-players-stack';
 
 export interface MatchListItem {
   id: string;
@@ -546,9 +547,9 @@ export function MatchListSection({
                       </div>
                     </div>
 
-                    {/* Stacked 2-row team layout (full names, no truncation of second player) */}
+                    {/* Stacked 2-row team layout (2 separate player rows + individual mini avatars for doubles) */}
                     <div className="flex items-center gap-2">
-                      <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex-1 min-w-0 space-y-2">
                         {/* Team A */}
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-start gap-2 min-w-0 flex-1">
@@ -558,18 +559,12 @@ export function MatchListSection({
                                 t1Won ? 'bg-[#0F3D2E]' : 'bg-[#0F3D2E]/45',
                               )}
                             />
-                            <span
-                              className={cn(
-                                'text-[15px] leading-snug break-words',
-                                t1Won
-                                  ? 'font-bold text-[#0F3D2E]'
-                                  : t1Lost
-                                    ? 'font-medium text-slate-400'
-                                    : 'font-semibold text-[#0F172A]',
-                              )}
-                            >
-                              {t1Name}
-                            </span>
+                            <TeamPlayersStack
+                              teamName={t1Name}
+                              players={m.team1_id ? rosterByTeam?.get(m.team1_id) : undefined}
+                              isWinner={t1Won}
+                              isLoser={t1Lost}
+                            />
                           </div>
                           <span
                             className={cn(
@@ -594,18 +589,12 @@ export function MatchListSection({
                                 t2Won ? 'bg-[#0F3D2E]' : 'bg-[#C9A227]/75',
                               )}
                             />
-                            <span
-                              className={cn(
-                                'text-[15px] leading-snug break-words',
-                                t2Won
-                                  ? 'font-bold text-[#0F3D2E]'
-                                  : t2Lost
-                                    ? 'font-medium text-slate-400'
-                                    : 'font-semibold text-[#0F172A]',
-                              )}
-                            >
-                              {t2Name}
-                            </span>
+                            <TeamPlayersStack
+                              teamName={t2Name}
+                              players={m.team2_id ? rosterByTeam?.get(m.team2_id) : undefined}
+                              isWinner={t2Won}
+                              isLoser={t2Lost}
+                            />
                           </div>
                           <span
                             className={cn(
@@ -889,6 +878,14 @@ export function MatchListSection({
                 team2_id: activeMatch.team2_id,
                 team1_name: teamMap.get(activeMatch.team1_id) ?? 'Đội 1',
                 team2_name: teamMap.get(activeMatch.team2_id) ?? 'Đội 2',
+                team1_players: (rosterByTeam?.get(activeMatch.team1_id) ?? []).map((name, idx) => ({
+                  id: `${activeMatch.team1_id}-p${idx + 1}`,
+                  name,
+                })),
+                team2_players: (rosterByTeam?.get(activeMatch.team2_id) ?? []).map((name, idx) => ({
+                  id: `${activeMatch.team2_id}-p${idx + 1}`,
+                  name,
+                })),
                 court_name: activeMatch.court_id ? courtMap.get(activeMatch.court_id) : undefined,
                 version: activeMatch.version,
                 scoring_rules:

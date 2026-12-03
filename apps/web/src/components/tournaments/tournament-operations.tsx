@@ -700,6 +700,13 @@ export function DrawAndStandingsPanel({
           teamMap={teamMap}
           courtMap={courtMap}
           courts={courts}
+          rosterByTeam={
+            new Map(
+              teams
+                .filter((t) => t.members && t.members.length > 0)
+                .map((t) => [t.id, t.members!.map((mb) => mb.name)]),
+            )
+          }
           scoringRulesByCategory={
             new Map(
               categories.map((c) => [
@@ -1222,6 +1229,13 @@ export function SchedulerPanel({
         courtMap={courtMap}
         courts={courts}
         categoryMap={new Map(categories.map((c) => [c.id, c.name]))}
+        rosterByTeam={
+          new Map(
+            teams
+              .filter((t) => t.members && t.members.length > 0)
+              .map((t) => [t.id, t.members!.map((mb) => mb.name)]),
+          )
+        }
         scoringRulesByCategory={
           new Map(
             categories.map((c) => [

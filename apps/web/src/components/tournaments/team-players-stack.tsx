@@ -1,0 +1,140 @@
+'use client';
+
+import { cn } from '@/lib/utils';
+
+export interface SplitPlayerItem {
+  name: string;
+  avatar_url?: string | null;
+}
+
+export function splitDoublesTeamName(teamName: string): string[] {
+  const trimmed = teamName.trim();
+  if (!trimmed) return ['TBD'];
+  const parts = trimmed
+    .split(/\s*(?:\s[-–—/&+]\s|[-–—/&+])\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return parts.length >= 2 ? parts : [trimmed];
+}
+
+export function resolveTeamPlayersForDisplay(
+  teamName: string,
+  players?: Array<SplitPlayerItem | string> | null,
+): SplitPlayerItem[] {
+  if (players && players.length >= 2) {
+    return players.map((p) => (typeof p === 'string' ? { name: p } : p));
+  }
+  const splitNames = splitDoublesTeamName(teamName);
+  if (splitNames.length >= 2) {
+    return splitNames.map((name, idx) => {
+      const existing = players?.[idx];
+      return {
+        name,
+        avatar_url: typeof existing === 'object' && existing ? existing.avatar_url : null,
+      };
+    });
+  }
+  if (players && players.length === 1) {
+    const p = players[0];
+    return [typeof p === 'string' ? { name: p } : p];
+  }
+  return [{ name: teamName || 'TBD' }];
+}
+
+function getSingleInitial(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '?';
+  // Use last word's first letter (Vietnamese given name initial) or first letter
+  const target = words[words.length - 1] ?? words[0];
+  return target.charAt(0).toUpperCase() || '?';
+}
+
+interface TeamPlayersStackProps {
+  teamName: string;
+  players?: Array<SplitPlayerItem | string> | null;
+  isWinner?: boolean;
+  isLoser?: boolean;
+  isServing?: boolean;
+  dark?: boolean;
+  size?: 'sm' | 'md' | 'lg';
+}
+
+export function TeamPlayersStack({
+  teamName,
+  players,
+  isWinner = false,
+  isLoser = false,
+  isServing = false,
+  dark = false,
+  size = 'md',
+}: TeamPlayersStackProps) {
+  const resolved = resolveTeamPlayersForDisplay(teamName, players);
+  const avatarCls =
+    size === 'lg'
+      ? 'w-6 h-6 text-[11px]'
+      : size === 'sm'
+        ? 'w-4 h-4 text-[9px]'
+        : 'w-5 h-5 text-[10px]';
+  const textCls =
+    size === 'lg'
+      ? 'text-lg sm:text-xl leading-snug'
+      : size === 'sm'
+        ? 'text-[13px] leading-snug'
+        : 'text-[14px] leading-snug';
+
+  return (
+    <div className="min-w-0 flex-1 space-y-1">
+      {resolved.map((p, idx) => (
+        <div key={`${p.name}-${idx}`} className="flex items-center gap-1.5 min-w-0">
+          {p.avatar_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={p.avatar_url}
+              alt={p.name}
+              className={cn(
+                avatarCls,
+                'rounded-full object-cover shrink-0 border',
+                dark ? 'border-white/25' : 'border-slate-200',
+              )}
+            />
+          ) : (
+            <span
+              className={cn(
+                avatarCls,
+                'rounded-full shrink-0 flex items-center justify-center font-bold border',
+                dark
+                  ? 'bg-emerald-900/80 text-emerald-100 border-emerald-500/40'
+                  : isWinner
+                    ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                    : 'bg-slate-100 text-slate-700 border-slate-200',
+              )}
+            >
+              {getSingleInitial(p.name)}
+            </span>
+          )}
+          <span
+            className={cn(
+              textCls,
+              'break-words',
+              dark
+                ? 'font-semibold text-white'
+                : isWinner
+                  ? 'font-bold text-[#0F3D2E]'
+                  : isLoser
+                    ? 'font-medium text-slate-400'
+                    : 'font-semibold text-[#0F172A]',
+            )}
+          >
+            {p.name}
+          </span>
+          {idx === 0 && isServing && (
+            <span
+              title="Đang giao bóng"
+              className="w-2 h-2 rounded-full bg-[#C9A227] animate-pulse shrink-0"
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
