@@ -1495,6 +1495,7 @@ export function RefereeTokensPanel({
 
   return (
     <div className="space-y-6">
+      <TournamentOrganizerManager tournamentId={tournamentId} />
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
