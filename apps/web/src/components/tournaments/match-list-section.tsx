@@ -56,6 +56,7 @@ interface MatchListSectionProps {
   scoringRulesByCategory?: Map<string, Partial<ScoringRules>>;
   rosterByTeam?: Map<string, string[]>;
   isAdmin?: boolean;
+  playerScoreMode?: 'director_only' | 'player_submit_confirm';
   emptyText?: string;
   onUpdated?: () => void;
 }
@@ -128,6 +129,7 @@ export function MatchListSection({
   scoringRulesByCategory,
   rosterByTeam,
   isAdmin = false,
+  playerScoreMode = 'player_submit_confirm',
   emptyText = 'Chưa có trận đấu nào.',
   onUpdated,
 }: MatchListSectionProps) {
@@ -714,7 +716,9 @@ export function MatchListSection({
               {/* Player Self-Scoring & Draft Confirmation */}
               {activeMatch.team1_id &&
                 activeMatch.team2_id &&
-                !getMatchStatusMetaVi(activeMatch.status).isFinished && (
+                !getMatchStatusMetaVi(activeMatch.status).isFinished &&
+                (activeMatch.status === 'submitted' ||
+                  playerScoreMode === 'player_submit_confirm') && (
                   <button
                     type="button"
                     onClick={() => setSelfScoreOpen(true)}

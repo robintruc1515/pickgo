@@ -27,7 +27,7 @@ export default async function TournamentsHubPage({
     supabase
       .from('tournaments')
       .select(
-        'id, name, slug, status, start_date, end_date, location, court_count, club_id, created_by, organizer_type, organizer_name, clubs!tournaments_club_id_fkey(name, slug), categories(id), teams(id)',
+        'id, name, slug, status, start_date, end_date, location, court_count, club_id, created_by, organizer_type, organizer_name, logo_url, clubs!tournaments_club_id_fkey(name, slug, logo_url), categories(id), teams(id)',
       )
       .order('start_date', { ascending: false })
       .limit(50),
@@ -42,7 +42,7 @@ export default async function TournamentsHubPage({
   const staffClubIds = new Set(cachedStaffClubIds);
 
   const tournaments: TournamentHubItem[] = (rawTournaments ?? []).map((t) => {
-    const clubObj = t.clubs as unknown as { name: string; slug: string } | null;
+    const clubObj = t.clubs as unknown as { name: string; slug: string; logo_url?: string | null } | null;
     const cats = t.categories as unknown as Array<{ id: string }> | null;
     const tms = t.teams as unknown as Array<{ id: string }> | null;
 
@@ -63,6 +63,8 @@ export default async function TournamentsHubPage({
       club_id: t.club_id,
       club_name: clubObj?.name ?? null,
       club_slug: clubObj?.slug ?? null,
+      logo_url: (t as unknown as { logo_url?: string | null }).logo_url ?? null,
+      club_logo_url: clubObj?.logo_url ?? null,
       organizer_type: (t as unknown as { organizer_type?: string }).organizer_type ?? (t.club_id ? 'club' : 'independent'),
       organizer_name: (t as unknown as { organizer_name?: string | null }).organizer_name ?? null,
       categories_count: cats?.length ?? 0,

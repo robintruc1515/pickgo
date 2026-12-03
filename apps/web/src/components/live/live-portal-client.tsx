@@ -36,6 +36,9 @@ interface LiveTournament {
   startDate: string;
   location: string;
   clubName: string;
+  logoUrl?: string | null;
+  clubLogoUrl?: string | null;
+  playerScoreMode?: 'director_only' | 'player_submit_confirm';
 }
 
 interface ClubSeasonOption {
@@ -151,6 +154,10 @@ export function LivePortalClient({
 }) {
   const supabase = createClient();
   const [matches, setMatches] = useState<LiveMatch[]>(initialMatches);
+  const [logoUrl, setLogoUrl] = useState<string | null>(tournament.logoUrl ?? null);
+  const [playerScoreMode, setPlayerScoreMode] = useState<'director_only' | 'player_submit_confirm'>(
+    tournament.playerScoreMode ?? 'director_only',
+  );
   const [tvMode, setTvMode] = useState(false);
   const [bracketTvMode, setBracketTvMode] = useState(false);
   const [tab, setTab] = useState<'live' | 'standings' | 'bracket' | 'schedule'>(initialTab);
@@ -161,6 +168,48 @@ export function LivePortalClient({
   const [activeDrawPlayerId, setActiveDrawPlayerId] = useState<string | null>(null);
   const [groupDrawOverlayOpen, setGroupDrawOverlayOpen] = useState<boolean>(false);
   const [activeGroupTeamId, setActiveGroupTeamId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLogoUrl(tournament.logoUrl ?? null);
+  }, [tournament.logoUrl]);
+
+  useEffect(() => {
+    setPlayerScoreMode(tournament.playerScoreMode ?? 'director_only');
+  }, [tournament.playerScoreMode]);
+
+  useEffect(() => {
+    const channel = supabase
+      .channel(`live-tournament-cfg-${tournament.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'tournaments',
+          filter: `id=eq.${tournament.id}`,
+        },
+        (payload) => {
+          const nextRow = payload.new as {
+            logo_url?: string | null;
+            player_score_mode?: 'director_only' | 'player_submit_confirm';
+          };
+          if (nextRow.logo_url !== undefined) {
+            setLogoUrl(nextRow.logo_url ?? null);
+          }
+          if (
+            nextRow.player_score_mode === 'director_only' ||
+            nextRow.player_score_mode === 'player_submit_confirm'
+          ) {
+            setPlayerScoreMode(nextRow.player_score_mode);
+          }
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [supabase, tournament.id]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -326,8 +375,17 @@ export function LivePortalClient({
       <div className="min-h-screen bg-gray-950 text-white p-6 flex flex-col">
         <header className="flex items-center justify-between border-b border-gray-800 pb-4 mb-6">
           <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-[#0F3D2E] border border-[#C9A227]/60 flex items-center justify-center">
-              <Trophy className="w-7 h-7 text-[#C9A227]" />
+            <div className="w-12 h-12 rounded-xl bg-[#0F3D2E] border border-[#C9A227]/60 overflow-hidden flex items-center justify-center shrink-0">
+              {(logoUrl ?? tournament.clubLogoUrl) ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={logoUrl ?? tournament.clubLogoUrl ?? ''}
+                  alt={tournament.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Trophy className="w-7 h-7 text-[#C9A227]" />
+              )}
             </div>
             <div>
               <p className="text-sm text-emerald-400 font-semibold uppercase tracking-wider">
@@ -481,18 +539,32 @@ export function LivePortalClient({
     <div className="min-h-screen bg-[#F8F9FA] overflow-x-hidden">
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
         <div className="max-w-4xl mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-extrabold text-[#0F3D2E] uppercase">
-                {tournament.clubName}
-              </span>
-              <Badge variant={statusVariant(tournament.status)}>
-                {STATUS_LABELS[tournament.status] ?? tournament.status}
-              </Badge>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl border border-slate-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
+              {(logoUrl ?? tournament.clubLogoUrl) ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={logoUrl ?? tournament.clubLogoUrl ?? ''}
+                  alt={tournament.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Trophy className="w-5 h-5 text-[#C9A227]" />
+              )}
             </div>
-            <h1 className="text-lg sm:text-xl font-extrabold text-[#0F172A] truncate">
-              {tournament.name}
-            </h1>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-extrabold text-[#0F3D2E] uppercase">
+                  {tournament.clubName}
+                </span>
+                <Badge variant={statusVariant(tournament.status)}>
+                  {STATUS_LABELS[tournament.status] ?? tournament.status}
+                </Badge>
+              </div>
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#0F172A] truncate">
+                {tournament.name}
+              </h1>
+            </div>
           </div>
 
           <Button
@@ -1012,6 +1084,7 @@ export function LivePortalClient({
               )
             }
             isAdmin={false}
+            playerScoreMode={playerScoreMode}
             emptyText="Chưa có lịch thi đấu."
           />
         )}

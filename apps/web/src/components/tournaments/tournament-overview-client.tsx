@@ -30,6 +30,8 @@ import {
   ClipboardList,
   Link2,
   Tv,
+  Camera,
+  Settings,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { formatZaloRegistrationPost } from '@tournament-os/engine';
@@ -89,6 +91,13 @@ const ClubMemberEventPickerSheet = dynamic(
     ),
   { ssr: false },
 );
+const TournamentBtcSettingsSheet = dynamic(
+  () =>
+    import('./tournament-btc-settings-sheet').then(
+      (m) => m.TournamentBtcSettingsSheet,
+    ),
+  { ssr: false },
+);
 
 interface TournamentData {
   id: string;
@@ -101,6 +110,9 @@ interface TournamentData {
   endDate: string | null;
   location: string;
   courtCount: number;
+  logoUrl: string | null;
+  clubLogoUrl: string | null;
+  playerScoreMode: 'director_only' | 'player_submit_confirm';
 }
 
 type DashboardTab =
@@ -173,6 +185,12 @@ export function TournamentOverviewClient({
   const [memberPickerOpen, setMemberPickerOpen] = useState(false);
   const [pasteDrawerOpen, setPasteDrawerOpen] = useState(false);
   const [utilitiesOpen, setUtilitiesOpen] = useState(false);
+  const [btcSettingsOpen, setBtcSettingsOpen] = useState(false);
+  const [btcSettingsSection, setBtcSettingsSection] = useState<'all' | 'logo'>('all');
+  const [logoUrl, setLogoUrl] = useState<string | null>(tournament.logoUrl);
+  const [playerScoreMode, setPlayerScoreMode] = useState<'director_only' | 'player_submit_confirm'>(
+    tournament.playerScoreMode,
+  );
   const [copiedLink, setCopiedLink] = useState(false);
 
   const [confirmRemoveTeamId, setConfirmRemoveTeamId] = useState<string | null>(null);
@@ -377,6 +395,20 @@ export function TournamentOverviewClient({
         </Link>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setBtcSettingsSection('all');
+                setBtcSettingsOpen(true);
+              }}
+              data-testid="btc-settings-btn"
+              className="inline-flex items-center gap-1 min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
+            >
+              <Settings className="w-3.5 h-3.5 text-[#0F3D2E]" />
+              <span>Thiết lập BTC</span>
+            </button>
+          )}
           <Link
             href={`/live/${tournament.slug}`}
             target="_blank"
@@ -397,28 +429,59 @@ export function TournamentOverviewClient({
         </div>
       </div>
 
-      {/* 2. Tournament Title + Meta + 1 Row of 2 Primary Controls */}
+      {/* 2. Tournament Title + Logo + Meta + 1 Row of 2 Primary Controls */}
       <div className="space-y-3">
-        <div className="space-y-1">
-          <h1 className="text-[20px] font-extrabold text-[#0F172A] leading-tight">
-            {tournament.name}
-          </h1>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-            <span className="inline-flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              {tournament.startDate}
-              {tournament.endDate ? ` → ${tournament.endDate}` : ''}
-            </span>
-            {tournament.location && (
-              <span className="inline-flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                {tournament.location}
-              </span>
+        <div className="flex items-start gap-3">
+          <div className="relative shrink-0">
+            <div className="w-12 h-12 rounded-2xl border border-slate-200 bg-white overflow-hidden flex items-center justify-center shadow-xs">
+              {(logoUrl ?? tournament.clubLogoUrl) ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={logoUrl ?? tournament.clubLogoUrl ?? ''}
+                  alt={tournament.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Trophy className="w-6 h-6 text-[#C9A227]" />
+              )}
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                aria-label="Đổi logo giải đấu"
+                data-testid="tournament-logo-camera-btn"
+                onClick={() => {
+                  setBtcSettingsSection('logo');
+                  setBtcSettingsOpen(true);
+                }}
+                className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#C9A227] hover:bg-[#b58f1f] text-white flex items-center justify-center shadow-sm border-2 border-white"
+              >
+                <Camera className="w-3 h-3" />
+              </button>
             )}
-            <span className="inline-flex items-center gap-1">
-              <Grid3X3 className="w-3.5 h-3.5 text-slate-400" />
-              {courts.length} sân
-            </span>
+          </div>
+
+          <div className="space-y-1 min-w-0 flex-1">
+            <h1 className="text-[20px] font-extrabold text-[#0F172A] leading-tight">
+              {tournament.name}
+            </h1>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                {tournament.startDate}
+                {tournament.endDate ? ` → ${tournament.endDate}` : ''}
+              </span>
+              {tournament.location && (
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                  {tournament.location}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1">
+                <Grid3X3 className="w-3.5 h-3.5 text-slate-400" />
+                {courts.length} sân
+              </span>
+            </div>
           </div>
         </div>
 
@@ -1081,6 +1144,21 @@ export function TournamentOverviewClient({
           categoryFormat={selectedCat.format}
           drawRules={selectedCat.draw_rules}
           onAdded={() => router.refresh()}
+        />
+      )}
+
+      {isAdmin && (
+        <TournamentBtcSettingsSheet
+          open={btcSettingsOpen}
+          initialSection={btcSettingsSection}
+          tournamentId={tournament.id}
+          tournamentName={tournament.name}
+          currentLogoUrl={logoUrl}
+          clubLogoUrl={tournament.clubLogoUrl}
+          currentScoreMode={playerScoreMode}
+          onClose={() => setBtcSettingsOpen(false)}
+          onLogoUpdated={(nextUrl) => setLogoUrl(nextUrl)}
+          onScoreModeUpdated={(nextMode) => setPlayerScoreMode(nextMode)}
         />
       )}
     </div>

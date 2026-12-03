@@ -19,7 +19,7 @@ export default async function TournamentPage({
   const { data: tournament } = await supabase
     .from('tournaments')
     .select(
-      'id, club_id, organizer_type, organizer_name, name, slug, status, start_date, end_date, location, court_count, clubs!tournaments_club_id_fkey(name)',
+      'id, club_id, organizer_type, organizer_name, name, slug, status, start_date, end_date, location, court_count, logo_url, player_score_mode, clubs!tournaments_club_id_fkey(name, logo_url)',
     )
     .eq('id', tournamentId)
     .single();
@@ -289,6 +289,9 @@ export default async function TournamentPage({
         endDate: tournament.end_date,
         location: tournament.location,
         courtCount: tournament.court_count,
+        logoUrl: tournament.logo_url ?? null,
+        clubLogoUrl: (tournament.clubs as unknown as { name?: string; logo_url?: string | null } | null)?.logo_url ?? null,
+        playerScoreMode: tournament.player_score_mode ?? 'director_only',
       }}
       isAdmin={isAdmin}
       entitlement={entitlement}

@@ -35,6 +35,8 @@ export interface TournamentHubItem {
   club_id: string | null;
   club_name: string | null;
   club_slug: string | null;
+  logo_url?: string | null;
+  club_logo_url?: string | null;
   organizer_type: string;
   organizer_name: string | null;
   categories_count: number;
@@ -161,22 +163,36 @@ export function TournamentsHubClient({
       >
         <div>
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold',
-                  t.organizer_type === 'independent' || !t.club_id
-                    ? 'bg-[#FEF3C7] text-[#92400E]'
-                    : 'bg-[#ECFDF5] text-[#0F3D2E]',
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center shrink-0 mt-0.5">
+                {(t.logo_url ?? t.club_logo_url) ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={t.logo_url ?? t.club_logo_url ?? ''}
+                    alt={t.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <Trophy className="w-5 h-5 text-[#C9A227]" />
                 )}
-              >
-                {t.organizer_type === 'independent' || !t.club_id
-                  ? `🏆 ${organizerLabel}`
-                  : `🏟️ ${organizerLabel}`}
-              </span>
-              <h2 className="mt-2 truncate text-lg font-extrabold text-[#0F172A]">
-                {t.name}
-              </h2>
+              </div>
+              <div className="min-w-0">
+                <span
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold',
+                    t.organizer_type === 'independent' || !t.club_id
+                      ? 'bg-[#FEF3C7] text-[#92400E]'
+                      : 'bg-[#ECFDF5] text-[#0F3D2E]',
+                  )}
+                >
+                  {t.organizer_type === 'independent' || !t.club_id
+                    ? `🏆 ${organizerLabel}`
+                    : `🏟️ ${organizerLabel}`}
+                </span>
+                <h2 className="mt-2 truncate text-lg font-extrabold text-[#0F172A]">
+                  {t.name}
+                </h2>
+              </div>
             </div>
             <Badge variant={statusVariant(t.status)} className="shrink-0">
               {STATUS_LABELS[t.status] ?? t.status}
