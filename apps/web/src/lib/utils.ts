@@ -26,12 +26,12 @@ export const CATEGORY_TYPE_LABELS: Record<string, string> = {
   mens_singles: 'Nam Đơn',
   womens_singles: 'Nữ Đơn',
   mens_doubles: 'Nam Đôi',
-  womens_doubles: 'Nữ Đôi',
+  womens_doubles: 'Đôi Nữ',
   mixed_doubles: 'Đôi Nam Nữ',
 };
 
 export const FORMAT_LABELS: Record<string, string> = {
-  round_robin: 'Vòng tròn',
+  round_robin: 'Round Robin',
   knockout: 'Loại trực tiếp',
   round_robin_knockout: 'Vòng bảng + Loại trực tiếp',
   kings_court: "Vua Sân (King's Court)",
