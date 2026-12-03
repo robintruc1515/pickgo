@@ -4190,6 +4190,39 @@ export type Database = {
         };
         Returns: Json;
       };
+      invite_tournament_organizer_by_phone: {
+        Args: {
+          p_tournament_id: string;
+          p_phone: string;
+          p_role?: string;
+          p_invitee_name?: string | null;
+        };
+        Returns: Json;
+      };
+      get_tournament_btc_invites: {
+        Args: {
+          p_tournament_id: string;
+        };
+        Returns: Json;
+      };
+      revoke_tournament_btc_invite: {
+        Args: {
+          p_invite_id: string;
+        };
+        Returns: Json;
+      };
+      get_public_btc_invite_preview: {
+        Args: {
+          p_invite_token: string;
+        };
+        Returns: Json;
+      };
+      accept_tournament_btc_invite: {
+        Args: {
+          p_invite_token: string;
+        };
+        Returns: Json;
+      };
       generate_balanced_pairs_for_club: {
         Args: {
           p_club_id: string;
