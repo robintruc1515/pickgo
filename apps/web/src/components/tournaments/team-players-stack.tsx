@@ -57,6 +57,7 @@ interface TeamPlayersStackProps {
   isServing?: boolean;
   dark?: boolean;
   size?: 'sm' | 'md' | 'lg';
+  onPlayerClick?: (player: SplitPlayerItem, index: number) => void;
 }
 
 export function TeamPlayersStack({
@@ -67,6 +68,7 @@ export function TeamPlayersStack({
   isServing = false,
   dark = false,
   size = 'md',
+  onPlayerClick,
 }: TeamPlayersStackProps) {
   const resolved = resolveTeamPlayersForDisplay(teamName, players);
   const avatarCls =
@@ -112,21 +114,44 @@ export function TeamPlayersStack({
               {getSingleInitial(p.name)}
             </span>
           )}
-          <span
-            className={cn(
-              textCls,
-              'break-words',
-              dark
-                ? 'font-semibold text-white'
-                : isWinner
-                  ? 'font-bold text-[#0F3D2E]'
-                  : isLoser
-                    ? 'font-medium text-slate-400'
-                    : 'font-semibold text-[#0F172A]',
-            )}
-          >
-            {p.name}
-          </span>
+          {onPlayerClick ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPlayerClick(p, idx);
+              }}
+              className={cn(
+                textCls,
+                'break-words text-left py-0.5 px-1 -mx-1 rounded active:bg-emerald-50 transition-colors underline decoration-dotted underline-offset-2',
+                dark
+                  ? 'font-semibold text-white decoration-white/40 hover:text-emerald-200'
+                  : isWinner
+                    ? 'font-bold text-[#0F3D2E] decoration-[#0F3D2E]/40 hover:bg-emerald-50/70'
+                    : isLoser
+                      ? 'font-medium text-slate-400 decoration-slate-300 hover:text-slate-600'
+                      : 'font-semibold text-[#0F172A] decoration-slate-300 hover:text-[#0F3D2E] hover:bg-emerald-50/70',
+              )}
+            >
+              {p.name}
+            </button>
+          ) : (
+            <span
+              className={cn(
+                textCls,
+                'break-words',
+                dark
+                  ? 'font-semibold text-white'
+                  : isWinner
+                    ? 'font-bold text-[#0F3D2E]'
+                    : isLoser
+                      ? 'font-medium text-slate-400'
+                      : 'font-semibold text-[#0F172A]',
+              )}
+            >
+              {p.name}
+            </span>
+          )}
           {idx === 0 && isServing && (
             <span
               title="Đang giao bóng"

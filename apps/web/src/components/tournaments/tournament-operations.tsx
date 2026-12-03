@@ -43,7 +43,13 @@ import { LiveGroupDrawDirectorPanel } from '@/components/draw/live-group-draw-di
 import { TournamentOrganizerManager } from '@/components/tournaments/tournament-organizer-manager';
 import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
-import { MatchListSection } from '@/components/tournaments/match-list-section';
+import { MatchListSection, type MatchTeamMember } from '@/components/tournaments/match-list-section';
+import { splitDoublesTeamName } from '@/components/tournaments/team-players-stack';
+import {
+  TournamentPlayerProfileSheet,
+  type PlayerMatchSummary,
+  type TappedPlayerTarget,
+} from '@/components/tournaments/tournament-player-profile-sheet';
 
 export interface OpCategory {
   id: string;
@@ -231,6 +237,7 @@ export function DrawAndStandingsPanel({
   const [useSerpentine, setUseSerpentine] = useState(true);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
+  const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
 
   const category = categories.find((c) => c.id === catId);
   const catTeams = teams.filter((t) => t.category_id === catId && !t.withdrawn);
@@ -651,15 +658,57 @@ export function DrawAndStandingsPanel({
                             <tr key={s.teamId}>
                               <td className="py-2 font-semibold text-gray-700">{s.rank}</td>
                               <td className="py-2 font-medium text-gray-900">
-                                <span>{tName}</span>
-                                {s.needsPlayoffOrDraw && (
-                                  <span
-                                    title="Bằng mọi chỉ số, cần Playoff / Bốc thăm"
-                                    className="ml-1 text-amber-600"
-                                  >
-                                    ⚠️
-                                  </span>
-                                )}
+                                <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                                  {(() => {
+                                    const teamObj = teams.find((tm) => tm.id === s.teamId);
+                                    const members = teamObj?.members ?? [];
+                                    const displayList =
+                                      members.length > 0
+                                        ? members
+                                        : splitDoublesTeamName(tName).map((nm) => ({
+                                            id: nm,
+                                            name: nm,
+                                            avatar_url: null,
+                                            gender: null,
+                                            roster_id: null,
+                                            player_id: null,
+                                            profile_id: null,
+                                          }));
+                                    return displayList.map((mb, pIdx) => (
+                                      <span key={`${s.teamId}-op-${pIdx}`} className="inline-flex items-center">
+                                        {pIdx > 0 && <span className="text-slate-400 mr-1">–</span>}
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setTappedPlayer({
+                                              tournamentId,
+                                              teamId: s.teamId,
+                                              teamName: tName,
+                                              name: mb.name,
+                                              avatarUrl: mb.avatar_url,
+                                              gender: mb.gender,
+                                              rosterId: mb.roster_id ?? null,
+                                              playerId: mb.player_id ?? null,
+                                              profileId: mb.profile_id ?? null,
+                                            });
+                                          }}
+                                          className="py-0.5 px-1 -mx-1 rounded hover:text-[#0F3D2E] hover:bg-emerald-50/70 active:bg-emerald-50 underline decoration-dotted decoration-slate-300 underline-offset-2 text-left"
+                                        >
+                                          {mb.name}
+                                        </button>
+                                      </span>
+                                    ));
+                                  })()}
+                                  {s.needsPlayoffOrDraw && (
+                                    <span
+                                      title="Bằng mọi chỉ số, cần Playoff / Bốc thăm"
+                                      className="ml-1 text-amber-600"
+                                    >
+                                      ⚠️
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-2 text-center text-gray-600">{s.played}</td>
                               <td className="py-2 text-center text-gray-600">
@@ -710,6 +759,14 @@ export function DrawAndStandingsPanel({
                 .map((t) => [t.id, t.members!.map((mb) => mb.name)]),
             )
           }
+          teamMembersByTeam={
+            new Map<string, MatchTeamMember[]>(
+              teams
+                .filter((t) => t.members && t.members.length > 0)
+                .map((t) => [t.id, t.members!]),
+            )
+          }
+          tournamentId={tournamentId}
           scoringRulesByCategory={
             new Map(
               categories.map((c) => [
@@ -721,6 +778,46 @@ export function DrawAndStandingsPanel({
           isAdmin={isAdmin}
         />
       )}
+
+      <TournamentPlayerProfileSheet
+        target={tappedPlayer}
+        isAdmin={isAdmin}
+        matches={
+          tappedPlayer
+            ? matches
+                .filter(
+                  (m) =>
+                    m.team1_id === tappedPlayer.teamId || m.team2_id === tappedPlayer.teamId,
+                )
+                .map((m): PlayerMatchSummary => {
+                  const isTeam1 = m.team1_id === tappedPlayer.teamId;
+                  const oppId = isTeam1 ? m.team2_id : m.team1_id;
+                  const oppName = oppId ? (teamMap.get(oppId) ?? 'TBD') : 'Chờ KQ';
+                  const scoreText =
+                    m.scores.length > 0
+                      ? m.scores
+                          .map((s) =>
+                            isTeam1
+                              ? `${s.team1_score}-${s.team2_score}`
+                              : `${s.team2_score}-${s.team1_score}`,
+                          )
+                          .join(', ')
+                      : m.status === 'in_progress'
+                        ? 'Đang đấu'
+                        : 'Chờ đấu';
+                  return {
+                    id: m.id,
+                    round: m.round,
+                    status: m.status,
+                    opponentName: oppName,
+                    isWinner: m.winner_id === tappedPlayer.teamId,
+                    scoreText,
+                  };
+                })
+            : []
+        }
+        onClose={() => setTappedPlayer(null)}
+      />
     </div>
   );
 }
@@ -1239,6 +1336,14 @@ export function SchedulerPanel({
               .map((t) => [t.id, t.members!.map((mb) => mb.name)]),
           )
         }
+        teamMembersByTeam={
+          new Map<string, MatchTeamMember[]>(
+            teams
+              .filter((t) => t.members && t.members.length > 0)
+              .map((t) => [t.id, t.members!]),
+          )
+        }
+        tournamentId={tournamentId}
         scoringRulesByCategory={
           new Map(
             categories.map((c) => [

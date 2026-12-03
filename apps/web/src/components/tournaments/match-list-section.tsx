@@ -26,6 +26,20 @@ import { PlayerSelfScoreModal } from '@/components/tournaments/player-self-score
 import { BtcMatchScoreSheet } from '@/components/tournaments/btc-match-score-sheet';
 import { TournamentLandscapeRefereeModal } from '@/components/tournaments/tournament-landscape-referee-modal';
 import { TeamPlayersStack } from '@/components/tournaments/team-players-stack';
+import {
+  TournamentPlayerProfileSheet,
+  type PlayerMatchSummary,
+  type TappedPlayerTarget,
+} from '@/components/tournaments/tournament-player-profile-sheet';
+
+export interface MatchTeamMember {
+  name: string;
+  avatar_url?: string | null;
+  gender?: string | null;
+  roster_id?: string | null;
+  player_id?: string | null;
+  profile_id?: string | null;
+}
 
 export interface MatchListItem {
   id: string;
@@ -62,6 +76,8 @@ interface MatchListSectionProps {
   categoryMap?: Map<string, string>;
   scoringRulesByCategory?: Map<string, Partial<ScoringRules>>;
   rosterByTeam?: Map<string, string[]>;
+  teamMembersByTeam?: Map<string, MatchTeamMember[]>;
+  tournamentId?: string;
   myTeamIds?: Set<string>;
   isAdmin?: boolean;
   playerScoreMode?: 'director_only' | 'player_submit_confirm';
@@ -136,6 +152,8 @@ export function MatchListSection({
   categoryMap,
   scoringRulesByCategory,
   rosterByTeam,
+  teamMembersByTeam,
+  tournamentId,
   myTeamIds,
   isAdmin = false,
   playerScoreMode = 'player_submit_confirm',
@@ -373,6 +391,7 @@ export function MatchListSection({
 
   const [selfScoreOpen, setSelfScoreOpen] = useState(false);
   const [landscapeRefOpen, setLandscapeRefOpen] = useState(false);
+  const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
 
   const handleSelfScoreSuccess = () => {
     onUpdated?.();
@@ -545,10 +564,17 @@ export function MatchListSection({
   );
 
   return (
-                  <button
+                  <div
                     key={m.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => openMatchSheet(m)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openMatchSheet(m);
+                      }
+                    }}
                     data-testid={`match-card-${m.id}`}
                     className={cn(
                       'w-full text-left bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-xs active:scale-[0.99] transition cursor-pointer hover:border-[#0F3D2E]/35',
@@ -598,9 +624,32 @@ export function MatchListSection({
                             />
                             <TeamPlayersStack
                               teamName={t1Name}
-                              players={m.team1_id ? rosterByTeam?.get(m.team1_id) : undefined}
+                              players={
+                                m.team1_id
+                                  ? (teamMembersByTeam?.get(m.team1_id) ??
+                                    rosterByTeam?.get(m.team1_id))
+                                  : undefined
+                              }
                               isWinner={t1Won}
                               isLoser={t1Lost}
+                              onPlayerClick={
+                                tournamentId && m.team1_id
+                                  ? (pl, idx) => {
+                                      const member = teamMembersByTeam?.get(m.team1_id!)?.[idx];
+                                      setTappedPlayer({
+                                        tournamentId,
+                                        teamId: m.team1_id!,
+                                        teamName: t1Name,
+                                        name: pl.name,
+                                        avatarUrl: member?.avatar_url ?? pl.avatar_url ?? null,
+                                        gender: member?.gender ?? null,
+                                        rosterId: member?.roster_id ?? null,
+                                        playerId: member?.player_id ?? null,
+                                        profileId: member?.profile_id ?? null,
+                                      });
+                                    }
+                                  : undefined
+                              }
                             />
                           </div>
                           <span
@@ -628,9 +677,32 @@ export function MatchListSection({
                             />
                             <TeamPlayersStack
                               teamName={t2Name}
-                              players={m.team2_id ? rosterByTeam?.get(m.team2_id) : undefined}
+                              players={
+                                m.team2_id
+                                  ? (teamMembersByTeam?.get(m.team2_id) ??
+                                    rosterByTeam?.get(m.team2_id))
+                                  : undefined
+                              }
                               isWinner={t2Won}
                               isLoser={t2Lost}
+                              onPlayerClick={
+                                tournamentId && m.team2_id
+                                  ? (pl, idx) => {
+                                      const member = teamMembersByTeam?.get(m.team2_id!)?.[idx];
+                                      setTappedPlayer({
+                                        tournamentId,
+                                        teamId: m.team2_id!,
+                                        teamName: t2Name,
+                                        name: pl.name,
+                                        avatarUrl: member?.avatar_url ?? pl.avatar_url ?? null,
+                                        gender: member?.gender ?? null,
+                                        rosterId: member?.roster_id ?? null,
+                                        playerId: member?.player_id ?? null,
+                                        profileId: member?.profile_id ?? null,
+                                      });
+                                    }
+                                  : undefined
+                              }
                             />
                           </div>
                           <span
@@ -650,7 +722,7 @@ export function MatchListSection({
 
                       <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -945,6 +1017,46 @@ export function MatchListSection({
           setSheetMsg(`Đã chốt trận (${res.summaryText}) — Thắng: ${res.winnerName}`);
           refreshData();
         }}
+      />
+
+      <TournamentPlayerProfileSheet
+        target={tappedPlayer}
+        isAdmin={isAdmin}
+        matches={
+          tappedPlayer
+            ? matches
+                .filter(
+                  (m) =>
+                    m.team1_id === tappedPlayer.teamId || m.team2_id === tappedPlayer.teamId,
+                )
+                .map((m): PlayerMatchSummary => {
+                  const isTeam1 = m.team1_id === tappedPlayer.teamId;
+                  const oppId = isTeam1 ? m.team2_id : m.team1_id;
+                  const oppName = oppId ? (teamMap.get(oppId) ?? 'TBD') : 'Chờ KQ';
+                  const scoreText =
+                    m.scores.length > 0
+                      ? m.scores
+                          .map((s) =>
+                            isTeam1
+                              ? `${s.team1_score}-${s.team2_score}`
+                              : `${s.team2_score}-${s.team1_score}`,
+                          )
+                          .join(', ')
+                      : m.status === 'in_progress'
+                        ? 'Đang đấu'
+                        : 'Chờ đấu';
+                  return {
+                    id: m.id,
+                    round: m.round,
+                    status: m.status,
+                    opponentName: oppName,
+                    isWinner: m.winner_id === tappedPlayer.teamId,
+                    scoreText,
+                  };
+                })
+            : []
+        }
+        onClose={() => setTappedPlayer(null)}
       />
     </>
   );

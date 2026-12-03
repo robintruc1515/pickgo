@@ -925,6 +925,21 @@ export function LivePortalClient({
                             m.live_court_state?.serving_side === 'a' ||
                             m.live_court_state?.serving_team === 'a'
                           }
+                          onPlayerClick={
+                            m.team1_id
+                              ? (pl, idx) => {
+                                  const mb = rosterByTeam.get(m.team1_id!)?.[idx];
+                                  setTappedPlayer({
+                                    tournamentId: tournament.id,
+                                    teamId: m.team1_id!,
+                                    teamName: teamMap.get(m.team1_id!) ?? 'TBD',
+                                    name: pl.name,
+                                    playerId: mb?.player_id ?? null,
+                                    profileId: mb?.profile_id ?? null,
+                                  });
+                                }
+                              : undefined
+                          }
                         />
                         <span className="font-mono text-lg font-bold text-[#0F3D2E] shrink-0 tabular-nums">
                           {m.scores.map((s) => s.team1_score).join(' | ') || '0'}
@@ -939,6 +954,21 @@ export function LivePortalClient({
                           isServing={
                             m.live_court_state?.serving_side === 'b' ||
                             m.live_court_state?.serving_team === 'b'
+                          }
+                          onPlayerClick={
+                            m.team2_id
+                              ? (pl, idx) => {
+                                  const mb = rosterByTeam.get(m.team2_id!)?.[idx];
+                                  setTappedPlayer({
+                                    tournamentId: tournament.id,
+                                    teamId: m.team2_id!,
+                                    teamName: teamMap.get(m.team2_id!) ?? 'TBD',
+                                    name: pl.name,
+                                    playerId: mb?.player_id ?? null,
+                                    profileId: mb?.profile_id ?? null,
+                                  });
+                                }
+                              : undefined
                           }
                         />
                         <span className="font-mono text-lg font-bold text-amber-700 shrink-0 tabular-nums">
@@ -1325,6 +1355,19 @@ export function LivePortalClient({
                 ]),
               )
             }
+            teamMembersByTeam={
+              new Map(
+                Array.from(rosterByTeam.entries()).map(([tid, list]) => [
+                  tid,
+                  list.map((mb) => ({
+                    name: mb.player_name,
+                    player_id: mb.player_id,
+                    profile_id: mb.profile_id,
+                  })),
+                ]),
+              )
+            }
+            tournamentId={tournament.id}
             isAdmin={false}
             myTeamIds={myTeamIds}
             playerScoreMode={playerScoreMode}
