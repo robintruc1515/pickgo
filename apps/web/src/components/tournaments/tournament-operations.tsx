@@ -40,6 +40,7 @@ import { Label } from '@/components/ui/label';
 import { BlacklistDrawPanel } from './blacklist-draw-panel';
 import { LiveDrawDirectorPanel } from '@/components/draw/live-draw-director-panel';
 import { LiveGroupDrawDirectorPanel } from '@/components/draw/live-group-draw-director-panel';
+import { TournamentOrganizerManager } from '@/components/tournaments/tournament-organizer-manager';
 import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import { MatchListSection } from '@/components/tournaments/match-list-section';
@@ -562,6 +563,10 @@ export function DrawAndStandingsPanel({
               rawDrawRules={category.draw_rules}
               isAdmin={isAdmin}
             />
+          )}
+
+          {isAdmin && (
+            <TournamentOrganizerManager tournamentId={tournamentId} />
           )}
 
           {error && (

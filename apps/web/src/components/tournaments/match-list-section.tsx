@@ -18,6 +18,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { PlayerSelfScoreModal } from '@/components/tournaments/player-self-score-modal';
 
 export interface MatchListItem {
   id: string;
@@ -397,6 +398,13 @@ export function MatchListSection({
     );
   }, [activeMatch, matches]);
 
+  const [selfScoreOpen, setSelfScoreOpen] = useState(false);
+
+  const handleSelfScoreSuccess = () => {
+    onUpdated?.();
+    router.refresh();
+  };
+
   return (
     <>
       <Card className="border-slate-200 shadow-xs overflow-hidden">
@@ -534,7 +542,14 @@ export function MatchListSection({
                     ? m.scores.map((s) => s.team2_score).join(' · ')
                     : '–';
 
-                return (
+                const [selfScoreOpen, setSelfScoreOpen] = useState(false);
+
+  const handleSelfScoreSuccess = () => {
+    onUpdated?.();
+    router.refresh();
+  };
+
+  return (
                   <button
                     key={m.id}
                     type="button"
@@ -747,6 +762,21 @@ export function MatchListSection({
                 </div>
               )}
 
+              {/* Player Self-Scoring & Draft Confirmation */}
+              {activeMatch.team1_id &&
+                activeMatch.team2_id &&
+                !getMatchStatusMetaVi(activeMatch.status).isFinished && (
+                  <button
+                    type="button"
+                    onClick={() => setSelfScoreOpen(true)}
+                    className="w-full min-h-[44px] rounded-xl border border-[#0F3D2E]/30 bg-[#ECFDF5] px-3 py-2 text-xs font-bold text-[#0F3D2E] hover:bg-emerald-100 transition"
+                  >
+                    {activeMatch.status === 'submitted'
+                      ? '✓ Xem & Xác nhận tỷ số nháp'
+                      : '✏️ VĐV tự nhập điểm nháp'}
+                  </button>
+                )}
+
               {/* H2H in tournament */}
               {!isAdmin && (
                 <div className="space-y-1.5">
@@ -866,6 +896,27 @@ export function MatchListSection({
           </div>
         </div>
       )}
+
+      <PlayerSelfScoreModal
+        open={selfScoreOpen}
+        onClose={() => setSelfScoreOpen(false)}
+        match={
+          activeMatch && activeMatch.team1_id && activeMatch.team2_id
+            ? {
+                id: activeMatch.id,
+                team1Id: activeMatch.team1_id,
+                team2Id: activeMatch.team2_id,
+                team1Name: teamMap.get(activeMatch.team1_id) ?? 'Đội 1',
+                team2Name: teamMap.get(activeMatch.team2_id) ?? 'Đội 2',
+                status: activeMatch.status,
+                score1: activeMatch.scores[0]?.team1_score,
+                score2: activeMatch.scores[0]?.team2_score,
+              }
+            : null
+        }
+        canReviewDraft={Boolean(isAdmin) || activeMatch?.status === 'submitted'}
+        onSuccess={handleSelfScoreSuccess}
+      />
     </>
   );
 }

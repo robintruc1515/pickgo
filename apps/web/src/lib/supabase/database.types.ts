@@ -3914,7 +3914,7 @@ export type Database = {
       tournament_status: 'draft' | 'registration' | 'in_progress' | 'completed' | 'cancelled';
       category_type: 'mens_singles' | 'womens_singles' | 'mens_doubles' | 'womens_doubles' | 'mixed_doubles';
       tournament_format: 'round_robin' | 'knockout' | 'round_robin_knockout' | 'kings_court' | 'club_dual_meet' | 'team_round_robin';
-      match_status: 'pending' | 'scheduled' | 'in_progress' | 'completed' | 'walkover' | 'cancelled';
+      match_status: 'pending' | 'scheduled' | 'in_progress' | 'completed' | 'walkover' | 'cancelled' | 'calling' | 'submitted';
       registration_status: 'pending' | 'approved' | 'rejected';
       feeder_slot: 'winner' | 'loser';
     };
@@ -4155,6 +4155,38 @@ export type Database = {
         Args: {
           p_target_user_id: string;
           p_mode?: string;
+        };
+        Returns: Json;
+      };
+      get_tournament_organizers: {
+        Args: {
+          p_tournament_id: string;
+        };
+        Returns: Json;
+      };
+      manage_tournament_organizer: {
+        Args: {
+          p_tournament_id: string;
+          p_action: string;
+          p_user_id?: string | null;
+          p_role?: string;
+          p_staff_id?: string | null;
+        };
+        Returns: Json;
+      };
+      submit_player_draft_score: {
+        Args: {
+          p_match_id: string;
+          p_scores: Json;
+          p_winner_id: string;
+        };
+        Returns: Json;
+      };
+      review_player_draft_score: {
+        Args: {
+          p_match_id: string;
+          p_decision: string;
+          p_rejection_reason?: string | null;
         };
         Returns: Json;
       };
