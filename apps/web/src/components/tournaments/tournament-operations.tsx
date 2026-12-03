@@ -67,6 +67,9 @@ export interface OpTeamMember {
   name: string;
   avatar_url: string | null;
   gender: string | null;
+  roster_id?: string | null;
+  player_id?: string | null;
+  profile_id?: string | null;
 }
 
 export interface OpTeam {

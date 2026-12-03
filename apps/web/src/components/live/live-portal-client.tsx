@@ -24,8 +24,16 @@ import { LiveDrawRoomOverlay } from '@/components/draw/live-draw-room-overlay';
 import { LiveGroupDrawRoomOverlay } from '@/components/draw/live-group-draw-room-overlay';
 import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
 import { MatchListSection } from '@/components/tournaments/match-list-section';
-import { TeamPlayersStack } from '@/components/tournaments/team-players-stack';
+import {
+  splitDoublesTeamName,
+  TeamPlayersStack,
+} from '@/components/tournaments/team-players-stack';
 import { TournamentPlayerClaimSheet } from '@/components/live/tournament-player-claim-sheet';
+import {
+  TournamentPlayerProfileSheet,
+  type PlayerMatchSummary,
+  type TappedPlayerTarget,
+} from '@/components/tournaments/tournament-player-profile-sheet';
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import { formatDateVN, STATUS_LABELS } from '@/lib/utils';
@@ -190,6 +198,7 @@ export function LivePortalClient({
   const [activeGroupTeamId, setActiveGroupTeamId] = useState<string | null>(null);
   const [rosterState, setRosterState] = useState<LiveRosterMember[]>(roster);
   const [claimSheetOpen, setClaimSheetOpen] = useState(false);
+  const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
 
   useEffect(() => {
     setRosterState(roster);
@@ -1099,8 +1108,43 @@ export function LivePortalClient({
                                 >
                                   <td className="py-2.5 pl-3 pr-1 align-middle">{rankBadge}</td>
                                   <td className="py-2.5 px-1.5 align-middle min-w-0">
-                                    <p className="font-bold text-[#0F172A] truncate flex items-center gap-1">
-                                      <span className="truncate">{teamMap.get(s.teamId) ?? 'TBD'}</span>
+                                    <div className="font-bold text-[#0F172A] flex flex-wrap items-center gap-x-1 gap-y-0.5">
+                                      {(() => {
+                                        const tName = teamMap.get(s.teamId) ?? 'TBD';
+                                        const displayList =
+                                          members.length > 0
+                                            ? members.map((mb) => ({
+                                                name: mb.player_name,
+                                                playerId: mb.player_id,
+                                                profileId: mb.profile_id,
+                                              }))
+                                            : splitDoublesTeamName(tName).map((nm) => ({
+                                                name: nm,
+                                                playerId: null,
+                                                profileId: null,
+                                              }));
+                                        return displayList.map((mb, pIdx) => (
+                                          <span key={`${s.teamId}-st-${pIdx}`} className="inline-flex items-center">
+                                            {pIdx > 0 && <span className="text-slate-400 mr-1">–</span>}
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setTappedPlayer({
+                                                  tournamentId: tournament.id,
+                                                  teamId: s.teamId,
+                                                  teamName: tName,
+                                                  name: mb.name,
+                                                  playerId: mb.playerId,
+                                                  profileId: mb.profileId,
+                                                })
+                                              }
+                                              className="py-0.5 px-1 -mx-1 rounded hover:text-[#0F3D2E] hover:bg-emerald-50/70 active:bg-emerald-50 underline decoration-dotted decoration-slate-300 underline-offset-2 text-left"
+                                            >
+                                              {mb.name}
+                                            </button>
+                                          </span>
+                                        ));
+                                      })()}
                                       {s.needsPlayoffOrDraw && (
                                         <span
                                           title="Bằng mọi chỉ số, cần Playoff / Bốc thăm"
@@ -1109,7 +1153,7 @@ export function LivePortalClient({
                                           ⚠️
                                         </span>
                                       )}
-                                    </p>
+                                    </div>
                                     {members.length > 0 && (
                                       <p className="text-[11px] text-slate-500 truncate">
                                         {members.map((mb, idx) => (
@@ -1298,6 +1342,46 @@ export function LivePortalClient({
         currentUserId={currentUserId}
         onClose={() => setClaimSheetOpen(false)}
         onClaimChanged={() => void refetchRoster()}
+      />
+
+      <TournamentPlayerProfileSheet
+        target={tappedPlayer}
+        isAdmin={false}
+        matches={
+          tappedPlayer
+            ? matches
+                .filter(
+                  (m) =>
+                    m.team1_id === tappedPlayer.teamId || m.team2_id === tappedPlayer.teamId,
+                )
+                .map((m): PlayerMatchSummary => {
+                  const isTeam1 = m.team1_id === tappedPlayer.teamId;
+                  const oppId = isTeam1 ? m.team2_id : m.team1_id;
+                  const oppName = oppId ? (teamMap.get(oppId) ?? 'TBD') : 'Chờ KQ';
+                  const scoreText =
+                    m.scores.length > 0
+                      ? m.scores
+                          .map((s) =>
+                            isTeam1
+                              ? `${s.team1_score}-${s.team2_score}`
+                              : `${s.team2_score}-${s.team1_score}`,
+                          )
+                          .join(', ')
+                      : m.status === 'in_progress'
+                        ? 'Đang đấu'
+                        : 'Chờ đấu';
+                  return {
+                    id: m.id,
+                    round: m.round,
+                    status: m.status,
+                    opponentName: oppName,
+                    isWinner: m.winner_id === tappedPlayer.teamId,
+                    scoreText,
+                  };
+                })
+            : []
+        }
+        onClose={() => setTappedPlayer(null)}
       />
 
       {groupDrawState && (

@@ -198,18 +198,27 @@ export default async function TournamentPage({
   const teamIdsList = (teams ?? []).map((t) => t.id);
   const rosterByTeamId = new Map<
     string,
-    Array<{ id: string; name: string; avatar_url: string | null; gender: string | null }>
+    Array<{
+      id: string;
+      name: string;
+      avatar_url: string | null;
+      gender: string | null;
+      roster_id?: string | null;
+      player_id?: string | null;
+      profile_id?: string | null;
+    }>
   >();
 
   if (teamIdsList.length > 0) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: rosterRows } = await (supabase as any)
       .from('team_roster')
-      .select('team_id, player_id, profile_id, player_name, gender, is_active')
+      .select('id, team_id, player_id, profile_id, player_name, gender, is_active')
       .in('team_id', teamIdsList)
       .eq('is_active', true);
 
     for (const rr of (rosterRows ?? []) as Array<{
+      id: string;
       team_id: string;
       player_id: string | null;
       profile_id: string | null;
@@ -222,6 +231,9 @@ export default async function TournamentPage({
         name: rr.player_name,
         avatar_url: null,
         gender: rr.gender ?? null,
+        roster_id: rr.id,
+        player_id: rr.player_id,
+        profile_id: rr.profile_id,
       });
       rosterByTeamId.set(rr.team_id, list);
     }

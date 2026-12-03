@@ -52,6 +52,11 @@ import {
   cn,
   formatDateVN,
 } from '@/lib/utils';
+import { splitDoublesTeamName } from '@/components/tournaments/team-players-stack';
+import type {
+  PlayerMatchSummary,
+  TappedPlayerTarget,
+} from '@/components/tournaments/tournament-player-profile-sheet';
 import {
   DrawAndStandingsPanel,
   SchedulerPanel,
@@ -110,6 +115,13 @@ const TournamentPlayerClaimLinksSheet = dynamic(
   () =>
     import('./tournament-player-claim-links-sheet').then(
       (m) => m.TournamentPlayerClaimLinksSheet,
+    ),
+  { ssr: false },
+);
+const TournamentPlayerProfileSheet = dynamic(
+  () =>
+    import('./tournament-player-profile-sheet').then(
+      (m) => m.TournamentPlayerProfileSheet,
     ),
   { ssr: false },
 );
@@ -203,6 +215,7 @@ export function TournamentOverviewClient({
   const [memberPickerOpen, setMemberPickerOpen] = useState(false);
   const [pasteDrawerOpen, setPasteDrawerOpen] = useState(false);
   const [claimLinksSheetOpen, setClaimLinksSheetOpen] = useState(false);
+  const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
   const [utilitiesOpen, setUtilitiesOpen] = useState(false);
   const [btcSettingsOpen, setBtcSettingsOpen] = useState(false);
   const [btcSettingsSection, setBtcSettingsSection] = useState<'all' | 'logo'>('all');
@@ -910,11 +923,50 @@ export function TournamentOverviewClient({
                             )}
                           </div>
 
-                          {/* Middle: Full Name (Line 1) + Gender & Status Pills (Line 2) */}
+                          {/* Middle: Individual Tappable Player Names (Line 1) + Gender & Status Pills (Line 2) */}
                           <div className="flex-1 min-w-0 space-y-1">
-                            <p className="text-[15px] font-bold text-[#0F172A] leading-snug break-words">
-                              {t.name}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[15px] font-bold text-[#0F172A] leading-snug">
+                              {(() => {
+                                const displayPlayers =
+                                  members.length > 0
+                                    ? members
+                                    : splitDoublesTeamName(t.name).map((nm, idx) => ({
+                                        id: `${t.id}-split-${idx}`,
+                                        name: nm,
+                                        avatar_url: null,
+                                        gender: null,
+                                        roster_id: null,
+                                        player_id: null,
+                                        profile_id: null,
+                                      }));
+                                return displayPlayers.map((mb, pIdx) => (
+                                  <span key={`${t.id}-p-${pIdx}`} className="inline-flex items-center">
+                                    {pIdx > 0 && <span className="text-slate-400 mr-1">–</span>}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setTappedPlayer({
+                                          tournamentId: tournament.id,
+                                          teamId: t.id,
+                                          teamName: t.name,
+                                          name: mb.name,
+                                          avatarUrl: mb.avatar_url,
+                                          gender: mb.gender,
+                                          rosterId: mb.roster_id ?? null,
+                                          playerId: mb.player_id ?? null,
+                                          profileId: mb.profile_id ?? null,
+                                        });
+                                      }}
+                                      data-testid={`player-profile-btn-${t.id}-${pIdx}`}
+                                      className="py-1 px-1.5 -mx-1.5 rounded-md active:bg-emerald-50 hover:text-[#0F3D2E] hover:bg-emerald-50/70 underline decoration-dotted decoration-slate-300 underline-offset-2 text-left transition-colors"
+                                    >
+                                      {mb.name}
+                                    </button>
+                                  </span>
+                                ));
+                              })()}
+                            </div>
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                               {memberGenders.length > 0 ? (
                                 memberGenders.map((g, gIdx) => (
@@ -1248,6 +1300,48 @@ export function TournamentOverviewClient({
           onClose={() => setClaimLinksSheetOpen(false)}
         />
       )}
+
+      <TournamentPlayerProfileSheet
+        target={tappedPlayer}
+        isAdmin={isAdmin}
+        matches={
+          tappedPlayer
+            ? matches
+                .filter(
+                  (m) =>
+                    m.team1_id === tappedPlayer.teamId || m.team2_id === tappedPlayer.teamId,
+                )
+                .map((m): PlayerMatchSummary => {
+                  const isTeam1 = m.team1_id === tappedPlayer.teamId;
+                  const oppId = isTeam1 ? m.team2_id : m.team1_id;
+                  const oppName = oppId
+                    ? (teams.find((tm) => tm.id === oppId)?.name ?? 'TBD')
+                    : 'Chờ KQ';
+                  const scoreText =
+                    m.scores.length > 0
+                      ? m.scores
+                          .map((s) =>
+                            isTeam1
+                              ? `${s.team1_score}-${s.team2_score}`
+                              : `${s.team2_score}-${s.team1_score}`,
+                          )
+                          .join(', ')
+                      : m.status === 'in_progress'
+                        ? 'Đang đấu'
+                        : 'Chờ đấu';
+                  return {
+                    id: m.id,
+                    round: m.round,
+                    status: m.status,
+                    opponentName: oppName,
+                    isWinner: m.winner_id === tappedPlayer.teamId,
+                    scoreText,
+                  };
+                })
+            : []
+        }
+        onClose={() => setTappedPlayer(null)}
+      />
     </div>
   );
 }
