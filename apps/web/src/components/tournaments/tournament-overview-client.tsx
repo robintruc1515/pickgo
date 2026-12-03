@@ -37,6 +37,7 @@ import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { resolveEntitlements, type EntitlementStatus } from '@/lib/saas/entitlements';
 import { QuickOperatorPanel } from './hot-swap-and-override';
+import { hasTeamBattleFormat } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -919,6 +920,7 @@ export function TournamentOverviewClient({
           isAdmin={isAdmin}
           matches={matches}
           teams={teams}
+          hasTeamBattle={hasTeamBattleFormat(null, categories)}
         />
       )}
 

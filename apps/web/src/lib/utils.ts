@@ -52,3 +52,15 @@ export const ROLE_LABELS: Record<string, string> = {
   admin: 'Quản trị',
   member: 'Thành viên',
 };
+
+export function hasTeamBattleFormat(
+  tournament?: { template_type?: string | null; meta?: unknown } | null,
+  events?: Array<{ format?: string | null; format_type?: string | null }> | null,
+): boolean {
+  const tpl = tournament?.template_type?.toLowerCase() ?? '';
+  if (tpl === 'club_dual_meet' || tpl === 'team_battle') return true;
+  return (events ?? []).some((e) => {
+    const fmt = (e.format_type ?? e.format ?? '').toLowerCase();
+    return fmt === 'team_battle' || fmt === 'club_dual_meet';
+  });
+}

@@ -26,11 +26,13 @@ export function QuickOperatorPanel({
   matches,
   teams,
   isAdmin,
+  hasTeamBattle = false,
 }: {
   tournamentId: string;
   matches: OpMatch[];
   teams: OpTeam[];
   isAdmin: boolean;
+  hasTeamBattle?: boolean;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -431,8 +433,8 @@ export function QuickOperatorPanel({
         </div>
       )}
 
-      {/* Team Battle Rally 75đ Quick Calculator */}
-      <TeamBattleQuickPanel />
+      {/* Team Battle Rally 75đ Quick Calculator (chỉ hiện với giải Team Battle / Dual Meet) */}
+      {hasTeamBattle && <TeamBattleQuickPanel />}
     </div>
   );
 }
