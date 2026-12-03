@@ -1727,6 +1727,7 @@ export type Database = {
           feeder_match2_id: string | null;
           feeder_match1_slot: Database['public']['Enums']['feeder_slot'];
           feeder_match2_slot: Database['public']['Enums']['feeder_slot'];
+          live_court_state: Json | null;
           version: number;
           created_at: string;
           updated_at: string;
@@ -4060,6 +4061,17 @@ export type Database = {
         Args: {
           p_tournament_id: string;
           p_mode: 'director_only' | 'player_submit_confirm';
+        };
+        Returns: Json;
+      };
+      sync_match_live_score: {
+        Args: {
+          p_match_id: string;
+          p_sets: Json;
+          p_live_court_state: Json;
+          p_expected_version: number;
+          p_referee_token?: string | null;
+          p_referee_pin?: string | null;
         };
         Returns: Json;
       };

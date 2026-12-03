@@ -98,6 +98,13 @@ interface LiveMatch {
   court_id: string | null;
   scheduled_time: string | null;
   walkover: boolean;
+  live_court_state?: {
+    serving_side?: 'a' | 'b';
+    serving_team?: 'a' | 'b';
+    server_number?: 1 | 2;
+    callout_text?: string;
+    call_text?: string;
+  } | null;
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
 }
 
@@ -280,7 +287,7 @@ export function LivePortalClient({
     const { data } = await supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournament.id)
       .order('round', { ascending: true })
@@ -301,6 +308,7 @@ export function LivePortalClient({
           court_id: m.court_id,
           scheduled_time: m.scheduled_time,
           walkover: m.walkover,
+          live_court_state: (m as unknown as { live_court_state?: LiveMatch['live_court_state'] }).live_court_state ?? null,
           scores: (
             (m.game_scores as unknown as Array<{
               game_number: number;
@@ -436,9 +444,25 @@ export function LivePortalClient({
                       {catMap.get(courtMatch.category_id)?.name} • Vòng {courtMatch.round}
                     </p>
                     <div className="space-y-3">
+                      {(courtMatch.live_court_state?.callout_text ||
+                        courtMatch.live_court_state?.call_text) && (
+                        <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F3D2E] border border-[#C9A227]/60 px-2.5 py-1 text-xs font-extrabold text-[#FACC15] tabular-nums">
+                          <span>🏓 Đọc điểm:</span>
+                          <span>
+                            {courtMatch.live_court_state.callout_text ||
+                              courtMatch.live_court_state.call_text}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-xl font-semibold truncate">
-                          {teamMap.get(courtMatch.team1_id ?? '') ?? 'TBD'}
+                        <span className="text-xl font-semibold truncate flex items-center gap-1.5">
+                          {(courtMatch.live_court_state?.serving_side === 'a' ||
+                            courtMatch.live_court_state?.serving_team === 'a') && (
+                            <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                          )}
+                          <span className="truncate">
+                            {teamMap.get(courtMatch.team1_id ?? '') ?? 'TBD'}
+                          </span>
                         </span>
                         <div className="flex gap-2 shrink-0">
                           {courtMatch.scores.map((s) => (
@@ -453,8 +477,14 @@ export function LivePortalClient({
                       </div>
 
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-xl font-semibold truncate">
-                          {teamMap.get(courtMatch.team2_id ?? '') ?? 'TBD'}
+                        <span className="text-xl font-semibold truncate flex items-center gap-1.5">
+                          {(courtMatch.live_court_state?.serving_side === 'b' ||
+                            courtMatch.live_court_state?.serving_team === 'b') && (
+                            <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                          )}
+                          <span className="truncate">
+                            {teamMap.get(courtMatch.team2_id ?? '') ?? 'TBD'}
+                          </span>
                         </span>
                         <div className="flex gap-2 shrink-0">
                           {courtMatch.scores.map((s) => (
@@ -721,19 +751,38 @@ export function LivePortalClient({
                   <CardContent className="p-4 space-y-3">
                     <div className="flex items-center justify-between text-xs text-gray-500">
                       <span>{catMap.get(m.category_id)?.name}</span>
-                      <Badge variant="success">
-                        {courts.find((c) => c.id === m.court_id)?.name ?? 'Đang đấu'}
-                      </Badge>
+                      <div className="flex items-center gap-1.5">
+                        {(m.live_court_state?.callout_text || m.live_court_state?.call_text) && (
+                          <span className="rounded-md bg-[#0F3D2E] text-[#FACC15] px-2 py-0.5 text-[11px] font-extrabold tabular-nums">
+                            {m.live_court_state.callout_text || m.live_court_state.call_text}
+                          </span>
+                        )}
+                        <Badge variant="success">
+                          {courts.find((c) => c.id === m.court_id)?.name ?? 'Đang đấu'}
+                        </Badge>
+                      </div>
                     </div>
                     <div className="space-y-2">
                       <div className="flex items-center justify-between font-semibold">
-                        <span>{teamMap.get(m.team1_id ?? '') ?? 'TBD'}</span>
+                        <span className="flex items-center gap-1.5">
+                          {(m.live_court_state?.serving_side === 'a' ||
+                            m.live_court_state?.serving_team === 'a') && (
+                            <span className="w-2 h-2 rounded-full bg-[#C9A227] animate-pulse shrink-0" />
+                          )}
+                          <span>{teamMap.get(m.team1_id ?? '') ?? 'TBD'}</span>
+                        </span>
                         <span className="font-mono text-[#0F3D2E]">
                           {m.scores.map((s) => s.team1_score).join(' | ') || '0'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between font-semibold">
-                        <span>{teamMap.get(m.team2_id ?? '') ?? 'TBD'}</span>
+                        <span className="flex items-center gap-1.5">
+                          {(m.live_court_state?.serving_side === 'b' ||
+                            m.live_court_state?.serving_team === 'b') && (
+                            <span className="w-2 h-2 rounded-full bg-[#C9A227] animate-pulse shrink-0" />
+                          )}
+                          <span>{teamMap.get(m.team2_id ?? '') ?? 'TBD'}</span>
+                        </span>
                         <span className="font-mono text-amber-700">
                           {m.scores.map((s) => s.team2_score).join(' | ') || '0'}
                         </span>

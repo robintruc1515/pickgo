@@ -106,7 +106,7 @@ export default async function LivePortalPage({
     supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournament.id)
       .order('round', { ascending: true })
@@ -179,6 +179,7 @@ export default async function LivePortalPage({
     court_id: m.court_id,
     scheduled_time: m.scheduled_time,
     walkover: m.walkover,
+    live_court_state: (m as unknown as { live_court_state?: unknown }).live_court_state ?? null,
     scores: (
       (m.game_scores as unknown as Array<{
         game_number: number;

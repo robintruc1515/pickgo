@@ -13,13 +13,18 @@ import {
   Trophy,
   X,
 } from 'lucide-react';
-import { normalizeVietnameseForMatch, type ScoringRules } from '@tournament-os/engine';
+import {
+  normalizeVietnameseForMatch,
+  type PickleballLiveStateJson,
+  type ScoringRules,
+} from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { PlayerSelfScoreModal } from '@/components/tournaments/player-self-score-modal';
 import { BtcMatchScoreSheet } from '@/components/tournaments/btc-match-score-sheet';
+import { TournamentLandscapeRefereeModal } from '@/components/tournaments/tournament-landscape-referee-modal';
 
 export interface MatchListItem {
   id: string;
@@ -33,6 +38,7 @@ export interface MatchListItem {
   court_id: string | null;
   scheduled_time: string | null;
   walkover?: boolean;
+  live_court_state?: unknown;
   version?: number;
   scores: Array<{
     game_number: number;
@@ -350,6 +356,7 @@ export function MatchListSection({
   }, [activeMatch, matches]);
 
   const [selfScoreOpen, setSelfScoreOpen] = useState(false);
+  const [landscapeRefOpen, setLandscapeRefOpen] = useState(false);
 
   const handleSelfScoreSuccess = () => {
     onUpdated?.();
@@ -805,6 +812,18 @@ export function MatchListSection({
                     </div>
                   </div>
 
+                  {activeMatch.team1_id &&
+                    activeMatch.team2_id &&
+                    !getMatchStatusMetaVi(activeMatch.status).isFinished && (
+                      <Button
+                        type="button"
+                        onClick={() => setLandscapeRefOpen(true)}
+                        className="w-full min-h-[46px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] border border-[#C9A227]/70 text-white font-bold text-xs"
+                      >
+                        🏓 Mở Bàn Trọng Tài Sân Ngang
+                      </Button>
+                    )}
+
                   <BtcMatchScoreSheet
                     match={activeMatch}
                     team1Name={
@@ -856,6 +875,42 @@ export function MatchListSection({
         }
         canReviewDraft={Boolean(isAdmin) || activeMatch?.status === 'submitted'}
         onSuccess={handleSelfScoreSuccess}
+      />
+
+      <TournamentLandscapeRefereeModal
+        open={landscapeRefOpen}
+        match={
+          activeMatch && activeMatch.team1_id && activeMatch.team2_id
+            ? {
+                id: activeMatch.id,
+                round: activeMatch.round,
+                match_index: activeMatch.match_index,
+                team1_id: activeMatch.team1_id,
+                team2_id: activeMatch.team2_id,
+                team1_name: teamMap.get(activeMatch.team1_id) ?? 'Đội 1',
+                team2_name: teamMap.get(activeMatch.team2_id) ?? 'Đội 2',
+                court_name: activeMatch.court_id ? courtMap.get(activeMatch.court_id) : undefined,
+                version: activeMatch.version,
+                scoring_rules:
+                  (scoringRulesByCategory?.get(activeMatch.category_id) as Record<
+                    string,
+                    unknown
+                  > | null) ?? null,
+                live_court_state:
+                  (activeMatch.live_court_state as Partial<PickleballLiveStateJson> | null) ??
+                  null,
+                scores: activeMatch.scores,
+              }
+            : null
+        }
+        onClose={() => setLandscapeRefOpen(false)}
+        onUpdated={() => refreshData()}
+        onFinalized={(res) => {
+          setLandscapeRefOpen(false);
+          setActiveMatch(null);
+          setSheetMsg(`Đã chốt trận (${res.summaryText}) — Thắng: ${res.winnerName}`);
+          refreshData();
+        }}
       />
     </>
   );

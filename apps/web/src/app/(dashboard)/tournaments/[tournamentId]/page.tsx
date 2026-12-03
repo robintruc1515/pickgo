@@ -57,7 +57,7 @@ export default async function TournamentPage({
     supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, bracket_round, bracket_position, round, match_index, team1_id, team2_id, winner_id, loser_id, status, court_id, scheduled_time, walkover, walkover_winner_id, feeder_match1_id, feeder_match2_id, feeder_match1_slot, feeder_match2_slot, version, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, bracket_round, bracket_position, round, match_index, team1_id, team2_id, winner_id, loser_id, status, court_id, scheduled_time, walkover, walkover_winner_id, feeder_match1_id, feeder_match2_id, feeder_match1_slot, feeder_match2_slot, live_court_state, version, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournamentId)
       .order('round', { ascending: true })
@@ -149,6 +149,7 @@ export default async function TournamentPage({
     feeder_match2_id: m.feeder_match2_id,
     feeder_match1_slot: m.feeder_match1_slot,
     feeder_match2_slot: m.feeder_match2_slot,
+    live_court_state: (m as unknown as { live_court_state?: unknown }).live_court_state ?? null,
     version: (m as unknown as { version?: number }).version ?? 1,
     scores: (
       (m.game_scores as unknown as Array<{

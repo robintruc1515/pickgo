@@ -53,6 +53,8 @@ export interface LandscapeRefereeCourtProps {
   finalizeLabel?: string;
   allowRuleEdit?: boolean;
   saving?: boolean;
+  isOffline?: boolean;
+  offlinePendingCount?: number;
   errorMsg?: string | null;
   onPersist: (payload: {
     sets: WaterSetScore[];
@@ -122,6 +124,8 @@ export function LandscapeRefereeCourt({
   finalizeLabel = 'Chốt kết quả',
   allowRuleEdit = true,
   saving = false,
+  isOffline = false,
+  offlinePendingCount = 0,
   errorMsg = null,
   onPersist,
   onFinalize,
@@ -150,6 +154,46 @@ export function LandscapeRefereeCourt({
   const [timeoutSeconds, setTimeoutSeconds] = useState(60);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Keep screen awake while referee court is open
+  useEffect(() => {
+    if (!open || typeof navigator === 'undefined') return;
+    const navWithWakeLock = navigator as Navigator & {
+      wakeLock?: {
+        request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
+      };
+    };
+    if (!navWithWakeLock.wakeLock) return;
+
+    let sentinel: { release: () => Promise<void> } | null = null;
+    let disposed = false;
+
+    const acquireWakeLock = async () => {
+      if (disposed || document.visibilityState !== 'visible') return;
+      try {
+        sentinel = await navWithWakeLock.wakeLock!.request('screen');
+      } catch {
+        // Ignore browser/battery-saver wakeLock rejections
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void acquireWakeLock();
+      }
+    };
+
+    void acquireWakeLock();
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (sentinel) {
+        void sentinel.release().catch(() => {});
+      }
+    };
+  }, [open]);
 
   const remoteSig = useMemo(
     () => computeCanonicalStateSig(matchKey, sets, scoringRules, initialLiveState),
@@ -499,6 +543,11 @@ export function LandscapeRefereeCourt({
             <span className="truncate">{modeLbl} • {finLbl}</span>
             <ChevronDown className="h-3 w-3 shrink-0 text-[#C9A227]" />
           </button>
+          {(isOffline || offlinePendingCount > 0) && (
+            <span className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2 py-1 text-[10px] font-bold text-amber-200">
+              📡 Ngoại tuyến • Đã lưu tạm
+            </span>
+          )}
         </div>
 
         {/* Center: Official Referee Callout */}

@@ -36,6 +36,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { TournamentLandscapeRefereeModal } from '@/components/tournaments/tournament-landscape-referee-modal';
+import type { PickleballLiveStateJson } from '@tournament-os/engine';
 
 interface RefSession {
   tournamentId: string;
@@ -46,6 +48,7 @@ interface RefSession {
 interface RefMatch {
   id: string;
   round: number;
+  match_index: number;
   status: string;
   team1_id: string | null;
   team2_id: string | null;
@@ -53,6 +56,7 @@ interface RefMatch {
   scheduled_time: string | null;
   category_id: string;
   version: number;
+  live_court_state: Partial<PickleballLiveStateJson> | null;
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
 }
 
@@ -98,6 +102,13 @@ export default function RefereeScoringPage() {
   const [teams, setTeams] = useState<RefTeam[]>([]);
   const [selectedCourtId, setSelectedCourtId] = useState<string>('all');
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
+  const [landscapeMatchId, setLandscapeMatchId] = useState<string | null>(null);
+  const [finalizedBanner, setFinalizedBanner] = useState<{
+    matchId: string;
+    courtId: string | null;
+    summaryText: string;
+    winnerName: string;
+  } | null>(null);
 
   // Scoring state for active match
   const [games, setGames] = useState<Array<{ game: number; s1: number; s2: number }>>([
@@ -122,10 +133,10 @@ export default function RefereeScoringPage() {
           supabase
             .from('matches')
             .select(
-              'id, round, status, team1_id, team2_id, court_id, scheduled_time, category_id, version, game_scores(game_number, team1_score, team2_score)',
+              'id, round, match_index, status, team1_id, team2_id, court_id, scheduled_time, category_id, version, live_court_state, game_scores(game_number, team1_score, team2_score)',
             )
             .eq('tournament_id', tournamentId)
-            .in('status', ['pending', 'scheduled', 'in_progress'])
+            .in('status', ['pending', 'scheduled', 'calling', 'in_progress'])
             .order('scheduled_time', { ascending: true, nullsFirst: false })
             .order('round', { ascending: true }),
           supabase.from('categories').select('id, name, scoring_rules').eq('tournament_id', tournamentId),
@@ -137,6 +148,7 @@ export default function RefereeScoringPage() {
         (mData ?? []).map((m) => ({
           id: m.id,
           round: m.round,
+          match_index: (m as unknown as { match_index?: number }).match_index ?? 0,
           status: m.status,
           team1_id: m.team1_id,
           team2_id: m.team2_id,
@@ -144,6 +156,9 @@ export default function RefereeScoringPage() {
           scheduled_time: m.scheduled_time,
           category_id: m.category_id,
           version: (m as unknown as { version?: number }).version ?? 1,
+          live_court_state:
+            ((m as unknown as { live_court_state?: Partial<PickleballLiveStateJson> | null })
+              .live_court_state ?? null),
           scores: (
             (m.game_scores as unknown as Array<{
               game_number: number;
@@ -445,7 +460,61 @@ export default function RefereeScoringPage() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 p-4 max-w-2xl w-full mx-auto">
+      <main className="flex-1 p-4 max-w-2xl w-full mx-auto space-y-4">
+        {finalizedBanner && (
+          <div className="rounded-2xl border border-[#C9A227]/60 bg-[#0F3D2E] p-4 space-y-3 text-white shadow-lg">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-[#C9A227] uppercase tracking-wide">
+                  ✓ Đã chốt trận đấu thành công
+                </p>
+                <p className="text-base font-extrabold mt-0.5">
+                  Đội thắng: {finalizedBanner.winnerName}
+                </p>
+                <p className="text-xs text-emerald-200 tabular-nums mt-0.5">
+                  Tỷ số: {finalizedBanner.summaryText}
+                </p>
+              </div>
+              <Trophy className="w-6 h-6 text-[#C9A227] shrink-0" />
+            </div>
+            {(() => {
+              const nextCourtMatch = matches.find(
+                (m) =>
+                  m.id !== finalizedBanner.matchId &&
+                  (!finalizedBanner.courtId || m.court_id === finalizedBanner.courtId) &&
+                  m.team1_id &&
+                  m.team2_id,
+              );
+              const courtLbl = finalizedBanner.courtId
+                ? (courtMap.get(finalizedBanner.courtId) ?? 'Sân')
+                : 'Sân';
+              return (
+                <div className="flex flex-wrap gap-2">
+                  {nextCourtMatch && (
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        setFinalizedBanner(null);
+                        setLandscapeMatchId(nextCourtMatch.id);
+                      }}
+                      className="min-h-[44px] bg-[#C9A227] hover:bg-[#b58f1f] text-[#0F3D2E] font-extrabold text-xs"
+                    >
+                      ▶ Bắt trận kế tiếp trên {courtLbl}
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setFinalizedBanner(null)}
+                    className="min-h-[44px] border-white/30 bg-white/10 text-white hover:bg-white/20 text-xs"
+                  >
+                    Quay lại danh sách sân
+                  </Button>
+                </div>
+              );
+            })()}
+          </div>
+        )}
         {!activeMatch ? (
           <div className="space-y-4">
             {/* Court Filter */}
@@ -482,27 +551,44 @@ export default function RefereeScoringPage() {
             ) : (
               <div className="space-y-3">
                 {filteredMatches.map((m) => (
-                  <button
+                  <div
                     key={m.id}
-                    onClick={() => openMatch(m)}
-                    className="w-full text-left p-4 rounded-xl bg-gray-900 border border-gray-800 hover:border-green-500 transition-colors space-y-2"
+                    className="w-full p-4 rounded-xl bg-gray-900 border border-gray-800 space-y-3"
                   >
-                    <div className="flex items-center justify-between text-xs text-gray-400">
-                      <span>
-                        {catMap.get(m.category_id)?.name ?? 'Nội dung'} • Vòng {m.round}
-                      </span>
-                      <Badge variant={m.status === 'in_progress' ? 'warning' : 'default'}>
-                        {m.court_id ? courtMap.get(m.court_id) : 'Chưa gán sân'}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center justify-between text-base font-semibold">
-                      <span className="truncate">{teamMap.get(m.team1_id ?? '') ?? 'TBD'}</span>
-                      <span className="text-xs text-gray-500 px-2">VS</span>
-                      <span className="truncate text-right">
-                        {teamMap.get(m.team2_id ?? '') ?? 'TBD'}
-                      </span>
-                    </div>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => openMatch(m)}
+                      className="w-full text-left space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-xs text-gray-400">
+                        <span>
+                          {catMap.get(m.category_id)?.name ?? 'Nội dung'} • Vòng {m.round}
+                        </span>
+                        <Badge variant={m.status === 'in_progress' ? 'warning' : 'default'}>
+                          {m.court_id ? courtMap.get(m.court_id) : 'Chưa gán sân'}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center justify-between text-base font-semibold">
+                        <span className="truncate">{teamMap.get(m.team1_id ?? '') ?? 'TBD'}</span>
+                        <span className="text-xs text-gray-500 px-2">VS</span>
+                        <span className="truncate text-right">
+                          {teamMap.get(m.team2_id ?? '') ?? 'TBD'}
+                        </span>
+                      </div>
+                    </button>
+                    {m.team1_id && m.team2_id && (
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          setFinalizedBanner(null);
+                          setLandscapeMatchId(m.id);
+                        }}
+                        className="w-full min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] border border-[#C9A227]/60 text-white font-bold text-xs"
+                      >
+                        🏓 Bắt trận (Sân Ngang)
+                      </Button>
+                    )}
+                  </div>
                 ))}
               </div>
             )}
@@ -527,6 +613,20 @@ export default function RefereeScoringPage() {
                 {teamMap.get(activeMatch.team1_id ?? '')} vs{' '}
                 {teamMap.get(activeMatch.team2_id ?? '')}
               </h2>
+              {activeMatch.team1_id && activeMatch.team2_id && (
+                <div className="pt-2">
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      setFinalizedBanner(null);
+                      setLandscapeMatchId(activeMatch.id);
+                    }}
+                    className="w-full min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] border border-[#C9A227]/60 text-white font-bold text-xs"
+                  >
+                    🏓 Mở Bàn Trọng Tài Sân Ngang
+                  </Button>
+                </div>
+              )}
             </div>
 
             {/* Sets */}
@@ -664,6 +764,57 @@ export default function RefereeScoringPage() {
           </div>
         )}
       </main>
+
+      {(() => {
+        const landMatch = matches.find((m) => m.id === landscapeMatchId) ?? null;
+        const landCat = landMatch ? catMap.get(landMatch.category_id) : null;
+        return (
+          <TournamentLandscapeRefereeModal
+            open={Boolean(landMatch)}
+            match={
+              landMatch
+                ? {
+                    id: landMatch.id,
+                    round: landMatch.round,
+                    match_index: landMatch.match_index,
+                    team1_id: landMatch.team1_id,
+                    team2_id: landMatch.team2_id,
+                    team1_name: teamMap.get(landMatch.team1_id ?? '') ?? 'Đội 1',
+                    team2_name: teamMap.get(landMatch.team2_id ?? '') ?? 'Đội 2',
+                    court_name: landMatch.court_id ? courtMap.get(landMatch.court_id) : undefined,
+                    version: landMatch.version,
+                    scoring_rules:
+                      landCat?.scoring_rules && typeof landCat.scoring_rules === 'object'
+                        ? (landCat.scoring_rules as Record<string, unknown>)
+                        : null,
+                    live_court_state: landMatch.live_court_state,
+                    scores: landMatch.scores,
+                  }
+                : null
+            }
+            refereeToken={token}
+            refereePin={session?.pin ?? null}
+            refereeName={session?.label ?? null}
+            onClose={() => setLandscapeMatchId(null)}
+            onUpdated={async () => {
+              if (session?.tournamentId) {
+                await loadTournamentData(session.tournamentId);
+              }
+            }}
+            onFinalized={(res) => {
+              const courtId = landMatch?.court_id ?? null;
+              setLandscapeMatchId(null);
+              setActiveMatchId(null);
+              setFinalizedBanner({
+                matchId: res.matchId,
+                courtId,
+                summaryText: res.summaryText,
+                winnerName: res.winnerName,
+              });
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }
