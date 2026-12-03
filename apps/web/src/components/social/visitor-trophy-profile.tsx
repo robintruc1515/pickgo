@@ -31,6 +31,7 @@ import {
   type PublicSkillBadgeData,
 } from '@/components/skill/skill-badges';
 import { PersonalFormTab } from '@/components/profile/personal-form/PersonalFormTab';
+import { pickAuthoritativeSkillBadge } from '@/lib/skill-tier';
 import { BarChart3 } from 'lucide-react';
 import { MemberH2HCard } from '@/components/social/member-h2h-card';
 import { PickleballTitleIcon } from '@/components/prestige/PickleballTitleIcon';
@@ -182,7 +183,7 @@ export function VisitorTrophyProfile({
   useEffect(() => {
     let mounted = true;
     const load = async () => {
-      const [{ data: authData }, { data: res, error }, { data: friendRes }, { data: profExtra }, { data: memberClubs }, { data: playerRows }, { data: postRows }, { count: tagCount }, { data: skillBadgeRow }, { data: honorRows }] =
+      const [{ data: authData }, { data: res, error }, { data: friendRes }, { data: profExtra }, { data: memberClubs }, { data: playerRows }, { data: postRows }, { count: tagCount }, { data: profileSkillBadgeRows }, { data: honorRows }] =
         await Promise.all([
           supabase.auth.getUser(),
           supabase.rpc('get_visitor_trophy_cabinet', { p_target_user_id: targetUserId }),
@@ -206,11 +207,8 @@ export function VisitorTrophyProfile({
             .eq('tagged_user_id', targetUserId),
           supabase
             .from('player_skill_badges')
-            .select('tier_code, tier_name, tier_order')
-            .eq('profile_id', targetUserId)
-            .order('tier_order', { ascending: false })
-            .limit(1)
-            .maybeSingle(),
+            .select('player_id, tier_code, tier_name, tier_order, updated_at')
+            .eq('profile_id', targetUserId),
           supabase
             .from('club_top_tier_honors')
             .select('club_id, top_rank, title_label, tier_code, tier_name')
@@ -226,7 +224,20 @@ export function VisitorTrophyProfile({
       }
       setData((res as unknown as VisitorCabinetPayload | null) ?? null);
       setGender(profExtra?.gender ?? null);
-      setSkillBadge((skillBadgeRow as PublicSkillBadgeData | null) ?? null);
+
+      const linkedPlayerIds = (playerRows ?? []).map((p) => p.id);
+      let combinedBadgeRows = profileSkillBadgeRows ?? [];
+      if (linkedPlayerIds.length > 0) {
+        const { data: playerBadgeRows } = await supabase
+          .from('player_skill_badges')
+          .select('player_id, tier_code, tier_name, tier_order, updated_at')
+          .in('player_id', linkedPlayerIds);
+        if (mounted && playerBadgeRows && playerBadgeRows.length > 0) {
+          combinedBadgeRows = [...combinedBadgeRows, ...playerBadgeRows];
+        }
+      }
+      if (!mounted) return;
+      setSkillBadge(pickAuthoritativeSkillBadge(combinedBadgeRows));
       setClubTopHonors((honorRows as ClubTopHonorData[] | null) ?? []);
 
       const targetShared = (memberClubs ?? [])

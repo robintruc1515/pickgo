@@ -13,6 +13,7 @@ import type { CardPrivacy } from '@/components/profile/player-card-panel';
 import type { StoryItem } from '@/components/social/story-viewer-modal';
 import type { StorySticker } from '@/components/social/story-composer-modal';
 import { getClubRoleLabel } from '@/lib/prestige-labels';
+import { pickAuthoritativeSkillBadge } from '@/lib/skill-tier';
 
 export default async function MyProfilePage() {
   const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
@@ -306,7 +307,7 @@ export default async function MyProfilePage() {
     { data: activePrestigeRow },
     { data: equippedFrameRow },
     { data: featuredTitleRow },
-    { data: skillBadgeRow },
+    { data: skillBadgeRows },
     { data: clubTopHonorRows },
   ] = await Promise.all([
     supabase
@@ -329,19 +330,23 @@ export default async function MyProfilePage() {
           .eq('status', 'approved')
           .maybeSingle()
       : Promise.resolve({ data: null }),
-    supabase
-      .from('player_skill_badges')
-      .select('tier_code, tier_name, tier_order')
-      .eq('profile_id', user.id)
-      .order('tier_order', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+    playerIds.length > 0
+      ? supabase
+          .from('player_skill_badges')
+          .select('player_id, tier_code, tier_name, tier_order, updated_at')
+          .or(`profile_id.eq.${user.id},player_id.in.(${playerIds.join(',')})`)
+      : supabase
+          .from('player_skill_badges')
+          .select('player_id, tier_code, tier_name, tier_order, updated_at')
+          .eq('profile_id', user.id),
     supabase
       .from('club_top_tier_honors')
       .select('club_id, top_rank, title_label, tier_code, tier_name')
       .eq('profile_id', user.id)
       .order('top_rank', { ascending: true }),
   ]);
+
+  const skillBadgeRow = pickAuthoritativeSkillBadge(skillBadgeRows);
 
   const resolvedSkillTierCode =
     (skillBadgeRow?.tier_code as 'tier_1' | 'tier_2' | 'tier_3' | 'tier_4' | undefined) ??
