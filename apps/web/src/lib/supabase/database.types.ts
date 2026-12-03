@@ -4083,6 +4083,35 @@ export type Database = {
         };
         Returns: Json;
       };
+      get_tournament_claim_candidates: {
+        Args: {
+          p_tournament_id: string;
+        };
+        Returns: Json;
+      };
+      request_tournament_player_claim: {
+        Args: {
+          p_tournament_id: string;
+          p_team_id: string;
+          p_target_roster_id?: string | null;
+          p_target_player_id?: string | null;
+        };
+        Returns: Json;
+      };
+      review_tournament_player_claim: {
+        Args: {
+          p_claim_id: string;
+          p_decision: 'approved' | 'rejected';
+          p_reject_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      cancel_tournament_player_claim: {
+        Args: {
+          p_claim_id: string;
+        };
+        Returns: Json;
+      };
       sync_match_live_score: {
         Args: {
           p_match_id: string;

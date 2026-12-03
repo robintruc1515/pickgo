@@ -99,6 +99,13 @@ const TournamentBtcSettingsSheet = dynamic(
     ),
   { ssr: false },
 );
+const TournamentPlayerClaimsPanel = dynamic(
+  () =>
+    import('./tournament-player-claims-panel').then(
+      (m) => m.TournamentPlayerClaimsPanel,
+    ),
+  { ssr: false },
+);
 
 interface TournamentData {
   id: string;
@@ -560,6 +567,8 @@ export function TournamentOverviewClient({
             {honorNotice}
           </div>
         )}
+
+        {isAdmin && <TournamentPlayerClaimsPanel tournamentId={tournament.id} />}
       </div>
 
       {/* 3. 2x3 Command Grid (100% tabs visible on 390x844) + Secondary Tabs */}

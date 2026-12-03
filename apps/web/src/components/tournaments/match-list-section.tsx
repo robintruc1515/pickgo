@@ -62,6 +62,7 @@ interface MatchListSectionProps {
   categoryMap?: Map<string, string>;
   scoringRulesByCategory?: Map<string, Partial<ScoringRules>>;
   rosterByTeam?: Map<string, string[]>;
+  myTeamIds?: Set<string>;
   isAdmin?: boolean;
   playerScoreMode?: 'director_only' | 'player_submit_confirm';
   emptyText?: string;
@@ -135,6 +136,7 @@ export function MatchListSection({
   categoryMap,
   scoringRulesByCategory,
   rosterByTeam,
+  myTeamIds,
   isAdmin = false,
   playerScoreMode = 'player_submit_confirm',
   emptyText = 'Chưa có trận đấu nào.',
@@ -146,6 +148,7 @@ export function MatchListSection({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [roundFilter, setRoundFilter] = useState<number | 'all'>('all');
+  const [onlyMine, setOnlyMine] = useState(false);
   const [copiedZalo, setCopiedZalo] = useState(false);
 
   // Detail / Admin Quick Edit Sheet state
@@ -210,9 +213,21 @@ export function MatchListSection({
     return { matchNumberMap: numMap, slotNumberMap: sMap, consecutiveMatchIds: consec };
   }, [orderedMatches]);
 
+  const myMatchesCount = useMemo(() => {
+    if (!myTeamIds || myTeamIds.size === 0) return 0;
+    return orderedMatches.filter(
+      (m) => (m.team1_id && myTeamIds.has(m.team1_id)) || (m.team2_id && myTeamIds.has(m.team2_id)),
+    ).length;
+  }, [orderedMatches, myTeamIds]);
+
   const filteredMatches = useMemo(() => {
     const q = normalizeVietnameseForMatch(search.trim());
     return orderedMatches.filter((m) => {
+      if (onlyMine && myTeamIds && myTeamIds.size > 0) {
+        const isMine =
+          (m.team1_id && myTeamIds.has(m.team1_id)) || (m.team2_id && myTeamIds.has(m.team2_id));
+        if (!isMine) return false;
+      }
       if (roundFilter !== 'all' && m.round !== roundFilter) return false;
       if (statusFilter === 'pending' && !['pending', 'scheduled', 'calling'].includes(m.status)) {
         return false;
@@ -463,6 +478,21 @@ export function MatchListSection({
                       V{r}
                     </button>
                   ))}
+                  {myTeamIds && myTeamIds.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setOnlyMine((v) => !v)}
+                      data-testid="my-matches-filter-btn"
+                      className={cn(
+                        'min-h-[32px] px-3 rounded-full text-xs font-bold tabular-nums transition-colors shrink-0 border',
+                        onlyMine
+                          ? 'bg-[#C9A227] text-[#0F3D2E] border-[#C9A227]'
+                          : 'bg-amber-50 text-[#92400E] border-amber-300 hover:bg-amber-100',
+                      )}
+                    >
+                      ⭐ Trận của tôi ({myMatchesCount})
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -508,6 +538,12 @@ export function MatchListSection({
     router.refresh();
   };
 
+  const isMyMatch = Boolean(
+    myTeamIds &&
+      myTeamIds.size > 0 &&
+      ((m.team1_id && myTeamIds.has(m.team1_id)) || (m.team2_id && myTeamIds.has(m.team2_id))),
+  );
+
   return (
                   <button
                     key={m.id}
@@ -517,6 +553,7 @@ export function MatchListSection({
                     className={cn(
                       'w-full text-left bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-xs active:scale-[0.99] transition cursor-pointer hover:border-[#0F3D2E]/35',
                       meta.isFinished && 'border-l-4 border-l-[#0F3D2E]',
+                      isMyMatch && 'border-[#C9A227] ring-1 ring-[#C9A227]/35',
                     )}
                   >
                     {/* Top metadata row */}

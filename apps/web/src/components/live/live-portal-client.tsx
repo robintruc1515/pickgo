@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { Tv, Smartphone, Trophy, Radio, CalendarClock, ListOrdered, Sparkles } from 'lucide-react';
+import { Tv, Smartphone, Trophy, Radio, CalendarClock, ListOrdered, Sparkles, UserCheck } from 'lucide-react';
 import {
   computeStandings,
   parseScoringRules,
@@ -25,6 +25,7 @@ import { LiveGroupDrawRoomOverlay } from '@/components/draw/live-group-draw-room
 import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
 import { MatchListSection } from '@/components/tournaments/match-list-section';
 import { TeamPlayersStack } from '@/components/tournaments/team-players-stack';
+import { TournamentPlayerClaimSheet } from '@/components/live/tournament-player-claim-sheet';
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import { formatDateVN, STATUS_LABELS } from '@/lib/utils';
@@ -187,6 +188,48 @@ export function LivePortalClient({
   const [activeDrawPlayerId, setActiveDrawPlayerId] = useState<string | null>(null);
   const [groupDrawOverlayOpen, setGroupDrawOverlayOpen] = useState<boolean>(false);
   const [activeGroupTeamId, setActiveGroupTeamId] = useState<string | null>(null);
+  const [rosterState, setRosterState] = useState<LiveRosterMember[]>(roster);
+  const [claimSheetOpen, setClaimSheetOpen] = useState(false);
+
+  useEffect(() => {
+    setRosterState(roster);
+  }, [roster]);
+
+  const refetchRoster = useCallback(async () => {
+    const teamIdsList = teams.map((t) => t.id);
+    if (teamIdsList.length === 0) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data } = await (supabase as any)
+      .from('team_roster')
+      .select('team_id, player_id, profile_id, player_name')
+      .in('team_id', teamIdsList)
+      .eq('is_active', true);
+    if (Array.isArray(data)) {
+      setRosterState(data as LiveRosterMember[]);
+    }
+  }, [supabase, teams]);
+
+  useEffect(() => {
+    if (!currentUserId) return;
+    const channel = supabase
+      .channel(`live-my-claims-${tournament.id}-${currentUserId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'tournament_player_claims',
+          filter: `claimant_user_id=eq.${currentUserId}`,
+        },
+        () => {
+          void refetchRoster();
+        },
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [supabase, tournament.id, currentUserId, refetchRoster]);
 
   useEffect(() => {
     setLogoUrl(tournament.logoUrl ?? null);
@@ -392,13 +435,20 @@ export function LivePortalClient({
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const rosterByTeam = useMemo(() => {
     const map = new Map<string, LiveRosterMember[]>();
-    for (const r of roster) {
+    for (const r of rosterState) {
       const list = map.get(r.team_id) ?? [];
       list.push(r);
       map.set(r.team_id, list);
     }
     return map;
-  }, [roster]);
+  }, [rosterState]);
+
+  const myTeamIds = useMemo(() => {
+    if (!currentUserId) return new Set<string>();
+    return new Set(
+      rosterState.filter((r) => r.profile_id === currentUserId).map((r) => r.team_id),
+    );
+  }, [rosterState, currentUserId]);
 
   const liveMatches = matches.filter((m) => m.status === 'in_progress');
 
@@ -714,6 +764,42 @@ export function LivePortalClient({
       </header>
 
       <main className="max-w-4xl mx-auto p-4 space-y-6">
+        {rosterState.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-8 h-8 rounded-xl bg-[#0F3D2E]/10 text-[#0F3D2E] flex items-center justify-center shrink-0">
+                <UserCheck className="w-4 h-4" />
+              </span>
+              <p className="text-xs text-slate-700 font-medium leading-snug">
+                {myTeamIds.size > 0
+                  ? 'Đã liên kết tên của bạn trong giải — Lịch cá nhân & hồ sơ đã sẵn sàng!'
+                  : 'Có tên trong danh sách Zalo? Xác nhận để mở khóa ⭐ Trận của tôi & lưu kết quả.'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {myTeamIds.size > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setTab('schedule')}
+                  className="min-h-[38px] rounded-xl bg-[#C9A227] hover:bg-[#D4AF37] text-[#0F3D2E] text-xs font-extrabold"
+                >
+                  ⭐ Xem trận của tôi
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setClaimSheetOpen(true)}
+                  data-testid="open-player-claim-btn"
+                  className="min-h-[38px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold"
+                >
+                  🙋 Nhận tên của tôi
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
         {isGroupOrKoCategory &&
           groupDrawState?.active_draw &&
           (groupDrawState.active_draw.reveal_status === 'lobby' ||
@@ -1196,6 +1282,7 @@ export function LivePortalClient({
               )
             }
             isAdmin={false}
+            myTeamIds={myTeamIds}
             playerScoreMode={playerScoreMode}
             emptyText="Chưa có lịch thi đấu."
           />
@@ -1203,6 +1290,15 @@ export function LivePortalClient({
       </main>
 
       <GhostPlayerSheet player={ghostPlayer} onClose={() => setGhostPlayer(null)} />
+
+      <TournamentPlayerClaimSheet
+        open={claimSheetOpen}
+        tournamentId={tournament.id}
+        tournamentSlug={tournament.slug}
+        currentUserId={currentUserId}
+        onClose={() => setClaimSheetOpen(false)}
+        onClaimChanged={() => void refetchRoster()}
+      />
 
       {groupDrawState && (
         <LiveGroupDrawRoomOverlay
