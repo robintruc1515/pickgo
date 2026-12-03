@@ -30,6 +30,8 @@ import {
   type ClubTopHonorData,
   type PublicSkillBadgeData,
 } from '@/components/skill/skill-badges';
+import { PersonalFormTab } from '@/components/profile/personal-form/PersonalFormTab';
+import { BarChart3 } from 'lucide-react';
 import { MemberH2HCard } from '@/components/social/member-h2h-card';
 import { PickleballTitleIcon } from '@/components/prestige/PickleballTitleIcon';
 import {
@@ -151,7 +153,7 @@ export function VisitorTrophyProfile({
   const [taggedCount, setTaggedCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'posts' | 'tagged' | 'awards'>('awards');
+  const [activeTab, setActiveTab] = useState<'posts' | 'tagged' | 'awards' | 'form'>('awards');
   const [filter, setFilter] = useState<'all' | 'tournament' | 'social_club'>('all');
   const [selectedTitleGroup, setSelectedTitleGroup] = useState<
     GroupedEarnedTitle<VisitorCabinetPayload['titles'][number]> | null
@@ -618,12 +620,13 @@ export function VisitorTrophyProfile({
         </CardContent>
       </Card>
 
-      {/* Thanh 3 tab nội dung (>= 14px, không cắt mép trái trên 390px) */}
-      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-[#E5E7EB] bg-white p-1">
+      {/* Thanh 4 tab nội dung (cuộn ngang mượt trên 390px) */}
+      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-2xl border border-[#E5E7EB] bg-white p-1">
         {([
           { id: 'posts', label: 'Bài viết', icon: Grid3X3 },
           { id: 'tagged', label: 'Được gắn thẻ', icon: Tag },
           { id: 'awards', label: 'Thành tích', icon: Trophy },
+          { id: 'form', label: 'Phong độ', icon: BarChart3 },
         ] as const).map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -632,7 +635,7 @@ export function VisitorTrophyProfile({
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-semibold transition ${
+              className={`min-h-[44px] flex-1 shrink-0 flex items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs sm:text-sm font-semibold transition whitespace-nowrap ${
                 active ? 'bg-[#0F3D2E] text-white' : 'text-slate-600 hover:bg-slate-50'
               }`}
             >
@@ -642,6 +645,14 @@ export function VisitorTrophyProfile({
           );
         })}
       </div>
+
+      {/* TAB: Phong độ */}
+      {activeTab === 'form' && (
+        <PersonalFormTab
+          targetUserId={targetUserId}
+          isOwnProfile={myUserId === targetUserId}
+        />
+      )}
 
       {/* TAB 1: Bài viết */}
       {activeTab === 'posts' && (

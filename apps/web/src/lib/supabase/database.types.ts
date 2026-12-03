@@ -4135,6 +4135,29 @@ export type Database = {
         };
         Returns: Json;
       };
+      get_player_personal_form_stats: {
+        Args: {
+          p_player_id: string;
+          p_club_id?: string | null;
+          p_time_scope?: string;
+        };
+        Returns: Json;
+      };
+      get_player_water_form_stats: {
+        Args: {
+          p_player_id: string;
+          p_club_id?: string | null;
+          p_time_scope?: string;
+        };
+        Returns: Json;
+      };
+      get_viewer_h2h_with_player: {
+        Args: {
+          p_target_user_id: string;
+          p_mode?: string;
+        };
+        Returns: Json;
+      };
       generate_balanced_pairs_for_club: {
         Args: {
           p_club_id: string;

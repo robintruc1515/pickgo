@@ -14,8 +14,10 @@ import {
   X,
   History,
   Plus,
+  BarChart3,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { PersonalFormTab } from '@/components/profile/personal-form/PersonalFormTab';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -110,7 +112,7 @@ export function ProfileInstagramTabs({
   activeClubs?: Array<{ id: string; name: string; role: string }>;
 }) {
   const supabase = createClient();
-  const [activeTab, setActiveTab] = useState<'posts' | 'tagged' | 'achievements' | 'club_history'>('posts');
+  const [activeTab, setActiveTab] = useState<'posts' | 'tagged' | 'achievements' | 'form' | 'club_history'>('posts');
   const [highlightIndex, setHighlightIndex] = useState<number | null>(null);
   const [selectedPost, setSelectedPost] = useState<ProfilePostGridItem | null>(null);
   const [inviteList, setInviteList] = useState(invitations);
@@ -168,6 +170,7 @@ export function ProfileInstagramTabs({
             label: `Thành tích${inviteList.length > 0 ? ` (${inviteList.length})` : ''}`,
             icon: Trophy,
           },
+          { key: 'form', label: 'Phong độ', icon: BarChart3 },
           { key: 'club_history', label: 'Lịch sử CLB', icon: History },
         ].map((t) => {
           const Icon = t.icon;
@@ -416,7 +419,12 @@ export function ProfileInstagramTabs({
         </div>
       )}
 
-      {/* Tab 4: Lịch sử CLB */}
+      {/* Tab 4: Phong độ cá nhân */}
+      {activeTab === 'form' && (
+        <PersonalFormTab targetUserId={currentUserId} isOwnProfile={true} />
+      )}
+
+      {/* Tab 5: Lịch sử CLB */}
       {activeTab === 'club_history' && (
         <ClubHistoryPanel activeClubs={activeClubs} />
       )}
