@@ -21,7 +21,7 @@ export default async function DashboardLayout({
     redirect('/login');
   }
 
-  const { user, profile, clubs, activeClubId, staffClubIds, userName } = ctx;
+  const { user, profile, clubs, activeClubId, staffClubIds, userName, isPlatformAdmin } = ctx;
 
   let pendingClubRequests = 0;
   if (staffClubIds.length > 0) {
@@ -40,6 +40,7 @@ export default async function DashboardLayout({
         userAvatar={profile?.avatar_url ?? null}
         clubs={clubs}
         activeClubId={activeClubId}
+        isPlatformAdmin={isPlatformAdmin}
       />
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Facebook-style Top Header (Menu + PickGo + [+] [🔍] [💬], NO Bell) */}
@@ -50,6 +51,7 @@ export default async function DashboardLayout({
             userName={userName}
             userAvatar={profile?.avatar_url ?? null}
             pendingClubRequests={pendingClubRequests}
+            isPlatformAdmin={isPlatformAdmin}
           />
         </Suspense>
 

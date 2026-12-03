@@ -1,0 +1,1790 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  Activity,
+  Ban,
+  Building2,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  ExternalLink,
+  Ghost,
+  GitMerge,
+  History,
+  Lock,
+  Mail,
+  MessageSquare,
+  Phone,
+  RefreshCw,
+  Search,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Swords,
+  Trophy,
+  Unlock,
+  UserCheck,
+  Users,
+  X,
+} from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { cn } from '@/lib/utils';
+
+export interface PlatformOverviewTotals {
+  total_users: number;
+  new_users_7d: number;
+  active_users_7d: number;
+  suspended_users: number;
+  platform_admins: number;
+  total_clubs: number;
+  pro_clubs: number;
+  total_tournaments: number;
+  active_tournaments: number;
+  completed_tournaments: number;
+  total_matches: number;
+  completed_matches: number;
+  total_players: number;
+  ghost_players: number;
+  total_posts: number;
+  total_messages: number;
+}
+
+export interface PlatformGrowthPoint {
+  date: string;
+  label: string;
+  new_users: number;
+  new_tournaments: number;
+  completed_matches: number;
+}
+
+export interface PlatformAuditLogItem {
+  id: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  club_id: string | null;
+  actor_id: string | null;
+  actor_name: string;
+  details: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface PlatformOverviewData {
+  totals: PlatformOverviewTotals;
+  growth_7d: PlatformGrowthPoint[];
+  recent_audit_logs: PlatformAuditLogItem[];
+}
+
+export interface AdminMemberItem {
+  id: string;
+  display_name: string;
+  full_name: string | null;
+  avatar_url: string | null;
+  gender: string | null;
+  email: string | null;
+  phone_number: string | null;
+  is_platform_admin: boolean;
+  is_suspended: boolean;
+  suspended_reason: string | null;
+  suspended_at: string | null;
+  created_at: string;
+  last_sign_in_at: string | null;
+  club_count: number;
+  linked_player_count: number;
+  matches_played: number;
+  tournaments_played: number;
+}
+
+export interface AdminMembersPage {
+  items: AdminMemberItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminClubItem {
+  id: string;
+  name: string;
+  slug: string;
+  logo_url: string | null;
+  created_at: string;
+  created_by: string | null;
+  owner_name: string;
+  owner_email: string | null;
+  plan: 'free' | 'club_pro';
+  subscription_status: string;
+  expires_at: string | null;
+  member_count: number;
+  pending_member_count: number;
+  tournament_count: number;
+  active_tournament_count: number;
+  ghost_player_count: number;
+}
+
+export interface AdminClubsPage {
+  items: AdminClubItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AdminGhostItem {
+  player_id: string;
+  name: string;
+  club_id: string;
+  club_name: string;
+  gender: string | null;
+  phone: string | null;
+  dupr_rating: number | null;
+  created_at: string;
+  tournaments_played: number;
+  matches_played: number;
+  matches_won: number;
+  win_rate: number | string;
+  trophy_count: number;
+  team_roster_count: number;
+}
+
+export interface AdminGhostsPage {
+  items: AdminGhostItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+interface PlatformAdminConsoleProps {
+  initialOverview: PlatformOverviewData;
+  initialMembers: AdminMembersPage;
+  initialClubs: AdminClubsPage;
+  initialGhosts: AdminGhostsPage;
+  currentUserId: string;
+}
+
+type AdminTab = 'overview' | 'members' | 'clubs' | 'ghosts';
+type MemberStatusFilter = 'all' | 'active' | 'suspended' | 'admin';
+type ClubPlanFilter = 'all' | 'club_pro' | 'free';
+type GrowthMetric = 'new_users' | 'completed_matches' | 'new_tournaments';
+
+const PAGE_SIZE = 25;
+
+function formatDateVN(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function formatDateTimeVN(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm} ${hh}:${mi}`;
+}
+
+function formatAuditAction(action: string): string {
+  const map: Record<string, string> = {
+    platform_suspend_user: 'Khóa tài khoản',
+    platform_unsuspend_user: 'Mở khóa tài khoản',
+    platform_grant_admin: 'Cấp quyền Super Admin',
+    platform_revoke_admin: 'Thu hồi Super Admin',
+    merge_ghost_player: 'Gộp hồ sơ Ghost',
+    update_tournament_venue_schedule: 'Cập nhật lịch/sân giải',
+  };
+  return map[action] ?? action.replace(/_/g, ' ');
+}
+
+export function PlatformAdminConsole({
+  initialOverview,
+  initialMembers,
+  initialClubs,
+  initialGhosts,
+  currentUserId,
+}: PlatformAdminConsoleProps) {
+  const supabase = useMemo(() => createClient(), []);
+  const callRpc = useCallback(
+    (fn: string, args?: Record<string, unknown>) =>
+      (
+        supabase as unknown as {
+          rpc: (
+            name: string,
+            params?: Record<string, unknown>,
+          ) => Promise<{ data: unknown; error: { message: string } | null }>;
+        }
+      ).rpc(fn, args),
+    [supabase],
+  );
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [overview, setOverview] = useState<PlatformOverviewData>(initialOverview);
+  const [membersPage, setMembersPage] = useState<AdminMembersPage>(initialMembers);
+  const [clubsPage, setClubsPage] = useState<AdminClubsPage>(initialClubs);
+  const [ghostsPage, setGhostsPage] = useState<AdminGhostsPage>(initialGhosts);
+
+  // Overview state
+  const [growthMetric, setGrowthMetric] = useState<GrowthMetric>('completed_matches');
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Members filters
+  const [memberSearch, setMemberSearch] = useState('');
+  const [memberStatus, setMemberStatus] = useState<MemberStatusFilter>('all');
+  const [memberOffset, setMemberOffset] = useState(0);
+  const [membersLoading, setMembersLoading] = useState(false);
+
+  // Clubs filters
+  const [clubSearch, setClubSearch] = useState('');
+  const [clubPlan, setClubPlan] = useState<ClubPlanFilter>('all');
+  const [clubOffset, setClubOffset] = useState(0);
+  const [clubsLoading, setClubsLoading] = useState(false);
+
+  // Ghosts filters & merge modal
+  const [ghostSearch, setGhostSearch] = useState('');
+  const [ghostClubId, setGhostClubId] = useState<string>('all');
+  const [ghostOffset, setGhostOffset] = useState(0);
+  const [ghostsLoading, setGhostsLoading] = useState(false);
+
+  const [mergeGhostTarget, setMergeGhostTarget] = useState<AdminGhostItem | null>(null);
+  const [mergeMemberQuery, setMergeMemberQuery] = useState('');
+  const [mergeCandidates, setMergeCandidates] = useState<AdminMemberItem[]>(initialMembers.items);
+  const [mergeCandidatesLoading, setMergeCandidatesLoading] = useState(false);
+  const [selectedMergeUser, setSelectedMergeUser] = useState<AdminMemberItem | null>(null);
+  const [mergeSubmitting, setMergeSubmitting] = useState(false);
+
+  // Feedback toast
+  const [toast, setToast] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
+  const showToast = useCallback((kind: 'success' | 'error', message: string) => {
+    setToast({ kind, message });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Suspension modal state
+  const [suspendTarget, setSuspendTarget] = useState<AdminMemberItem | null>(null);
+  const [suspendReason, setSuspendReason] = useState('');
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+
+  const fetchOverview = useCallback(async () => {
+    const { data, error } = await callRpc('admin_get_platform_overview');
+    if (error) {
+      showToast('error', `Không tải được tổng quan: ${error.message}`);
+      return;
+    }
+    if (data) setOverview(data as PlatformOverviewData);
+  }, [callRpc, showToast]);
+
+  const fetchMembers = useCallback(
+    async (search: string, status: MemberStatusFilter, offset: number) => {
+      setMembersLoading(true);
+      const { data, error } = await callRpc('admin_list_members', {
+        p_search: search.trim() || null,
+        p_status: status,
+        p_limit: PAGE_SIZE,
+        p_offset: offset,
+      });
+      setMembersLoading(false);
+      if (error) {
+        showToast('error', `Không tải được danh sách thành viên: ${error.message}`);
+        return;
+      }
+      if (data) setMembersPage(data as AdminMembersPage);
+    },
+    [callRpc, showToast],
+  );
+
+  const fetchClubs = useCallback(
+    async (search: string, plan: ClubPlanFilter, offset: number) => {
+      setClubsLoading(true);
+      const { data, error } = await callRpc('admin_list_clubs', {
+        p_search: search.trim() || null,
+        p_plan: plan,
+        p_limit: PAGE_SIZE,
+        p_offset: offset,
+      });
+      setClubsLoading(false);
+      if (error) {
+        showToast('error', `Không tải được danh sách CLB: ${error.message}`);
+        return;
+      }
+      if (data) setClubsPage(data as AdminClubsPage);
+    },
+    [callRpc, showToast],
+  );
+
+  const fetchGhosts = useCallback(
+    async (search: string, clubId: string, offset: number) => {
+      setGhostsLoading(true);
+      const { data, error } = await callRpc('admin_list_ghost_players', {
+        p_search: search.trim() || null,
+        p_club_id: clubId === 'all' ? null : clubId,
+        p_limit: PAGE_SIZE,
+        p_offset: offset,
+      });
+      setGhostsLoading(false);
+      if (error) {
+        showToast('error', `Không tải được danh sách Ghost: ${error.message}`);
+        return;
+      }
+      if (data) setGhostsPage(data as AdminGhostsPage);
+    },
+    [callRpc, showToast],
+  );
+
+  // Debounced member search
+  const memberMountRef = useRef(true);
+  useEffect(() => {
+    if (memberMountRef.current) {
+      memberMountRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void fetchMembers(memberSearch, memberStatus, memberOffset);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [memberSearch, memberStatus, memberOffset, fetchMembers]);
+
+  // Debounced club search
+  const clubMountRef = useRef(true);
+  useEffect(() => {
+    if (clubMountRef.current) {
+      clubMountRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void fetchClubs(clubSearch, clubPlan, clubOffset);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [clubSearch, clubPlan, clubOffset, fetchClubs]);
+
+  // Debounced ghost search
+  const ghostMountRef = useRef(true);
+  useEffect(() => {
+    if (ghostMountRef.current) {
+      ghostMountRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void fetchGhosts(ghostSearch, ghostClubId, ghostOffset);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [ghostSearch, ghostClubId, ghostOffset, fetchGhosts]);
+
+  // Debounced target member search inside Merge Ghost modal
+  useEffect(() => {
+    if (!mergeGhostTarget) return;
+    const timer = setTimeout(async () => {
+      setMergeCandidatesLoading(true);
+      const { data } = await callRpc('admin_list_members', {
+        p_search: mergeMemberQuery.trim() || null,
+        p_status: 'active',
+        p_limit: 15,
+        p_offset: 0,
+      });
+      setMergeCandidatesLoading(false);
+      if (data && typeof data === 'object' && 'items' in data) {
+        setMergeCandidates((data as AdminMembersPage).items);
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [mergeGhostTarget, mergeMemberQuery, callRpc]);
+
+  const handleRefreshAll = async () => {
+    setRefreshing(true);
+    await Promise.all([
+      fetchOverview(),
+      fetchMembers(memberSearch, memberStatus, memberOffset),
+      fetchClubs(clubSearch, clubPlan, clubOffset),
+      fetchGhosts(ghostSearch, ghostClubId, ghostOffset),
+    ]);
+    setRefreshing(false);
+    showToast('success', 'Đã đồng bộ số liệu toàn hệ thống');
+  };
+
+  const handleOpenMergeModal = (ghost: AdminGhostItem) => {
+    setMergeGhostTarget(ghost);
+    setMergeMemberQuery('');
+    setSelectedMergeUser(null);
+    setMergeCandidates(membersPage.items.filter((m) => !m.is_suspended));
+  };
+
+  const handleConfirmMergeGhost = async () => {
+    if (!mergeGhostTarget || !selectedMergeUser) return;
+    setMergeSubmitting(true);
+    const { data, error } = await callRpc('admin_merge_ghost_player', {
+      p_ghost_player_id: mergeGhostTarget.player_id,
+      p_target_user_id: selectedMergeUser.id,
+    });
+    setMergeSubmitting(false);
+    if (error) {
+      showToast('error', `Gộp hồ sơ thất bại: ${error.message}`);
+      return;
+    }
+    const res = data as {
+      from_ghost_name?: string;
+      to_display_name?: string;
+      stats?: { tournaments_played?: number; matches_played?: number };
+    } | null;
+    setMergeGhostTarget(null);
+    setSelectedMergeUser(null);
+    setMergeMemberQuery('');
+    showToast(
+      'success',
+      `Đã gộp "${res?.from_ghost_name ?? mergeGhostTarget.name}" → "${res?.to_display_name ?? selectedMergeUser.display_name}" (${res?.stats?.matches_played ?? mergeGhostTarget.matches_played} trận)`,
+    );
+    await Promise.all([
+      fetchOverview(),
+      fetchGhosts(ghostSearch, ghostClubId, ghostOffset),
+      fetchMembers(memberSearch, memberStatus, memberOffset),
+      fetchClubs(clubSearch, clubPlan, clubOffset),
+    ]);
+  };
+
+  const handleConfirmSuspend = async () => {
+    if (!suspendTarget) return;
+    setActionBusyId(suspendTarget.id);
+    const nextSuspend = !suspendTarget.is_suspended;
+    const { error } = await callRpc('admin_toggle_user_suspension', {
+      p_target_user_id: suspendTarget.id,
+      p_suspend: nextSuspend,
+      p_reason: nextSuspend ? suspendReason.trim() || null : null,
+    });
+    setActionBusyId(null);
+    if (error) {
+      showToast('error', error.message);
+      return;
+    }
+    setSuspendTarget(null);
+    setSuspendReason('');
+    showToast(
+      'success',
+      nextSuspend
+        ? `Đã khóa tài khoản ${suspendTarget.display_name}`
+        : `Đã mở khóa tài khoản ${suspendTarget.display_name}`,
+    );
+    await Promise.all([
+      fetchOverview(),
+      fetchMembers(memberSearch, memberStatus, memberOffset),
+    ]);
+  };
+
+  const handleToggleAdmin = async (member: AdminMemberItem) => {
+    const nextAdmin = !member.is_platform_admin;
+    const confirmed = window.confirm(
+      nextAdmin
+        ? `Cấp quyền Super Admin toàn hệ thống cho "${member.display_name}"?`
+        : `Thu hồi quyền Super Admin của "${member.display_name}"?`,
+    );
+    if (!confirmed) return;
+
+    setActionBusyId(member.id);
+    const { error } = await callRpc('admin_set_platform_admin', {
+      p_target_user_id: member.id,
+      p_is_admin: nextAdmin,
+    });
+    setActionBusyId(null);
+    if (error) {
+      showToast('error', error.message);
+      return;
+    }
+    showToast(
+      'success',
+      nextAdmin
+        ? `Đã cấp quyền Super Admin cho ${member.display_name}`
+        : `Đã thu hồi quyền Super Admin của ${member.display_name}`,
+    );
+    await Promise.all([
+      fetchOverview(),
+      fetchMembers(memberSearch, memberStatus, memberOffset),
+    ]);
+  };
+
+  const totals = overview.totals;
+  const maxGrowthValue = Math.max(
+    1,
+    ...overview.growth_7d.map((p) => Number(p[growthMetric] ?? 0)),
+  );
+
+  const memberTotalPages = Math.max(1, Math.ceil(membersPage.total / PAGE_SIZE));
+  const memberCurrentPage = Math.floor(memberOffset / PAGE_SIZE) + 1;
+  const clubTotalPages = Math.max(1, Math.ceil(clubsPage.total / PAGE_SIZE));
+  const clubCurrentPage = Math.floor(clubOffset / PAGE_SIZE) + 1;
+  const ghostTotalPages = Math.max(1, Math.ceil(ghostsPage.total / PAGE_SIZE));
+  const ghostCurrentPage = Math.floor(ghostOffset / PAGE_SIZE) + 1;
+
+  return (
+    <div className="space-y-4 pb-8">
+      {/* Toast Banner */}
+      {toast && (
+        <div
+          className={cn(
+            'fixed bottom-20 left-1/2 z-50 -translate-x-1/2 flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold shadow-xl border backdrop-blur-md max-w-[92vw]',
+            toast.kind === 'success'
+              ? 'bg-[#0F3D2E] text-white border-[#C9A227]/40'
+              : 'bg-red-700 text-white border-red-400/40',
+          )}
+        >
+          {toast.kind === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-[#C9A227] shrink-0" />
+          ) : (
+            <ShieldAlert className="w-4 h-4 text-white shrink-0" />
+          )}
+          <span className="truncate">{toast.message}</span>
+        </div>
+      )}
+
+      {/* Hero Header — Nordic Sporty Christmas */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F3D2E] via-[#134E3A] to-[#165B43] p-5 sm:p-6 text-white shadow-lg border border-[#C9A227]/25">
+        <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-[#C9A227]/15 blur-2xl" />
+        <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-emerald-300/10 blur-2xl" />
+
+        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#F4D77B] border border-[#C9A227]/30">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#C9A227]" />
+              <span>Super Admin Console • PickGo</span>
+            </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white">
+              Trung tâm Quản trị Toàn Hệ Thống
+            </h1>
+            <p className="text-xs sm:text-sm text-emerald-100/85 max-w-2xl">
+              Theo dõi sức khỏe nền tảng, điều phối thành viên, kiểm soát tài khoản và quản trị câu lạc bộ trên toàn bộ hệ thống PickGo.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleRefreshAll()}
+              disabled={refreshing}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/15 px-3.5 text-xs font-bold text-white border border-white/20 hover:bg-white/20 active:scale-[0.98] transition disabled:opacity-60"
+            >
+              <RefreshCw className={cn('w-3.5 h-3.5', refreshing && 'animate-spin')} />
+              <span>Làm mới</span>
+            </button>
+            <Link
+              href="/admin/saas"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#C9A227] px-3.5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D9B53E] active:scale-[0.98] transition shadow-sm"
+            >
+              <Crown className="w-3.5 h-3.5" />
+              <span>Gói SaaS</span>
+            </Link>
+            <Link
+              href="/admin/celebrations"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/12 px-3.5 text-xs font-bold text-white border border-white/15 hover:bg-white/20 active:scale-[0.98] transition"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#F4D77B]" />
+              <span>Celebrations</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Tab Switcher — 4 crisp tabs, never truncating on 390px */}
+      <div className="sticky top-14 z-20 -mx-1 px-1 py-1 bg-[#F4F6F9]/90 backdrop-blur-md">
+        <div className="grid grid-cols-4 gap-1 rounded-2xl bg-white p-1 border border-slate-200/80 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setActiveTab('overview')}
+            className={cn(
+              'min-h-[42px] rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 transition',
+              activeTab === 'overview'
+                ? 'bg-[#0F3D2E] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-50',
+            )}
+          >
+            <Activity className="hidden sm:block w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">Tổng quan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('members')}
+            className={cn(
+              'min-h-[42px] rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 transition',
+              activeTab === 'members'
+                ? 'bg-[#0F3D2E] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-50',
+            )}
+          >
+            <Users className="hidden sm:block w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">Thành viên</span>
+            <span
+              className={cn(
+                'rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums',
+                activeTab === 'members'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 text-slate-600',
+              )}
+            >
+              {totals.total_users}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('clubs')}
+            className={cn(
+              'min-h-[42px] rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 transition',
+              activeTab === 'clubs'
+                ? 'bg-[#0F3D2E] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-50',
+            )}
+          >
+            <Building2 className="hidden sm:block w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">CLB</span>
+            <span
+              className={cn(
+                'rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums',
+                activeTab === 'clubs'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 text-slate-600',
+              )}
+            >
+              {totals.total_clubs}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('ghosts')}
+            className={cn(
+              'min-h-[42px] rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 transition',
+              activeTab === 'ghosts'
+                ? 'bg-[#0F3D2E] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-50',
+            )}
+          >
+            <GitMerge className="hidden sm:block w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">Ghost</span>
+            <span
+              className={cn(
+                'rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums',
+                activeTab === 'ghosts'
+                  ? 'bg-[#C9A227] text-[#0F3D2E]'
+                  : totals.ghost_players > 0
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-slate-100 text-slate-600',
+              )}
+            >
+              {totals.ghost_players}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* TAB 1: OVERVIEW                                                       */}
+      {/* ===================================================================== */}
+      {activeTab === 'overview' && (
+        <div className="space-y-4">
+          {/* KPI Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <KpiCard
+              icon={<Users className="w-4 h-4 text-[#0F3D2E]" />}
+              label="Tổng thành viên"
+              value={totals.total_users}
+              sub={`+${totals.new_users_7d} mới (7 ngày) • ${totals.active_users_7d} hoạt động`}
+              accent="emerald"
+            />
+            <KpiCard
+              icon={<Building2 className="w-4 h-4 text-[#C9A227]" />}
+              label="Câu lạc bộ"
+              value={totals.total_clubs}
+              sub={`${totals.pro_clubs} CLB đang dùng gói Pro`}
+              accent="gold"
+            />
+            <KpiCard
+              icon={<Trophy className="w-4 h-4 text-[#165B43]" />}
+              label="Giải đấu"
+              value={totals.total_tournaments}
+              sub={`${totals.active_tournaments} đang mở • ${totals.completed_tournaments} hoàn tất`}
+              accent="emerald"
+            />
+            <KpiCard
+              icon={<Swords className="w-4 h-4 text-[#0F3D2E]" />}
+              label="Trận đấu"
+              value={totals.total_matches}
+              sub={`${totals.completed_matches} trận đã có tỷ số`}
+              accent="emerald"
+            />
+            <KpiCard
+              icon={<UserCheck className="w-4 h-4 text-sky-700" />}
+              label="Hồ sơ VĐV"
+              value={totals.total_players}
+              sub={`${totals.ghost_players} Ghost chưa liên kết`}
+              accent="slate"
+            />
+            <KpiCard
+              icon={<MessageSquare className="w-4 h-4 text-indigo-600" />}
+              label="Bài viết & Chat"
+              value={totals.total_posts + totals.total_messages}
+              sub={`${totals.total_posts} bài viết • ${totals.total_messages} tin nhắn`}
+              accent="slate"
+            />
+            <KpiCard
+              icon={<Shield className="w-4 h-4 text-[#C9A227]" />}
+              label="Super Admin"
+              value={totals.platform_admins}
+              sub="Quản trị viên cấp hệ thống"
+              accent="gold"
+            />
+            <KpiCard
+              icon={<Ban className="w-4 h-4 text-rose-600" />}
+              label="Tài khoản bị khóa"
+              value={totals.suspended_users}
+              sub={totals.suspended_users > 0 ? 'Đang bị đình chỉ truy cập' : 'Hệ thống sạch, không có khóa'}
+              accent={totals.suspended_users > 0 ? 'danger' : 'slate'}
+            />
+          </div>
+
+          {/* 7-Day Activity Chart + Recent Audit Logs */}
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+            {/* Growth Chart */}
+            <div className="lg:col-span-3 rounded-2xl bg-white border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <div>
+                  <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+                    Hoạt động 7 ngày gần nhất
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Theo dõi nhịp tăng trưởng thực tế theo múi giờ Việt Nam
+                  </p>
+                </div>
+                <div className="inline-flex rounded-xl bg-slate-100 p-1 self-start">
+                  {(
+                    [
+                      { key: 'completed_matches', label: 'Trận đấu' },
+                      { key: 'new_users', label: 'Thành viên' },
+                      { key: 'new_tournaments', label: 'Giải đấu' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setGrowthMetric(item.key)}
+                      className={cn(
+                        'px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition',
+                        growthMetric === item.key
+                          ? 'bg-[#0F3D2E] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900',
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-7 gap-2 pt-3 items-end h-44">
+                {overview.growth_7d.map((pt) => {
+                  const val = Number(pt[growthMetric] ?? 0);
+                  const pct = Math.max(8, Math.round((val / maxGrowthValue) * 100));
+                  return (
+                    <div key={pt.date} className="flex flex-col items-center gap-1.5 h-full justify-end">
+                      <span className="text-[11px] font-extrabold text-[#0F3D2E] tabular-nums">
+                        {val}
+                      </span>
+                      <div className="w-full max-w-[36px] flex-1 flex items-end">
+                        <div
+                          className={cn(
+                            'w-full rounded-t-xl transition-all duration-300',
+                            val > 0
+                              ? 'bg-gradient-to-t from-[#0F3D2E] to-[#165B43]'
+                              : 'bg-slate-100',
+                          )}
+                          style={{ height: `${val > 0 ? pct : 10}%` }}
+                        />
+                      </div>
+                      <span className="text-[10px] font-semibold text-slate-500 tabular-nums">
+                        {pt.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Recent Audit Logs */}
+            <div className="lg:col-span-2 rounded-2xl bg-white border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <History className="w-4 h-4 text-[#0F3D2E]" />
+                  <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+                    Nhật ký hệ thống
+                  </h2>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                  {overview.recent_audit_logs.length} mục mới nhất
+                </span>
+              </div>
+
+              {overview.recent_audit_logs.length === 0 ? (
+                <p className="text-xs text-slate-400 py-8 text-center">
+                  Chưa có bản ghi nhật ký hệ thống nào.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+                  {overview.recent_audit_logs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="rounded-xl bg-[#F8FAFC] border border-slate-100 px-3 py-2.5 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#0F3D2E] truncate">
+                          {formatAuditAction(log.action)}
+                        </span>
+                        <span className="text-[10px] font-medium text-slate-400 tabular-nums shrink-0">
+                          {formatDateTimeVN(log.created_at)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <span className="truncate">Bởi: {log.actor_name}</span>
+                        <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 border border-slate-200/70 shrink-0">
+                          {log.entity_type}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 2: MEMBERS MANAGEMENT                                             */}
+      {/* ===================================================================== */}
+      {activeTab === 'members' && (
+        <div className="space-y-3">
+          {/* Search & Status Filter */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-xs space-y-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={memberSearch}
+                onChange={(e) => {
+                  setMemberSearch(e.target.value);
+                  setMemberOffset(0);
+                }}
+                placeholder="Tìm theo tên, email hoặc SĐT..."
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
+              />
+              {memberSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMemberSearch('');
+                    setMemberOffset(0);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {(
+                [
+                  { id: 'all', label: 'Tất cả' },
+                  { id: 'active', label: 'Hoạt động' },
+                  { id: 'admin', label: 'Super Admin' },
+                  { id: 'suspended', label: 'Đang khóa' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setMemberStatus(f.id);
+                    setMemberOffset(0);
+                  }}
+                  className={cn(
+                    'min-h-[34px] px-3 rounded-full text-xs font-bold whitespace-nowrap transition border',
+                    memberStatus === f.id
+                      ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                  )}
+                >
+                  {f.label}
+                </button>
+              ))}
+              <span className="ml-auto text-xs font-semibold text-slate-400 whitespace-nowrap tabular-nums">
+                {membersPage.total} kết quả
+              </span>
+            </div>
+          </div>
+
+          {/* Member Cards List */}
+          {membersLoading ? (
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-sm text-slate-500">
+              Đang tải danh sách thành viên...
+            </div>
+          ) : membersPage.items.length === 0 ? (
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-sm text-slate-500">
+              Không tìm thấy thành viên phù hợp.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {membersPage.items.map((m) => {
+                const isSelf = m.id === currentUserId;
+                const busy = actionBusyId === m.id;
+                return (
+                  <div
+                    key={m.id}
+                    className={cn(
+                      'rounded-2xl bg-white border p-3.5 sm:p-4 shadow-xs transition',
+                      m.is_suspended
+                        ? 'border-rose-200 bg-rose-50/30'
+                        : 'border-slate-200/80',
+                    )}
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-[#0F3D2E]/10 text-[#0F3D2E] flex items-center justify-center font-extrabold text-sm overflow-hidden shrink-0 border border-slate-200/70">
+                        {m.avatar_url ? (
+                          <img
+                            src={m.avatar_url}
+                            alt={m.display_name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          m.display_name.charAt(0).toUpperCase()
+                        )}
+                      </div>
+
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            href={`/members/${m.id}`}
+                            className="text-sm sm:text-base font-extrabold text-slate-900 hover:text-[#0F3D2E] truncate"
+                          >
+                            {m.display_name}
+                          </Link>
+                          {isSelf && (
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                              Bạn
+                            </span>
+                          )}
+                          {m.is_platform_admin && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#C9A227]/15 border border-[#C9A227]/40 px-2 py-0.5 text-[10px] font-extrabold text-[#8A6D0B]">
+                              <Crown className="w-3 h-3" />
+                              Super Admin
+                            </span>
+                          )}
+                          {m.is_suspended && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 border border-rose-200 px-2 py-0.5 text-[10px] font-extrabold text-rose-700">
+                              <Lock className="w-3 h-3" />
+                              Đã khóa
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                          {m.email && (
+                            <span className="inline-flex items-center gap-1 truncate max-w-full">
+                              <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span className="truncate">{m.email}</span>
+                            </span>
+                          )}
+                          {m.phone_number && (
+                            <span className="inline-flex items-center gap-1 tabular-nums font-medium text-slate-700">
+                              <Phone className="w-3.5 h-3.5 text-[#165B43] shrink-0" />
+                              <span>{m.phone_number}</span>
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 tabular-nums">
+                          <span className="rounded-lg bg-[#F8FAFC] border border-slate-200/70 px-2 py-0.5 font-semibold text-slate-700">
+                            {m.club_count} CLB
+                          </span>
+                          <span className="rounded-lg bg-[#F8FAFC] border border-slate-200/70 px-2 py-0.5 font-semibold text-slate-700">
+                            {m.tournaments_played} giải • {m.matches_played} trận
+                          </span>
+                          <span>Tham gia: {formatDateVN(m.created_at)}</span>
+                          {m.last_sign_in_at && (
+                            <span>Đăng nhập: {formatDateTimeVN(m.last_sign_in_at)}</span>
+                          )}
+                        </div>
+
+                        {m.is_suspended && m.suspended_reason && (
+                          <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200/70 rounded-xl px-2.5 py-1.5">
+                            Lý do khóa: <span className="font-semibold">{m.suspended_reason}</span>
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Action Bar */}
+                    <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/members/${m.id}`}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#F8FAFC] border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100 transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Hồ sơ</span>
+                      </Link>
+
+                      {!isSelf && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busy || m.is_suspended}
+                            onClick={() => void handleToggleAdmin(m)}
+                            className={cn(
+                              'inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold border transition disabled:opacity-40',
+                              m.is_platform_admin
+                                ? 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50',
+                            )}
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>{m.is_platform_admin ? 'Gỡ Admin' : 'Cấp Admin'}</span>
+                          </button>
+
+                          {!m.is_platform_admin && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                setSuspendTarget(m);
+                                setSuspendReason(m.suspended_reason ?? '');
+                              }}
+                              className={cn(
+                                'inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold border transition ml-auto disabled:opacity-40',
+                                m.is_suspended
+                                  ? 'bg-emerald-50 border-emerald-200 text-[#0F3D2E] hover:bg-emerald-100'
+                                  : 'bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100',
+                              )}
+                            >
+                              {m.is_suspended ? (
+                                <>
+                                  <Unlock className="w-3.5 h-3.5" />
+                                  <span>Mở khóa</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="w-3.5 h-3.5" />
+                                  <span>Khóa TK</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Pagination */}
+          {membersPage.total > PAGE_SIZE && (
+            <div className="flex items-center justify-between rounded-2xl bg-white border border-slate-200/80 px-4 py-2.5 text-xs font-bold text-slate-600">
+              <button
+                type="button"
+                disabled={memberOffset === 0 || membersLoading}
+                onClick={() => setMemberOffset((o) => Math.max(0, o - PAGE_SIZE))}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl px-3 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>Trang trước</span>
+              </button>
+              <span className="tabular-nums">
+                Trang {memberCurrentPage} / {memberTotalPages}
+              </span>
+              <button
+                type="button"
+                disabled={memberOffset + PAGE_SIZE >= membersPage.total || membersLoading}
+                onClick={() => setMemberOffset((o) => o + PAGE_SIZE)}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl px-3 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <span>Trang sau</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 3: CLUBS MANAGEMENT                                               */}
+      {/* ===================================================================== */}
+      {activeTab === 'clubs' && (
+        <div className="space-y-3">
+          {/* Search & Plan Filter */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-xs space-y-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={clubSearch}
+                onChange={(e) => {
+                  setClubSearch(e.target.value);
+                  setClubOffset(0);
+                }}
+                placeholder="Tìm tên CLB, slug hoặc chủ nhiệm..."
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
+              />
+              {clubSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClubSearch('');
+                    setClubOffset(0);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {(
+                [
+                  { id: 'all', label: 'Tất cả CLB' },
+                  { id: 'club_pro', label: 'Club Pro' },
+                  { id: 'free', label: 'Miễn phí' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setClubPlan(f.id);
+                    setClubOffset(0);
+                  }}
+                  className={cn(
+                    'min-h-[34px] px-3 rounded-full text-xs font-bold whitespace-nowrap transition border',
+                    clubPlan === f.id
+                      ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                  )}
+                >
+                  {f.label}
+                </button>
+              ))}
+              <span className="ml-auto text-xs font-semibold text-slate-400 whitespace-nowrap tabular-nums">
+                {clubsPage.total} CLB
+              </span>
+            </div>
+          </div>
+
+          {/* Clubs List */}
+          {clubsLoading ? (
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-sm text-slate-500">
+              Đang tải danh sách câu lạc bộ...
+            </div>
+          ) : clubsPage.items.length === 0 ? (
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-sm text-slate-500">
+              Không tìm thấy câu lạc bộ phù hợp.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {clubsPage.items.map((c) => (
+                <div
+                  key={c.id}
+                  className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-xs flex flex-col justify-between gap-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-12 h-12 rounded-2xl bg-[#0F3D2E]/10 text-[#0F3D2E] flex items-center justify-center font-extrabold text-base overflow-hidden shrink-0 border border-slate-200/80">
+                      {c.logo_url ? (
+                        <img
+                          src={c.logo_url}
+                          alt={c.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        c.name.charAt(0).toUpperCase()
+                      )}
+                    </div>
+
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                          {c.name}
+                        </h3>
+                        <span
+                          className={cn(
+                            'rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shrink-0 border',
+                            c.plan === 'club_pro'
+                              ? 'bg-[#C9A227]/15 text-[#8A6D0B] border-[#C9A227]/40'
+                              : 'bg-slate-100 text-slate-600 border-slate-200',
+                          )}
+                        >
+                          {c.plan === 'club_pro' ? 'CLUB PRO' : 'FREE'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 truncate">
+                        Chủ CLB: <span className="font-semibold text-slate-700">{c.owner_name}</span>
+                        {c.owner_email ? ` (${c.owner_email})` : ''}
+                      </p>
+                      <p className="text-[11px] text-slate-400 tabular-nums">
+                        /{c.slug} • Tạo ngày {formatDateVN(c.created_at)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Club Metrics */}
+                  <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#F8FAFC] border border-slate-100 p-2.5 text-center">
+                    <div>
+                      <p className="text-sm font-extrabold text-[#0F3D2E] tabular-nums">
+                        {c.member_count}
+                      </p>
+                      <p className="text-[10px] font-semibold text-slate-500">
+                        Thành viên{c.pending_member_count > 0 ? ` (+${c.pending_member_count})` : ''}
+                      </p>
+                    </div>
+                    <div className="border-x border-slate-200/70">
+                      <p className="text-sm font-extrabold text-slate-900 tabular-nums">
+                        {c.tournament_count}
+                      </p>
+                      <p className="text-[10px] font-semibold text-slate-500">
+                        Giải đấu{c.active_tournament_count > 0 ? ` (${c.active_tournament_count} mở)` : ''}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-sm font-extrabold text-amber-700 tabular-nums">
+                        {c.ghost_player_count}
+                      </p>
+                      <p className="text-[10px] font-semibold text-slate-500">Ghost VĐV</p>
+                    </div>
+                  </div>
+
+                  {/* Club Actions */}
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href={`/clubs/${c.id}`}
+                      className="flex-1 inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] text-white text-xs font-bold hover:bg-[#165B43] transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Vào CLB</span>
+                    </Link>
+                    <Link
+                      href="/admin/saas"
+                      className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#F8FAFC] border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100 transition"
+                    >
+                      <Crown className="w-3.5 h-3.5 text-[#C9A227]" />
+                      <span>Gói Pro</span>
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Pagination */}
+          {clubsPage.total > PAGE_SIZE && (
+            <div className="flex items-center justify-between rounded-2xl bg-white border border-slate-200/80 px-4 py-2.5 text-xs font-bold text-slate-600">
+              <button
+                type="button"
+                disabled={clubOffset === 0 || clubsLoading}
+                onClick={() => setClubOffset((o) => Math.max(0, o - PAGE_SIZE))}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl px-3 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>Trang trước</span>
+              </button>
+              <span className="tabular-nums">
+                Trang {clubCurrentPage} / {clubTotalPages}
+              </span>
+              <button
+                type="button"
+                disabled={clubOffset + PAGE_SIZE >= clubsPage.total || clubsLoading}
+                onClick={() => setClubOffset((o) => o + PAGE_SIZE)}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl px-3 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <span>Trang sau</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB 4: GHOST PLAYER MERGE                                             */}
+      {/* ===================================================================== */}
+      {activeTab === 'ghosts' && (
+        <div className="space-y-3">
+          {/* Info Banner */}
+          <div className="rounded-2xl bg-gradient-to-r from-[#0F3D2E]/5 via-amber-50/70 to-white border border-[#C9A227]/30 p-3.5 sm:p-4 flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#C9A227]/20 text-[#8A6D0B] flex items-center justify-center shrink-0">
+              <GitMerge className="w-4 h-4" />
+            </div>
+            <div className="space-y-0.5 text-xs text-slate-700">
+              <p className="font-extrabold text-[#0F3D2E]">
+                Gộp hồ sơ Ghost VĐV → Tài khoản thật (Giữ nguyên player_id lịch sử)
+              </p>
+              <p className="text-slate-600 leading-relaxed">
+                Tự động liên kết toàn bộ trận đấu, giải đấu, Cúp, danh hiệu cột mốc, khung Avatar, blacklist cặp đấu và dựng lại BXH CLB mà không xóa lịch sử thi đấu.
+              </p>
+            </div>
+          </div>
+
+          {/* Search & Club Filter */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-xs space-y-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={ghostSearch}
+                onChange={(e) => {
+                  setGhostSearch(e.target.value);
+                  setGhostOffset(0);
+                }}
+                placeholder="Tìm tên Ghost VĐV, tên CLB hoặc SĐT..."
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
+              />
+              {ghostSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGhostSearch('');
+                    setGhostOffset(0);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setGhostClubId('all');
+                  setGhostOffset(0);
+                }}
+                className={cn(
+                  'min-h-[34px] px-3 rounded-full text-xs font-bold whitespace-nowrap transition border',
+                  ghostClubId === 'all'
+                    ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                )}
+              >
+                Tất cả CLB
+              </button>
+              {clubsPage.items
+                .filter((c) => c.ghost_player_count > 0)
+                .map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setGhostClubId(c.id);
+                      setGhostOffset(0);
+                    }}
+                    className={cn(
+                      'min-h-[34px] px-3 rounded-full text-xs font-bold whitespace-nowrap transition border',
+                      ghostClubId === c.id
+                        ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                    )}
+                  >
+                    {c.name} ({c.ghost_player_count})
+                  </button>
+                ))}
+              <span className="ml-auto text-xs font-semibold text-slate-400 whitespace-nowrap tabular-nums">
+                {ghostsPage.total} Ghost
+              </span>
+            </div>
+          </div>
+
+          {/* Ghost Player Cards */}
+          {ghostsLoading ? (
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-sm text-slate-500">
+              Đang tải danh sách hồ sơ Ghost...
+            </div>
+          ) : ghostsPage.items.length === 0 ? (
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center space-y-2">
+              <CheckCircle2 className="w-8 h-8 text-[#165B43] mx-auto" />
+              <p className="text-sm font-bold text-slate-800">Không còn hồ sơ Ghost nào khớp bộ lọc</p>
+              <p className="text-xs text-slate-500">Tất cả hồ sơ VĐV đã được liên kết sạch sẽ.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {ghostsPage.items.map((g) => (
+                <div
+                  key={g.player_id}
+                  className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-xs flex flex-col justify-between gap-3"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200/80 flex items-center justify-center font-extrabold text-sm shrink-0">
+                      <Ghost className="w-5 h-5" />
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                          {g.name}
+                        </h3>
+                        <span className="rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                          Ghost
+                        </span>
+                      </div>
+                      <p className="text-xs font-semibold text-[#0F3D2E] truncate">
+                        {g.club_name}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 tabular-nums pt-0.5">
+                        <span className="rounded-lg bg-[#F8FAFC] border border-slate-200/70 px-2 py-0.5 font-semibold">
+                          {g.tournaments_played} giải
+                        </span>
+                        <span className="rounded-lg bg-[#F8FAFC] border border-slate-200/70 px-2 py-0.5 font-semibold">
+                          {g.matches_played} trận • {g.matches_won} thắng ({Number(g.win_rate || 0).toFixed(1)}%)
+                        </span>
+                        {g.trophy_count > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 px-2 py-0.5 font-extrabold text-[#8A6D0B]">
+                            <Trophy className="w-3 h-3" />
+                            {g.trophy_count} Cúp
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <span className="text-[10px] font-mono text-slate-400 truncate">
+                      ID: {g.player_id.slice(0, 8)}...
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenMergeModal(g)}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-bold text-white hover:bg-[#165B43] active:scale-[0.98] transition shrink-0"
+                    >
+                      <GitMerge className="w-3.5 h-3.5 text-[#F4D77B]" />
+                      <span>Gộp vào tài khoản</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Pagination */}
+          {ghostsPage.total > PAGE_SIZE && (
+            <div className="flex items-center justify-between rounded-2xl bg-white border border-slate-200/80 px-4 py-2.5 text-xs font-bold text-slate-600">
+              <button
+                type="button"
+                disabled={ghostOffset === 0 || ghostsLoading}
+                onClick={() => setGhostOffset((o) => Math.max(0, o - PAGE_SIZE))}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl px-3 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>Trang trước</span>
+              </button>
+              <span className="tabular-nums">
+                Trang {ghostCurrentPage} / {ghostTotalPages}
+              </span>
+              <button
+                type="button"
+                disabled={ghostOffset + PAGE_SIZE >= ghostsPage.total || ghostsLoading}
+                onClick={() => setGhostOffset((o) => o + PAGE_SIZE)}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl px-3 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <span>Trang sau</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Merge Ghost Player Modal / Bottom Sheet */}
+      {mergeGhostTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4"
+          onClick={() => !mergeSubmitting && setMergeGhostTarget(null)}
+        >
+          <div
+            className="w-full max-w-lg max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden pb-[max(1rem,env(safe-area-inset-bottom))]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <GitMerge className="w-4 h-4 text-[#F4D77B] shrink-0" />
+                <h3 className="text-sm sm:text-base font-extrabold truncate">
+                  Gộp hồ sơ Ghost: {mergeGhostTarget.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={mergeSubmitting}
+                onClick={() => setMergeGhostTarget(null)}
+                className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center text-white hover:bg-white/25"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+              {/* Source Ghost Summary */}
+              <div className="rounded-2xl bg-amber-50/70 border border-amber-200/80 p-3.5 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-amber-900">
+                    Hồ sơ nguồn (Giữ nguyên player_id)
+                  </span>
+                  <span className="text-[11px] font-bold text-[#0F3D2E]">
+                    {mergeGhostTarget.club_name}
+                  </span>
+                </div>
+                <p className="text-sm font-extrabold text-slate-900">
+                  {mergeGhostTarget.name}
+                </p>
+                <p className="text-xs text-slate-600 tabular-nums">
+                  {mergeGhostTarget.tournaments_played} giải • {mergeGhostTarget.matches_played} trận •{' '}
+                  {mergeGhostTarget.matches_won} thắng • {mergeGhostTarget.trophy_count} Cúp
+                </p>
+              </div>
+
+              {/* Search Target Member */}
+              <div className="space-y-2">
+                <label className="text-xs font-extrabold text-slate-700">
+                  Chọn tài khoản PickGo đích để liên kết
+                </label>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={mergeMemberQuery}
+                    onChange={(e) => setMergeMemberQuery(e.target.value)}
+                    placeholder="Gõ tên, email hoặc SĐT thành viên..."
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
+                  />
+                </div>
+
+                <div className="max-h-56 overflow-y-auto space-y-1.5 rounded-2xl border border-slate-200/80 p-2 bg-[#F8FAFC]">
+                  {mergeCandidatesLoading ? (
+                    <p className="text-xs text-slate-400 text-center py-6">
+                      Đang tìm tài khoản...
+                    </p>
+                  ) : mergeCandidates.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-6">
+                      Không tìm thấy tài khoản phù hợp.
+                    </p>
+                  ) : (
+                    mergeCandidates.map((cand) => {
+                      const active = selectedMergeUser?.id === cand.id;
+                      return (
+                        <button
+                          key={cand.id}
+                          type="button"
+                          onClick={() => setSelectedMergeUser(cand)}
+                          className={cn(
+                            'w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition border',
+                            active
+                              ? 'bg-[#0F3D2E] text-white border-[#0F3D2E] shadow-xs'
+                              : 'bg-white text-slate-800 border-slate-100 hover:border-slate-300',
+                          )}
+                        >
+                          <div
+                            className={cn(
+                              'w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-xs shrink-0 overflow-hidden',
+                              active ? 'bg-white/20 text-white' : 'bg-[#0F3D2E]/10 text-[#0F3D2E]',
+                            )}
+                          >
+                            {cand.avatar_url ? (
+                              <img
+                                src={cand.avatar_url}
+                                alt={cand.display_name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              cand.display_name.charAt(0).toUpperCase()
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs sm:text-sm font-bold truncate">
+                              {cand.display_name}
+                            </p>
+                            <p
+                              className={cn(
+                                'text-[11px] truncate tabular-nums',
+                                active ? 'text-emerald-100' : 'text-slate-500',
+                              )}
+                            >
+                              {cand.phone_number || cand.email || 'Chưa có SĐT/Email'}
+                            </p>
+                          </div>
+                          {active && (
+                            <CheckCircle2 className="w-4 h-4 text-[#F4D77B] shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Preview before confirm */}
+              {selectedMergeUser && (
+                <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5 text-xs text-[#0F3D2E] space-y-1">
+                  <p className="font-extrabold">
+                    Xác nhận gộp: &ldquo;{mergeGhostTarget.name}&rdquo; → &ldquo;{selectedMergeUser.display_name}&rdquo;
+                  </p>
+                  <p className="text-emerald-900/80">
+                    Toàn bộ lịch sử thi đấu, đội hình, Cúp, danh hiệu và BXH của CLB{' '}
+                    <strong>{mergeGhostTarget.club_name}</strong> sẽ gắn vào tài khoản này.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="px-4 sm:px-5 pt-3 border-t border-slate-100 flex items-center gap-2 bg-white shrink-0">
+              <button
+                type="button"
+                disabled={mergeSubmitting}
+                onClick={() => setMergeGhostTarget(null)}
+                className="flex-1 min-h-[44px] rounded-xl bg-slate-100 text-slate-700 text-sm font-bold hover:bg-slate-200 transition"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={!selectedMergeUser || mergeSubmitting}
+                onClick={() => void handleConfirmMergeGhost()}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#0F3D2E] text-white text-sm font-bold hover:bg-[#165B43] transition disabled:opacity-45"
+              >
+                {mergeSubmitting ? 'Đang gộp hồ sơ...' : 'Xác nhận gộp hồ sơ'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Suspend / Unsuspend Confirmation Sheet */}
+      {suspendTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
+          onClick={() => setSuspendTarget(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-5 shadow-2xl space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">
+                {suspendTarget.is_suspended ? 'Mở khóa tài khoản' : 'Khóa tài khoản thành viên'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSuspendTarget(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-sm text-slate-600">
+              {suspendTarget.is_suspended
+                ? `Bạn muốn mở khóa cho tài khoản "${suspendTarget.display_name}" để tiếp tục sử dụng PickGo?`
+                : `Khóa tài khoản "${suspendTarget.display_name}" sẽ ghi nhận vào nhật ký kiểm toán hệ thống.`}
+            </p>
+
+            {!suspendTarget.is_suspended && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">Lý do khóa (tùy chọn)</label>
+                <textarea
+                  rows={3}
+                  value={suspendReason}
+                  onChange={(e) => setSuspendReason(e.target.value)}
+                  placeholder="Ví dụ: Vi phạm quy định cộng đồng, spam giải đấu..."
+                  className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
+                />
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setSuspendTarget(null)}
+                className="flex-1 min-h-[44px] rounded-xl bg-slate-100 text-slate-700 text-sm font-bold hover:bg-slate-200 transition"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={actionBusyId === suspendTarget.id}
+                onClick={() => void handleConfirmSuspend()}
+                className={cn(
+                  'flex-1 min-h-[44px] rounded-xl text-white text-sm font-bold transition disabled:opacity-50',
+                  suspendTarget.is_suspended
+                    ? 'bg-[#0F3D2E] hover:bg-[#165B43]'
+                    : 'bg-rose-600 hover:bg-rose-700',
+                )}
+              >
+                {actionBusyId === suspendTarget.id
+                  ? 'Đang xử lý...'
+                  : suspendTarget.is_suspended
+                    ? 'Xác nhận mở khóa'
+                    : 'Xác nhận khóa'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function KpiCard({
+  icon,
+  label,
+  value,
+  sub,
+  accent,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: number;
+  sub: string;
+  accent: 'emerald' | 'gold' | 'slate' | 'danger';
+}) {
+  return (
+    <div
+      className={cn(
+        'rounded-2xl bg-white border p-3.5 sm:p-4 shadow-xs space-y-2',
+        accent === 'gold' && 'border-[#C9A227]/35 bg-gradient-to-br from-white to-amber-50/30',
+        accent === 'emerald' && 'border-emerald-900/10',
+        accent === 'slate' && 'border-slate-200/80',
+        accent === 'danger' && 'border-rose-200 bg-rose-50/30',
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] sm:text-xs font-bold text-slate-500 truncate">{label}</span>
+        <span
+          className={cn(
+            'w-8 h-8 rounded-xl flex items-center justify-center shrink-0',
+            accent === 'gold' && 'bg-[#C9A227]/15',
+            accent === 'emerald' && 'bg-[#0F3D2E]/8',
+            accent === 'slate' && 'bg-slate-100',
+            accent === 'danger' && 'bg-rose-100',
+          )}
+        >
+          {icon}
+        </span>
+      </div>
+      <p className="text-2xl sm:text-[26px] font-extrabold tracking-tight text-slate-900 tabular-nums leading-none">
+        {value.toLocaleString('vi-VN')}
+      </p>
+      <p className="text-[11px] text-slate-500 leading-snug line-clamp-2">{sub}</p>
+    </div>
+  );
+}

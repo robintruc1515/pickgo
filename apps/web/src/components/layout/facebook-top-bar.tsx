@@ -44,6 +44,7 @@ interface FacebookTopBarProps {
   userAvatar?: string | null;
   pendingClubRequests?: number;
   initialUnreadChat?: number;
+  isPlatformAdmin?: boolean;
 }
 
 export function FacebookTopBar({
@@ -53,6 +54,7 @@ export function FacebookTopBar({
   userAvatar = null,
   pendingClubRequests = 0,
   initialUnreadChat = 0,
+  isPlatformAdmin = false,
 }: FacebookTopBarProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -400,6 +402,29 @@ export function FacebookTopBar({
                   QUẢN TRỊ &amp; HỆ THỐNG
                 </p>
                 <div className="rounded-2xl bg-white border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)] divide-y divide-slate-100 overflow-hidden">
+                  {isPlatformAdmin && (
+                    <Link
+                      href="/admin"
+                      onClick={() => setMenuOpen(false)}
+                      className="flex items-center justify-between gap-3 px-3.5 py-3 min-h-[54px] bg-gradient-to-r from-[#0F3D2E]/5 to-amber-50/60 hover:from-[#0F3D2E]/10 hover:to-amber-50 active:bg-slate-100 transition"
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-[#0F3D2E] text-[#F4D77B] flex items-center justify-center shrink-0">
+                          <ShieldCheck className="w-[18px] h-[18px]" strokeWidth={2.2} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-sm font-extrabold text-[#0F3D2E] truncate">
+                            Quản trị hệ thống
+                          </span>
+                          <span className="block text-[11px] font-semibold text-[#8A6D0B] truncate">
+                            Super Admin Console
+                          </span>
+                        </span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-[#0F3D2E] shrink-0" />
+                    </Link>
+                  )}
+
                   {currentClub && ['owner', 'admin'].includes(currentClub.role) && (
                     <Link
                       href={`/clubs/${currentClub.id}/members`}

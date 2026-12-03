@@ -16,11 +16,14 @@ export interface CachedUserContext {
     display_name: string | null;
     avatar_url: string | null;
     onboarding_completed_at: string | null;
+    is_platform_admin?: boolean | null;
+    is_suspended?: boolean | null;
   } | null;
   clubs: CachedClubSummary[];
   activeClubId: string | null;
   staffClubIds: string[];
   userName: string;
+  isPlatformAdmin: boolean;
 }
 
 /**
@@ -39,7 +42,7 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
   const [supabase, user] = await Promise.all([createClient(), getCachedAuthUser()]);
   if (!user) return null;
 
-  const [{ data: profile }, { data: memberships }] = await Promise.all([
+  const [{ data: profile }, { data: memberships }, { data: isAdminRpc }] = await Promise.all([
     supabase
       .from('profiles')
       .select('name, display_name, avatar_url, onboarding_completed_at')
@@ -51,6 +54,11 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
       .eq('user_id', user.id)
       .eq('status', 'active')
       .order('joined_at', { ascending: true }),
+    (
+      supabase as unknown as {
+        rpc: (name: string) => Promise<{ data: unknown; error: unknown }>;
+      }
+    ).rpc('is_platform_admin'),
   ]);
 
   const clubs: CachedClubSummary[] = (memberships ?? [])
@@ -84,6 +92,8 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
     .filter((c) => ['owner', 'admin'].includes(c.role))
     .map((c) => c.id);
 
+  const isPlatformAdmin = isAdminRpc === true;
+
   return {
     user,
     profile,
@@ -91,5 +101,6 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
     activeClubId,
     staffClubIds,
     userName,
+    isPlatformAdmin,
   };
 });

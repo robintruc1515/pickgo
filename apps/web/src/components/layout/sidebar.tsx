@@ -13,6 +13,7 @@ import {
   X,
   ChevronRight,
   LogOut,
+  ShieldCheck,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { createClient } from '@/lib/supabase/client';
@@ -31,9 +32,16 @@ interface SidebarProps {
   userAvatar: string | null;
   clubs: SidebarClub[];
   activeClubId?: string | null;
+  isPlatformAdmin?: boolean;
 }
 
-export function Sidebar({ userName, userAvatar, clubs, activeClubId }: SidebarProps) {
+export function Sidebar({
+  userName,
+  userAvatar,
+  clubs,
+  activeClubId,
+  isPlatformAdmin = false,
+}: SidebarProps) {
   const [open, setOpen] = useState(false);
   const [pwaSignal, setPwaSignal] = useState(0);
   const pathname = usePathname();
@@ -68,6 +76,9 @@ export function Sidebar({ userName, userAvatar, clubs, activeClubId }: SidebarPr
     },
     { href: '/notifications', label: 'Thông báo', icon: Bell },
     { href: '/profile', label: 'Cá nhân', icon: Users },
+    ...(isPlatformAdmin
+      ? [{ href: '/admin', label: 'Quản trị hệ thống', icon: ShieldCheck }]
+      : []),
   ];
 
   const isActive = (href: string) => {
