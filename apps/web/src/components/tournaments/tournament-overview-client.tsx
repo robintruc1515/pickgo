@@ -32,6 +32,8 @@ import {
   Tv,
   Camera,
   Settings,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { formatZaloRegistrationPost } from '@tournament-os/engine';
@@ -159,6 +161,7 @@ type DashboardTab =
 const STATUS_SELECT_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'draft', label: '🟡 Bản nháp' },
   { value: 'registration', label: '🟢 Mở đăng ký' },
+  { value: 'registration_closed', label: '🔒 Khóa đăng ký' },
   { value: 'in_progress', label: '🔵 Đang đấu' },
   { value: 'completed', label: '✓ Hoàn thành' },
   { value: 'cancelled', label: '⛔ Đã hủy' },
@@ -206,6 +209,7 @@ export function TournamentOverviewClient({
   const [teamName, setTeamName] = useState('');
   const [teamSeed, setTeamSeed] = useState('');
   const [addingTeam, setAddingTeam] = useState(false);
+  const [tournamentStatus, setTournamentStatus] = useState(tournament.status);
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
   const pendingRegCount = registrations.filter((r) => r.status === 'pending').length;
@@ -313,18 +317,28 @@ export function TournamentOverviewClient({
       if (error) {
         setHonorNotice(`Lỗi chốt giải: ${error.message}`);
       } else {
+        setTournamentStatus('completed');
         const res = data as { trophies_count?: number } | null;
         setHonorNotice(
           `Đã chốt giải & đồng bộ ${res?.trophies_count ?? 0} cúp/huy chương vào Tủ Cúp CLB.`,
         );
       }
     } else {
-      await supabase
-        .from('tournaments')
-        .update({
-          status: newStatus as 'draft' | 'registration' | 'in_progress' | 'completed' | 'cancelled',
-        })
-        .eq('id', tournament.id);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any).rpc('set_tournament_status', {
+        p_tournament_id: tournament.id,
+        p_status: newStatus,
+      });
+      if (error) {
+        setHonorNotice(`Không cập nhật được trạng thái: ${error.message}`);
+      } else {
+        setTournamentStatus(newStatus);
+        if (newStatus === 'registration_closed') {
+          setHonorNotice('🔒 Đã khóa đăng ký thi đấu — VĐV mới sẽ không thể gửi đơn qua link đăng ký.');
+        } else if (newStatus === 'registration') {
+          setHonorNotice('🟢 Đã mở lại cổng đăng ký thi đấu.');
+        }
+      }
     }
     setUpdatingStatus(false);
     router.refresh();
@@ -508,10 +522,11 @@ export function TournamentOverviewClient({
         <div className="grid grid-cols-2 gap-2 mt-3">
           {isAdmin ? (
             <select
-              value={tournament.status}
-              onChange={(e) => handleStatusChange(e.target.value)}
+              value={tournamentStatus}
+              onChange={(e) => void handleStatusChange(e.target.value)}
               disabled={updatingStatus}
               aria-label="Trạng thái giải đấu"
+              data-testid="tournament-status-select"
               className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-[13px] font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20"
             >
               {STATUS_SELECT_OPTIONS.map((opt) => (
@@ -522,8 +537,8 @@ export function TournamentOverviewClient({
             </select>
           ) : (
             <div className="h-10 rounded-xl border border-slate-200 bg-white px-2.5 flex items-center text-[13px] font-semibold text-slate-700 truncate">
-              {STATUS_SELECT_OPTIONS.find((o) => o.value === tournament.status)?.label ??
-                tournament.status}
+              {STATUS_SELECT_OPTIONS.find((o) => o.value === tournamentStatus)?.label ??
+                tournamentStatus}
             </div>
           )}
 
@@ -1282,6 +1297,64 @@ export function TournamentOverviewClient({
                       </p>
                       <p className="text-xs text-amber-800/80 truncate">
                         Tạo link cho VĐV Ghost liên kết tài khoản &amp; xem lịch
+                      </p>
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  disabled={updatingStatus}
+                  onClick={() => {
+                    const next =
+                      tournamentStatus === 'registration_closed'
+                        ? 'registration'
+                        : 'registration_closed';
+                    setInviteSheetOpen(false);
+                    void handleStatusChange(next);
+                  }}
+                  data-testid="toggle-lock-registration-btn"
+                  className={cn(
+                    'w-full flex items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition disabled:opacity-50',
+                    tournamentStatus === 'registration_closed'
+                      ? 'border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70'
+                      : 'border-rose-200 bg-rose-50/70 hover:bg-rose-100/70',
+                  )}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={cn(
+                        'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
+                        tournamentStatus === 'registration_closed'
+                          ? 'bg-[#0F3D2E] text-white'
+                          : 'bg-rose-600 text-white',
+                      )}
+                    >
+                      {tournamentStatus === 'registration_closed' ? (
+                        <Unlock className="w-4 h-4" />
+                      ) : (
+                        <Lock className="w-4 h-4" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <p
+                        className={cn(
+                          'text-sm font-bold',
+                          tournamentStatus === 'registration_closed'
+                            ? 'text-[#0F3D2E]'
+                            : 'text-rose-900',
+                        )}
+                      >
+                        {tournamentStatus === 'registration_closed'
+                          ? 'Mở lại cổng đăng ký thi đấu'
+                          : 'Khóa đăng ký thi đấu'}
+                      </p>
+                      <p className="text-xs text-slate-600 truncate">
+                        {tournamentStatus === 'registration_closed'
+                          ? 'Cho phép VĐV tiếp tục gửi đơn qua link đăng ký'
+                          : 'Đóng link ĐK công khai để BTC chốt danh sách & bốc thăm'}
                       </p>
                     </div>
                   </div>

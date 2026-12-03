@@ -42,6 +42,7 @@ export const FORMAT_LABELS: Record<string, string> = {
 export const STATUS_LABELS: Record<string, string> = {
   draft: 'Nháp',
   registration: 'Mở đăng ký',
+  registration_closed: 'Khóa đăng ký',
   in_progress: 'Đang diễn ra',
   completed: 'Hoàn thành',
   cancelled: 'Đã hủy',

@@ -32,6 +32,7 @@ export function statusVariant(status: string): BadgeProps['variant'] {
   const map: Record<string, BadgeProps['variant']> = {
     draft: 'default',
     registration: 'info',
+    registration_closed: 'warning',
     in_progress: 'success',
     completed: 'purple',
     cancelled: 'danger',

@@ -535,6 +535,9 @@ export function RegistrationForm({
       const pName = rawMessage.split('PLAYER_ALREADY_REGISTERED:')[1] || 'Bạn';
       return `${pName} đã có đơn đăng ký đang hoạt động trong nội dung này.`;
     }
+    if (rawMessage.includes('TOURNAMENT_REGISTRATION_CLOSED')) {
+      return 'Ban Tổ Chức đã khóa đăng ký thi đấu cho giải này.';
+    }
     return `Đăng ký thất bại: ${rawMessage}`;
   };
 
@@ -726,9 +729,18 @@ export function RegistrationForm({
         </Card>
 
         {!isRegistrationOpen ? (
-          <Card className="border-slate-200">
-            <CardContent className="py-8 text-center text-sm text-gray-600">
-              Cổng đăng ký cho giải đấu này hiện đã đóng. Vui lòng liên hệ Ban Tổ Chức nếu cần hỗ trợ.
+          <Card className="border-amber-200 bg-amber-50/40">
+            <CardContent className="py-8 text-center space-y-1.5">
+              <p className="text-base font-bold text-slate-900">
+                {tournament.status === 'registration_closed'
+                  ? '🔒 Đã khóa đăng ký thi đấu'
+                  : 'Cổng đăng ký đã đóng'}
+              </p>
+              <p className="text-sm text-slate-600">
+                {tournament.status === 'registration_closed'
+                  ? 'Ban Tổ Chức đã khóa danh sách đăng ký cho giải đấu này. Vui lòng liên hệ BTC nếu cần hỗ trợ.'
+                  : 'Cổng đăng ký cho giải đấu này hiện đã đóng. Vui lòng liên hệ Ban Tổ Chức nếu cần hỗ trợ.'}
+              </p>
             </CardContent>
           </Card>
         ) : (
