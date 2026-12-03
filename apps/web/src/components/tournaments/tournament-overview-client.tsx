@@ -215,6 +215,7 @@ export function TournamentOverviewClient({
   const [memberPickerOpen, setMemberPickerOpen] = useState(false);
   const [pasteDrawerOpen, setPasteDrawerOpen] = useState(false);
   const [claimLinksSheetOpen, setClaimLinksSheetOpen] = useState(false);
+  const [inviteSheetOpen, setInviteSheetOpen] = useState(false);
   const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
   const [utilitiesOpen, setUtilitiesOpen] = useState(false);
   const [btcSettingsOpen, setBtcSettingsOpen] = useState(false);
@@ -356,82 +357,51 @@ export function TournamentOverviewClient({
     router.refresh();
   };
 
-  const primaryCtaConfig =
-    tournament.status === 'in_progress'
-      ? {
-          label: 'Bảng Sân Live',
-          icon: Tv,
-          onClick: () => setTab('operator'),
-        }
-      : tournament.status === 'registration' || tournament.status === 'draft'
-        ? {
-            label: copiedLink ? 'Đã chép Link ĐK' : 'Mời & Link ĐK',
-            icon: Link2,
-            onClick: () => void handleCopyRegisterLink(),
-          }
-        : {
-            label: 'Vào Bốc thăm',
-            icon: Shuffle,
-            onClick: () => setTab('draw'),
-          };
-  const PrimaryCtaIcon = primaryCtaConfig.icon;
+  const teamQuotaText =
+    effectiveEntitlement.plan === 'free'
+      ? `${teams.length}/${effectiveEntitlement.maxTeamsPerTournament}`
+      : `${teams.length}`;
 
   const commandGridTabs: Array<{
     id: DashboardTab;
     label: string;
     icon: typeof Users;
-    badge?: string;
-    badgeAlert?: boolean;
+    badgeAlert?: string;
   }> = [
     {
       id: 'overview',
-      label: 'Đội & ND',
+      label: `Đội (${teamQuotaText})`,
       icon: Users,
-      badge:
-        effectiveEntitlement.plan === 'free'
-          ? `${teams.length}/${effectiveEntitlement.maxTeamsPerTournament}`
-          : `${teams.length}`,
     },
     {
       id: 'registrations',
       label: 'Duyệt ĐK',
       icon: ClipboardCheck,
-      badge: pendingRegCount > 0 ? String(pendingRegCount) : undefined,
-      badgeAlert: pendingRegCount > 0,
+      badgeAlert: pendingRegCount > 0 ? String(pendingRegCount) : undefined,
     },
     { id: 'draw', label: 'Bốc thăm', icon: Shuffle },
     { id: 'schedule', label: 'Lịch & Sân', icon: CalendarClock },
     {
       id: 'operator',
-      label: 'Tỷ số',
+      label: matches.length > 0 ? `Tỷ số (${matches.length})` : 'Tỷ số',
       icon: Zap,
-      badge: matches.length > 0 ? String(matches.length) : undefined,
     },
     { id: 'standings', label: 'Xếp hạng', icon: Trophy },
-  ];
-
-  const secondaryTabs: Array<{
-    id: DashboardTab;
-    label: string;
-    icon: typeof Wallet;
-  }> = [
-    ...(isAdmin ? [{ id: 'finance' as const, label: 'Tài chính & Gala', icon: Wallet }] : []),
-    { id: 'sponsors' as const, label: 'Tài trợ & PNG', icon: Award },
-    ...(isAdmin ? [{ id: 'referee' as const, label: 'Trọng tài', icon: KeyRound }] : []),
+    ...(isAdmin ? [{ id: 'finance' as const, label: 'Tài chính', icon: Wallet }] : []),
+    { id: 'sponsors', label: 'Tài trợ', icon: Award },
+    ...(isAdmin ? [{ id: 'referee' as const, label: 'BTC & TT', icon: KeyRound }] : []),
   ];
 
   return (
-    <div className="space-y-4">
-      {/* 1. Compact 1-Row Top Header */}
-      <div className="flex items-center justify-between gap-2">
+    <div className="space-y-3">
+      {/* 1. Compact 1-Row Top Bar (44px) */}
+      <div className="h-[44px] flex items-center justify-between gap-2">
         <Link
           href={tournament.clubId ? `/clubs/${tournament.clubId}` : '/tournaments'}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 min-w-0"
+          className="inline-flex items-center gap-1 text-sm font-semibold text-slate-700 hover:text-slate-900 whitespace-nowrap shrink-0"
         >
           <ArrowLeft className="w-4 h-4 shrink-0" />
-          <span className="truncate">
-            {tournament.clubId ? `Quay lại ${tournament.clubName}` : 'Quay lại Giải đấu'}
-          </span>
+          <span>Giải đấu</span>
         </Link>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -443,18 +413,18 @@ export function TournamentOverviewClient({
                 setBtcSettingsOpen(true);
               }}
               data-testid="btc-settings-btn"
-              className="inline-flex items-center gap-1 min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
+              className="inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap transition-colors"
             >
-              <Settings className="w-3.5 h-3.5 text-[#0F3D2E]" />
-              <span>Thiết lập BTC</span>
+              <Settings className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
+              <span>BTC</span>
             </button>
           )}
           <Link
             href={`/live/${tournament.slug}`}
             target="_blank"
-            className="inline-flex items-center gap-1 min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0F3D2E] transition-colors"
+            className="inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0F3D2E] whitespace-nowrap transition-colors"
           >
-            <ExternalLink className="w-3.5 h-3.5" />
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             <span>Live</span>
           </Link>
           <button
@@ -462,18 +432,18 @@ export function TournamentOverviewClient({
             onClick={() => setUtilitiesOpen(true)}
             aria-label="Tiện ích giải đấu"
             data-testid="tournament-utilities-btn"
-            className="min-w-[38px] min-h-[38px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 transition-colors"
+            className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 transition-colors"
           >
             <MoreHorizontal className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* 2. Tournament Title + Logo + Meta + 1 Row of 2 Primary Controls */}
-      <div className="space-y-3">
+      {/* 2. Unified Tournament Header Card */}
+      <div className="rounded-2xl bg-white p-3.5 border border-slate-200/80 shadow-xs">
         <div className="flex items-start gap-3">
           <div className="relative shrink-0">
-            <div className="w-12 h-12 rounded-2xl border border-slate-200 bg-white overflow-hidden flex items-center justify-center shadow-xs">
+            <div className="w-14 h-14 rounded-2xl border border-slate-200/80 bg-white overflow-hidden flex items-center justify-center shadow-xs">
               {(logoUrl ?? tournament.clubLogoUrl) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -482,7 +452,7 @@ export function TournamentOverviewClient({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <Trophy className="w-6 h-6 text-[#C9A227]" />
+                <Trophy className="w-7 h-7 text-[#C9A227]" />
               )}
             </div>
             {isAdmin && (
@@ -501,64 +471,48 @@ export function TournamentOverviewClient({
             )}
           </div>
 
-          <div className="space-y-1 min-w-0 flex-1">
-            <h1 className="text-[20px] font-extrabold text-[#0F172A] leading-tight">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[18px] font-bold text-slate-900 leading-tight line-clamp-2">
               {tournament.name}
             </h1>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 tabular-nums">
-              <span className="inline-flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                {formatDateVN(startDateState)}
-                {tournament.endDate && tournament.endDate !== startDateState
-                  ? ` → ${formatDateVN(tournament.endDate)}`
-                  : ''}
-                {startTimeState ? ` • ⏰ ${startTimeState}` : ''}
-              </span>
+            <p className="text-[12.5px] text-slate-600 tabular-nums mt-1 truncate">
+              📅 {formatDateVN(startDateState)}
+              {tournament.endDate && tournament.endDate !== startDateState
+                ? ` – ${formatDateVN(tournament.endDate)}`
+                : ''}
+              {startTimeState ? ` • ⏰ ${startTimeState}` : ''}
+            </p>
+            <p className="text-[12.5px] text-slate-600 truncate mt-0.5 tabular-nums">
+              📍{' '}
               {venueNameState ? (
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-[#C9A227]" />
-                  {venueAddressState && /^https?:\/\//i.test(venueAddressState) ? (
-                    <a
-                      href={venueAddressState}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline decoration-dotted hover:text-[#0F3D2E]"
-                    >
-                      {venueNameState}
-                    </a>
-                  ) : (
-                    <span>{venueNameState}</span>
-                  )}
-                </span>
-              ) : null}
-              <span className="inline-flex items-center gap-1">
-                <Grid3X3 className="w-3.5 h-3.5 text-slate-400" />
-                {courts.length} sân
-              </span>
-              {isAdmin && (!startTimeState || !venueNameState) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBtcSettingsSection('all');
-                    setBtcSettingsOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-bold text-[#92400E] hover:bg-amber-200/70 transition-colors"
-                >
-                  + Thêm giờ &amp; sân thi đấu
-                </button>
+                venueAddressState && /^https?:\/\//i.test(venueAddressState) ? (
+                  <a
+                    href={venueAddressState}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline decoration-dotted hover:text-[#0F3D2E]"
+                  >
+                    {venueNameState}
+                  </a>
+                ) : (
+                  venueNameState
+                )
+              ) : (
+                'Chưa cập nhật sân'
               )}
-            </div>
+              {` • ${courts.length} sân`}
+            </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2 mt-3">
           {isAdmin ? (
             <select
               value={tournament.status}
               onChange={(e) => handleStatusChange(e.target.value)}
               disabled={updatingStatus}
               aria-label="Trạng thái giải đấu"
-              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20"
+              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-[13px] font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20"
             >
               {STATUS_SELECT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -567,132 +521,74 @@ export function TournamentOverviewClient({
               ))}
             </select>
           ) : (
-            <div className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 flex items-center text-sm font-semibold text-slate-700">
+            <div className="h-10 rounded-xl border border-slate-200 bg-white px-2.5 flex items-center text-[13px] font-semibold text-slate-700 truncate">
               {STATUS_SELECT_OPTIONS.find((o) => o.value === tournament.status)?.label ??
                 tournament.status}
             </div>
           )}
 
-          <Button
+          <button
             type="button"
-            onClick={primaryCtaConfig.onClick}
-            className="min-h-[44px] w-full rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-sm flex items-center justify-center gap-1.5"
+            onClick={() => setInviteSheetOpen(true)}
+            data-testid="open-invite-links-sheet-btn"
+            className="h-10 w-full rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-[13px] flex items-center justify-center gap-1.5 px-2.5 transition-colors"
           >
-            <PrimaryCtaIcon className="w-4 h-4 shrink-0" />
-            <span className="truncate">{primaryCtaConfig.label}</span>
-          </Button>
+            <Link2 className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Mời &amp; Link ĐK</span>
+          </button>
         </div>
 
         {honorNotice && (
-          <div className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+          <div className="mt-2.5 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
             {honorNotice}
           </div>
         )}
 
-        {isAdmin && <TournamentPlayerClaimsPanel tournamentId={tournament.id} />}
-      </div>
-
-      {/* 3. 2x3 Command Grid (100% tabs visible on 390x844) + Secondary Tabs */}
-      <div className="space-y-2">
-        <div
-          data-testid="tournament-command-grid"
-          className="grid grid-cols-3 gap-2"
-        >
-          {commandGridTabs.map((item) => {
-            const isActive = tab === item.id;
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                data-testid={`tournament-tab-${item.id}`}
-                className={cn(
-                  'relative min-h-[52px] rounded-xl px-2 py-1.5 flex flex-col items-center justify-center gap-1 border text-xs font-semibold transition-all',
-                  isActive
-                    ? 'bg-[#0F3D2E] text-white border-[#0F3D2E] shadow-xs'
-                    : 'bg-white text-[#0F172A] border-slate-200/90 hover:bg-slate-50',
-                )}
-              >
-                <div className="flex items-center gap-1">
-                  <Icon className="w-4 h-4 shrink-0" />
-                  {item.badge && (
-                    <span
-                      className={cn(
-                        'text-[10px] font-bold px-1.5 py-0.2 rounded-full tabular-nums',
-                        item.badgeAlert
-                          ? 'bg-[#C81E3A] text-white'
-                          : isActive
-                            ? 'bg-white/20 text-white'
-                            : 'bg-slate-100 text-slate-600',
-                      )}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
-                </div>
-                <span className="leading-none truncate max-w-full">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {secondaryTabs.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {secondaryTabs.map((item) => {
-              const isActive = tab === item.id;
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl text-xs font-semibold border whitespace-nowrap transition-colors shrink-0',
-                    isActive
-                      ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
-                  )}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
+        {isAdmin && (
+          <div className="mt-2.5 empty:hidden">
+            <TournamentPlayerClaimsPanel tournamentId={tournament.id} />
           </div>
         )}
       </div>
 
+      {/* 3. Uniform 3x3 Navigation Grid (9 fixed-height h-[58px] tiles) */}
+      <div
+        data-testid="tournament-command-grid"
+        className="grid grid-cols-3 gap-2"
+      >
+        {commandGridTabs.map((item) => {
+          const isActive = tab === item.id;
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              data-testid={`tournament-tab-${item.id}`}
+              className={cn(
+                'relative h-[58px] rounded-xl px-1.5 flex flex-col items-center justify-center gap-1 border transition-all',
+                isActive
+                  ? 'bg-[#0F3D2E] text-white border-[#0F3D2E] shadow-xs'
+                  : 'bg-white text-[#0F172A] border-slate-200/90 hover:bg-slate-50',
+              )}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span className="text-[12px] font-medium whitespace-nowrap leading-none tabular-nums">
+                {item.label}
+              </span>
+              {item.badgeAlert && (
+                <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#C81E3A] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  {item.badgeAlert}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
       {/* 4. Tab 1: Overview & Teams */}
       {tab === 'overview' && (
-        <div className="space-y-4">
-          {/* 1-Line Compact Summary Bar */}
-          <div
-            data-testid="tournament-summary-bar"
-            className="bg-white border border-slate-200/80 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[13px]"
-          >
-            <span className="tabular-nums font-medium text-slate-700 truncate">
-              {categories.length} nội dung • {teams.length}
-              {effectiveEntitlement.plan === 'free'
-                ? `/${effectiveEntitlement.maxTeamsPerTournament}`
-                : ''}{' '}
-              đội • {matches.length} trận
-            </span>
-            <button
-              type="button"
-              onClick={() => void handleCopyRegisterLink()}
-              data-testid="copy-register-link-btn"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F3D2E] hover:underline shrink-0"
-            >
-              {copiedLink ? (
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
-              ) : (
-                <Copy className="w-3.5 h-3.5" />
-              )}
-              <span>{copiedLink ? 'Đã chép' : 'Copy link ĐK'}</span>
-            </button>
-          </div>
-
+        <div className="space-y-3">
           {teamLimitError && (
             <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
               {teamLimitError}
@@ -725,79 +621,70 @@ export function TournamentOverviewClient({
           )}
 
           {/* Đội / VĐV tham gia Card */}
-          <Card className="border-slate-200/90 shadow-xs">
-            <CardHeader className="pb-3 flex flex-row items-start justify-between gap-2">
-              <div className="min-w-0">
-                <CardTitle className="text-base font-bold text-[#0F172A] flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#0F3D2E] shrink-0" />
-                  <span>Đội / VĐV tham gia ({visibleCategoryTeams.length})</span>
-                </CardTitle>
-                {selectedCat && (
-                  <CardDescription className="mt-0.5 text-xs text-slate-500">
-                    {selectedCat.name} • {CATEGORY_TYPE_LABELS[selectedCat.type] ?? selectedCat.type} •{' '}
-                    {FORMAT_LABELS[selectedCat.format] ?? selectedCat.format}
-                  </CardDescription>
-                )}
-              </div>
-              {(genderCounts.male > 0 || genderCounts.female > 0) && (
-                <span
-                  data-testid="category-gender-balance"
-                  className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 shrink-0 tabular-nums"
-                >
-                  {genderCounts.male} Nam • {genderCounts.female} Nữ
+          <Card className="rounded-2xl border-slate-200/80 shadow-xs">
+            <CardHeader className="p-3.5 pb-2.5 flex flex-row items-center justify-between gap-2 space-y-0">
+              <CardTitle className="text-[15px] font-bold text-[#0F172A] flex items-center gap-1.5 whitespace-nowrap">
+                <Users className="w-4 h-4 text-[#0F3D2E] shrink-0" />
+                <span className="tabular-nums">
+                  Đội / VĐV ({visibleCategoryTeams.length}
+                  {effectiveEntitlement.plan === 'free'
+                    ? `/${effectiveEntitlement.maxTeamsPerTournament}`
+                    : ''}
+                  )
+                </span>
+              </CardTitle>
+              {selectedCat && (
+                <span className="text-[12px] text-slate-500 font-medium truncate">
+                  {CATEGORY_TYPE_LABELS[selectedCat.type] ?? selectedCat.type} •{' '}
+                  {FORMAT_LABELS[selectedCat.format] ?? selectedCat.format}
                 </span>
               )}
             </CardHeader>
 
-            <CardContent className="space-y-3">
-              {/* 1-Row Dual Add Actions */}
+            <CardContent className="px-3.5 pb-3.5 pt-0 space-y-3">
+              {/* Single-Row Action Bar (+ Thêm đội | 📋 Dán Zalo | 🔗 Link VĐV) */}
               {isAdmin && selectedCatId && (
-                <div className="grid grid-cols-2 gap-2">
-                  {tournament.clubId ? (
-                    <Button
-                      type="button"
-                      onClick={() => setMemberPickerOpen(true)}
-                      data-testid="open-club-member-picker-btn"
-                      className="min-h-[46px] w-full rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-sm flex items-center justify-center gap-1.5"
-                    >
-                      <Users className="w-4 h-4 shrink-0" />
-                      <span>Chọn từ CLB</span>
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      onClick={() => setPasteDrawerOpen((v) => !v)}
-                      className="min-h-[46px] w-full rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-sm"
-                    >
-                      <Plus className="w-4 h-4 mr-1" />
-                      Thêm đội
-                    </Button>
-                  )}
-
-                  <Button
+                <div className="flex items-center gap-2 mt-2.5">
+                  <button
                     type="button"
-                    variant="outline"
+                    onClick={() =>
+                      tournament.clubId
+                        ? setMemberPickerOpen(true)
+                        : setPasteDrawerOpen((v) => !v)
+                    }
+                    data-testid={
+                      tournament.clubId
+                        ? 'open-club-member-picker-btn'
+                        : 'open-add-team-btn'
+                    }
+                    className="flex-1 h-10 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-[13px] flex items-center justify-center gap-1 px-2 whitespace-nowrap transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span>Thêm đội</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setPasteDrawerOpen((v) => !v)}
                     data-testid="toggle-paste-manual-btn"
-                    className="min-h-[46px] w-full rounded-xl bg-slate-100 hover:bg-slate-200 border-slate-200 text-[#0F172A] font-semibold text-sm flex items-center justify-center gap-1.5"
+                    className="flex-1 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#0F172A] font-semibold text-[13px] flex items-center justify-center gap-1 px-2 whitespace-nowrap transition-colors"
                   >
-                    <ClipboardList className="w-4 h-4 shrink-0" />
-                    <span>Dán Zalo / Nhập</span>
-                  </Button>
-                </div>
-              )}
+                    <ClipboardList className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                    <span>Dán Zalo</span>
+                  </button>
 
-              {isAdmin && selectedCatId && visibleCategoryTeams.length > 0 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setClaimLinksSheetOpen(true)}
-                  data-testid="open-claim-links-sheet-btn"
-                  className="min-h-[42px] w-full rounded-xl border-[#C9A227]/60 bg-amber-50/70 hover:bg-amber-100/70 text-[#92400E] font-bold text-xs flex items-center justify-center gap-1.5"
-                >
-                  <Link2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>Gửi link nhận tên riêng cho từng VĐV (Zalo)</span>
-                </Button>
+                  {visibleCategoryTeams.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setClaimLinksSheetOpen(true)}
+                      data-testid="open-claim-links-sheet-btn"
+                      className="h-10 px-3 rounded-xl border border-amber-300 bg-amber-50/70 hover:bg-amber-100/70 text-amber-900 font-semibold text-[13px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <Link2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Link VĐV</span>
+                    </button>
+                  )}
+                </div>
               )}
 
               {/* Collapsible Zalo Paste + Ghost + Manual Entry Drawer */}
@@ -880,17 +767,24 @@ export function TournamentOverviewClient({
                     const isConfirming = confirmRemoveTeamId === t.id;
                     const isRemoving = removingTeamId === t.id;
 
-                    // All-member gender pills
-                    const memberGenders =
+                    const displayPlayers =
                       members.length > 0
-                        ? members.map((m) => m.gender)
-                        : t.gender
-                          ? [t.gender]
-                          : [];
+                        ? members
+                        : splitDoublesTeamName(t.name).map((nm, sIdx) => ({
+                            id: `${t.id}-split-${sIdx}`,
+                            name: nm,
+                            avatar_url: null,
+                            gender: null,
+                            roster_id: null,
+                            player_id: null,
+                            profile_id: null,
+                          }));
+                    const linkedCount = displayPlayers.filter((mb) => Boolean(mb.profile_id)).length;
+                    const totalPlayers = displayPlayers.length;
 
                     return (
                       <div key={t.id} className="space-y-2">
-                        <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 flex items-center gap-3">
+                        <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl px-3 py-2.5 flex items-center gap-2.5">
                           {/* Left: Index + Overlapping 2-Avatar Stack */}
                           <div className="flex items-center gap-2 shrink-0">
                             <span className="text-xs font-bold text-slate-400 w-5 tabular-nums">
@@ -908,7 +802,7 @@ export function TournamentOverviewClient({
                                       src={mb.avatar_url}
                                       name={mb.name}
                                       size="sm"
-                                      className="!w-[30px] !h-[30px]"
+                                      className="!w-[28px] !h-[28px]"
                                     />
                                   </div>
                                 ))}
@@ -918,84 +812,64 @@ export function TournamentOverviewClient({
                                 src={members[0]?.avatar_url ?? null}
                                 name={members[0]?.name ?? t.name}
                                 size="sm"
-                                className="!w-[36px] !h-[36px]"
+                                className="!w-[34px] !h-[34px]"
                               />
                             )}
                           </div>
 
-                          {/* Middle: Individual Tappable Player Names (Line 1) + Gender & Status Pills (Line 2) */}
-                          <div className="flex-1 min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[15px] font-bold text-[#0F172A] leading-snug">
-                              {(() => {
-                                const displayPlayers =
-                                  members.length > 0
-                                    ? members
-                                    : splitDoublesTeamName(t.name).map((nm, idx) => ({
-                                        id: `${t.id}-split-${idx}`,
-                                        name: nm,
-                                        avatar_url: null,
-                                        gender: null,
-                                        roster_id: null,
-                                        player_id: null,
-                                        profile_id: null,
-                                      }));
-                                return displayPlayers.map((mb, pIdx) => (
-                                  <span key={`${t.id}-p-${pIdx}`} className="inline-flex items-center">
-                                    {pIdx > 0 && <span className="text-slate-400 mr-1">–</span>}
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setTappedPlayer({
-                                          tournamentId: tournament.id,
-                                          teamId: t.id,
-                                          teamName: t.name,
-                                          name: mb.name,
-                                          avatarUrl: mb.avatar_url,
-                                          gender: mb.gender,
-                                          rosterId: mb.roster_id ?? null,
-                                          playerId: mb.player_id ?? null,
-                                          profileId: mb.profile_id ?? null,
-                                        });
-                                      }}
-                                      data-testid={`player-profile-btn-${t.id}-${pIdx}`}
-                                      className="py-1 px-1.5 -mx-1.5 rounded-md active:bg-emerald-50 hover:text-[#0F3D2E] hover:bg-emerald-50/70 underline decoration-dotted decoration-slate-300 underline-offset-2 text-left transition-colors"
-                                    >
-                                      {mb.name}
-                                    </button>
-                                  </span>
-                                ));
-                              })()}
+                          {/* Middle: Individual Tappable Player Names (Line 1) + Single Compact Status (Line 2) */}
+                          <div className="flex-1 min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[14.5px] font-bold text-[#0F172A] leading-snug">
+                              {displayPlayers.map((mb, pIdx) => (
+                                <span key={`${t.id}-p-${pIdx}`} className="inline-flex items-center">
+                                  {pIdx > 0 && <span className="text-slate-400 mx-1">•</span>}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setTappedPlayer({
+                                        tournamentId: tournament.id,
+                                        teamId: t.id,
+                                        teamName: t.name,
+                                        name: mb.name,
+                                        avatarUrl: mb.avatar_url,
+                                        gender: mb.gender,
+                                        rosterId: mb.roster_id ?? null,
+                                        playerId: mb.player_id ?? null,
+                                        profileId: mb.profile_id ?? null,
+                                      });
+                                    }}
+                                    data-testid={`player-profile-btn-${t.id}-${pIdx}`}
+                                    className="py-0.5 px-1 -mx-1 rounded-md active:bg-emerald-50 hover:text-[#0F3D2E] hover:bg-emerald-50/70 underline decoration-dotted decoration-slate-300 underline-offset-2 text-left transition-colors"
+                                  >
+                                    {mb.name}
+                                  </button>
+                                </span>
+                              ))}
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                              {memberGenders.length > 0 ? (
-                                memberGenders.map((g, gIdx) => (
-                                  <span
-                                    key={`${t.id}-g-${gIdx}`}
-                                    className={cn(
-                                      'inline-flex items-center gap-1 font-semibold px-2 py-0.5 rounded-full',
-                                      g === 'male'
-                                        ? 'bg-sky-100 text-sky-800'
-                                        : g === 'female'
-                                          ? 'bg-pink-100 text-pink-800'
-                                          : 'bg-slate-100 text-slate-600',
-                                    )}
-                                  >
-                                    <span>{g === 'male' ? '🔵 Nam' : g === 'female' ? '🩷 Nữ' : 'Chưa rõ'}</span>
-                                  </span>
-                                ))
+                              {linkedCount === 0 ? (
+                                <span className="text-[11px] text-slate-400 font-medium">
+                                  Chưa liên kết TK
+                                </span>
+                              ) : linkedCount < totalPlayers ? (
+                                <span className="text-[11px] text-amber-700 font-semibold tabular-nums">
+                                  {linkedCount}/{totalPlayers} đã xác nhận
+                                </span>
                               ) : (
-                                <span className="text-slate-400 font-medium">Chưa rõ giới tính</span>
+                                <span className="text-[11px] text-emerald-700 font-semibold">
+                                  ✓ Đã xác nhận
+                                </span>
                               )}
 
                               {t.is_fixed_pair && (
-                                <span className="font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-[#0F3D2E]">
+                                <span className="font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 text-[#0F3D2E]">
                                   🔒 Cố định
                                 </span>
                               )}
                               {t.seed && (
-                                <span className="font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                                  ⭐ Hạt giống #{t.seed}
+                                <span className="font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                                  ⭐ #{t.seed}
                                 </span>
                               )}
                               {t.withdrawn && <Badge variant="danger">Bỏ cuộc</Badge>}
@@ -1012,7 +886,7 @@ export function TournamentOverviewClient({
                               disabled={isRemoving}
                               aria-label={`Gỡ ${t.name}`}
                               data-testid={`remove-team-${t.id}`}
-                              className="min-w-[38px] min-h-[38px] rounded-lg flex items-center justify-center text-slate-400 hover:text-[#C81E3A] hover:bg-red-50 transition-colors shrink-0"
+                              className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center text-slate-400 hover:text-[#C81E3A] hover:bg-red-50 transition-colors shrink-0"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -1342,6 +1216,100 @@ export function TournamentOverviewClient({
         }
         onClose={() => setTappedPlayer(null)}
       />
+
+      {/* Invite & Registration Links Sheet (Link ĐK tổng + Link nhận tên VĐV) */}
+      {inviteSheetOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4"
+          onClick={() => setInviteSheetOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-5 shadow-2xl space-y-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">
+                Mời &amp; Link đăng ký giải đấu
+              </h3>
+              <button
+                type="button"
+                onClick={() => setInviteSheetOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+                aria-label="Đóng"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => void handleCopyRegisterLink()}
+                data-testid="copy-register-link-btn"
+                className="w-full flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] hover:bg-slate-100 p-3.5 text-left transition"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-[#0F3D2E] text-white flex items-center justify-center shrink-0">
+                    {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900">
+                      {copiedLink ? 'Đã sao chép Link đăng ký!' : 'Sao chép Link ĐK tổng'}
+                    </p>
+                    <p className="text-xs text-slate-500 truncate">
+                      Gửi nhóm Zalo để VĐV tự đăng ký tham gia giải
+                    </p>
+                  </div>
+                </div>
+              </button>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInviteSheetOpen(false);
+                    setClaimLinksSheetOpen(true);
+                  }}
+                  className="w-full flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100/70 p-3.5 text-left transition"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-xl bg-[#C9A227]/20 text-[#92400E] flex items-center justify-center shrink-0">
+                      <Link2 className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-amber-950">
+                        Link nhận tên riêng cho từng VĐV
+                      </p>
+                      <p className="text-xs text-amber-800/80 truncate">
+                        Tạo link cho VĐV Ghost liên kết tài khoản &amp; xem lịch
+                      </p>
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              <Link
+                href={`/live/${tournament.slug}`}
+                target="_blank"
+                onClick={() => setInviteSheetOpen(false)}
+                className="w-full flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 p-3.5 text-left transition"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0F3D2E] flex items-center justify-center shrink-0">
+                    <ExternalLink className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-slate-900">Mở trang Live công khai</p>
+                    <p className="text-xs text-slate-500 truncate">
+                      Xem lịch đấu, tỷ số &amp; BXH trực tiếp
+                    </p>
+                  </div>
+                </div>
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
