@@ -159,110 +159,126 @@ export function TournamentsHubClient({
     return (
       <div
         key={t.id}
-        className="flex flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-sm transition-all hover:border-[#0F3D2E]/40 hover:shadow-md"
+        className="flex flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 shadow-sm transition-all hover:border-[#0F3D2E]/40 hover:shadow-md"
       >
-        <div>
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <div className="w-10 h-10 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center shrink-0 mt-0.5">
-                {(t.logo_url ?? t.club_logo_url) ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={t.logo_url ?? t.club_logo_url ?? ''}
-                    alt={t.name}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <Trophy className="w-5 h-5 text-[#C9A227]" />
+        <div className="flex items-start gap-3.5">
+          {/* Left: Prominent Tournament Logo (64x64 mobile, 80x80 desktop) */}
+          <div className="w-16 h-16 md:w-20 md:h-20 rounded-2xl border border-slate-200/80 shadow-xs bg-white overflow-hidden flex items-center justify-center shrink-0">
+            {(t.logo_url ?? t.club_logo_url) ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={t.logo_url ?? t.club_logo_url ?? ''}
+                alt={t.name}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Trophy className="w-8 h-8 text-[#C9A227]" />
+            )}
+          </div>
+
+          {/* Right: Organizer + Status, 2-line Title, Compact Metadata */}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold truncate max-w-full',
+                  t.organizer_type === 'independent' || !t.club_id
+                    ? 'bg-[#FEF3C7] text-[#92400E]'
+                    : 'bg-[#ECFDF5] text-[#0F3D2E]',
                 )}
-              </div>
-              <div className="min-w-0">
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold',
-                    t.organizer_type === 'independent' || !t.club_id
-                      ? 'bg-[#FEF3C7] text-[#92400E]'
-                      : 'bg-[#ECFDF5] text-[#0F3D2E]',
-                  )}
-                >
+              >
+                <span className="truncate">
                   {t.organizer_type === 'independent' || !t.club_id
                     ? `🏆 ${organizerLabel}`
                     : `🏟️ ${organizerLabel}`}
                 </span>
-                <h2 className="mt-2 truncate text-lg font-extrabold text-[#0F172A]">
-                  {t.name}
-                </h2>
-              </div>
+              </span>
+              <Badge variant={statusVariant(t.status)} className="shrink-0">
+                {STATUS_LABELS[t.status] ?? t.status}
+              </Badge>
             </div>
-            <Badge variant={statusVariant(t.status)} className="shrink-0">
-              {STATUS_LABELS[t.status] ?? t.status}
-            </Badge>
-          </div>
 
-          <div className="mt-3 space-y-1.5 text-sm text-[#64748B]">
-            <div className="flex items-center gap-2">
-              <Calendar className="h-4 w-4 shrink-0 text-[#0F3D2E]" />
-              <span>
-                {t.start_date}
-                {t.end_date && t.end_date !== t.start_date ? ` → ${t.end_date}` : ''}
-              </span>
-              <span className="text-slate-300">•</span>
-              <span>{t.court_count} sân</span>
-            </div>
-            {t.location && (
-              <div className="flex items-center gap-2">
-                <MapPin className="h-4 w-4 shrink-0 text-[#C9A227]" />
-                <span className="truncate">{t.location}</span>
+            <h2 className="mt-1.5 text-[17px] font-bold leading-snug text-slate-900 line-clamp-2">
+              {t.name}
+            </h2>
+
+            <div className="mt-2 space-y-1 text-[13px] text-slate-600 tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="inline-flex items-center gap-1">
+                  <Calendar className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
+                  <span>
+                    {t.start_date}
+                    {t.end_date && t.end_date !== t.start_date ? ` → ${t.end_date}` : ''}
+                  </span>
+                </span>
+                <span className="text-slate-300">•</span>
+                <span>{t.court_count} sân</span>
               </div>
-            )}
-            <div className="flex items-center gap-4 pt-1 text-xs font-semibold text-[#475569]">
-              <span className="inline-flex items-center gap-1">
-                <Layers className="h-3.5 w-3.5 text-[#0F3D2E]" />
-                {t.categories_count} nội dung
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Users className="h-3.5 w-3.5 text-[#0F3D2E]" />
-                {t.teams_count} đội/cặp
-              </span>
+
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                {t.location && (
+                  <>
+                    <span className="inline-flex items-center gap-1 min-w-0">
+                      <MapPin className="h-3.5 w-3.5 shrink-0 text-[#C9A227]" />
+                      <span className="truncate max-w-[140px] sm:max-w-none">{t.location}</span>
+                    </span>
+                    <span className="text-slate-300">•</span>
+                  </>
+                )}
+                <span className="inline-flex items-center gap-1">
+                  <Layers className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
+                  <span>{t.categories_count} nội dung</span>
+                </span>
+                <span className="text-slate-300">•</span>
+                <span className="inline-flex items-center gap-1">
+                  <Users className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
+                  <span>{t.teams_count} đội/cặp</span>
+                </span>
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#F1F5F9] pt-3.5">
+        <div
+          className={cn(
+            'mt-3.5 pt-3.5 border-t border-[#F1F5F9] grid gap-2.5',
+            t.is_manager ? 'grid-cols-2' : 'grid-cols-1',
+          )}
+        >
           {isReg && (
-            <Link href={`/register/${t.slug}`} className="flex-1 sm:flex-initial">
-              <Button className="min-h-[44px] w-full rounded-xl bg-[#C9A227] px-4 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37]">
+            <Link href={`/register/${t.slug}`} className="w-full">
+              <Button className="min-h-[44px] w-full rounded-xl bg-[#C9A227] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37]">
                 Đăng ký ngay
               </Button>
             </Link>
           )}
 
           {(isLive || (!isReg && !isDone)) && (
-            <Link href={`/live/${t.slug}`} className="flex-1 sm:flex-initial">
-              <Button className="min-h-[44px] w-full rounded-xl bg-[#C9A227] px-4 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37]">
-                <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+            <Link href={`/live/${t.slug}`} className="w-full">
+              <Button className="min-h-[44px] w-full rounded-xl bg-[#C9A227] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37]">
+                <ExternalLink className="mr-1.5 h-3.5 w-3.5 shrink-0" />
                 Xem Live
               </Button>
             </Link>
           )}
 
           {isDone && (
-            <Link href={`/live/${t.slug}?tab=standings`} className="flex-1 sm:flex-initial">
+            <Link href={`/live/${t.slug}?tab=standings`} className="w-full">
               <Button
                 variant="outline"
-                className="min-h-[44px] w-full rounded-xl border-[#E5E7EB] px-4 text-xs font-bold text-[#0F172A] hover:bg-slate-50"
+                className="min-h-[44px] w-full rounded-xl border-[#E5E7EB] px-3 text-xs font-bold text-[#0F172A] hover:bg-slate-50"
               >
-                <ExternalLink className="mr-1.5 h-3.5 w-3.5 text-[#0F3D2E]" />
+                <ExternalLink className="mr-1.5 h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
                 Xem lịch &amp; BXH
               </Button>
             </Link>
           )}
 
           {t.is_manager && (
-            <Link href={`/tournaments/${t.id}`} className="flex-1 sm:flex-initial">
-              <Button className="min-h-[44px] w-full rounded-xl bg-[#0F3D2E] px-4 text-xs font-bold text-white hover:bg-[#165B43]">
+            <Link href={`/tournaments/${t.id}`} className="w-full">
+              <Button className="min-h-[44px] w-full rounded-xl bg-[#0F3D2E] px-3 text-xs font-bold text-white hover:bg-[#165B43]">
                 Điều hành giải
-                <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                <ArrowRight className="ml-1.5 h-3.5 w-3.5 shrink-0" />
               </Button>
             </Link>
           )}
