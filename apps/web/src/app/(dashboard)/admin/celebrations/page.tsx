@@ -9,13 +9,30 @@ export default async function CelebrationAdminPage() {
   if (!user) redirect('/login');
 
   const supabase = await createClient();
-  const { data: sa } = await supabase
-    .from('super_admins')
-    .select('user_id')
-    .eq('user_id', user.id)
-    .maybeSingle();
+  const callRpc = (fn: string, args?: Record<string, unknown>) =>
+    (
+      supabase as unknown as {
+        rpc: (
+          name: string,
+          params?: Record<string, unknown>,
+        ) => Promise<{ data: unknown; error: { message: string } | null }>;
+      }
+    ).rpc(fn, args);
 
-  if (!sa) {
+  let isAdmin = false;
+  const { data: rpcAdmin, error: rpcErr } = await callRpc('is_platform_admin');
+  if (!rpcErr && typeof rpcAdmin === 'boolean') {
+    isAdmin = rpcAdmin;
+  } else {
+    const { data: sa } = await supabase
+      .from('super_admins')
+      .select('user_id')
+      .eq('user_id', user.id)
+      .maybeSingle();
+    isAdmin = Boolean(sa);
+  }
+
+  if (!isAdmin) {
     return (
       <Card>
         <CardContent className="p-6 space-y-2">

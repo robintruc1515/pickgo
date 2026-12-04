@@ -9,6 +9,7 @@ import { CelebrationOverlay } from '@/components/celebration/CelebrationOverlay'
 import { HonorRevealOverlay } from '@/components/HonorRevealOverlay';
 import { SkillPromotionModal } from '@/components/skill/skill-promotion-modal';
 import { FacebookTopBar } from '@/components/layout/facebook-top-bar';
+import { OfflineStatusBanner } from '@/components/layout/offline-status-banner';
 
 export default async function DashboardLayout({
   children,
@@ -57,6 +58,7 @@ export default async function DashboardLayout({
 
         <main className="flex-1 min-w-0 px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-3 sm:p-5 sm:pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:p-8 lg:pb-8">
           <div className="mx-auto max-w-6xl">
+            <OfflineStatusBanner />
             <PushNotificationBanner />
             {children}
           </div>

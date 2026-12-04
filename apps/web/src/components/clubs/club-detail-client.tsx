@@ -686,7 +686,7 @@ export function ClubDetailClient({
       </div>
 
       {/* 2. Single-Row Horizontally Scrollable Pill Tabs */}
-      <div className="sticky top-0 z-20 border-b border-[#E5E7EB] bg-[#F8F9FA]">
+      <div className="sticky top-[52px] z-20 border-b border-[#E5E7EB] bg-[#F8F9FA]">
         <div className="mx-auto flex max-w-4xl gap-2 overflow-x-auto px-4 py-3 no-scrollbar">
           <button
             type="button"

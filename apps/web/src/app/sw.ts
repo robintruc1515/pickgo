@@ -71,7 +71,7 @@ self.addEventListener('push', (event: any) => {
     const options: any = {
       body: data.body || '',
       icon: data.icon || '/icons/icon-192x192.png',
-      badge: data.badge || '/icons/badge-72x72.png',
+      badge: data.badge || '/icons/icon-192x192.png',
       data: { url: targetUrl },
       tag: data.tag || undefined,
       renotify: Boolean(data.renotify),
@@ -84,7 +84,7 @@ self.addEventListener('push', (event: any) => {
       self.registration.showNotification('PickGo', {
         body: text,
         icon: '/icons/icon-192x192.png',
-        badge: '/icons/badge-72x72.png',
+        badge: '/icons/icon-192x192.png',
         data: { url: '/notifications' },
       })
     );

@@ -51,6 +51,7 @@ export interface TournamentHubItem {
 interface TournamentsHubClientProps {
   tournaments: TournamentHubItem[];
   initialClubFilter?: string | null;
+  initialQuery?: string;
 }
 
 type FilterKey = 'all' | 'registration' | 'in_progress' | 'mine' | 'completed';
@@ -85,8 +86,9 @@ function isRegistrationStatus(status: string): boolean {
 export function TournamentsHubClient({
   tournaments,
   initialClubFilter = null,
+  initialQuery = '',
 }: TournamentsHubClientProps) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialQuery);
   const [filter, setFilter] = useState<FilterKey>('all');
   const [clubFilter, setClubFilter] = useState<string | null>(initialClubFilter);
   const [isCompletedExpanded, setIsCompletedExpanded] = useState(false);
@@ -106,6 +108,7 @@ export function TournamentsHubClient({
         const hay = [
           t.name,
           t.location,
+          t.venue_name ?? '',
           t.club_name ?? '',
           t.organizer_name ?? '',
         ]

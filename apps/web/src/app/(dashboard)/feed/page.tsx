@@ -5,9 +5,9 @@ import { UnifiedFeedClient } from '@/components/social/unified-feed-client';
 export default async function FeedPage({
   searchParams,
 }: {
-  searchParams: Promise<{ club?: string }>;
+  searchParams: Promise<{ club?: string; compose?: string }>;
 }) {
-  const [{ club }, ctx] = await Promise.all([searchParams, getCachedUserContext()]);
+  const [{ club, compose }, ctx] = await Promise.all([searchParams, getCachedUserContext()]);
   if (!ctx) redirect('/login');
 
   const clubs = ctx.clubs.map((c) => ({
@@ -20,5 +20,11 @@ export default async function FeedPage({
     pending_count: 0,
   }));
 
-  return <UnifiedFeedClient clubs={clubs} initialClubSlug={club ?? null} />;
+  return (
+    <UnifiedFeedClient
+      clubs={clubs}
+      initialClubSlug={club ?? null}
+      initialCompose={compose ?? null}
+    />
+  );
 }

@@ -20,8 +20,10 @@ import { cn } from '@/lib/utils';
 
 function UnifiedFeedInner({
   initialClubSlug,
+  initialCompose,
 }: {
   initialClubSlug: string | null;
+  initialCompose: string | null;
 }) {
   const supabase = createClient();
   const {
@@ -45,6 +47,15 @@ function UnifiedFeedInner({
 
   const [feedScope, setFeedScope] = useState<'all' | string>(initialScope);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+
+  useEffect(() => {
+    if (!initialCompose) return;
+    const detail = initialCompose === 'story' ? 'story' : 'post';
+    const timer = window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('pickgo:open-composer', { detail }));
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [initialCompose]);
 
   // Single-club Hero Wall data (only loaded when viewing a specific club)
   const [heroData, setHeroData] = useState<{
@@ -262,13 +273,15 @@ function UnifiedFeedInner({
 export function UnifiedFeedClient({
   clubs,
   initialClubSlug = null,
+  initialCompose = null,
 }: {
   clubs: ActiveClubSummary[];
   initialClubSlug?: string | null;
+  initialCompose?: string | null;
 }) {
   return (
     <ActiveClubProvider clubs={clubs}>
-      <UnifiedFeedInner initialClubSlug={initialClubSlug} />
+      <UnifiedFeedInner initialClubSlug={initialClubSlug} initialCompose={initialCompose} />
     </ActiveClubProvider>
   );
 }

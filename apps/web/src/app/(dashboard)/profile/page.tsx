@@ -394,11 +394,7 @@ export default async function MyProfilePage() {
     cardRow?.featured_title;
 
   return (
-    <div className="max-w-xl mx-auto space-y-4 pb-10 pt-[max(0.75rem,env(safe-area-inset-top))]">
-      <div
-        aria-hidden="true"
-        className="sticky top-0 z-30 -mx-3 h-[env(safe-area-inset-top)] bg-[#F8F9FA]/95 backdrop-blur sm:hidden"
-      />
+    <div className="max-w-xl mx-auto space-y-4 pb-10">
       <ProfileHeaderActions
         profileId={user.id}
         displayName={displayName}

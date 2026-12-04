@@ -15,7 +15,7 @@ export function createUUID(value?: string): UUID {
 // Enums & Literals
 // ---------------------------------------------------------------------------
 
-export type Gender = 'male' | 'female';
+export type Gender = 'male' | 'female' | 'other';
 
 export type CategoryType =
   | 'mens_singles'
@@ -24,14 +24,28 @@ export type CategoryType =
   | 'womens_doubles'
   | 'mixed_doubles';
 
-export type TournamentFormat = 'round_robin' | 'knockout' | 'round_robin_knockout';
+export type TournamentFormat =
+  | 'round_robin'
+  | 'knockout'
+  | 'round_robin_knockout'
+  | 'kings_court'
+  | 'club_dual_meet'
+  | 'team_round_robin';
 
-export type TournamentStatus = 'draft' | 'registration' | 'in_progress' | 'completed' | 'cancelled';
+export type TournamentStatus =
+  | 'draft'
+  | 'registration'
+  | 'registration_closed'
+  | 'in_progress'
+  | 'completed'
+  | 'cancelled';
 
 export type MatchStatus =
   | 'pending'      // chưa xếp lịch
   | 'scheduled'    // đã xếp sân + giờ
+  | 'calling'      // đang gọi sân
   | 'in_progress'  // đang thi đấu
+  | 'submitted'    // chờ xác nhận tỷ số
   | 'completed'    // hoàn thành (có tỷ số)
   | 'walkover'     // bỏ cuộc / xử thắng
   | 'cancelled';   // hủy

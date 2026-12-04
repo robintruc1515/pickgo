@@ -113,8 +113,7 @@ export function ZaloBottomNav({
 
   const notifBadge = formatUnreadBadge(unreadNotifs);
 
-  const isFeedActive =
-    pathname === '/feed' || pathname.includes('/feed') || pathname.includes('/memories');
+  const isFeedActive = pathname === '/feed' || pathname.includes('/feed');
   const isTournamentsActive =
     pathname.includes('/tournaments') ||
     pathname.startsWith('/live') ||
@@ -122,9 +121,7 @@ export function ZaloBottomNav({
   const isClubsActive =
     (pathname.startsWith('/clubs') || pathname.includes('/activities')) &&
     !pathname.includes('/tournaments') &&
-    !pathname.includes('/feed') &&
-    !pathname.includes('/memories') &&
-    !pathname.includes('/chat');
+    !pathname.includes('/feed');
   const isNotifsActive =
     pathname === '/notifications' || pathname.startsWith('/notifications/');
   const isProfileActive = pathname.startsWith('/profile');

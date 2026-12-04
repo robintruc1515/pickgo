@@ -107,7 +107,7 @@ export async function sendPushToUsers(
     priority: payload.priority || 'normal',
     renotify: Boolean(payload.renotify),
     icon: payload.icon || '/icons/icon-192x192.png',
-    badge: payload.badge || '/icons/badge-72x72.png',
+    badge: payload.badge || '/icons/icon-192x192.png',
     data: { url: payload.url || '/notifications' },
   });
 

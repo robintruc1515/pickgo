@@ -4,6 +4,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createClient } from '@/lib/supabase/server';
 import { buildR2PublicUrl, getR2ServerConfig, isR2Configured } from '@/lib/r2/config';
 import { getR2S3Client } from '@/lib/r2/client';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/server/rate-limit';
 
 const ALLOWED_SCOPES = new Set(['public-assets', 'club-media'] as const);
 
@@ -62,6 +63,11 @@ export async function POST(request: Request) {
 
     if (authError || !user) {
       return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+    }
+
+    const rl = checkRateLimit(`media-presign:${user.id}`, 40, 60_000);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(rl.retryAfterSec);
     }
 
     const body = (await request.json().catch(() => null)) as {

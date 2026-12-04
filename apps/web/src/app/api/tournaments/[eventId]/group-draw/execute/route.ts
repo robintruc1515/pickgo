@@ -11,6 +11,7 @@ import {
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/server';
 import type { GroupDrawResultSnapshot } from '@/lib/draw/group-draw-types';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/server/rate-limit';
 
 export const runtime = 'nodejs';
 
@@ -62,6 +63,11 @@ export async function POST(
 
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const rl = checkRateLimit(`group-draw-exec:${user.id}`, 15, 60_000);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(rl.retryAfterSec);
     }
 
     const { data: cat, error: catErr } = await supabase

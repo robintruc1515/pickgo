@@ -9,9 +9,9 @@ import {
 export default async function TournamentsHubPage({
   searchParams,
 }: {
-  searchParams: Promise<{ club?: string }>;
+  searchParams: Promise<{ club?: string; q?: string }>;
 }) {
-  const [{ club: initialClubFilter }, supabase, ctx] = await Promise.all([
+  const [{ club: initialClubFilter, q: initialQuery }, supabase, ctx] = await Promise.all([
     searchParams,
     createClient(),
     getCachedUserContext(),
@@ -80,6 +80,7 @@ export default async function TournamentsHubPage({
     <TournamentsHubClient
       tournaments={tournaments}
       initialClubFilter={initialClubFilter ?? null}
+      initialQuery={initialQuery ?? ''}
     />
   );
 }
