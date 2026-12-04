@@ -11,16 +11,20 @@ import {
   Layers,
   MapPin,
   Plus,
-  Search,
-  Sparkles,
   Trophy,
   Users,
   X,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge, statusVariant } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
+import {
+  HUB_AVATAR_CLASS,
+  HUB_CARD_CLASS,
+  HUB_STATUS_PILL_BASE,
+  HUB_STATUS_PILL_TONES,
+  HubHeroCard,
+  HubPageFrame,
+  HubSearchAndFilterBar,
+} from '@/components/layout/hub-template';
 import { cn, formatDateVN, STATUS_LABELS } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
@@ -81,6 +85,21 @@ function isCompletedStatus(status: string): boolean {
 
 function isRegistrationStatus(status: string): boolean {
   return status === 'registration' || status === 'registration_open';
+}
+
+function getTournamentStatusTone(status: string): string {
+  if (isRegistrationStatus(status) || status === 'in_progress') {
+    return HUB_STATUS_PILL_TONES.emerald;
+  }
+  if (
+    status === 'registration_closed' ||
+    status === 'draw_pending' ||
+    status === 'draw_completed' ||
+    status === 'scheduled'
+  ) {
+    return HUB_STATUS_PILL_TONES.amber;
+  }
+  return HUB_STATUS_PILL_TONES.slate;
 }
 
 export function TournamentsHubClient({
@@ -164,34 +183,31 @@ export function TournamentsHubClient({
     const isDone = isCompletedStatus(t.status);
 
     return (
-      <div
-        key={t.id}
-        className="flex flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 shadow-sm transition-all hover:border-[#0F3D2E]/40 hover:shadow-md"
-      >
+      <div key={t.id} className={HUB_CARD_CLASS}>
         <div className="flex items-start gap-3.5">
-          {/* Left: Prominent Tournament Logo (64x64 mobile, 80x80 desktop) */}
-          <div className="w-16 h-16 md:w-20 md:h-20 rounded-2xl border border-slate-200/80 shadow-xs bg-white overflow-hidden flex items-center justify-center shrink-0">
+          {/* Left: Uniform 56x56 (w-14 h-14 rounded-2xl) Tournament Logo */}
+          <div className={cn(HUB_AVATAR_CLASS, 'bg-white')}>
             {(t.logo_url ?? t.club_logo_url) ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={resolveMediaUrl(t.logo_url ?? t.club_logo_url) ?? ''}
                 alt={t.name}
-                className="w-full h-full object-cover"
+                className="h-full w-full object-cover"
               />
             ) : (
-              <Trophy className="w-8 h-8 text-[#C9A227]" />
+              <Trophy className="h-7 w-7 text-[#C9A227]" />
             )}
           </div>
 
-          {/* Right: Organizer + Status, 2-line Title, Compact Metadata */}
-          <div className="flex-1 min-w-0">
+          {/* Right: Organizer + Unified Status Pill, Title, Metadata */}
+          <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
               <span
                 className={cn(
                   'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold truncate max-w-full',
                   t.organizer_type === 'independent' || !t.club_id
-                    ? 'bg-[#FEF3C7] text-[#92400E]'
-                    : 'bg-[#ECFDF5] text-[#0F3D2E]',
+                    ? 'bg-amber-50 text-amber-800'
+                    : 'bg-emerald-50 text-emerald-700',
                 )}
               >
                 <span className="truncate">
@@ -200,16 +216,16 @@ export function TournamentsHubClient({
                     : `🏟️ ${organizerLabel}`}
                 </span>
               </span>
-              <Badge variant={statusVariant(t.status)} className="shrink-0">
+              <span className={cn(HUB_STATUS_PILL_BASE, getTournamentStatusTone(t.status))}>
                 {STATUS_LABELS[t.status] ?? t.status}
-              </Badge>
+              </span>
             </div>
 
-            <h2 className="mt-1.5 text-[17px] font-bold leading-snug text-slate-900 line-clamp-2">
+            <h2 className="mt-1.5 text-[17px] font-bold leading-snug text-[#0F172A] line-clamp-2">
               {t.name}
             </h2>
 
-            <div className="mt-2 space-y-1 text-[13px] text-slate-600 tabular-nums">
+            <div className="mt-1.5 space-y-1 text-[13px] text-slate-600 tabular-nums">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span className="inline-flex items-center gap-1">
                   <Calendar className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
@@ -258,47 +274,49 @@ export function TournamentsHubClient({
           </div>
         </div>
 
+        {/* Unified Bottom Action Row (44px rounded-xl) */}
         <div
           className={cn(
-            'mt-3.5 pt-3.5 border-t border-[#F1F5F9] grid gap-2.5',
+            'mt-3.5 pt-3 border-t border-slate-100 grid gap-2.5',
             t.is_manager ? 'grid-cols-2' : 'grid-cols-1',
           )}
         >
           {isReg && (
-            <Link href={`/register/${t.slug}`} className="w-full">
-              <Button className="min-h-[44px] w-full rounded-xl bg-[#C9A227] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37]">
-                Đăng ký ngay
-              </Button>
+            <Link
+              href={`/register/${t.slug}`}
+              className="inline-flex h-[44px] w-full items-center justify-center rounded-xl bg-[#C9A227] px-3 text-[14px] font-semibold text-[#0F172A] transition-colors hover:bg-[#D4AF37]"
+            >
+              Đăng ký ngay
             </Link>
           )}
 
           {(isLive || (!isReg && !isDone)) && (
-            <Link href={`/live/${t.slug}`} className="w-full">
-              <Button className="min-h-[44px] w-full rounded-xl bg-[#C9A227] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37]">
-                <ExternalLink className="mr-1.5 h-3.5 w-3.5 shrink-0" />
-                Xem Live
-              </Button>
+            <Link
+              href={`/live/${t.slug}`}
+              className="inline-flex h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#C9A227] px-3 text-[14px] font-semibold text-[#0F172A] transition-colors hover:bg-[#D4AF37]"
+            >
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+              <span>Xem Live</span>
             </Link>
           )}
 
           {isDone && (
-            <Link href={`/live/${t.slug}?tab=standings`} className="w-full">
-              <Button
-                variant="outline"
-                className="min-h-[44px] w-full rounded-xl border-[#E5E7EB] px-3 text-xs font-bold text-[#0F172A] hover:bg-slate-50"
-              >
-                <ExternalLink className="mr-1.5 h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
-                Xem lịch &amp; BXH
-              </Button>
+            <Link
+              href={`/live/${t.slug}?tab=standings`}
+              className="inline-flex h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[14px] font-semibold text-[#0F172A] transition-colors hover:bg-slate-50"
+            >
+              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
+              <span>Xem lịch &amp; BXH</span>
             </Link>
           )}
 
           {t.is_manager && (
-            <Link href={`/tournaments/${t.id}`} className="w-full">
-              <Button className="min-h-[44px] w-full rounded-xl bg-[#0F3D2E] px-3 text-xs font-bold text-white hover:bg-[#165B43]">
-                Điều hành giải
-                <ArrowRight className="ml-1.5 h-3.5 w-3.5 shrink-0" />
-              </Button>
+            <Link
+              href={`/tournaments/${t.id}`}
+              className="inline-flex h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-[14px] font-semibold text-white transition-colors hover:bg-[#165B43]"
+            >
+              <span>Điều hành giải</span>
+              <ArrowRight className="h-4 w-4 shrink-0" />
             </Link>
           )}
         </div>
@@ -307,68 +325,35 @@ export function TournamentsHubClient({
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 pb-8">
-      {/* Header Nordic Pine */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F3D2E] via-[#124937] to-[#165B43] p-6 text-white shadow-md">
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 160 160"
-          className="pointer-events-none absolute -right-4 -bottom-4 h-36 w-36 text-[#C9A227]/15"
-          fill="none"
-        >
-          <rect x="12" y="12" width="136" height="136" rx="14" stroke="currentColor" strokeWidth="2" />
-          <line x1="12" y1="80" x2="148" y2="80" stroke="currentColor" strokeWidth="2" />
-          <line x1="80" y1="12" x2="80" y2="148" stroke="currentColor" strokeWidth="1.5" />
-          <rect x="44" y="54" width="72" height="52" stroke="currentColor" strokeWidth="1.5" />
-        </svg>
-
-        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#C9A227]/40 bg-[#C9A227]/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FDE68A]">
-              <Sparkles className="h-3.5 w-3.5 text-[#C9A227]" />
-              <span>PickGo • Tournament OS</span>
-            </div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-white">
-              Trung tâm Giải đấu
-            </h1>
-            <p className="text-sm text-emerald-100/85">
-              Tạo và điều hành giải đấu độc lập hoặc dưới tên CLB: bốc thăm, chia bảng, trọng tài QR &amp; BXH trực tiếp.
-            </p>
+    <HubPageFrame>
+      {/* Unified Hub Hero Card */}
+      <HubHeroCard
+        badge="PICKGO • TOURNAMENT OS"
+        title="Trung tâm Giải đấu"
+        description="Tạo và điều hành giải đấu độc lập hoặc dưới tên CLB: bốc thăm, chia bảng, trọng tài QR & BXH trực tiếp."
+        actions={
+          <div className="mt-4 sm:mt-0">
+            <Link
+              href="/tournaments/new"
+              className="inline-flex h-[46px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-2xl bg-[#C9A227] px-5 text-[13.5px] font-bold text-[#0F172A] whitespace-nowrap shadow-xs transition-colors hover:bg-[#D4AF37]"
+            >
+              <Plus className="h-4 w-4 shrink-0 stroke-[2.5]" />
+              <span>Tạo giải đấu mới</span>
+            </Link>
           </div>
+        }
+      />
 
-          <Link href="/tournaments/new" className="shrink-0">
-            <Button className="min-h-[48px] w-full rounded-xl bg-[#C9A227] px-5 text-sm font-extrabold text-[#0F3D2E] shadow-sm hover:bg-[#D4AF37] sm:w-auto">
-              <Plus className="mr-1.5 h-4 w-4 stroke-[2.5]" />
-              Tạo giải đấu mới
-            </Button>
-          </Link>
-        </div>
-      </div>
-
-      {/* Search + Status Filter Pills */}
-      <div className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative w-full sm:max-w-md">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm tên giải, địa điểm, đơn vị tổ chức..."
-              className="min-h-[46px] rounded-xl border-[#E5E7EB] bg-white pl-10 pr-9 text-base text-[#0F172A] placeholder:text-[#94A3B8] focus-visible:ring-[#0F3D2E]"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                aria-label="Xóa tìm kiếm"
-                className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-[#64748B] hover:bg-slate-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-
-          {clubFilter && (
+      {/* Unified Search + 5 Horizontal Filter Pills */}
+      <HubSearchAndFilterBar<FilterKey>
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Tìm tên giải, địa điểm, đơn vị tổ chức..."
+        pills={FILTER_PILLS}
+        activeFilter={filter}
+        onFilterChange={setFilter}
+        extraChip={
+          clubFilter ? (
             <button
               type="button"
               onClick={() => setClubFilter(null)}
@@ -377,140 +362,123 @@ export function TournamentsHubClient({
               <span>Đang lọc theo CLB: {clubFilter}</span>
               <X className="h-3.5 w-3.5" />
             </button>
-          )}
-        </div>
-
-        <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-          {FILTER_PILLS.map((pill) => {
-            const active = filter === pill.key;
-            return (
-              <button
-                key={pill.key}
-                type="button"
-                onClick={() => setFilter(pill.key)}
-                className={cn(
-                  'shrink-0 whitespace-nowrap min-h-[44px] rounded-full px-4 text-xs font-bold transition-colors',
-                  active
-                    ? 'bg-[#0F3D2E] text-white shadow-sm'
-                    : 'border border-[#E5E7EB] bg-white text-[#475569] hover:border-[#0F3D2E]/30 hover:text-[#0F3D2E]',
-                )}
-              >
-                {pill.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
 
       {/* Tournament List */}
-      {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-10 text-center shadow-sm">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#92400E]">
-            <Trophy className="h-6 w-6" />
-          </div>
-          <p className="text-base font-bold text-[#0F172A]">
-            Chưa có giải đấu nào phù hợp
-          </p>
-          <p className="mt-1 text-sm text-[#64748B]">
-            Bạn có thể tự tạo giải đấu độc lập chỉ trong 1 phút mà không cần thuộc câu lạc bộ nào.
-          </p>
-          <Link href="/tournaments/new" className="mt-5 inline-block">
-            <Button className="min-h-[46px] rounded-xl bg-[#0F3D2E] px-5 text-sm font-bold text-white hover:bg-[#165B43]">
-              <Plus className="mr-1.5 h-4 w-4" />
-              Tạo giải đấu mới
-            </Button>
-          </Link>
-        </div>
-      ) : filter === 'completed' ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {completedTournaments.map(renderTournamentCard)}
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {priorityTournaments.length > 0 ? (
-            <div
-              className={cn(
-                'grid grid-cols-1 gap-4',
-                priorityTournaments.length > 1 && 'md:grid-cols-2',
-              )}
+      <div className="mt-3 px-4 sm:px-0">
+        {filtered.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#92400E]">
+              <Trophy className="h-6 w-6" />
+            </div>
+            <p className="text-base font-bold text-[#0F172A]">
+              Chưa có giải đấu nào phù hợp
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Bạn có thể tự tạo giải đấu độc lập chỉ trong 1 phút mà không cần thuộc câu lạc bộ nào.
+            </p>
+            <Link
+              href="/tournaments/new"
+              className="mt-4 inline-flex h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-5 text-[14px] font-semibold text-white transition-colors hover:bg-[#165B43]"
             >
-              {priorityTournaments.map(renderTournamentCard)}
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 text-center shadow-sm">
-              <p className="text-sm font-bold text-[#0F172A]">
-                Hiện chưa có giải nào đang mở đăng ký
-              </p>
-              <Link href="/tournaments/new" className="mt-3 inline-block">
-                <Button className="min-h-[44px] rounded-xl bg-[#0F3D2E] px-4 text-xs font-bold text-white hover:bg-[#165B43]">
-                  <Plus className="mr-1.5 h-4 w-4" />
-                  Tạo giải đấu mới
-                </Button>
-              </Link>
-            </div>
-          )}
-
-          {completedTournaments.length > 0 && (
-            <div className="space-y-3">
-              <button
-                type="button"
-                onClick={() => setIsCompletedExpanded((v) => !v)}
-                aria-expanded={effectiveCompletedExpanded}
-                className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl cursor-pointer hover:bg-slate-50/70 transition text-left shadow-xs"
+              <Plus className="h-4 w-4" />
+              <span>Tạo giải đấu mới</span>
+            </Link>
+          </div>
+        ) : filter === 'completed' ? (
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+            {completedTournaments.map(renderTournamentCard)}
+          </div>
+        ) : (
+          <div className="space-y-3.5">
+            {priorityTournaments.length > 0 ? (
+              <div
+                className={cn(
+                  'grid grid-cols-1 gap-3.5',
+                  priorityTournaments.length > 1 && 'md:grid-cols-2',
+                )}
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/15 text-[#C9A227]">
-                    <Trophy className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[15px] font-bold text-[#0F172A] truncate">
-                      Giải đấu đã hoàn thành ({completedTournaments.length})
-                    </p>
-                    <p className="text-xs text-slate-500 truncate">
-                      Chạm để xem lịch sử &amp; BXH các giải cũ
-                    </p>
+                {priorityTournaments.map(renderTournamentCard)}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-6 text-center shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+                <p className="text-sm font-bold text-[#0F172A]">
+                  Hiện chưa có giải nào đang mở đăng ký
+                </p>
+                <Link
+                  href="/tournaments/new"
+                  className="mt-3 inline-flex h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 text-[14px] font-semibold text-white transition-colors hover:bg-[#165B43]"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tạo giải đấu mới</span>
+                </Link>
+              </div>
+            )}
+
+            {completedTournaments.length > 0 && (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setIsCompletedExpanded((v) => !v)}
+                  aria-expanded={effectiveCompletedExpanded}
+                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 bg-white border border-slate-200/80 rounded-2xl cursor-pointer hover:bg-slate-50/70 transition text-left shadow-[0_2px_8px_rgba(15,23,42,0.04)]"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/15 text-[#C9A227]">
+                      <Trophy className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[15px] font-bold text-[#0F172A] truncate">
+                        Giải đấu đã hoàn thành ({completedTournaments.length})
+                      </p>
+                      <p className="text-xs text-slate-500 truncate">
+                        Chạm để xem lịch sử &amp; BXH các giải cũ
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <span className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-end gap-1 text-xs font-bold text-[#0F3D2E]">
-                  <span>{effectiveCompletedExpanded ? 'Thu gọn' : 'Xem'}</span>
-                  {effectiveCompletedExpanded ? (
-                    <ChevronUp className="h-4 w-4 shrink-0" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 shrink-0" />
-                  )}
-                </span>
-              </button>
+                  <span className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-end gap-1 text-xs font-bold text-[#0F3D2E]">
+                    <span>{effectiveCompletedExpanded ? 'Thu gọn' : 'Xem'}</span>
+                    {effectiveCompletedExpanded ? (
+                      <ChevronUp className="h-4 w-4 shrink-0" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 shrink-0" />
+                    )}
+                  </span>
+                </button>
 
-              {effectiveCompletedExpanded && (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  {completedTournaments.map(renderTournamentCard)}
-                </div>
-              )}
-            </div>
-          )}
+                {effectiveCompletedExpanded && (
+                  <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                    {completedTournaments.map(renderTournamentCard)}
+                  </div>
+                )}
+              </div>
+            )}
 
-          {priorityTournaments.length + completedTournaments.length < 3 && (
-            <SparseStateActionCard
-              title="Hành động nhanh"
-              actions={[
-                {
-                  label: 'Tạo giải đấu mới',
-                  description: 'Tổ chức Round Robin, Random Partner hoặc Blacklist Top 3',
-                  href: '/tournaments/new',
-                  icon: <Plus className="w-4 h-4" />,
-                  accent: 'primary',
-                },
-                {
-                  label: 'Xem Tường nhà & CLB',
-                  description: 'Kết nối đồng đội và rủ kèo sân tập',
-                  href: '/feed',
-                  icon: <Users className="w-4 h-4" />,
-                },
-              ]}
-            />
-          )}
-        </div>
-      )}
-    </div>
+            {priorityTournaments.length + completedTournaments.length < 3 && (
+              <SparseStateActionCard
+                title="Hành động nhanh"
+                actions={[
+                  {
+                    label: 'Tạo giải đấu mới',
+                    description: 'Tổ chức Round Robin, Random Partner hoặc Blacklist Top 3',
+                    href: '/tournaments/new',
+                    icon: <Plus className="w-4 h-4" />,
+                    accent: 'primary',
+                  },
+                  {
+                    label: 'Xem Tường nhà & CLB',
+                    description: 'Kết nối đồng đội và rủ kèo sân tập',
+                    href: '/feed',
+                    icon: <Users className="w-4 h-4" />,
+                  },
+                ]}
+              />
+            )}
+          </div>
+        )}
+      </div>
+    </HubPageFrame>
   );
 }
