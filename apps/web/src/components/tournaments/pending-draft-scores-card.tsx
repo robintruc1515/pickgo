@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, Clock, Loader2, X } from 'lucide-react';
+import { Check, Clock, Loader2, RefreshCw, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -53,6 +53,20 @@ function formatDraftScoresText(
   return sorted.map((s) => `${s.team1_score}–${s.team2_score}`).join(', ');
 }
 
+function mapDraftErrorVi(rawMsg: string): { text: string; isTimeout: boolean } {
+  const lower = rawMsg.toLowerCase();
+  if (lower.includes('statement timeout') || lower.includes('canceling statement') || lower.includes('timeout')) {
+    return {
+      text: 'Danh sách đang tải chậm, vui lòng thử lại hoặc lọc theo từng vòng.',
+      isTimeout: true,
+    };
+  }
+  return {
+    text: rawMsg,
+    isTimeout: false,
+  };
+}
+
 export function PendingDraftScoresCard({
   tournamentId,
   eventId = null,
@@ -64,12 +78,34 @@ export function PendingDraftScoresCard({
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
 
+  const [selectedRound, setSelectedRound] = useState<'all' | number>('all');
   const [confirmBatch, setConfirmBatch] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
   const [busyMatchId, setBusyMatchId] = useState<string | null>(null);
   const [rejectingMatchId, setRejectingMatchId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [lastRetryAction, setLastRetryAction] = useState<(() => Promise<void>) | null>(null);
+  const [feedback, setFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+    canRetry?: boolean;
+  } | null>(null);
+
+  const roundOptions = useMemo(
+    () => Array.from(new Set(draftMatches.map((m) => m.round))).sort((a, b) => a - b),
+    [draftMatches],
+  );
+
+  const effectiveRound =
+    selectedRound !== 'all' && roundOptions.includes(selectedRound) ? selectedRound : 'all';
+
+  const visibleDraftMatches = useMemo(
+    () =>
+      effectiveRound === 'all'
+        ? draftMatches
+        : draftMatches.filter((m) => m.round === effectiveRound),
+    [draftMatches, effectiveRound],
+  );
 
   if (draftMatches.length === 0) {
     return null;
@@ -79,6 +115,7 @@ export function PendingDraftScoresCard({
     if (batchBusy) return;
     setBatchBusy(true);
     setFeedback(null);
+    setLastRetryAction(null);
     try {
       const { data, error } = await supabase.rpc('batch_approve_submitted_matches', {
         p_tournament_id: tournamentId,
@@ -104,12 +141,14 @@ export function PendingDraftScoresCard({
       onReviewed?.();
       router.refresh();
     } catch (err) {
+      const mapped = mapDraftErrorVi(
+        err instanceof Error ? err.message : 'Không thể duyệt hàng loạt điểm nháp.',
+      );
+      setLastRetryAction(() => () => handleBatchApprove());
       setFeedback({
         type: 'err',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'Không thể duyệt hàng loạt điểm nháp.',
+        text: mapped.text,
+        canRetry: true,
       });
     } finally {
       setBatchBusy(false);
@@ -124,6 +163,7 @@ export function PendingDraftScoresCard({
     if (busyMatchId) return;
     setBusyMatchId(matchId);
     setFeedback(null);
+    setLastRetryAction(null);
     try {
       const { error } = await supabase.rpc('review_player_draft_score', {
         p_match_id: matchId,
@@ -149,9 +189,14 @@ export function PendingDraftScoresCard({
       onReviewed?.();
       router.refresh();
     } catch (err) {
+      const mapped = mapDraftErrorVi(
+        err instanceof Error ? err.message : 'Không thể xử lý điểm nháp.',
+      );
+      setLastRetryAction(() => () => handleSingleReview(matchId, decision, reasonText));
       setFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Không thể xử lý điểm nháp.',
+        text: mapped.text,
+        canRetry: true,
       });
     } finally {
       setBusyMatchId(null);
@@ -218,22 +263,71 @@ export function PendingDraftScoresCard({
         đến khi BTC bấm duyệt.
       </p>
 
+      {roundOptions.length >= 2 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <button
+            type="button"
+            onClick={() => setSelectedRound('all')}
+            className={cn(
+              'min-h-[32px] px-2.5 rounded-full text-[11px] font-bold border whitespace-nowrap shrink-0 transition',
+              effectiveRound === 'all'
+                ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100/60',
+            )}
+          >
+            Tất cả ({draftMatches.length})
+          </button>
+          {roundOptions.map((rnd) => {
+            const countInRound = draftMatches.filter((m) => m.round === rnd).length;
+            const active = effectiveRound === rnd;
+            return (
+              <button
+                key={rnd}
+                type="button"
+                onClick={() => setSelectedRound(rnd)}
+                className={cn(
+                  'min-h-[32px] px-2.5 rounded-full text-[11px] font-bold border whitespace-nowrap shrink-0 transition tabular-nums',
+                  active
+                    ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                    : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100/60',
+                )}
+              >
+                Vòng {rnd} ({countInRound})
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {feedback && (
         <div
           className={cn(
-            'rounded-xl px-3 py-2 text-xs font-medium border',
+            'rounded-xl px-3 py-2 text-xs font-medium border flex flex-wrap items-center justify-between gap-2',
             feedback.type === 'ok'
               ? 'bg-emerald-50 border-emerald-200 text-[#0F3D2E]'
               : 'bg-rose-50 border-rose-200 text-rose-700',
           )}
         >
-          {feedback.text}
+          <span>{feedback.text}</span>
+          {feedback.type === 'err' && feedback.canRetry && lastRetryAction && (
+            <button
+              type="button"
+              disabled={batchBusy || Boolean(busyMatchId)}
+              onClick={() => {
+                void lastRetryAction();
+              }}
+              className="min-h-[32px] px-2.5 rounded-lg bg-white border border-rose-300 text-rose-800 font-bold text-[11px] inline-flex items-center gap-1 hover:bg-rose-100 shrink-0"
+            >
+              <RefreshCw className="w-3 h-3" />
+              Thử lại
+            </button>
+          )}
         </div>
       )}
 
       {/* Draft Match Items */}
       <div className="space-y-2">
-        {draftMatches.map((m) => {
+        {visibleDraftMatches.map((m) => {
           const team1Name = m.team1_id ? (teamMap.get(m.team1_id) ?? 'Đội 1') : 'Đội 1';
           const team2Name = m.team2_id ? (teamMap.get(m.team2_id) ?? 'Đội 2') : 'Đội 2';
           const catName = categoryMap?.get(m.category_id);
