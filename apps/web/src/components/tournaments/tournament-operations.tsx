@@ -15,6 +15,8 @@ import {
   X,
   Copy,
   AlertTriangle,
+  ArrowRight,
+  Clock,
   Minus,
   Plus,
   Trash2,
@@ -58,7 +60,6 @@ import {
   type PlayerMatchSummary,
   type TappedPlayerTarget,
 } from '@/components/tournaments/tournament-player-profile-sheet';
-import { PendingDraftScoresCard } from '@/components/tournaments/pending-draft-scores-card';
 
 export interface OpCategory {
   id: string;
@@ -242,6 +243,7 @@ export function DrawAndStandingsPanel({
   viewMode = 'all',
   onCategoryRulesUpdated,
   onTournamentStatusChanged,
+  onGoToOperator,
 }: {
   tournamentId: string;
   tournamentStatus?: string;
@@ -256,6 +258,7 @@ export function DrawAndStandingsPanel({
   viewMode?: 'all' | 'draw' | 'standings';
   onCategoryRulesUpdated?: (categoryId: string, nextRules: Record<string, unknown>) => void;
   onTournamentStatusChanged?: (nextStatus: string) => void;
+  onGoToOperator?: () => void;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -822,17 +825,33 @@ export function DrawAndStandingsPanel({
         </div>
       )}
 
-      {/* Khối Hàng chờ Duyệt điểm nháp ngay đầu tab Xếp hạng */}
+      {/* Banner nhắc tóm tắt gọn ở đầu tab Xếp hạng (không lặp danh sách trận nháp) */}
       {viewMode !== 'draw' && isAdmin && category && (() => {
-        const pendingDraftMatches = catMatches.filter((m) => m.status === 'submitted');
-        if (pendingDraftMatches.length === 0) return null;
+        const pendingDraftCount = catMatches.filter((m) => m.status === 'submitted').length;
+        if (pendingDraftCount === 0) return null;
         return (
-          <PendingDraftScoresCard
-            tournamentId={tournamentId}
-            eventId={category.id}
-            draftMatches={pendingDraftMatches}
-            teamMap={teamMap}
-          />
+          <div
+            data-testid="standings-pending-drafts-banner"
+            className="rounded-2xl bg-amber-50 border border-amber-300 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs"
+          >
+            <div className="flex items-center gap-2 min-w-0 text-xs font-semibold text-amber-950">
+              <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+              <span className="tabular-nums">
+                Còn <strong>{pendingDraftCount} trận nháp</strong> chưa tính vào BXH
+              </span>
+            </div>
+            {onGoToOperator && (
+              <button
+                type="button"
+                onClick={onGoToOperator}
+                data-testid="standings-go-to-operator-btn"
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold px-3 shrink-0 transition-colors"
+              >
+                <span>Mở tab Tỷ số để duyệt</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         );
       })()}
 

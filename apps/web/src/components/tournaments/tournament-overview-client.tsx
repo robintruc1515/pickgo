@@ -439,7 +439,6 @@ export function TournamentOverviewClient({
       id: 'standings',
       label: 'Xếp hạng',
       icon: Trophy,
-      badgeAlert: isAdmin && pendingDraftCount > 0 ? String(pendingDraftCount) : undefined,
     },
     ...(isAdmin ? [{ id: 'finance' as const, label: 'Tài chính', icon: Wallet }] : []),
     { id: 'sponsors', label: 'Tài trợ', icon: Award },
@@ -1059,6 +1058,7 @@ export function TournamentOverviewClient({
           standingsSnapshots={standingsSnapshots}
           viewMode="standings"
           onCategoryRulesUpdated={handleCategoryRulesUpdated}
+          onGoToOperator={() => setTab('operator')}
           onTournamentStatusChanged={(nextStatus) => {
             setTournamentStatus(nextStatus);
             if (nextStatus === 'completed') {
