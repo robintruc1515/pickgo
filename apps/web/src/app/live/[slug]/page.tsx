@@ -44,7 +44,8 @@ export async function generateMetadata({
 function resolveInitialTab(
   rawTab: string | undefined,
   tournamentStatus: string,
-): 'live' | 'standings' | 'schedule' {
+): 'live' | 'standings' | 'schedule' | 'charter' {
+  if (rawTab === 'charter') return 'charter';
   if (rawTab === 'standings') return 'standings';
   if (rawTab === 'matches' || rawTab === 'schedule') return 'schedule';
   if (rawTab === 'live') return 'live';
@@ -70,7 +71,7 @@ export default async function LivePortalPage({
   const { data: tournament } = await supabase
     .from('tournaments')
     .select(
-      'id, club_id, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, logo_url, player_score_mode, clubs!tournaments_club_id_fkey(name, logo_url)',
+      'id, club_id, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, logo_url, player_score_mode, charter_text, charter_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
     )
     .eq('slug', slug)
     .order('created_at', { ascending: false })
@@ -285,6 +286,10 @@ export default async function LivePortalPage({
           logoUrl: tournament.logo_url ?? null,
           clubLogoUrl: (tournament.clubs as unknown as { name?: string; logo_url?: string | null } | null)?.logo_url ?? null,
           playerScoreMode: tournament.player_score_mode ?? 'director_only',
+          charterText: (tournament as unknown as { charter_text?: string | null }).charter_text ?? null,
+          charterUpdatedAt:
+            (tournament as unknown as { charter_updated_at?: string | null }).charter_updated_at ??
+            null,
         }}
         initialTab={resolveInitialTab(rawTab, tournament.status)}
         currentUserId={user?.id ?? null}

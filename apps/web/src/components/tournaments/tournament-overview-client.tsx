@@ -107,6 +107,13 @@ const TournamentBtcSettingsSheet = dynamic(
     ),
   { ssr: false },
 );
+const TournamentBtcInlineSettings = dynamic(
+  () =>
+    import('./tournament-btc-inline-settings').then(
+      (m) => m.TournamentBtcInlineSettings,
+    ),
+  { ssr: false },
+);
 const TournamentPlayerClaimsPanel = dynamic(
   () =>
     import('./tournament-player-claims-panel').then(
@@ -146,6 +153,8 @@ interface TournamentData {
   logoUrl: string | null;
   clubLogoUrl: string | null;
   playerScoreMode: 'director_only' | 'player_submit_confirm';
+  charterText?: string | null;
+  charterUpdatedAt?: string | null;
 }
 
 type DashboardTab =
@@ -245,6 +254,12 @@ export function TournamentOverviewClient({
   );
   const [venueAddressState, setVenueAddressState] = useState<string | null>(
     tournament.venueAddress ?? null,
+  );
+  const [charterTextState, setCharterTextState] = useState<string | null>(
+    tournament.charterText ?? null,
+  );
+  const [charterUpdatedAtState, setCharterUpdatedAtState] = useState<string | null>(
+    tournament.charterUpdatedAt ?? null,
   );
   const [copiedLink, setCopiedLink] = useState(false);
 
@@ -1050,9 +1065,40 @@ export function TournamentOverviewClient({
         />
       )}
 
-      {/* Tab 9: Referee Tokens */}
+      {/* Tab 9: BTC & Trọng tài + Cài đặt & Thể lệ giải đấu */}
       {tab === 'referee' && isAdmin && (
-        <RefereeTokensPanel tournamentId={tournament.id} tokens={refereeTokens} />
+        <div className="space-y-6">
+          <RefereeTokensPanel tournamentId={tournament.id} tokens={refereeTokens} />
+          <TournamentBtcInlineSettings
+            tournamentId={tournament.id}
+            tournamentName={tournament.name}
+            tournamentSlug={tournament.slug}
+            currentLogoUrl={logoUrl}
+            clubLogoUrl={tournament.clubLogoUrl}
+            currentScoreMode={playerScoreMode}
+            currentStartDate={startDateState}
+            currentStartTime={startTimeState}
+            currentVenueName={venueNameState}
+            currentVenueAddress={venueAddressState}
+            currentCharterText={charterTextState}
+            currentCharterUpdatedAt={charterUpdatedAtState}
+            categories={categoriesState}
+            selectedCategoryId={selectedCatId}
+            onLogoUpdated={(nextUrl) => setLogoUrl(nextUrl)}
+            onScoreModeUpdated={(nextMode) => setPlayerScoreMode(nextMode)}
+            onCategoryRulesUpdated={handleCategoryRulesUpdated}
+            onVenueScheduleUpdated={(next) => {
+              setStartDateState(next.startDate);
+              setStartTimeState(next.startTime);
+              setVenueNameState(next.venueName);
+              setVenueAddressState(next.venueAddress);
+            }}
+            onCharterUpdated={(nextText, updatedAt) => {
+              setCharterTextState(nextText);
+              setCharterUpdatedAtState(updatedAt);
+            }}
+          />
+        </div>
       )}
 
       {/* Bottom Sheet Tiện ích giải (⋯) */}

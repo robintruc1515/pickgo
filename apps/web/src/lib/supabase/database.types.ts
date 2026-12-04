@@ -1456,6 +1456,8 @@ export type Database = {
           court_count: number;
           logo_url: string | null;
           player_score_mode: 'director_only' | 'player_submit_confirm';
+          charter_text: string | null;
+          charter_updated_at: string | null;
           created_by: string;
           created_at: string;
           updated_at: string;
@@ -1480,6 +1482,8 @@ export type Database = {
           court_count?: number;
           logo_url?: string | null;
           player_score_mode?: 'director_only' | 'player_submit_confirm';
+          charter_text?: string | null;
+          charter_updated_at?: string | null;
           created_by: string;
         };
         Update: {
@@ -1499,6 +1503,8 @@ export type Database = {
           court_count?: number;
           logo_url?: string | null;
           player_score_mode?: 'director_only' | 'player_submit_confirm';
+          charter_text?: string | null;
+          charter_updated_at?: string | null;
         };
         Relationships: [];
       };
@@ -4080,6 +4086,13 @@ export type Database = {
           p_start_time?: string | null;
           p_venue_name?: string | null;
           p_venue_address?: string | null;
+        };
+        Returns: Json;
+      };
+      update_tournament_charter: {
+        Args: {
+          p_tournament_id: string;
+          p_charter_text: string | null;
         };
         Returns: Json;
       };

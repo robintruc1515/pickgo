@@ -14,6 +14,8 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   Trophy,
+  ScrollText,
+  X,
 } from 'lucide-react';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
@@ -109,6 +111,16 @@ export default function RefereeScoringPage() {
     summaryText: string;
     winnerName: string;
   } | null>(null);
+  const [charterModalOpen, setCharterModalOpen] = useState(false);
+  const [tournamentCharter, setTournamentCharter] = useState<{
+    tournamentName: string | null;
+    text: string | null;
+    updatedAt: string | null;
+  }>({
+    tournamentName: null,
+    text: null,
+    updatedAt: null,
+  });
 
   // Scoring state for active match
   const [games, setGames] = useState<Array<{ game: number; s1: number; s2: number }>>([
@@ -128,8 +140,13 @@ export default function RefereeScoringPage() {
 
   const loadTournamentData = useCallback(
     async (tournamentId: string) => {
-      const [{ data: mData }, { data: cData }, { data: ctData }, { data: tData }] =
+      const [{ data: tInfo }, { data: mData }, { data: cData }, { data: ctData }, { data: tData }] =
         await Promise.all([
+          supabase
+            .from('tournaments')
+            .select('name, charter_text, charter_updated_at')
+            .eq('id', tournamentId)
+            .maybeSingle(),
           supabase
             .from('matches')
             .select(
@@ -171,6 +188,14 @@ export default function RefereeScoringPage() {
       setCategories(cData ?? []);
       setCourts(ctData ?? []);
       setTeams(tData ?? []);
+      if (tInfo) {
+        setTournamentCharter({
+          tournamentName: tInfo.name ?? null,
+          text: (tInfo as unknown as { charter_text?: string | null }).charter_text ?? null,
+          updatedAt:
+            (tInfo as unknown as { charter_updated_at?: string | null }).charter_updated_at ?? null,
+        });
+      }
     },
     [supabase],
   );
@@ -433,6 +458,20 @@ export default function RefereeScoringPage() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setCharterModalOpen(true)}
+            data-testid="referee-open-charter-btn"
+            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition ${
+              tournamentCharter.text?.trim()
+                ? 'border-[#C9A227]/60 bg-[#C9A227]/15 text-[#FDE68A] hover:bg-[#C9A227]/25'
+                : 'border-gray-700 bg-gray-800/80 text-gray-300 hover:bg-gray-800'
+            }`}
+          >
+            <ScrollText className="w-3.5 h-3.5" />
+            <span>Thể lệ</span>
+          </button>
+
           <Badge variant={isOnline ? 'success' : 'danger'} className="gap-1">
             {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
             {isOnline ? 'Online' : 'Offline'}
@@ -815,6 +854,70 @@ export default function RefereeScoringPage() {
           />
         );
       })()}
+
+      {charterModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-[1px] p-0 sm:p-4"
+          onClick={() => setCharterModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Thể lệ giải đấu"
+            data-testid="referee-charter-modal"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-gray-800 bg-gray-900 text-white shadow-2xl max-h-[85vh] flex flex-col"
+          >
+            <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-gray-800 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <ScrollText className="w-5 h-5 text-[#C9A227] shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold text-white truncate">
+                    Thể lệ &amp; Điều lệ giải
+                  </h2>
+                  {tournamentCharter.tournamentName && (
+                    <p className="text-[11px] text-gray-400 truncate">
+                      {tournamentCharter.tournamentName}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng"
+                onClick={() => setCharterModalOpen(false)}
+                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-gray-400 hover:bg-gray-800 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+              {tournamentCharter.updatedAt && (
+                <p className="text-[11px] text-gray-400">
+                  Cập nhật:{' '}
+                  {new Date(tournamentCharter.updatedAt).toLocaleString('vi-VN', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </p>
+              )}
+              {tournamentCharter.text?.trim() ? (
+                <div className="whitespace-pre-line text-sm leading-relaxed text-gray-100 break-words">
+                  {tournamentCharter.text}
+                </div>
+              ) : (
+                <p className="text-sm text-gray-400 py-6 text-center">
+                  Ban Tổ Chức chưa nhập thể lệ chi tiết cho giải đấu này.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

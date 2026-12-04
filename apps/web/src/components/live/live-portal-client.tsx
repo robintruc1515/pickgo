@@ -2,7 +2,17 @@
 
 import { Fragment, useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { Tv, Smartphone, Trophy, Radio, CalendarClock, ListOrdered, Sparkles, UserCheck } from 'lucide-react';
+import {
+  Tv,
+  Smartphone,
+  Trophy,
+  Radio,
+  CalendarClock,
+  ListOrdered,
+  Sparkles,
+  UserCheck,
+  ScrollText,
+} from 'lucide-react';
 import {
   computeStandings,
   parseScoringRules,
@@ -53,6 +63,8 @@ interface LiveTournament {
   logoUrl?: string | null;
   clubLogoUrl?: string | null;
   playerScoreMode?: 'director_only' | 'player_submit_confirm';
+  charterText?: string | null;
+  charterUpdatedAt?: string | null;
 }
 
 interface ClubSeasonOption {
@@ -161,7 +173,7 @@ export function LivePortalClient({
   initialMatches,
 }: {
   tournament: LiveTournament;
-  initialTab?: 'live' | 'standings' | 'schedule';
+  initialTab?: 'live' | 'standings' | 'schedule' | 'charter';
   currentUserId?: string | null;
   initialDrawOpen?: boolean;
   initialDrawTvMode?: boolean;
@@ -187,9 +199,17 @@ export function LivePortalClient({
   const [venueAddressState, setVenueAddressState] = useState<string | null>(
     tournament.venueAddress ?? null,
   );
+  const [charterTextState, setCharterTextState] = useState<string | null>(
+    tournament.charterText ?? null,
+  );
+  const [charterUpdatedAtState, setCharterUpdatedAtState] = useState<string | null>(
+    tournament.charterUpdatedAt ?? null,
+  );
   const [tvMode, setTvMode] = useState(false);
   const [bracketTvMode, setBracketTvMode] = useState(false);
-  const [tab, setTab] = useState<'live' | 'standings' | 'bracket' | 'schedule'>(initialTab);
+  const [tab, setTab] = useState<'live' | 'standings' | 'bracket' | 'schedule' | 'charter'>(
+    initialTab,
+  );
   const [selectedCatId, setSelectedCatId] = useState(categories[0]?.id ?? '');
   const [ghostPlayer, setGhostPlayer] = useState<GhostPlayerSummary | null>(null);
   const [drawOverlayOpen, setDrawOverlayOpen] = useState<boolean>(initialDrawOpen);
@@ -250,6 +270,11 @@ export function LivePortalClient({
   }, [tournament.playerScoreMode]);
 
   useEffect(() => {
+    setCharterTextState(tournament.charterText ?? null);
+    setCharterUpdatedAtState(tournament.charterUpdatedAt ?? null);
+  }, [tournament.charterText, tournament.charterUpdatedAt]);
+
+  useEffect(() => {
     const channel = supabase
       .channel(`live-tournament-cfg-${tournament.id}`)
       .on(
@@ -269,6 +294,8 @@ export function LivePortalClient({
             venue_name?: string | null;
             venue_address?: string | null;
             location?: string | null;
+            charter_text?: string | null;
+            charter_updated_at?: string | null;
           };
           if (nextRow.logo_url !== undefined) {
             setLogoUrl(nextRow.logo_url ?? null);
@@ -287,6 +314,12 @@ export function LivePortalClient({
           if (nextRow.venue_address !== undefined) {
             setVenueAddressState(nextRow.venue_address ?? null);
           }
+          if (nextRow.charter_text !== undefined) {
+            setCharterTextState(nextRow.charter_text ?? null);
+          }
+          if (nextRow.charter_updated_at !== undefined) {
+            setCharterUpdatedAtState(nextRow.charter_updated_at ?? null);
+          }
         },
       )
       .subscribe();
@@ -300,6 +333,7 @@ export function LivePortalClient({
     if (typeof window === 'undefined') return;
     const sp = new URLSearchParams(window.location.search);
     if (sp.get('tab') === 'bracket') setTab('bracket');
+    if (sp.get('tab') === 'charter') setTab('charter');
     if (sp.get('view') === 'bracket-tv') {
       setTab('bracket');
       setBracketTvMode(true);
@@ -755,12 +789,15 @@ export function LivePortalClient({
               ? [{ id: 'bracket', label: 'Sơ đồ đấu', icon: Trophy }]
               : []),
             { id: 'schedule', label: 'Lịch & Kết quả', icon: CalendarClock },
+            ...(charterTextState?.trim() || tab === 'charter'
+              ? [{ id: 'charter', label: 'Thể lệ', icon: ScrollText }]
+              : []),
           ].map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id as typeof tab)}
-              className={`min-h-[44px] px-3 py-2 text-xs sm:text-sm font-bold border-b-2 flex items-center gap-1.5 transition ${
+              className={`min-h-[44px] px-3 py-2 text-xs sm:text-sm font-bold border-b-2 flex items-center gap-1.5 whitespace-nowrap shrink-0 transition ${
                 tab === item.id
                   ? 'border-[#0F3D2E] text-[#0F3D2E]'
                   : 'border-transparent text-slate-500 hover:text-slate-700'
@@ -1374,6 +1411,44 @@ export function LivePortalClient({
             playerScoreMode={playerScoreMode}
             emptyText="Chưa có lịch thi đấu."
           />
+        )}
+
+        {tab === 'charter' && (
+          <Card className="rounded-2xl border-slate-200 bg-white shadow-2xs" data-testid="live-charter-card">
+            <CardHeader className="border-b border-slate-100 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-base font-extrabold text-[#0F172A]">
+                  <span className="w-8 h-8 rounded-xl bg-[#C9A227]/15 text-[#92400E] flex items-center justify-center shrink-0">
+                    <ScrollText className="w-4 h-4" />
+                  </span>
+                  <span>Thể lệ &amp; Điều lệ giải đấu</span>
+                </CardTitle>
+                {charterUpdatedAtState && (
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Cập nhật:{' '}
+                    {new Date(charterUpdatedAtState).toLocaleString('vi-VN', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className="pt-4">
+              {charterTextState?.trim() ? (
+                <div className="whitespace-pre-line text-[14px] leading-relaxed text-slate-800 break-words">
+                  {charterTextState}
+                </div>
+              ) : (
+                <p className="text-sm text-slate-500 py-6 text-center">
+                  Ban Tổ Chức chưa công bố thể lệ chi tiết cho giải đấu này.
+                </p>
+              )}
+            </CardContent>
+          </Card>
         )}
       </main>
 
