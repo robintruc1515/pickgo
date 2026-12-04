@@ -58,6 +58,8 @@ interface ProfileHeaderActionsProps {
   totalMatches: number;
   winRate: number;
   clubName: string;
+  clubSlug?: string | null;
+  primaryPlayerId?: string | null;
   careerXp: number;
   matchesWon: number;
   badges: PlayerCardBadgeItem[];
@@ -91,6 +93,8 @@ export function ProfileHeaderActions({
   totalMatches,
   winRate,
   clubName,
+  clubSlug = null,
+  primaryPlayerId = null,
   careerXp,
   matchesWon,
   badges,
@@ -353,15 +357,21 @@ export function ProfileHeaderActions({
 
             <PlayerCardPanel
               profileId={profileId}
+              primaryPlayerId={primaryPlayerId}
               displayName={displayName}
               avatarUrl={avatarUrl}
               clubName={clubName}
+              clubSlug={clubSlug}
               careerXp={careerXp}
               tournamentsPlayed={tournamentsPlayed}
               matchesWon={matchesWon}
               matchesPlayed={totalMatches}
               winRate={winRate}
               badges={badges}
+              skillTierCode={skillTierCode}
+              skillTierLabel={skillTierLabel}
+              clubTopHonors={clubTopHonors}
+              equippedFrame={equippedFrame}
               dominantHand={dominantHand}
               playStyle={playStyle}
               isVerified={isVerified}

@@ -271,10 +271,33 @@ html[data-snow='off'] .header-snow-layer {
   text-orientation: mixed;
 }
 
+@keyframes pickgoCardSweep {
+  0%, 55% {
+    transform: translateX(-140%) rotate(22deg);
+    opacity: 0;
+  }
+  65% {
+    opacity: 0.45;
+  }
+  88% {
+    transform: translateX(220%) rotate(22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(220%) rotate(22deg);
+    opacity: 0;
+  }
+}
+
+.pickgo-card-sweep {
+  animation: pickgoCardSweep 4.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .server-token-glow,
   .finish-btn-glow,
-  .serve-path-dash {
+  .serve-path-dash,
+  .pickgo-card-sweep {
     animation: none !important;
   }
 }

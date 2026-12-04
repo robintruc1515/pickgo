@@ -47,7 +47,7 @@ export default async function MyProfilePage() {
     supabase.from('players').select('id, club_id').eq('profile_id', user.id),
     supabase
       .from('club_members')
-      .select('role, clubs(id, name)')
+      .select('role, clubs(id, name, slug)')
       .eq('user_id', user.id)
       .eq('status', 'active')
       .order('joined_at', { ascending: true }),
@@ -97,8 +97,8 @@ export default async function MyProfilePage() {
 
   const clubs = (memberships ?? [])
     .map((m) => {
-      const c = m.clubs as unknown as { id: string; name: string } | null;
-      return c ? { id: c.id, name: c.name, role: m.role } : null;
+      const c = m.clubs as unknown as { id: string; name: string; slug?: string | null } | null;
+      return c ? { id: c.id, name: c.name, slug: c.slug ?? null, role: m.role } : null;
     })
     .filter((c): c is NonNullable<typeof c> => c !== null);
 
@@ -418,6 +418,8 @@ export default async function MyProfilePage() {
         totalMatches={totalMatches}
         winRate={overallWinRate}
         clubName={primaryClubName}
+        clubSlug={clubs[0]?.slug ?? null}
+        primaryPlayerId={playerIds[0] ?? null}
         careerXp={careerXp}
         matchesWon={totalWins}
         badges={badges.map((b) => ({
