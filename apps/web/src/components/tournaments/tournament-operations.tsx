@@ -60,6 +60,10 @@ import {
   type PlayerMatchSummary,
   type TappedPlayerTarget,
 } from '@/components/tournaments/tournament-player-profile-sheet';
+import {
+  StandingsTableCard,
+  type StandingsTeamMember,
+} from '@/components/tournaments/standings-table-card';
 
 export interface OpCategory {
   id: string;
@@ -1034,134 +1038,36 @@ export function DrawAndStandingsPanel({
               category.format !== 'round_robin' && catGroups.length > 1 ? 'lg:grid-cols-2' : ''
             }`}
           >
-            {groupEntries.map(({ grp, standingsRes }) => (
-              <Card key={grp.id}>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base">{grp.name}</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-gray-200 text-gray-500 text-xs">
-                          <th className="py-2 text-left">#</th>
-                          <th className="py-2 text-left">Đội</th>
-                          <th className="py-2 text-center">Trận</th>
-                          <th className="py-2 text-center">T-B</th>
-                          <th className="py-2 text-center">HS Điểm</th>
-                          <th className="py-2 text-right">Điểm</th>
-                          {isAdmin && <th className="py-2 text-right"></th>}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-100">
-                        {standingsRes.standings.map((s) => {
-                          const tName = teamMap.get(s.teamId) ?? 'TBD';
-                          return (
-                            <tr key={s.teamId}>
-                              <td className="py-2 font-semibold text-gray-700">{s.rank}</td>
-                              <td className="py-2 font-medium text-gray-900">
-                                <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
-                                  {(() => {
-                                    const teamObj = teams.find((tm) => tm.id === s.teamId);
-                                    const members = teamObj?.members ?? [];
-                                    const displayList =
-                                      members.length > 0
-                                        ? members
-                                        : splitDoublesTeamName(tName).map((nm) => ({
-                                            id: nm,
-                                            name: nm,
-                                            avatar_url: null,
-                                            gender: null,
-                                            roster_id: null,
-                                            player_id: null,
-                                            profile_id: null,
-                                          }));
-                                    return displayList.map((mb, pIdx) => (
-                                      <span key={`${s.teamId}-op-${pIdx}`} className="inline-flex items-center">
-                                        {pIdx > 0 && <span className="text-slate-400 mr-1">–</span>}
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            setTappedPlayer({
-                                              tournamentId,
-                                              teamId: s.teamId,
-                                              teamName: tName,
-                                              name: mb.name,
-                                              avatarUrl: mb.avatar_url,
-                                              gender: mb.gender,
-                                              rosterId: mb.roster_id ?? null,
-                                              playerId: mb.player_id ?? null,
-                                              profileId: mb.profile_id ?? null,
-                                            });
-                                          }}
-                                          className="py-0.5 px-1 -mx-1 rounded hover:text-[#0F3D2E] hover:bg-emerald-50/70 active:bg-emerald-50 underline decoration-dotted decoration-slate-300 underline-offset-2 text-left"
-                                        >
-                                          {mb.name}
-                                        </button>
-                                      </span>
-                                    ));
-                                  })()}
-                                  {s.needsPlayoffOrDraw && (
-                                    <span
-                                      title="Bằng mọi chỉ số, cần Playoff / Bốc thăm"
-                                      className="ml-1 text-amber-600"
-                                    >
-                                      ⚠️
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="py-2 text-center text-gray-600">{s.played}</td>
-                              <td className="py-2 text-center text-gray-600">
-                                {s.won}-{s.lost}
-                              </td>
-                              <td className="py-2 text-center text-gray-600">
-                                {s.pointsDiff >= 0 ? `+${s.pointsDiff}` : s.pointsDiff}
-                              </td>
-                              <td className="py-2 text-right font-bold text-green-700">
-                                {s.standingPoints}
-                              </td>
-                              {isAdmin && (
-                                <td className="py-2 text-right">
-                                  <button
-                                    onClick={() => handleWalkover(s.teamId, tName)}
-                                    title="Đánh dấu bỏ cuộc"
-                                    className="text-xs text-amber-600 hover:text-amber-800 px-1.5 py-0.5 rounded hover:bg-amber-50"
-                                  >
-                                    <AlertTriangle className="w-3.5 h-3.5 inline" />
-                                  </button>
-                                </td>
-                              )}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  {standingsRes.miniTableResolutions.length > 0 && (
-                    <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 text-[11px] text-slate-600 space-y-1">
-                      <p className="font-bold text-slate-700">Giải trình phân hạng bằng điểm:</p>
-                      {standingsRes.miniTableResolutions.map((mt, idx) => (
-                        <p key={`${grp.id}-mt-${idx}`}>
-                          • {mt.resolvedOrder.map((tid) => teamMap.get(tid) ?? 'Đội').join(' › ')} (
-                          {mt.method === 'head_to_head'
-                            ? 'Đối đầu trực tiếp'
-                            : mt.method === 'mini_table'
-                              ? 'Bảng phụ các đội bằng điểm'
-                              : mt.method === 'game_diff'
-                                ? 'Hiệu số ván'
-                                : mt.method === 'point_diff'
-                                  ? 'Hiệu số điểm'
-                                  : 'Chỉ số phụ'}
-                          )
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            ))}
+            {groupEntries.map(({ grp, standingsRes }) => {
+              const standingsMembersByTeam = new Map<string, StandingsTeamMember[]>(
+                teams
+                  .filter((t) => t.members && t.members.length > 0)
+                  .map((t) => [
+                    t.id,
+                    t.members!.map((mb) => ({
+                      name: mb.name,
+                      avatarUrl: mb.avatar_url,
+                      gender: mb.gender,
+                      rosterId: mb.roster_id ?? null,
+                      playerId: mb.player_id ?? null,
+                      profileId: mb.profile_id ?? null,
+                    })),
+                  ]),
+              );
+              return (
+                <StandingsTableCard
+                  key={grp.id}
+                  tournamentId={tournamentId}
+                  title={grp.name}
+                  standingsRes={standingsRes}
+                  teamMap={teamMap}
+                  teamMembersByTeam={standingsMembersByTeam}
+                  isAdmin={isAdmin}
+                  onSelectPlayer={(target) => setTappedPlayer(target)}
+                  onWalkover={isAdmin ? (tid, tname) => void handleWalkover(tid, tname) : undefined}
+                />
+              );
+            })}
           </div>
 
           {/* Nút Chốt & Tổng kết BXH chính thức */}

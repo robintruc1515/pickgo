@@ -26,19 +26,16 @@ import { Badge, statusVariant } from '@/components/ui/badge';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import {
-  GhostPlayerSheet,
-  type GhostPlayerSummary,
-} from '@/components/social/ghost-player-sheet';
 import { LiveBlacklistReveal } from '@/components/live/live-blacklist-reveal';
 import { LiveDrawRoomOverlay } from '@/components/draw/live-draw-room-overlay';
 import { LiveGroupDrawRoomOverlay } from '@/components/draw/live-group-draw-room-overlay';
 import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
 import { MatchListSection } from '@/components/tournaments/match-list-section';
+import { TeamPlayersStack } from '@/components/tournaments/team-players-stack';
 import {
-  splitDoublesTeamName,
-  TeamPlayersStack,
-} from '@/components/tournaments/team-players-stack';
+  StandingsTableCard,
+  type StandingsTeamMember,
+} from '@/components/tournaments/standings-table-card';
 import { TournamentPlayerClaimSheet } from '@/components/live/tournament-player-claim-sheet';
 import {
   TournamentPlayerProfileSheet,
@@ -140,24 +137,6 @@ function parseRules(raw: unknown): ScoringRules {
   );
 }
 
-function formatTieBreakMethod(method: string): string {
-  switch (method) {
-    case 'head_to_head':
-      return 'Đối đầu trực tiếp';
-    case 'mini_table':
-      return 'Bảng phụ các đội bằng điểm';
-    case 'game_diff':
-      return 'Hiệu số ván';
-    case 'point_diff':
-    case 'points_diff':
-      return 'Hiệu số điểm';
-    case 'points_scored':
-      return 'Tổng điểm ghi được';
-    default:
-      return 'Chỉ số phụ';
-  }
-}
-
 export function LivePortalClient({
   tournament,
   initialTab = 'live',
@@ -214,7 +193,6 @@ export function LivePortalClient({
     initialTab,
   );
   const [selectedCatId, setSelectedCatId] = useState(categories[0]?.id ?? '');
-  const [ghostPlayer, setGhostPlayer] = useState<GhostPlayerSummary | null>(null);
   const [drawOverlayOpen, setDrawOverlayOpen] = useState<boolean>(initialDrawOpen);
   const [drawOverlayTvMode, setDrawOverlayTvMode] = useState<boolean>(initialDrawTvMode);
   const [activeDrawPlayerId, setActiveDrawPlayerId] = useState<string | null>(null);
@@ -1218,187 +1196,27 @@ export function LivePortalClient({
                     rules,
                   );
 
-                  const tieNotes = res.miniTableResolutions.map((mt) => {
-                    const names = mt.resolvedOrder
-                      .map((tid) => teamMap.get(tid) ?? 'Đội')
-                      .join(' › ');
-                    if (mt.method === 'point_diff') {
-                      const diffs = mt.resolvedOrder
-                        .map((tid) => {
-                          const row = res.standings.find((s) => s.teamId === tid);
-                          const d = row?.pointsDiff ?? 0;
-                          return d > 0 ? `+${d}` : `${d}`;
-                        })
-                        .join(' so với ');
-                      return `${names} (Hiệu số ${diffs})`;
-                    }
-                    return `${names} (${formatTieBreakMethod(mt.method)})`;
-                  });
+                  const standingsMembersByTeam = new Map<string, StandingsTeamMember[]>(
+                    Array.from(rosterByTeam.entries()).map(([tid, list]) => [
+                      tid,
+                      list.map((mb) => ({
+                        name: mb.player_name,
+                        playerId: mb.player_id,
+                        profileId: mb.profile_id,
+                      })),
+                    ]),
+                  );
 
                   return (
                     <Fragment key={grp.id}>
-                    <Card className="border-slate-200 shadow-xs overflow-hidden">
-                      <CardHeader className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white py-3 px-4">
-                        <CardTitle className="text-sm sm:text-base font-extrabold flex items-center gap-2">
-                          <Trophy className="h-4 w-4 text-[#C9A227] shrink-0" />
-                          <span>{grp.name}</span>
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent className="p-0">
-                        <table className="w-full table-fixed text-xs sm:text-sm">
-                          <thead>
-                            <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase text-slate-500">
-                              <th className="w-11 py-2.5 pl-3 pr-1 text-left">Hạng</th>
-                              <th className="py-2.5 px-1.5 text-left">Đội / Cặp VĐV</th>
-                              <th className="w-9 py-2.5 px-1 text-center">Tr</th>
-                              <th className="w-12 py-2.5 px-1 text-center">T-B</th>
-                              <th className="w-11 py-2.5 px-1 text-center">HS</th>
-                              <th className="w-12 py-2.5 pl-1 pr-3 text-right">Điểm</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {res.standings.map((s) => {
-                              const members = rosterByTeam.get(s.teamId) ?? [];
-                              const rankBadge =
-                                s.rank === 1 ? (
-                                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#FEF3C7] border border-[#C9A227] text-xs font-extrabold">
-                                    🥇
-                                  </span>
-                                ) : s.rank === 2 ? (
-                                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 border border-slate-300 text-xs font-extrabold">
-                                    🥈
-                                  </span>
-                                ) : s.rank === 3 ? (
-                                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-orange-50 border border-orange-300 text-xs font-extrabold">
-                                    🥉
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex h-6 w-6 items-center justify-center text-xs font-extrabold text-slate-600">
-                                    {s.rank}
-                                  </span>
-                                );
-
-                              return (
-                                <tr
-                                  key={s.teamId}
-                                  className={s.rank <= 3 ? 'bg-[#FFFDF5]/50' : 'bg-white'}
-                                >
-                                  <td className="py-2.5 pl-3 pr-1 align-middle">{rankBadge}</td>
-                                  <td className="py-2.5 px-1.5 align-middle min-w-0">
-                                    <div className="font-bold text-[#0F172A] flex flex-wrap items-center gap-x-1 gap-y-0.5">
-                                      {(() => {
-                                        const tName = teamMap.get(s.teamId) ?? 'TBD';
-                                        const displayList =
-                                          members.length > 0
-                                            ? members.map((mb) => ({
-                                                name: mb.player_name,
-                                                playerId: mb.player_id,
-                                                profileId: mb.profile_id,
-                                              }))
-                                            : splitDoublesTeamName(tName).map((nm) => ({
-                                                name: nm,
-                                                playerId: null,
-                                                profileId: null,
-                                              }));
-                                        return displayList.map((mb, pIdx) => (
-                                          <span key={`${s.teamId}-st-${pIdx}`} className="inline-flex items-center">
-                                            {pIdx > 0 && <span className="text-slate-400 mr-1">–</span>}
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                setTappedPlayer({
-                                                  tournamentId: tournament.id,
-                                                  teamId: s.teamId,
-                                                  teamName: tName,
-                                                  name: mb.name,
-                                                  playerId: mb.playerId,
-                                                  profileId: mb.profileId,
-                                                })
-                                              }
-                                              className="py-0.5 px-1 -mx-1 rounded hover:text-[#0F3D2E] hover:bg-emerald-50/70 active:bg-emerald-50 underline decoration-dotted decoration-slate-300 underline-offset-2 text-left"
-                                            >
-                                              {mb.name}
-                                            </button>
-                                          </span>
-                                        ));
-                                      })()}
-                                      {s.needsPlayoffOrDraw && (
-                                        <span
-                                          title="Bằng mọi chỉ số, cần Playoff / Bốc thăm"
-                                          className="text-amber-600 shrink-0"
-                                        >
-                                          ⚠️
-                                        </span>
-                                      )}
-                                    </div>
-                                    {members.length > 0 && (
-                                      <p className="text-[11px] text-slate-500 truncate">
-                                        {members.map((mb, idx) => (
-                                          <span key={`${mb.team_id}-${mb.player_name}-${idx}`}>
-                                            {idx > 0 ? ' • ' : ''}
-                                            {mb.profile_id ? (
-                                              <Link
-                                                href={`/members/${mb.profile_id}`}
-                                                className="font-medium text-[#0F3D2E] hover:underline"
-                                              >
-                                                {mb.player_name}
-                                              </Link>
-                                            ) : (
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  setGhostPlayer({
-                                                    name: mb.player_name,
-                                                    matchesPlayed: s.played,
-                                                    matchesWon: s.won,
-                                                  })
-                                                }
-                                                className="hover:underline text-slate-600"
-                                              >
-                                                {mb.player_name}
-                                              </button>
-                                            )}
-                                          </span>
-                                        ))}
-                                      </p>
-                                    )}
-                                  </td>
-                                  <td className="py-2.5 px-1 text-center font-medium text-slate-600">
-                                    {s.played}
-                                  </td>
-                                  <td className="py-2.5 px-1 text-center font-semibold text-slate-700 whitespace-nowrap">
-                                    {s.won}-{s.lost}
-                                  </td>
-                                  <td
-                                    className={`py-2.5 px-1 text-center font-bold whitespace-nowrap ${
-                                      s.pointsDiff > 0
-                                        ? 'text-emerald-700'
-                                        : s.pointsDiff < 0
-                                          ? 'text-rose-600'
-                                          : 'text-slate-500'
-                                    }`}
-                                  >
-                                    {s.pointsDiff > 0 ? `+${s.pointsDiff}` : s.pointsDiff}
-                                  </td>
-                                  <td className="py-2.5 pl-1 pr-3 text-right font-extrabold text-[#0F3D2E]">
-                                    {s.standingPoints}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-
-                        {tieNotes.length > 0 && (
-                          <div className="border-t border-slate-100 bg-slate-50/70 px-3.5 py-2.5 text-[11px] text-slate-600 space-y-0.5">
-                            <p className="font-bold text-[#0F3D2E]">⚖️ Phân định khi bằng điểm:</p>
-                            {tieNotes.map((note, idx) => (
-                              <p key={idx}>{note}</p>
-                            ))}
-                          </div>
-                        )}
-                      </CardContent>
-                    </Card>
+                    <StandingsTableCard
+                      tournamentId={tournament.id}
+                      title={grp.name}
+                      standingsRes={res}
+                      teamMap={teamMap}
+                      teamMembersByTeam={standingsMembersByTeam}
+                      onSelectPlayer={(target) => setTappedPlayer(target)}
+                    />
 
                     {/* Stat Strip (4 thẻ thống kê) & Podium Top 3 (RR v1.0) */}
                     {res.standings.length > 0 && (
@@ -1467,8 +1285,9 @@ export function LivePortalClient({
                                     <p className="text-sm font-extrabold text-[#0F3D2E] truncate mt-0.5">
                                       {teamMap.get(podium.teamId) ?? 'TBD'}
                                     </p>
-                                    <p className="text-xs text-slate-600 mt-0.5">
-                                      <strong>{podium.standingPoints}đ</strong> · {podium.won}-{podium.lost} · HS{' '}
+                                    <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                                      <strong>{podium.standingPoints} điểm</strong> · {podium.won} thắng,{' '}
+                                      {podium.lost} thua · Hiệu số{' '}
                                       {podium.pointsDiff > 0 ? `+${podium.pointsDiff}` : podium.pointsDiff}
                                     </p>
                                   </div>
@@ -1561,8 +1380,6 @@ export function LivePortalClient({
           </Card>
         )}
       </main>
-
-      <GhostPlayerSheet player={ghostPlayer} onClose={() => setGhostPlayer(null)} />
 
       <TournamentPlayerClaimSheet
         open={claimSheetOpen}
