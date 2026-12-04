@@ -1047,6 +1047,9 @@ export function TournamentOverviewClient({
       {tab === 'standings' && (
         <DrawAndStandingsPanel
           tournamentId={tournament.id}
+          tournamentName={tournament.name}
+          tournamentLogoUrl={logoUrl}
+          clubLogoUrl={tournament.clubLogoUrl}
           tournamentStatus={tournamentStatus}
           isAdmin={isAdmin}
           categories={categoriesState}

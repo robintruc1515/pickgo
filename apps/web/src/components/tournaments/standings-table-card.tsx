@@ -1,8 +1,10 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { AlertTriangle, Trophy } from 'lucide-react';
 import type { StandingsResult } from '@tournament-os/engine';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { splitDoublesTeamName } from '@/components/tournaments/team-players-stack';
 import type { TappedPlayerTarget } from '@/components/tournaments/tournament-player-profile-sheet';
 import { cn } from '@/lib/utils';
@@ -18,6 +20,9 @@ export interface StandingsTeamMember {
 
 interface StandingsTableCardProps {
   tournamentId: string;
+  tournamentName?: string;
+  tournamentLogoUrl?: string | null;
+  clubLogoUrl?: string | null;
   title: string;
   standingsRes: StandingsResult;
   teamMap: Map<string, string>;
@@ -54,6 +59,9 @@ function getInitials(name: string): string {
 
 export function StandingsTableCard({
   tournamentId,
+  tournamentName,
+  tournamentLogoUrl,
+  clubLogoUrl,
   title,
   standingsRes,
   teamMap,
@@ -62,6 +70,35 @@ export function StandingsTableCard({
   onSelectPlayer,
   onWalkover,
 }: StandingsTableCardProps) {
+  const [logoStage, setLogoStage] = useState<'tournament' | 'club' | 'fallback'>('tournament');
+
+  useEffect(() => {
+    setLogoStage('tournament');
+  }, [tournamentLogoUrl, clubLogoUrl]);
+
+  const resolvedTournamentLogo = resolveMediaUrl(tournamentLogoUrl);
+  const resolvedClubLogo = resolveMediaUrl(clubLogoUrl);
+
+  const activeLogoUrl =
+    logoStage === 'tournament'
+      ? (resolvedTournamentLogo ?? resolvedClubLogo)
+      : logoStage === 'club'
+        ? resolvedClubLogo
+        : null;
+
+  const handleLogoError = () => {
+    if (
+      logoStage === 'tournament' &&
+      resolvedTournamentLogo &&
+      resolvedClubLogo &&
+      resolvedClubLogo !== resolvedTournamentLogo
+    ) {
+      setLogoStage('club');
+    } else {
+      setLogoStage('fallback');
+    }
+  };
+
   const tieNotes = standingsRes.miniTableResolutions.map((mt) => {
     const names = mt.resolvedOrder.map((tid) => teamMap.get(tid) ?? 'Đội').join(' › ');
     if (mt.method === 'point_diff') {
@@ -80,10 +117,34 @@ export function StandingsTableCard({
   return (
     <Card className="border-slate-200 shadow-xs overflow-hidden rounded-2xl">
       <CardHeader className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white py-3 px-4">
-        <CardTitle className="text-sm sm:text-base font-extrabold flex items-center gap-2">
-          <Trophy className="h-4 w-4 text-[#C9A227] shrink-0" />
-          <span>{title}</span>
-        </CardTitle>
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            data-testid="standings-header-logo"
+            className="w-10 h-10 rounded-xl bg-white border border-white/25 overflow-hidden flex items-center justify-center shrink-0 shadow-xs"
+          >
+            {activeLogoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={activeLogoUrl}
+                alt={tournamentName || title}
+                onError={handleLogoError}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Trophy className="h-5 w-5 text-[#C9A227]" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            {tournamentName && (
+              <p className="text-[11px] font-semibold text-emerald-100/90 truncate">
+                {tournamentName}
+              </p>
+            )}
+            <CardTitle className="text-sm sm:text-base font-extrabold leading-snug truncate">
+              {title}
+            </CardTitle>
+          </div>
+        </div>
       </CardHeader>
 
       <CardContent className="p-0">

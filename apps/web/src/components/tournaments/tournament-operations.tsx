@@ -235,6 +235,9 @@ function toEngineMatch(m: OpMatch, tournamentId: string): EngineMatch {
 
 export function DrawAndStandingsPanel({
   tournamentId,
+  tournamentName,
+  tournamentLogoUrl,
+  clubLogoUrl,
   tournamentStatus,
   isAdmin,
   categories,
@@ -250,6 +253,9 @@ export function DrawAndStandingsPanel({
   onGoToOperator,
 }: {
   tournamentId: string;
+  tournamentName?: string;
+  tournamentLogoUrl?: string | null;
+  clubLogoUrl?: string | null;
   tournamentStatus?: string;
   isAdmin: boolean;
   categories: OpCategory[];
@@ -1058,6 +1064,9 @@ export function DrawAndStandingsPanel({
                 <StandingsTableCard
                   key={grp.id}
                   tournamentId={tournamentId}
+                  tournamentName={tournamentName}
+                  tournamentLogoUrl={tournamentLogoUrl}
+                  clubLogoUrl={clubLogoUrl}
                   title={grp.name}
                   standingsRes={standingsRes}
                   teamMap={teamMap}

@@ -1211,6 +1211,9 @@ export function LivePortalClient({
                     <Fragment key={grp.id}>
                     <StandingsTableCard
                       tournamentId={tournament.id}
+                      tournamentName={tournament.name}
+                      tournamentLogoUrl={logoUrl}
+                      clubLogoUrl={tournament.clubLogoUrl ?? null}
                       title={grp.name}
                       standingsRes={res}
                       teamMap={teamMap}
