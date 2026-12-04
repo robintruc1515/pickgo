@@ -955,6 +955,7 @@ export function MatchListSection({
       )}
 
       <PlayerSelfScoreModal
+        key={activeMatch?.id ?? 'none'}
         open={selfScoreOpen}
         onClose={() => setSelfScoreOpen(false)}
         match={

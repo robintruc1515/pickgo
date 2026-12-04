@@ -7,6 +7,7 @@ import { Calendar, CheckCircle2, Loader2, MapPin, Trophy, UserCheck } from 'luci
 import { createClient } from '@/lib/supabase/client';
 import { formatDateVN } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 interface ClaimLinkPreview {
   found: boolean;
@@ -103,7 +104,7 @@ export default function ClaimPlayerByLinkPage() {
           {preview?.tournament_logo_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={preview.tournament_logo_url}
+              src={resolveMediaUrl(preview.tournament_logo_url) ?? undefined}
               alt={preview.tournament_name ?? 'Giải đấu'}
               className="w-full h-full object-cover"
             />

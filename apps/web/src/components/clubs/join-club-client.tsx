@@ -7,6 +7,7 @@ import { Users, ShieldAlert, CheckCircle2, Clock, Loader2, LogIn } from 'lucide-
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 export interface InvitePreviewData {
   found: boolean;
@@ -96,7 +97,7 @@ export function JoinClubClient({
         <div className="zalo-header-gradient p-6 text-white text-center space-y-2">
           <div className="w-16 h-16 rounded-2xl bg-white/20 mx-auto flex items-center justify-center text-2xl font-bold overflow-hidden">
             {club.logo_url ? (
-              <img src={club.logo_url} alt={club.name} className="w-full h-full object-cover" />
+              <img src={resolveMediaUrl(club.logo_url) ?? club.logo_url} alt={club.name} className="w-full h-full object-cover" />
             ) : (
               club.name.charAt(0).toUpperCase()
             )}

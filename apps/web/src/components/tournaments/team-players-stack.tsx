@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 export interface SplitPlayerItem {
   name: string;
@@ -91,7 +92,7 @@ export function TeamPlayersStack({
           {p.avatar_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={p.avatar_url}
+              src={resolveMediaUrl(p.avatar_url) ?? undefined}
               alt={p.name}
               className={cn(
                 avatarCls,

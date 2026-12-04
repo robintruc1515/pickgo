@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from 'react';
 import { Users } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 export interface MentionMember {
   user_id: string;
@@ -123,7 +124,7 @@ export function MentionTextarea({
             >
               <div className="w-7 h-7 rounded-full bg-green-100 text-green-800 font-bold text-xs flex items-center justify-center overflow-hidden shrink-0">
                 {m.avatar_url ? (
-                  <img src={m.avatar_url} alt="" className="w-full h-full object-cover" />
+                  <img src={resolveMediaUrl(m.avatar_url) ?? m.avatar_url} alt="" className="w-full h-full object-cover" />
                 ) : (
                   m.display_name.charAt(0).toUpperCase()
                 )}

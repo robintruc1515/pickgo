@@ -40,6 +40,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { ClubLeaderboardPanel } from './club-leaderboard-panel';
 import { ClubLogoUploadSheet } from './club-logo-upload-sheet';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import type { Json } from '@/lib/supabase/database.types';
 import { ClubFundPanel } from './club-fund-panel';
 import { Button } from '@/components/ui/button';
@@ -482,7 +483,7 @@ export function ClubDetailClient({
         <UserProfileLink userId={m.userId} className="flex min-w-0 flex-1 items-center gap-3">
           {m.avatarUrl ? (
             <img
-              src={m.avatarUrl}
+              src={resolveMediaUrl(m.avatarUrl) ?? m.avatarUrl}
               alt={m.name}
               className="h-11 w-11 shrink-0 rounded-full border border-[#C9A227]/60 object-cover"
             />
@@ -594,7 +595,7 @@ export function ClubDetailClient({
                 >
                   {clubLogoUrl && !logoLoadError ? (
                     <img
-                      src={clubLogoUrl}
+                      src={resolveMediaUrl(clubLogoUrl) ?? clubLogoUrl}
                       alt={clubName}
                       onError={() => setLogoLoadError(true)}
                       className="h-full w-full rounded-full bg-white object-cover"
@@ -610,7 +611,7 @@ export function ClubDetailClient({
                 </button>
               ) : clubLogoUrl && !logoLoadError ? (
                 <img
-                  src={clubLogoUrl}
+                  src={resolveMediaUrl(clubLogoUrl) ?? clubLogoUrl}
                   alt={clubName}
                   onError={() => setLogoLoadError(true)}
                   className="h-14 w-14 shrink-0 rounded-full border-2 border-[#C9A227] bg-white object-cover shadow"
@@ -990,7 +991,7 @@ export function ClubDetailClient({
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#C9A227] bg-[#0F3D2E] text-xs font-black text-[#C9A227]">
                     {clubLogoUrl && !logoLoadError ? (
                       <img
-                        src={clubLogoUrl}
+                        src={resolveMediaUrl(clubLogoUrl) ?? clubLogoUrl}
                         alt={clubName}
                         onError={() => setLogoLoadError(true)}
                         className="h-full w-full object-cover"

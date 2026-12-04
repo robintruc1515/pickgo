@@ -31,6 +31,7 @@ import {
   reactionIconForKey,
 } from './messenger-chat-primitives';
 import { cn } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 interface DmMsg {
   id: string;
@@ -396,7 +397,7 @@ export function DmRoomClient({
           >
             <div className="relative h-[38px] w-[38px] rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold text-sm flex items-center justify-center overflow-hidden shrink-0">
               {otherUser.avatar_url ? (
-                <img src={otherUser.avatar_url} alt="" className="h-full w-full object-cover" />
+                <img src={resolveMediaUrl(otherUser.avatar_url) ?? otherUser.avatar_url} alt="" className="h-full w-full object-cover" />
               ) : (
                 otherUser.name.charAt(0).toUpperCase()
               )}
@@ -511,7 +512,7 @@ export function DmRoomClient({
           <div className="h-full flex flex-col items-center justify-center text-center px-6 py-10 space-y-2.5">
             <div className="w-16 h-16 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-extrabold text-xl flex items-center justify-center overflow-hidden">
               {otherUser.avatar_url ? (
-                <img src={otherUser.avatar_url} alt="" className="w-full h-full object-cover" />
+                <img src={resolveMediaUrl(otherUser.avatar_url) ?? otherUser.avatar_url} alt="" className="w-full h-full object-cover" />
               ) : (
                 otherUser.name.charAt(0).toUpperCase()
               )}
@@ -559,7 +560,7 @@ export function DmRoomClient({
                         >
                           {otherUser.avatar_url ? (
                             <img
-                              src={otherUser.avatar_url}
+                              src={resolveMediaUrl(otherUser.avatar_url) ?? otherUser.avatar_url}
                               alt=""
                               className="w-full h-full object-cover"
                             />
@@ -696,7 +697,7 @@ export function DmRoomClient({
                     >
                       {otherUser.avatar_url ? (
                         <img
-                          src={otherUser.avatar_url}
+                          src={resolveMediaUrl(otherUser.avatar_url) ?? otherUser.avatar_url}
                           alt=""
                           className="w-full h-full object-cover"
                         />
@@ -892,7 +893,7 @@ export function DmRoomClient({
             <div className="px-4 py-6 flex flex-col items-center text-center gap-3 border-b border-slate-100">
               <div className="w-20 h-20 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-extrabold text-2xl flex items-center justify-center overflow-hidden shadow-xs">
                 {otherUser.avatar_url ? (
-                  <img src={otherUser.avatar_url} alt="" className="w-full h-full object-cover" />
+                  <img src={resolveMediaUrl(otherUser.avatar_url) ?? otherUser.avatar_url} alt="" className="w-full h-full object-cover" />
                 ) : (
                   otherUser.name.charAt(0).toUpperCase()
                 )}

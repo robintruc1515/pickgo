@@ -30,10 +30,15 @@ export default function LoginPage() {
 
     setLoading(true);
     setError('');
+    const rawNext = new URLSearchParams(window.location.search).get('next');
+    const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : null;
+    const callbackUrl = safeNext
+      ? `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`
+      : `${window.location.origin}/auth/callback`;
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
+        redirectTo: callbackUrl,
       },
     });
     if (error) {
@@ -73,10 +78,16 @@ export default function LoginPage() {
     setError('');
     setMessage('');
 
+    const rawNext = new URLSearchParams(window.location.search).get('next');
+    const safeNext = rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : null;
+    const callbackUrl = safeNext
+      ? `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`
+      : `${window.location.origin}/auth/callback`;
+
     const { error } = await supabase.auth.signInWithOtp({
       email: email.trim(),
       options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback`,
+        emailRedirectTo: callbackUrl,
       },
     });
 
@@ -240,7 +251,11 @@ export default function LoginPage() {
         open={oauthModalOpen}
         os={deviceOs}
         onClose={() => setOauthModalOpen(false)}
-        onSwitchToMagicLink={() => setMode('magic')}
+        onSwitchToMagicLink={() => {
+          setOauthModalOpen(false);
+          setShowEmailForm(true);
+          setMode('magic');
+        }}
       />
     </div>
   );

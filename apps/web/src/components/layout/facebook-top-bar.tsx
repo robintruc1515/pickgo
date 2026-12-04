@@ -29,6 +29,7 @@ import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { createClient } from '@/lib/supabase/client';
 import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
 import { cn, ROLE_LABELS } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 export interface TopBarClub {
   id: string;
@@ -298,7 +299,7 @@ export function FacebookTopBar({
                 <div className="w-11 h-11 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-extrabold text-base flex items-center justify-center overflow-hidden shrink-0 ring-1 ring-[#0F3D2E]/15">
                   {userAvatar ? (
                     <img
-                      src={userAvatar}
+                      src={resolveMediaUrl(userAvatar) ?? userAvatar}
                       alt={userName}
                       className="w-full h-full object-cover"
                     />

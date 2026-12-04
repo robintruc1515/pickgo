@@ -15,6 +15,7 @@ import { resolveRankFromXp } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import {
   renderPlayerCard9x16Blob,
   type PlayerCardBadgeItem,
@@ -364,7 +365,7 @@ export function PlayerCardPanel({
           <div className="relative mb-2.5">
             {avatarUrl ? (
               <img
-                src={avatarUrl}
+                src={resolveMediaUrl(avatarUrl) ?? undefined}
                 alt={displayName}
                 className="h-24 w-24 rounded-full border-[3px] border-[#C9A227] object-cover shadow-md"
               />

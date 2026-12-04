@@ -27,6 +27,7 @@ import { Badge } from '@/components/ui/badge';
 import { UserProfileLink } from '@/components/UserProfileLink';
 import { QuickAddGhostPlayerSheet } from '@/components/clubs/quick-add-ghost-player-sheet';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 export interface ManagedMember {
   user_id: string;
@@ -223,10 +224,10 @@ export function ClubMembersManager({
     setBusyUserId(target.user_id);
     setNotice('');
     try {
-      const { error } = await supabase.rpc('block_or_unblock_member', {
+      const { error } = await supabase.rpc('block_or_unblock_club_member', {
         p_club_id: clubId,
         p_target_user_id: target.user_id,
-        p_block: block,
+        p_action: block ? 'block' : 'unblock',
         p_reason: reason,
       });
       if (error) setNotice(`Lỗi: ${error.message}`);
@@ -399,7 +400,7 @@ export function ClubMembersManager({
                   >
                     <div className="w-11 h-11 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0 border border-[#C9A227]/40">
                       {m.avatar_url ? (
-                        <img src={m.avatar_url} alt="" className="w-11 h-11 object-cover" />
+                        <img src={resolveMediaUrl(m.avatar_url) ?? m.avatar_url} alt="" className="w-11 h-11 object-cover" />
                       ) : (
                         m.display_name.charAt(0).toUpperCase()
                       )}

@@ -8,6 +8,7 @@ import { formatUnreadBadge } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { cn } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 interface ZaloBottomNavProps {
   activeClubId: string | null;
@@ -292,7 +293,7 @@ export function ZaloBottomNav({
             >
               {userAvatar ? (
                 <img
-                  src={userAvatar}
+                  src={resolveMediaUrl(userAvatar) ?? userAvatar}
                   alt={userName || 'Cá nhân'}
                   className="w-6 h-6 rounded-full object-cover"
                 />

@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 export interface PlatformOverviewTotals {
   total_users: number;
@@ -955,7 +956,7 @@ export function PlatformAdminConsole({
                       <div className="w-11 h-11 rounded-2xl bg-[#0F3D2E]/10 text-[#0F3D2E] flex items-center justify-center font-extrabold text-sm overflow-hidden shrink-0 border border-slate-200/70">
                         {m.avatar_url ? (
                           <img
-                            src={m.avatar_url}
+                            src={resolveMediaUrl(m.avatar_url) ?? undefined}
                             alt={m.display_name}
                             className="w-full h-full object-cover"
                           />
@@ -1204,7 +1205,7 @@ export function PlatformAdminConsole({
                     <div className="w-12 h-12 rounded-2xl bg-[#0F3D2E]/10 text-[#0F3D2E] flex items-center justify-center font-extrabold text-base overflow-hidden shrink-0 border border-slate-200/80">
                       {c.logo_url ? (
                         <img
-                          src={c.logo_url}
+                          src={resolveMediaUrl(c.logo_url) ?? undefined}
                           alt={c.name}
                           className="w-full h-full object-cover"
                         />
@@ -1601,7 +1602,7 @@ export function PlatformAdminConsole({
                           >
                             {cand.avatar_url ? (
                               <img
-                                src={cand.avatar_url}
+                                src={resolveMediaUrl(cand.avatar_url) ?? undefined}
                                 alt={cand.display_name}
                                 className="w-full h-full object-cover"
                               />

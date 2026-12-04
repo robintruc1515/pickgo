@@ -2,6 +2,7 @@
 
 import { ChevronDown } from 'lucide-react';
 import type { ActiveClubSummary } from '@/components/clubs/active-club-context';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 export function TargetClubSelector({
   clubs,
@@ -23,7 +24,7 @@ export function TargetClubSelector({
           <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#C9A227] bg-[#0F3D2E] text-sm font-extrabold text-white">
             {selected?.logo_url ? (
               <img
-                src={selected.logo_url}
+                src={resolveMediaUrl(selected.logo_url) ?? selected.logo_url}
                 alt={selected.name}
                 className="h-full w-full object-cover"
               />

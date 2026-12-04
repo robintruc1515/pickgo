@@ -30,6 +30,7 @@ import { useVisualViewportHeight } from '@/hooks/use-visual-viewport-height';
 import { compressImageToWebP } from '@/lib/image-compress';
 import {
   resolveClubMediaDisplayUrl,
+  resolveMediaUrl,
   uploadMediaToR2,
 } from '@/lib/media/storage-adapter';
 import { Badge } from '@/components/ui/badge';
@@ -1265,7 +1266,7 @@ export function ZaloChatRoom({
                         >
                           {sender?.avatar_url ? (
                             <img
-                              src={sender.avatar_url}
+                              src={resolveMediaUrl(sender.avatar_url) ?? sender.avatar_url}
                               alt={sender.display_name}
                               className="w-full h-full object-cover"
                             />
@@ -1629,7 +1630,7 @@ export function ZaloChatRoom({
                         className="w-4 h-4 rounded-full overflow-hidden bg-[#ECFDF5] text-[#0F3D2E] text-[9px] font-bold flex items-center justify-center ring-1 ring-white"
                       >
                         {r.avatar_url ? (
-                          <img src={r.avatar_url} alt="" className="w-full h-full object-cover" />
+                          <img src={resolveMediaUrl(r.avatar_url) ?? r.avatar_url} alt="" className="w-full h-full object-cover" />
                         ) : (
                           r.display_name.charAt(0).toUpperCase()
                         )}
@@ -2133,7 +2134,7 @@ export function ZaloChatRoom({
                       <span className="flex items-center gap-2.5 min-w-0">
                         <span className="w-9 h-9 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold text-xs flex items-center justify-center overflow-hidden shrink-0">
                           {m.avatar_url ? (
-                            <img src={m.avatar_url} alt="" className="w-full h-full object-cover" />
+                            <img src={resolveMediaUrl(m.avatar_url) ?? m.avatar_url} alt="" className="w-full h-full object-cover" />
                           ) : (
                             m.display_name.charAt(0).toUpperCase()
                           )}

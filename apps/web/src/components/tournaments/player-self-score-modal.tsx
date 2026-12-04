@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Minus, Plus, RotateCcw, Send, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 
@@ -36,6 +36,14 @@ export function PlayerSelfScoreModal({
   const [rejectOpen, setRejectOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    setS1(match?.score1 ?? 11);
+    setS2(match?.score2 ?? 7);
+    setRejectReason('');
+    setRejectOpen(false);
+    setErr(null);
+  }, [match?.id, match?.score1, match?.score2]);
 
   if (!open || !match) return null;
 

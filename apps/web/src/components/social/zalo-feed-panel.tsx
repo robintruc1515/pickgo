@@ -14,7 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { resolveClubMediaDisplayUrl } from '@/lib/media/storage-adapter';
+import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { getSwrCache, setSwrCache } from '@/lib/cache/swr-cache';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Button } from '@/components/ui/button';
@@ -560,7 +560,7 @@ export function ZaloFeedPanel({
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-full bg-[#ECFDF5] border border-[#C9A227]/50 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
               {myAvatar ? (
-                <img src={myAvatar} alt="" className="w-full h-full object-cover" />
+                <img src={resolveMediaUrl(myAvatar) ?? myAvatar} alt="" className="w-full h-full object-cover" />
               ) : (
                 'T'
               )}

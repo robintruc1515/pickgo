@@ -13,6 +13,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Badge, statusVariant } from '@/components/ui/badge';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
@@ -471,7 +472,7 @@ export function LivePortalClient({
               {(logoUrl ?? tournament.clubLogoUrl) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={logoUrl ?? tournament.clubLogoUrl ?? ''}
+                  src={resolveMediaUrl(logoUrl ?? tournament.clubLogoUrl) ?? undefined}
                   alt={tournament.name}
                   className="w-full h-full object-cover"
                 />
@@ -669,7 +670,7 @@ export function LivePortalClient({
               {(logoUrl ?? tournament.clubLogoUrl) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={logoUrl ?? tournament.clubLogoUrl ?? ''}
+                  src={resolveMediaUrl(logoUrl ?? tournament.clubLogoUrl) ?? undefined}
                   alt={tournament.name}
                   className="w-full h-full object-cover"
                 />

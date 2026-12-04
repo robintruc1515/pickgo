@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { HEADER_SNOW_STORAGE_KEY } from '@/components/layout/header-snowfall';
 import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { usePushNotifications } from '@/hooks/use-push-notifications';
 import type { CardPrivacy } from '@/components/profile/player-card-panel';
 
@@ -317,7 +318,7 @@ export function ProfileHeaderActions({
             <X className="h-5 w-5" />
           </button>
           <img
-            src={coverUrl}
+            src={resolveMediaUrl(coverUrl) ?? undefined}
             alt="Ảnh bìa phóng to"
             className="max-h-[85vh] max-w-full rounded-2xl object-contain shadow-2xl"
             onClick={(e) => e.stopPropagation()}

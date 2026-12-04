@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 export const MESSENGER_REACTIONS: Array<{ key: string; icon: string; label: string }> = [
   { key: 'love', icon: '❤️', label: 'Yêu thích' },
@@ -320,7 +321,7 @@ export function MessengerReactionsDetailSheet({
               <div className="flex items-center gap-3 min-w-0">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#ECFDF5] text-xs font-bold text-[#0F3D2E]">
                   {entry.avatarUrl ? (
-                    <img src={entry.avatarUrl} alt="" className="h-full w-full object-cover" />
+                    <img src={resolveMediaUrl(entry.avatarUrl) ?? entry.avatarUrl} alt="" className="h-full w-full object-cover" />
                   ) : (
                     entry.name.charAt(0).toUpperCase()
                   )}

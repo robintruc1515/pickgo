@@ -32,6 +32,7 @@ import {
 } from '@/components/skill/skill-badges';
 import { PersonalFormTab } from '@/components/profile/personal-form/PersonalFormTab';
 import { pickAuthoritativeSkillBadge } from '@/lib/skill-tier';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { BarChart3 } from 'lucide-react';
 import { MemberH2HCard } from '@/components/social/member-h2h-card';
 import { PickleballTitleIcon } from '@/components/prestige/PickleballTitleIcon';
@@ -910,7 +911,7 @@ export function VisitorTrophyProfile({
             <X className="h-5 w-5" />
           </button>
           <img
-            src={profile.cover_url}
+            src={resolveMediaUrl(profile.cover_url) ?? undefined}
             alt="Ảnh bìa phóng to"
             className="max-h-[85vh] max-w-full rounded-xl object-contain"
           />

@@ -10,6 +10,7 @@ import {
   type CardSurfaceMode,
 } from './card-themes';
 import type { PersonalFormStatsPayload } from './types';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 const SPARK_POSITIONS = [
   { left: '16%', top: '18%', size: 4, delay: '0s', dur: '3.6s' },
@@ -381,7 +382,7 @@ export function FormCardExportModal({
                       >
                         {data.player_meta.avatar_url ? (
                           <img
-                            src={data.player_meta.avatar_url}
+                            src={resolveMediaUrl(data.player_meta.avatar_url) ?? undefined}
                             alt={data.player_meta.display_name}
                             className="h-full w-full object-cover"
                           />

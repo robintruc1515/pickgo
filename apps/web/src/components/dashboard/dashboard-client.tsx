@@ -21,6 +21,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn, ROLE_LABELS } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { ClubActionCenter, type PendingJoinRequestItem } from './club-action-center';
 
 export interface MyClubItem {
@@ -326,7 +327,7 @@ export function DashboardClient({
                         <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#ECFDF5] text-base font-extrabold text-[#0F3D2E]">
                           {club.logo_url ? (
                             <img
-                              src={club.logo_url}
+                              src={resolveMediaUrl(club.logo_url) ?? club.logo_url}
                               alt={club.name}
                               className="h-full w-full object-cover"
                             />
@@ -452,7 +453,7 @@ export function DashboardClient({
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#0F3D2E] text-sm font-extrabold text-white">
                         {club.logo_url ? (
                           <img
-                            src={club.logo_url}
+                            src={resolveMediaUrl(club.logo_url) ?? club.logo_url}
                             alt={club.name}
                             className="h-full w-full object-cover"
                           />

@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { UserProfileLink } from '@/components/UserProfileLink';
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 interface DmThreadItem {
   id: string;
@@ -194,7 +195,7 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
                   <div key={f.userId} className="flex items-center justify-between gap-2 rounded-xl bg-white p-2.5 border">
                     <UserProfileLink userId={f.userId} className="flex items-center gap-2.5 min-w-0 flex-1">
                       <div className="h-9 w-9 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
-                        {f.avatarUrl ? <img src={f.avatarUrl} alt="" className="h-full w-full object-cover" /> : f.name[0]}
+                        {f.avatarUrl ? <img src={resolveMediaUrl(f.avatarUrl) ?? f.avatarUrl} alt="" className="h-full w-full object-cover" /> : f.name[0]}
                       </div>
                       <span className="text-sm font-bold text-[#0F172A] truncate hover:underline">{f.name}</span>
                     </UserProfileLink>
@@ -236,7 +237,7 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
                   <div key={f.userId} className="p-3.5 flex items-center justify-between gap-3">
                     <UserProfileLink userId={f.userId} className="flex items-center gap-3 min-w-0 flex-1">
                       <div className="h-10 w-10 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
-                        {f.avatarUrl ? <img src={f.avatarUrl} alt="" className="h-full w-full object-cover" /> : f.name[0]}
+                        {f.avatarUrl ? <img src={resolveMediaUrl(f.avatarUrl) ?? f.avatarUrl} alt="" className="h-full w-full object-cover" /> : f.name[0]}
                       </div>
                       <span className="text-sm font-bold text-[#0F172A] truncate hover:underline">{f.name}</span>
                     </UserProfileLink>
@@ -271,7 +272,7 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
                   className="flex items-center gap-3 p-3.5 hover:bg-slate-50 transition"
                 >
                   <div className="h-11 w-11 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
-                    {t.otherAvatar ? <img src={t.otherAvatar} alt="" className="h-full w-full object-cover" /> : t.otherName[0]}
+                    {t.otherAvatar ? <img src={resolveMediaUrl(t.otherAvatar) ?? t.otherAvatar} alt="" className="h-full w-full object-cover" /> : t.otherName[0]}
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">

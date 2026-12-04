@@ -7,7 +7,18 @@ import { NextResponse, type NextRequest } from 'next/server';
  */
 export async function updateSession(request: NextRequest) {
   // Public routes — no auth check needed (webhook authenticates via x-webhook-secret)
-  const publicPaths = ['/', '/login', '/register', '/live', '/referee', '/auth', '/join', '/api/push/dispatch'];
+  const publicPaths = [
+    '/',
+    '/login',
+    '/register',
+    '/live',
+    '/referee',
+    '/auth',
+    '/join',
+    '/claim-player',
+    '/invite-btc',
+    '/api/push/dispatch',
+  ];
   const isPublic = publicPaths.some(
     (path) =>
       request.nextUrl.pathname === path ||

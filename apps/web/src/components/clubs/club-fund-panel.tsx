@@ -5,7 +5,6 @@ import {
   Wallet,
   QrCode,
   Scale,
-  Plus,
   Loader2,
   CheckCircle2,
   Copy,
@@ -80,13 +79,6 @@ export function ClubFundPanel({
   const [holderName, setHolderName] = useState('');
   const [momoLink, setMomoLink] = useState('');
   const [savingChannel, setSavingChannel] = useState(false);
-
-  // Ledger form
-  const [direction, setDirection] = useState<'income' | 'expense'>('income');
-  const [category, setCategory] = useState('monthly_dues');
-  const [title, setTitle] = useState('');
-  const [amount, setAmount] = useState('');
-  const [savingEntry, setSavingEntry] = useState(false);
 
   // Reconciliation form
   const [actualMomo, setActualMomo] = useState('');
@@ -179,30 +171,6 @@ export function ClubFundPanel({
     } catch {
       window.open(qrUrl, '_blank', 'noopener,noreferrer');
     }
-  };
-
-  const handleAddEntry = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const num = Number(amount);
-    if (!title.trim() || Number.isNaN(num) || num < 0) return;
-    setSavingEntry(true);
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (user) {
-      await supabase.from('club_fund_ledger').insert({
-        club_id: clubId,
-        direction,
-        entry_category: category,
-        title: title.trim(),
-        amount: Math.round(num),
-        recorded_by: user.id,
-      });
-    }
-    setTitle('');
-    setAmount('');
-    setSavingEntry(false);
-    void loadData();
   };
 
   const handleReconcile = async (e: React.FormEvent) => {
@@ -395,66 +363,6 @@ export function ClubFundPanel({
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {isAdmin && (
-            <CollapsibleCard
-              title="Ghi bút toán Thu – Chi mới"
-              subtitle="Cập nhật sổ quỹ sinh hoạt CLB"
-            >
-              <form onSubmit={handleAddEntry} className="grid grid-cols-1 gap-2.5 sm:grid-cols-5">
-                <select
-                  value={direction}
-                  onChange={(e) => setDirection(e.target.value as 'income' | 'expense')}
-                  className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base"
-                >
-                  <option value="income">Thu quỹ</option>
-                  <option value="expense">Chi quỹ</option>
-                </select>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base"
-                >
-                  <option value="monthly_dues">Quỹ tháng/quý</option>
-                  <option value="guest_session_fee">Tiền sân vãng lai</option>
-                  <option value="tournament_surplus">Kết chuyển dư giải</option>
-                  <option value="interest_income">Tiền lời MoMo</option>
-                  <option value="court_expense">Thuê sân định kỳ</option>
-                  <option value="shuttlecock_water">Bóng &amp; Nước</option>
-                  <option value="party_gift">Liên hoan / Quà</option>
-                  <option value="balance_adjustment">Điều chỉnh số dư</option>
-                  <option value="other">Khác</option>
-                </select>
-                <Input
-                  placeholder="Nội dung *"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="min-h-[44px] rounded-xl"
-                  required
-                />
-                <Input
-                  type="number"
-                  placeholder="Số tiền *"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className="min-h-[44px] rounded-xl"
-                  required
-                />
-                <Button
-                  type="submit"
-                  disabled={savingEntry}
-                  className="min-h-[44px] rounded-xl bg-[#0F3D2E] text-white hover:bg-[#165B43]"
-                >
-                  {savingEntry ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Plus className="h-4 w-4" />
-                  )}
-                  Ghi quỹ
-                </Button>
-              </form>
-            </CollapsibleCard>
-          )}
-
           <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
             {entries.length === 0 ? (
               <p className="p-4 text-center text-sm text-slate-500">

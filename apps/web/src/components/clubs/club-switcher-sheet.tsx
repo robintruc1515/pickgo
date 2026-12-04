@@ -8,6 +8,7 @@ import {
   useActiveClub,
 } from '@/components/clubs/active-club-context';
 import { cn } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 interface ClubSwitcherSheetProps {
   open: boolean;
@@ -147,7 +148,7 @@ export function ClubSwitcherSheet({
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-[#C9A227] bg-[#0F3D2E] text-base font-extrabold text-white">
                       {club.logo_url ? (
                         <img
-                          src={club.logo_url}
+                          src={resolveMediaUrl(club.logo_url) ?? club.logo_url}
                           alt={club.name}
                           className="h-full w-full object-cover"
                         />
