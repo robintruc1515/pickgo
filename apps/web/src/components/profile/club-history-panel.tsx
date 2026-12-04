@@ -50,20 +50,20 @@ export function ClubHistoryPanel({ activeClubs = [] }: { activeClubs?: ActiveClu
   return (
     <div className="space-y-3">
       {/* CLB đang tham gia */}
-      <section className="rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
         <div className="mb-2.5 flex items-center justify-between">
-          <h3 className="text-sm font-extrabold text-[#0F172A]">
+          <h3 className="text-[15px] font-extrabold text-[#0F172A]">
             CLB đang tham gia ({activeClubs.length})
           </h3>
           <Link
             href="/clubs"
-            className="text-xs font-semibold text-[#0F3D2E] hover:underline"
+            className="text-[13px] font-semibold text-[#0F3D2E] hover:underline"
           >
             Khám phá CLB
           </Link>
         </div>
         {activeClubs.length === 0 ? (
-          <p className="text-xs text-[#64748B]">Bạn chưa tham gia CLB nào.</p>
+          <p className="text-[13px] text-slate-500">Bạn chưa tham gia CLB nào.</p>
         ) : (
           <div className="divide-y divide-[#F1F5F9]">
             {activeClubs.map((c) => (
@@ -84,26 +84,26 @@ export function ClubHistoryPanel({ activeClubs = [] }: { activeClubs?: ActiveClu
       </section>
 
       {/* Lịch sử các đợt gia nhập / rời CLB */}
-      <section className="rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
-        <div className="mb-3 flex items-center gap-2">
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+        <div className="mb-3 flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#ECFDF5] text-[#0F3D2E]">
             <History className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-sm font-extrabold text-[#0F172A]">Lịch sử các đợt tham gia &amp; rời CLB</h2>
-            <p className="text-[11px] text-[#64748B]">
+            <h2 className="text-[15px] font-extrabold text-[#0F172A]">Lịch sử các đợt tham gia &amp; rời CLB</h2>
+            <p className="text-[13px] text-slate-500">
               Bảo toàn đầy đủ các đợt tham gia/rời CLB và thành tích đã xác minh
             </p>
           </div>
         </div>
 
         {loading ? (
-          <div className="flex items-center py-4 text-xs text-[#64748B]">
+          <div className="flex items-center py-4 text-[13px] text-slate-500">
             <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#0F3D2E]" />
             Đang tải lịch sử...
           </div>
         ) : items.length === 0 ? (
-          <p className="py-2 text-xs text-[#64748B]">
+          <p className="py-2 text-[13px] text-slate-500">
             Chưa có bản ghi rời hoặc tái gia nhập CLB nào.
           </p>
         ) : (

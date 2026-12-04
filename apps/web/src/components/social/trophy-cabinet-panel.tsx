@@ -261,15 +261,15 @@ export function TrophyCabinetPanel({
   );
 
   return (
-    <Card className="border-[#E5E7EB]">
+    <Card className="rounded-2xl border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
       <CardContent className="p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold text-[#0F172A] flex items-center gap-1.5">
+            <h3 className="text-[15px] font-bold text-[#0F172A] flex items-center gap-1.5">
               <Trophy className="w-4 h-4 text-[#C9A227]" />
               Tủ Cúp &amp; Thành tích cá nhân (v1.2)
             </h3>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[13px] text-slate-500">
               Khai báo thành tích giải ngoài &amp; lưu giữ Cup/Huy chương được CLB vinh danh
             </p>
           </div>

@@ -35,7 +35,7 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="flex min-h-screen bg-[#F4F6F9]">
+    <div className="flex min-h-screen bg-[#F8FAFC]">
       <Sidebar
         userName={userName}
         userAvatar={profile?.avatar_url ?? null}

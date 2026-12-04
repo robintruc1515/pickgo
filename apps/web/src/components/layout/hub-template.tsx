@@ -20,6 +20,17 @@ export const HUB_STATUS_PILL_TONES = {
   slate: 'bg-slate-100 text-slate-600',
 } as const;
 
+export const HUB_PILL_STRIP_CLASS =
+  'flex items-center justify-start gap-2 overflow-x-auto pb-1 no-scrollbar [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
+
+export const HUB_PILL_BASE =
+  'inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-full text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors';
+
+export const HUB_PILL_ACTIVE = 'bg-[#0F3D2E] text-white';
+
+export const HUB_PILL_INACTIVE =
+  'bg-white text-slate-700 border border-slate-200 hover:border-[#0F3D2E]/35 hover:text-[#0F3D2E]';
+
 export function HubPageFrame({
   children,
   className,
@@ -135,7 +146,7 @@ export function HubSearchAndFilterBar<T extends string>({
         {extraChip}
       </div>
 
-      <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className={HUB_PILL_STRIP_CLASS}>
         {pills.map((pill) => {
           const active = activeFilter === pill.key;
           return (
@@ -144,10 +155,8 @@ export function HubSearchAndFilterBar<T extends string>({
               type="button"
               onClick={() => onFilterChange(pill.key)}
               className={cn(
-                'h-9 px-4 rounded-full text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors',
-                active
-                  ? 'bg-[#0F3D2E] text-white'
-                  : 'bg-white text-slate-700 border border-slate-200 hover:border-[#0F3D2E]/35 hover:text-[#0F3D2E]',
+                HUB_PILL_BASE,
+                active ? HUB_PILL_ACTIVE : HUB_PILL_INACTIVE,
               )}
             >
               {pill.label}

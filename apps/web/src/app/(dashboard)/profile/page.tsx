@@ -15,6 +15,7 @@ import type { StorySticker } from '@/components/social/story-composer-modal';
 import { getClubRoleLabel } from '@/lib/prestige-labels';
 import { pickAuthoritativeSkillBadge } from '@/lib/skill-tier';
 import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { HubPageFrame } from '@/components/layout/hub-template';
 
 export default async function MyProfilePage({
   searchParams,
@@ -43,6 +44,7 @@ export default async function MyProfilePage({
     { data: cardRow },
     { data: careerRankRows },
     { data: legacyRows },
+    { data: friendshipRows },
   ] = await Promise.all([
     supabase
       .from('profiles')
@@ -103,7 +105,17 @@ export default async function MyProfilePage({
       .eq('profile_id', user.id)
       .order('occurred_at', { ascending: false })
       .limit(20),
+    supabase
+      .from('user_friendships')
+      .select('status, requester_id')
+      .or(`user_a_id.eq.${user.id},user_b_id.eq.${user.id}`)
+      .in('status', ['accepted', 'pending']),
   ]);
+
+  const friendsCount = (friendshipRows ?? []).filter((f) => f.status === 'accepted').length;
+  const pendingFriendRequestsCount = (friendshipRows ?? []).filter(
+    (f) => f.status === 'pending' && f.requester_id !== user.id,
+  ).length;
 
   const clubs = (memberships ?? [])
     .map((m) => {
@@ -404,7 +416,7 @@ export default async function MyProfilePage({
     cardRow?.featured_title;
 
   return (
-    <div className="max-w-xl mx-auto space-y-4 pb-10">
+    <HubPageFrame className="mx-auto max-w-2xl pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-10">
       <ProfileHeaderActions
         profileId={user.id}
         displayName={displayName}
@@ -432,6 +444,8 @@ export default async function MyProfilePage({
         primaryClubId={clubs[0]?.id ?? null}
         primaryPlayerId={playerIds[0] ?? null}
         initialOpenCard={openCard}
+        friendsCount={friendsCount}
+        pendingFriendRequestsCount={pendingFriendRequestsCount}
         careerXp={careerXp}
         matchesWon={totalWins}
         badges={badges.map((b) => ({
@@ -460,6 +474,6 @@ export default async function MyProfilePage({
         legacyTimeline={legacyTimeline}
         activeClubs={clubs}
       />
-    </div>
+    </HubPageFrame>
   );
 }

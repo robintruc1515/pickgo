@@ -16,6 +16,7 @@ import {
   Settings,
   Smartphone,
   Snowflake,
+  Users,
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
@@ -62,6 +63,8 @@ interface ProfileHeaderActionsProps {
   primaryClubId?: string | null;
   primaryPlayerId?: string | null;
   initialOpenCard?: string | null;
+  friendsCount?: number;
+  pendingFriendRequestsCount?: number;
   careerXp: number;
   matchesWon: number;
   badges: PlayerCardBadgeItem[];
@@ -99,6 +102,8 @@ export function ProfileHeaderActions({
   primaryClubId = null,
   primaryPlayerId = null,
   initialOpenCard = null,
+  friendsCount = 0,
+  pendingFriendRequestsCount = 0,
   careerXp,
   matchesWon,
   badges,
@@ -157,28 +162,25 @@ export function ProfileHeaderActions({
 
   return (
     <>
-      {/* Profile Card: Independent 16:9 Cover + Clean White Info Body */}
-      <section className="overflow-hidden rounded-3xl border border-[#E5E7EB] bg-white shadow-sm">
-        {/* 1. Independent Cover Banner (16:9 / h-44 sm:h-52) */}
+      {/* Profile Card: Independent 16:9 Clean Cover + Crisp White Info Body */}
+      <section className="mx-4 mt-3 sm:mx-0 sm:mt-0 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.05)]">
+        {/* 1. Independent Cover Banner (16:9 / pure unobstructed image) */}
         <div className="relative aspect-[16/9] max-h-52 w-full overflow-hidden bg-gradient-to-br from-[#0F3D2E] to-[#165B43]">
           {coverUrl ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowCoverLightbox(true)}
-                aria-label="Xem ảnh bìa phóng to"
-                className="block h-full w-full cursor-zoom-in focus:outline-none"
-              >
-                <SmartImage
-                  src={coverUrl}
-                  alt="Ảnh bìa"
-                  priority
-                  aspectRatio="16/9"
-                  className="h-full w-full"
-                />
-              </button>
-              <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/25 via-transparent to-transparent" />
-            </>
+            <button
+              type="button"
+              onClick={() => setShowCoverLightbox(true)}
+              aria-label="Xem ảnh bìa phóng to"
+              className="block h-full w-full cursor-zoom-in focus:outline-none"
+            >
+              <SmartImage
+                src={coverUrl}
+                alt="Ảnh bìa"
+                priority
+                aspectRatio="16/9"
+                className="h-full w-full"
+              />
+            </button>
           ) : (
             <svg
               aria-hidden
@@ -212,7 +214,7 @@ export function ProfileHeaderActions({
         {/* 2. Clean White Info Body */}
         <div className="bg-white px-4 pb-4">
           {/* Overlapping Avatar */}
-          <div className="relative z-10 -mt-11 mb-2.5 flex items-end justify-between">
+          <div className="relative z-10 -mt-10 mb-2.5 flex items-end justify-between">
             <AvatarWithFrame
               src={avatarUrl}
               name={displayName}
@@ -220,7 +222,7 @@ export function ProfileHeaderActions({
               frame={equippedFrame}
               className="ring-4 ring-white rounded-full shadow-md"
             />
-            <span className="pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#C9A227]">
+            <span className="pb-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#C9A227]">
               {featuredTitle || 'VĐV PickGo'}
             </span>
           </div>
@@ -230,7 +232,7 @@ export function ProfileHeaderActions({
             {displayName}
           </h1>
           {fullName && fullName !== displayName && (
-            <p className="text-xs font-medium text-slate-500">{fullName}</p>
+            <p className="text-[13px] font-medium text-slate-500">{fullName}</p>
           )}
 
           {/* Concise Badges */}
@@ -239,7 +241,7 @@ export function ProfileHeaderActions({
               <SkillTierBadge tierCode={skillTierCode} tierName={skillTierLabel} size="xs" />
             ) : (
               skillTierLabel && (
-                <span className="rounded-full bg-[#C9A227]/20 border border-[#C9A227]/50 px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D2E]">
+                <span className="rounded-full bg-[#C9A227]/20 border border-[#C9A227]/50 px-2.5 py-0.5 text-[12px] font-bold text-[#0F3D2E]">
                   {skillTierLabel}
                 </span>
               )
@@ -253,40 +255,56 @@ export function ProfileHeaderActions({
               />
             ))}
             {gender && (
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[12px] font-semibold text-slate-700">
                 {GENDER_LABEL[gender]}
               </span>
             )}
             {dominantHand && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F3D2E]">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[12px] font-semibold text-[#0F3D2E]">
                 <Hand className="h-3 w-3 text-[#C9A227]" />
                 {dominantHand === 'left' ? 'Tay trái' : 'Tay phải'}
               </span>
             )}
             {playStyle && (
-              <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F3D2E]">
+              <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[12px] font-semibold text-[#0F3D2E]">
                 {playStyle}
               </span>
             )}
           </div>
 
           {bio && (
-            <p className="mt-2.5 text-xs leading-relaxed text-slate-600">{bio}</p>
+            <p className="mt-2.5 text-[13.5px] leading-relaxed text-slate-600">{bio}</p>
           )}
 
+          {/* Compact Friends Shortcut Row */}
+          <div className="mt-2.5 flex items-center justify-between">
+            <Link
+              href="/chat/dm?tab=friends"
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-[#F8FAFC] px-3 py-1 text-[13px] font-semibold text-[#0F172A] transition-colors hover:border-[#0F3D2E]/35 hover:bg-[#ECFDF5]"
+            >
+              <Users className="h-3.5 w-3.5 text-[#0F3D2E]" />
+              <span>Bạn bè ({friendsCount})</span>
+              {pendingFriendRequestsCount > 0 && (
+                <span className="ml-0.5 rounded-full bg-[#C81E3A] px-2 py-0.5 text-[11px] font-bold text-white">
+                  +{pendingFriendRequestsCount} lời mời
+                </span>
+              )}
+            </Link>
+          </div>
+
           {/* 3 Compact Career Stats */}
-          <div className="mt-3.5 grid grid-cols-3 divide-x divide-slate-200/80 rounded-2xl border border-slate-200/80 bg-[#F8F9FA] py-2.5 text-center">
+          <div className="mt-3.5 grid grid-cols-3 divide-x divide-slate-200/80 rounded-2xl border border-slate-200/80 bg-[#F8FAFC] py-2.5 text-center tabular-nums">
             <div>
               <p className="text-lg font-extrabold text-[#0F3D2E]">{tournamentsPlayed}</p>
-              <p className="text-[11px] text-slate-500">Số giải</p>
+              <p className="text-[12px] font-medium text-slate-500">Số giải</p>
             </div>
             <div>
               <p className="text-lg font-extrabold text-[#0F3D2E]">{totalMatches}</p>
-              <p className="text-[11px] text-slate-500">Số trận</p>
+              <p className="text-[12px] font-medium text-slate-500">Số trận</p>
             </div>
             <div>
               <p className="text-lg font-extrabold text-[#C9A227]">{winRate}%</p>
-              <p className="text-[11px] text-slate-500">Tỷ lệ thắng</p>
+              <p className="text-[12px] font-medium text-slate-500">Tỷ lệ thắng</p>
             </div>
           </div>
 
@@ -294,18 +312,18 @@ export function ProfileHeaderActions({
           <div className="mt-3.5 grid grid-cols-2 gap-2.5">
             <Link
               href="/onboarding/profile"
-              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#165B43]"
+              className="inline-flex h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-[14px] font-semibold text-white transition-colors hover:bg-[#165B43]"
             >
-              <Edit className="h-3.5 w-3.5" />
-              Chỉnh sửa hồ sơ
+              <Edit className="h-4 w-4 shrink-0" />
+              <span>Chỉnh sửa hồ sơ</span>
             </Link>
             <button
               type="button"
               onClick={() => setShowCardModal(true)}
-              className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-[#C9A227] bg-[#FEF3C7]/60 px-3 text-xs font-semibold text-[#0F3D2E] transition hover:bg-[#FEF3C7]"
+              className="inline-flex h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#C9A227] px-3 text-[14px] font-bold text-[#0F172A] transition-colors hover:bg-[#D4AF37]"
             >
-              <IdCard className="h-4 w-4 text-[#C9A227]" />
-              Thẻ VĐV 9:16
+              <IdCard className="h-4 w-4 shrink-0" />
+              <span>Thẻ VĐV 9:16</span>
             </button>
           </div>
         </div>
