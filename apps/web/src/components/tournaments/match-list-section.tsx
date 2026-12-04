@@ -83,6 +83,7 @@ interface MatchListSectionProps {
   playerScoreMode?: 'director_only' | 'player_submit_confirm';
   emptyText?: string;
   onUpdated?: () => void;
+  onRulesUpdated?: (categoryId: string, nextRules: Record<string, unknown>) => void;
 }
 
 type StatusFilter = 'all' | 'pending' | 'in_progress' | 'completed';
@@ -159,6 +160,7 @@ export function MatchListSection({
   playerScoreMode = 'player_submit_confirm',
   emptyText = 'Chưa có trận đấu nào.',
   onUpdated,
+  onRulesUpdated,
 }: MatchListSectionProps) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -982,6 +984,7 @@ export function MatchListSection({
           activeMatch && activeMatch.team1_id && activeMatch.team2_id
             ? {
                 id: activeMatch.id,
+                category_id: activeMatch.category_id,
                 round: activeMatch.round,
                 match_index: activeMatch.match_index,
                 team1_id: activeMatch.team1_id,
@@ -1010,8 +1013,13 @@ export function MatchListSection({
               }
             : null
         }
+        canEditRules={Boolean(isAdmin)}
         onClose={() => setLandscapeRefOpen(false)}
         onUpdated={() => refreshData()}
+        onRulesUpdated={(catId, nextRules) => {
+          onRulesUpdated?.(catId, nextRules);
+          refreshData();
+        }}
         onFinalized={(res) => {
           setLandscapeRefOpen(false);
           setActiveMatch(null);

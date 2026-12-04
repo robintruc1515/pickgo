@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   ArrowLeftRight,
   RefreshCw,
+  Settings,
   ShieldAlert,
   Loader2,
   CheckCircle2,
@@ -27,12 +28,14 @@ export function QuickOperatorPanel({
   teams,
   isAdmin,
   hasTeamBattle = false,
+  onOpenRulesSettings,
 }: {
   tournamentId: string;
   matches: OpMatch[];
   teams: OpTeam[];
   isAdmin: boolean;
   hasTeamBattle?: boolean;
+  onOpenRulesSettings?: () => void;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -186,6 +189,16 @@ export function QuickOperatorPanel({
             })
           }
         />
+        {isAdmin && onOpenRulesSettings && (
+          <button
+            type="button"
+            onClick={onOpenRulesSettings}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#0F3D2E]/25 bg-[#ECFDF5] px-3 text-xs font-bold text-[#0F3D2E] hover:bg-[#D1FAE5] transition-colors shrink-0"
+          >
+            <Settings className="w-3.5 h-3.5" />
+            <span>Cài đặt luật</span>
+          </button>
+        )}
       </div>
       {/* Quick Operator Mode: 3 big thumb-friendly tabs */}
       <div className="grid grid-cols-3 gap-2 rounded-xl bg-gray-100 p-1.5">

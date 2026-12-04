@@ -223,6 +223,7 @@ export function DrawAndStandingsPanel({
   matches,
   registrations = [],
   viewMode = 'all',
+  onCategoryRulesUpdated,
 }: {
   tournamentId: string;
   tournamentStatus?: string;
@@ -234,6 +235,7 @@ export function DrawAndStandingsPanel({
   matches: OpMatch[];
   registrations?: OpRegistration[];
   viewMode?: 'all' | 'draw' | 'standings';
+  onCategoryRulesUpdated?: (categoryId: string, nextRules: Record<string, unknown>) => void;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -942,6 +944,7 @@ export function DrawAndStandingsPanel({
               ]),
             )
           }
+          onRulesUpdated={onCategoryRulesUpdated}
           isAdmin={isAdmin}
         />
       )}
@@ -1002,6 +1005,7 @@ export function SchedulerPanel({
   matches,
   teams,
   onGoToDraw,
+  onCategoryRulesUpdated,
 }: {
   tournamentId: string;
   startDate: string;
@@ -1011,6 +1015,7 @@ export function SchedulerPanel({
   matches: OpMatch[];
   teams: OpTeam[];
   onGoToDraw?: () => void;
+  onCategoryRulesUpdated?: (categoryId: string, nextRules: Record<string, unknown>) => void;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -1519,6 +1524,7 @@ export function SchedulerPanel({
             ]),
           )
         }
+        onRulesUpdated={onCategoryRulesUpdated}
         isAdmin={isAdmin}
         emptyText="Chưa có trận nào được tạo."
       />

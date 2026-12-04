@@ -109,6 +109,8 @@ export interface ScoringRules {
   walkoverScore: [number, number];
   /** Thứ tự phân định khi bằng điểm */
   tieBreakers?: TieBreakerKey[];
+  /** Chế độ tính điểm Rally (true) hay Quốc tế Side-out (false) */
+  rallyScoring?: boolean;
 }
 
 /** Cấu hình mặc định: Pickleball tiêu chuẩn 11 điểm, best-of-3, 1 điểm/trận thắng */
@@ -145,23 +147,40 @@ export function parseScoringRules(
     typeof val === 'number' && Number.isFinite(val) ? val : undefined;
 
   const pointsToWin =
-    toNum(r.pointsToWin) ?? toNum(r.points_to_win) ?? DEFAULT_SCORING_RULES.pointsToWin;
+    toNum(r.pointsToWin) ??
+    toNum(r.points_to_win) ??
+    toNum(r.target_score) ??
+    DEFAULT_SCORING_RULES.pointsToWin;
   const mustWinByTwo =
     typeof r.mustWinByTwo === 'boolean'
       ? r.mustWinByTwo
       : typeof r.must_win_by_two === 'boolean'
         ? r.must_win_by_two
-        : DEFAULT_SCORING_RULES.mustWinByTwo;
-  const maxPointsRaw = r.maxPoints !== undefined ? r.maxPoints : r.max_points;
+        : typeof r.win_by_two === 'boolean'
+          ? r.win_by_two
+          : DEFAULT_SCORING_RULES.mustWinByTwo;
+  const maxPointsRaw =
+    r.maxPoints !== undefined
+      ? r.maxPoints
+      : r.max_points !== undefined
+        ? r.max_points
+        : r.cap_score;
   const maxPoints =
     maxPointsRaw === null
       ? null
       : (toNum(maxPointsRaw) ?? DEFAULT_SCORING_RULES.maxPoints);
-  const gamesRaw = toNum(r.gamesPerMatch) ?? toNum(r.games_per_match);
+  const gamesRaw =
+    toNum(r.gamesPerMatch) ?? toNum(r.games_per_match) ?? toNum(r.best_of_sets);
   const gamesPerMatch: 1 | 3 | 5 =
     gamesRaw === 1 || gamesRaw === 3 || gamesRaw === 5
       ? gamesRaw
       : DEFAULT_SCORING_RULES.gamesPerMatch;
+  const rallyScoring =
+    typeof r.rallyScoring === 'boolean'
+      ? r.rallyScoring
+      : typeof r.rally_scoring === 'boolean'
+        ? r.rally_scoring
+        : r.scoring_mode === 'rally' || r.scoring_type === 'rally';
   const winPoints =
     toNum(r.winPoints) ?? toNum(r.win_points) ?? DEFAULT_SCORING_RULES.winPoints;
   const lossPoints =
@@ -205,6 +224,7 @@ export function parseScoringRules(
     walkoverScore,
     tieBreakers:
       parsedTieBreakers.length > 0 ? parsedTieBreakers : DEFAULT_TIE_BREAKERS,
+    rallyScoring,
   };
 }
 

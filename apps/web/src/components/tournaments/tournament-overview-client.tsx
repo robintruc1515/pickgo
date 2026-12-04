@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -207,6 +207,15 @@ export function TournamentOverviewClient({
   );
 
   const [selectedCatId, setSelectedCatId] = useState(categories[0]?.id ?? '');
+  const [categoriesState, setCategoriesState] = useState<OpCategory[]>(categories);
+  useEffect(() => {
+    setCategoriesState(categories);
+  }, [categories]);
+  const handleCategoryRulesUpdated = (catId: string, nextRules: Record<string, unknown>) => {
+    setCategoriesState((prev) =>
+      prev.map((c) => (c.id === catId ? { ...c, scoring_rules: nextRules } : c)),
+    );
+  };
   const [teamName, setTeamName] = useState('');
   const [teamSeed, setTeamSeed] = useState('');
   const [addingTeam, setAddingTeam] = useState(false);
@@ -224,7 +233,7 @@ export function TournamentOverviewClient({
   const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
   const [utilitiesOpen, setUtilitiesOpen] = useState(false);
   const [btcSettingsOpen, setBtcSettingsOpen] = useState(false);
-  const [btcSettingsSection, setBtcSettingsSection] = useState<'all' | 'logo'>('all');
+  const [btcSettingsSection, setBtcSettingsSection] = useState<'all' | 'logo' | 'rules'>('all');
   const [logoUrl, setLogoUrl] = useState<string | null>(tournament.logoUrl);
   const [playerScoreMode, setPlayerScoreMode] = useState<'director_only' | 'player_submit_confirm'>(
     tournament.playerScoreMode,
@@ -244,7 +253,7 @@ export function TournamentOverviewClient({
   const [removedTeamIds, setRemovedTeamIds] = useState<Set<string>>(() => new Set());
   const [teamActionError, setTeamActionError] = useState('');
 
-  const selectedCat = categories.find((c) => c.id === selectedCatId) ?? null;
+  const selectedCat = categoriesState.find((c) => c.id === selectedCatId) ?? null;
   const visibleCategoryTeams = teams.filter(
     (t) => t.category_id === selectedCatId && !removedTeamIds.has(t.id),
   );
@@ -962,13 +971,14 @@ export function TournamentOverviewClient({
           tournamentId={tournament.id}
           tournamentStatus={tournament.status}
           isAdmin={isAdmin}
-          categories={categories}
+          categories={categoriesState}
           courts={courts}
           teams={teams}
           groups={groups}
           matches={matches}
           registrations={registrations}
           viewMode="draw"
+          onCategoryRulesUpdated={handleCategoryRulesUpdated}
         />
       )}
 
@@ -978,11 +988,12 @@ export function TournamentOverviewClient({
           tournamentId={tournament.id}
           startDate={tournament.startDate}
           isAdmin={isAdmin}
-          categories={categories}
+          categories={categoriesState}
           courts={courts}
           matches={matches}
           teams={teams}
           onGoToDraw={() => setTab('draw')}
+          onCategoryRulesUpdated={handleCategoryRulesUpdated}
         />
       )}
 
@@ -993,7 +1004,11 @@ export function TournamentOverviewClient({
           isAdmin={isAdmin}
           matches={matches}
           teams={teams}
-          hasTeamBattle={hasTeamBattleFormat(null, categories)}
+          hasTeamBattle={hasTeamBattleFormat(null, categoriesState)}
+          onOpenRulesSettings={() => {
+            setBtcSettingsSection('rules');
+            setBtcSettingsOpen(true);
+          }}
         />
       )}
 
@@ -1003,13 +1018,14 @@ export function TournamentOverviewClient({
           tournamentId={tournament.id}
           tournamentStatus={tournament.status}
           isAdmin={isAdmin}
-          categories={categories}
+          categories={categoriesState}
           courts={courts}
           teams={teams}
           groups={groups}
           matches={matches}
           registrations={registrations}
           viewMode="standings"
+          onCategoryRulesUpdated={handleCategoryRulesUpdated}
         />
       )}
 
@@ -1171,9 +1187,12 @@ export function TournamentOverviewClient({
           currentStartTime={startTimeState}
           currentVenueName={venueNameState}
           currentVenueAddress={venueAddressState}
+          categories={categoriesState}
+          selectedCategoryId={selectedCatId}
           onClose={() => setBtcSettingsOpen(false)}
           onLogoUpdated={(nextUrl) => setLogoUrl(nextUrl)}
           onScoreModeUpdated={(nextMode) => setPlayerScoreMode(nextMode)}
+          onCategoryRulesUpdated={handleCategoryRulesUpdated}
           onVenueScheduleUpdated={(next) => {
             setStartDateState(next.startDate);
             setStartTimeState(next.startTime);

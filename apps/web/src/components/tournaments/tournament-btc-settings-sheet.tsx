@@ -22,12 +22,19 @@ import { cropAndCompressClubLogo } from '@/lib/image-compress';
 import { deleteMediaAsset, uploadMediaToR2 } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 import { cn, formatDateVN } from '@/lib/utils';
+import { EventScoringRulesEditor } from '@/components/tournaments/event-scoring-rules-editor';
 
 export type PlayerScoreMode = 'director_only' | 'player_submit_confirm';
 
+export interface BtcSettingsCategoryItem {
+  id: string;
+  name: string;
+  scoring_rules: unknown;
+}
+
 interface TournamentBtcSettingsSheetProps {
   open: boolean;
-  initialSection?: 'all' | 'logo';
+  initialSection?: 'all' | 'logo' | 'rules';
   tournamentId: string;
   tournamentName: string;
   clubName?: string | null;
@@ -38,9 +45,12 @@ interface TournamentBtcSettingsSheetProps {
   currentStartTime?: string | null;
   currentVenueName?: string | null;
   currentVenueAddress?: string | null;
+  categories?: BtcSettingsCategoryItem[];
+  selectedCategoryId?: string | null;
   onClose: () => void;
   onLogoUpdated: (nextLogoUrl: string | null) => void;
   onScoreModeUpdated: (nextMode: PlayerScoreMode) => void;
+  onCategoryRulesUpdated?: (categoryId: string, nextRules: Record<string, unknown>) => void;
   onVenueScheduleUpdated?: (next: {
     startDate: string;
     startTime: string | null;
@@ -81,14 +91,22 @@ export function TournamentBtcSettingsSheet({
   currentStartTime,
   currentVenueName,
   currentVenueAddress,
+  categories = [],
+  selectedCategoryId = null,
   onClose,
   onLogoUpdated,
   onScoreModeUpdated,
+  onCategoryRulesUpdated,
   onVenueScheduleUpdated,
 }: TournamentBtcSettingsSheetProps) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const rulesSectionRef = useRef<HTMLElement | null>(null);
+
+  const [ruleCategoryId, setRuleCategoryId] = useState<string>(
+    selectedCategoryId || categories[0]?.id || '',
+  );
 
   const [pendingBlob, setPendingBlob] = useState<Blob | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -116,6 +134,23 @@ export function TournamentBtcSettingsSheet({
     setVenueName(currentVenueName ?? '');
     setVenueAddress(currentVenueAddress ?? '');
   }, [currentStartDate, currentStartTime, currentVenueName, currentVenueAddress, open]);
+
+  useEffect(() => {
+    if (selectedCategoryId) {
+      setRuleCategoryId(selectedCategoryId);
+    } else if (categories.length > 0 && !categories.some((c) => c.id === ruleCategoryId)) {
+      setRuleCategoryId(categories[0]!.id);
+    }
+  }, [selectedCategoryId, categories, ruleCategoryId]);
+
+  useEffect(() => {
+    if (open && initialSection === 'rules' && rulesSectionRef.current) {
+      const id = setTimeout(() => {
+        rulesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 80);
+      return () => clearTimeout(id);
+    }
+  }, [open, initialSection]);
 
   useEffect(() => {
     if (!open) {
@@ -330,7 +365,11 @@ export function TournamentBtcSettingsSheet({
             </span>
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-slate-900 truncate">
-                {initialSection === 'logo' ? 'Cập nhật Logo giải đấu' : 'Thiết lập Ban Tổ Chức'}
+                {initialSection === 'logo'
+                  ? 'Cập nhật Logo giải đấu'
+                  : initialSection === 'rules'
+                    ? 'Cài đặt Luật thi đấu'
+                    : 'Thiết lập Ban Tổ Chức'}
               </h2>
               <p className="text-[11px] text-slate-500 truncate">{tournamentName}</p>
             </div>
@@ -682,6 +721,58 @@ export function TournamentBtcSettingsSheet({
               </div>
             </section>
           )}
+
+          {/* Khối 4: Cài đặt Luật Thi Đấu */}
+          {initialSection !== 'logo' && categories.length > 0 && (() => {
+            const activeCat =
+              categories.find((c) => c.id === ruleCategoryId) ?? categories[0];
+            if (!activeCat) return null;
+            return (
+              <section
+                ref={rulesSectionRef}
+                className="space-y-3 pt-2 border-t border-slate-100"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wide">
+                    4. Cài đặt Luật Thi Đấu
+                  </h3>
+                  <span className="text-[11px] text-slate-500">Đồng bộ xuống Bàn trọng tài</span>
+                </div>
+
+                {categories.length > 1 && (
+                  <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                    {categories.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setRuleCategoryId(c.id)}
+                        className={cn(
+                          'h-8 px-3 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 transition-colors',
+                          c.id === activeCat.id
+                            ? 'bg-[#0F3D2E] text-white'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200',
+                        )}
+                      >
+                        {c.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5">
+                  <EventScoringRulesEditor
+                    eventId={activeCat.id}
+                    eventName={activeCat.name}
+                    initialRules={activeCat.scoring_rules}
+                    onSaved={(catId, nextRules) => {
+                      onCategoryRulesUpdated?.(catId, nextRules);
+                      router.refresh();
+                    }}
+                  />
+                </div>
+              </section>
+            );
+          })()}
         </div>
       </div>
     </div>

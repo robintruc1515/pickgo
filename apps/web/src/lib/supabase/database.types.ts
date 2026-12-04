@@ -4765,6 +4765,13 @@ export type Database = {
         };
         Returns: boolean;
       };
+      update_event_scoring_rules: {
+        Args: {
+          p_event_id: string;
+          p_scoring_rules: Json;
+        };
+        Returns: Json;
+      };
       cancel_join_club_request: {
         Args: {
           p_club_id: string;

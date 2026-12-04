@@ -14,6 +14,7 @@ import { LandscapeRefereeCourt } from '@/components/court/landscape-referee-cour
 
 export interface TournamentRefereeMatchInput {
   id: string;
+  category_id?: string | null;
   round: number;
   match_index: number;
   team1_id: string | null;
@@ -35,8 +36,10 @@ interface TournamentLandscapeRefereeModalProps {
   refereeToken?: string | null;
   refereePin?: string | null;
   refereeName?: string | null;
+  canEditRules?: boolean;
   onClose: () => void;
   onUpdated?: () => void | Promise<void>;
+  onRulesUpdated?: (categoryId: string, nextRules: Record<string, unknown>) => void;
   onFinalized?: (result: { matchId: string; summaryText: string; winnerName: string }) => void;
 }
 
@@ -74,7 +77,8 @@ function mapCategoryRulesToCourtRules(
   const isRally =
     raw.scoring_mode === 'rally' ||
     raw.scoring_type === 'rally' ||
-    raw.rally_scoring === true;
+    raw.rally_scoring === true ||
+    raw.rallyScoring === true;
 
   const target =
     typeof raw.pointsToWin === 'number'
@@ -125,8 +129,10 @@ export function TournamentLandscapeRefereeModal({
   refereeToken = null,
   refereePin = null,
   refereeName = null,
+  canEditRules = false,
   onClose,
   onUpdated,
+  onRulesUpdated,
   onFinalized,
 }: TournamentLandscapeRefereeModalProps) {
   const supabase = useMemo(() => createClient(), []);
@@ -135,6 +141,9 @@ export function TournamentLandscapeRefereeModal({
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [localRulesOverride, setLocalRulesOverride] = useState<Record<string, unknown> | null>(
+    null,
+  );
   const [isOffline, setIsOffline] = useState(
     typeof navigator !== 'undefined' ? !navigator.onLine : false,
   );
@@ -146,6 +155,7 @@ export function TournamentLandscapeRefereeModal({
     if (!open || !match) return;
     versionRef.current = match.version ?? 1;
     setErrorMsg(null);
+    setLocalRulesOverride(null);
   }, [open, match?.id, match?.version]);
 
   const flushOfflineSnapshot = useCallback(async () => {
@@ -203,7 +213,39 @@ export function TournamentLandscapeRefereeModal({
   const format: WaterMatchFormat =
     teamAPlayers.length >= 2 || teamBPlayers.length >= 2 ? 'doubles' : 'singles';
 
-  const courtRules = mapCategoryRulesToCourtRules(match.scoring_rules);
+  const courtRules = mapCategoryRulesToCourtRules(localRulesOverride ?? match.scoring_rules);
+
+  const handleApplyRules = async (nextRules: WaterScoringRules) => {
+    if (!match.category_id) {
+      throw new Error('Không xác định được nội dung để cập nhật luật.');
+    }
+    const { data, error } = await supabase.rpc('update_event_scoring_rules', {
+      p_event_id: match.category_id,
+      p_scoring_rules: {
+        rally_scoring: nextRules.rally_scoring,
+        target_score: nextRules.target_score,
+        win_by_two: nextRules.win_by_two,
+        best_of_sets: nextRules.best_of_sets,
+        cap_score: nextRules.cap_score,
+      },
+    });
+    if (error) {
+      const msg =
+        error.message.includes('FORBIDDEN_TOURNAMENT_BTC_ONLY') ||
+        error.message.includes('row-level security')
+          ? 'Chỉ Trưởng BTC, Điều phối viên hoặc Quản trị CLB mới có quyền cài đặt luật.'
+          : error.message;
+      setErrorMsg(msg);
+      throw new Error(msg);
+    }
+
+    const returnedRules =
+      (data as { scoring_rules?: Record<string, unknown> } | null)?.scoring_rules ??
+      (nextRules as unknown as Record<string, unknown>);
+    setLocalRulesOverride(returnedRules);
+    onRulesUpdated?.(match.category_id, returnedRules);
+    await onUpdated?.();
+  };
   const initialSets: WaterSetScore[] =
     match.scores.length > 0
       ? match.scores.map((s) => ({
@@ -344,7 +386,8 @@ export function TournamentLandscapeRefereeModal({
       teamB={teamBPlayers}
       refereeName={refereeName}
       finalizeLabel="✓ Chốt & Xác nhận trận"
-      allowRuleEdit={false}
+      allowRuleEdit={Boolean(canEditRules && match.category_id)}
+      onApplyRules={canEditRules && match.category_id ? handleApplyRules : undefined}
       saving={saving}
       isOffline={isOffline}
       offlinePendingCount={offlinePendingCount}

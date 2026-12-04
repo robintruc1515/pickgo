@@ -155,6 +155,7 @@ export type PickleballServeAction =
       targetScore?: number;
       winByTwo?: boolean;
       capScore?: number | null;
+      bestOfSets?: 1 | 3;
     };
 
 export const PICKLEBALL_COURT_THEMES: Record<
@@ -769,6 +770,7 @@ export function applyPickleballServeAction(
   if (action.type === 'UPDATE_RULE') {
     next.scoringMode = action.scoringMode ?? next.scoringMode;
     next.targetScore = action.targetScore ?? next.targetScore;
+    next.bestOfSets = action.bestOfSets ?? next.bestOfSets;
     next.winByTwo =
       typeof action.winByTwo === 'boolean' ? action.winByTwo : next.winByTwo;
     next.capScore = next.winByTwo

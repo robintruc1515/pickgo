@@ -8,6 +8,7 @@ import {
   getPickleballServeCurve,
   initPickleballServeState,
 } from '../serve-engine.js';
+import { parseScoringRules } from '../../types.js';
 
 const teamA = [
   { id: 'a1', name: 'Quyết' },
@@ -151,5 +152,43 @@ describe('International Pickleball Serve Engine', () => {
     const status = checkPickleballSetStatus(midState);
     expect(status.showMidSwap).toBe(true);
     expect(status.halfMark).toBe(6);
+  });
+
+  it('reconfigures scoringMode, targetScore, winByTwo, capScore, and bestOfSets via UPDATE_RULE and parseScoringRules', () => {
+    let s = initPickleballServeState({
+      format: 'doubles',
+      scoringRules: { scoring_mode: 'side_out', target_score: 11, win_by_two: false, best_of_sets: 1 },
+      teamA,
+      teamB,
+    });
+    expect(s.bestOfSets).toBe(1);
+    expect(s.scoringMode).toBe('side_out');
+
+    s = applyPickleballServeAction(s, {
+      type: 'UPDATE_RULE',
+      scoringMode: 'rally',
+      targetScore: 15,
+      winByTwo: true,
+      capScore: 17,
+      bestOfSets: 3,
+    });
+    expect(s.scoringMode).toBe('rally');
+    expect(s.targetScore).toBe(15);
+    expect(s.winByTwo).toBe(true);
+    expect(s.capScore).toBe(17);
+    expect(s.bestOfSets).toBe(3);
+
+    const parsed = parseScoringRules({
+      rally_scoring: true,
+      target_score: 21,
+      win_by_two: true,
+      best_of_sets: 3,
+      cap_score: 23,
+    });
+    expect(parsed.pointsToWin).toBe(21);
+    expect(parsed.mustWinByTwo).toBe(true);
+    expect(parsed.gamesPerMatch).toBe(3);
+    expect(parsed.maxPoints).toBe(23);
+    expect(parsed.rallyScoring).toBe(true);
   });
 });

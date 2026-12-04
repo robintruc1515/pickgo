@@ -66,6 +66,7 @@ export interface LandscapeRefereeCourtProps {
     liveState: PickleballLiveStateJson;
     scoringRules: WaterScoringRules;
   }) => Promise<void> | void;
+  onApplyRules?: (rules: WaterScoringRules) => Promise<void>;
   onClose: () => void;
 }
 
@@ -129,6 +130,7 @@ export function LandscapeRefereeCourt({
   errorMsg = null,
   onPersist,
   onFinalize,
+  onApplyRules,
   onClose,
 }: LandscapeRefereeCourtProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -150,6 +152,21 @@ export function LandscapeRefereeCourt({
   stateRef.current = state;
 
   const [overlay, setOverlay] = useState<OverlayKind>(null);
+  const [draftRule, setDraftRule] = useState<{
+    scoringMode: 'side_out' | 'rally';
+    targetScore: number;
+    winByTwo: boolean;
+    capScore: number | null;
+    bestOfSets: 1 | 3;
+  }>(() => ({
+    scoringMode: state.scoringMode,
+    targetScore: state.targetScore,
+    winByTwo: state.winByTwo,
+    capScore: state.capScore,
+    bestOfSets: state.bestOfSets >= 3 ? 3 : 1,
+  }));
+  const [applyingRules, setApplyingRules] = useState(false);
+  const [ruleSaveError, setRuleSaveError] = useState<string | null>(null);
   const [timeoutTeamLabel, setTimeoutTeamLabel] = useState('');
   const [timeoutSeconds, setTimeoutSeconds] = useState(60);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -537,7 +554,19 @@ export function LandscapeRefereeCourt({
           </span>
           <button
             type="button"
-            onClick={() => setOverlay((cur) => (cur === 'settings' ? null : 'settings'))}
+            onClick={() => {
+              if (overlay !== 'settings') {
+                setDraftRule({
+                  scoringMode: state.scoringMode,
+                  targetScore: state.targetScore,
+                  winByTwo: state.winByTwo,
+                  capScore: state.capScore,
+                  bestOfSets: state.bestOfSets >= 3 ? 3 : 1,
+                });
+                setRuleSaveError(null);
+              }
+              setOverlay((cur) => (cur === 'settings' ? null : 'settings'));
+            }}
             className="flex min-h-[34px] items-center gap-1 truncate rounded-lg border border-white/15 bg-black/25 px-2 py-1 text-[11px] font-bold text-white transition hover:bg-black/40"
           >
             <span className="truncate">{modeLbl} • {finLbl}</span>
@@ -974,125 +1003,180 @@ export function LandscapeRefereeCourt({
               </button>
             </div>
 
-            {allowRuleEdit && (
-              <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <div className="font-bold text-slate-500">Chế độ tính điểm</div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void dispatchAction({ type: 'UPDATE_RULE', scoringMode: 'side_out' })
-                      }
-                      className={`rounded-xl border px-2.5 py-2 text-xs font-extrabold ${
-                        state.scoringMode === 'side_out'
-                          ? 'border-[#C9A227] bg-[#0F3D2E] text-[#C9A227]'
-                          : 'border-slate-200 bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      🌍 Quốc tế
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void dispatchAction({ type: 'UPDATE_RULE', scoringMode: 'rally' })
-                      }
-                      className={`rounded-xl border px-2.5 py-2 text-xs font-extrabold ${
-                        state.scoringMode === 'rally'
-                          ? 'border-[#C9A227] bg-[#0F3D2E] text-[#C9A227]'
-                          : 'border-slate-200 bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      ⚡ Rally
-                    </button>
-                  </div>
-                </div>
+            {allowRuleEdit && (() => {
+              const normalizedStateBestOf: 1 | 3 = state.bestOfSets >= 3 ? 3 : 1;
+              const eff = onApplyRules
+                ? draftRule
+                : {
+                    scoringMode: state.scoringMode,
+                    targetScore: state.targetScore,
+                    winByTwo: state.winByTwo,
+                    capScore: state.capScore,
+                    bestOfSets: normalizedStateBestOf,
+                  };
 
-                <div className="space-y-1.5">
-                  <div className="font-bold text-slate-500">Mốc điểm</div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {[11, 15].map((pts) => (
+              const updateRuleField = (patch: Partial<typeof eff>) => {
+                if (onApplyRules) {
+                  setRuleSaveError(null);
+                  setDraftRule((prev) => {
+                    const next = { ...prev, ...patch };
+                    if (patch.winByTwo === false) next.capScore = null;
+                    if (patch.targetScore && next.capScore && next.capScore <= patch.targetScore) {
+                      next.capScore = null;
+                    }
+                    return next;
+                  });
+                } else {
+                  void dispatchAction({
+                    type: 'UPDATE_RULE',
+                    scoringMode: patch.scoringMode,
+                    targetScore: patch.targetScore,
+                    winByTwo: patch.winByTwo,
+                    capScore: patch.capScore,
+                    bestOfSets: patch.bestOfSets,
+                  });
+                }
+              };
+
+              return (
+                <div className="space-y-3 text-xs">
+                  {ruleSaveError && (
+                    <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-[#C81E3A]">
+                      {ruleSaveError}
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="font-bold text-slate-500">Chế độ chơi</div>
+                    <div className="grid grid-cols-2 gap-1.5">
                       <button
-                        key={pts}
                         type="button"
-                        onClick={() =>
-                          void dispatchAction({
-                            type: 'UPDATE_RULE',
-                            targetScore: pts,
-                            capScore:
-                              state.capScore && state.capScore <= pts ? null : state.capScore,
-                          })
-                        }
-                        className={`rounded-xl border px-2.5 py-2 text-xs font-extrabold ${
-                          state.targetScore === pts
+                        onClick={() => updateRuleField({ scoringMode: 'side_out' })}
+                        className={`min-h-[42px] rounded-xl border px-2.5 py-2 text-xs font-extrabold ${
+                          eff.scoringMode === 'side_out'
                             ? 'border-[#C9A227] bg-[#0F3D2E] text-[#C9A227]'
                             : 'border-slate-200 bg-slate-100 text-slate-700'
                         }`}
                       >
-                        Chạm {pts}
+                        🌍 Quốc tế (Side-out)
                       </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5 sm:col-span-2">
-                  <div className="font-bold text-slate-500">Luật chạm / cách 2 &amp; Điểm trần</div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void dispatchAction({
-                          type: 'UPDATE_RULE',
-                          winByTwo: false,
-                          capScore: null,
-                        })
-                      }
-                      className={`rounded-xl border px-2.5 py-2 text-xs font-extrabold ${
-                        !state.winByTwo
-                          ? 'border-[#C9A227] bg-[#0F3D2E] text-[#C9A227]'
-                          : 'border-slate-200 bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      Chạm điểm là ăn
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void dispatchAction({ type: 'UPDATE_RULE', winByTwo: true })
-                      }
-                      className={`rounded-xl border px-2.5 py-2 text-xs font-extrabold ${
-                        state.winByTwo
-                          ? 'border-[#C9A227] bg-[#0F3D2E] text-[#C9A227]'
-                          : 'border-slate-200 bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      Cách 2 điểm
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => updateRuleField({ scoringMode: 'rally' })}
+                        className={`min-h-[42px] rounded-xl border px-2.5 py-2 text-xs font-extrabold ${
+                          eff.scoringMode === 'rally'
+                            ? 'border-[#C9A227] bg-[#0F3D2E] text-[#C9A227]'
+                            : 'border-slate-200 bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        ⚡ Rally
+                      </button>
+                    </div>
                   </div>
 
-                  {state.winByTwo && (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {getWaterCapOptions(state.targetScore).map((capOpt) => (
+                  <div className="space-y-1.5">
+                    <div className="font-bold text-slate-500">Mốc điểm</div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[11, 15, 21].map((pts) => (
                         <button
-                          key={capOpt ?? 'none'}
+                          key={pts}
                           type="button"
                           onClick={() =>
-                            void dispatchAction({ type: 'UPDATE_RULE', capScore: capOpt })
+                            updateRuleField({
+                              targetScore: pts,
+                              capScore:
+                                eff.capScore && eff.capScore <= pts ? null : eff.capScore,
+                            })
                           }
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
-                            state.capScore === capOpt
-                              ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
-                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          className={`min-h-[42px] rounded-xl border px-2 py-2 text-xs font-extrabold ${
+                            eff.targetScore === pts
+                              ? 'border-[#C9A227] bg-[#0F3D2E] text-[#C9A227]'
+                              : 'border-slate-200 bg-slate-100 text-slate-700'
                           }`}
                         >
-                          {capOpt === null ? 'Không trần (∞)' : `Trần ${capOpt}`}
+                          {pts} điểm
                         </button>
                       ))}
                     </div>
-                  )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="font-bold text-slate-500">Luật kết thúc</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => updateRuleField({ winByTwo: false, capScore: null })}
+                        className={`min-h-[42px] rounded-xl border px-2.5 py-2 text-xs font-extrabold ${
+                          !eff.winByTwo
+                            ? 'border-[#C9A227] bg-[#0F3D2E] text-[#C9A227]'
+                            : 'border-slate-200 bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        Chạm điểm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateRuleField({ winByTwo: true })}
+                        className={`min-h-[42px] rounded-xl border px-2.5 py-2 text-xs font-extrabold ${
+                          eff.winByTwo
+                            ? 'border-[#C9A227] bg-[#0F3D2E] text-[#C9A227]'
+                            : 'border-slate-200 bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        Cách 2 điểm
+                      </button>
+                    </div>
+
+                    {eff.winByTwo && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {getWaterCapOptions(eff.targetScore).map((capOpt) => (
+                          <button
+                            key={capOpt ?? 'none'}
+                            type="button"
+                            onClick={() => updateRuleField({ capScore: capOpt })}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+                              eff.capScore === capOpt
+                                ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
+                                : 'border-slate-200 bg-slate-50 text-slate-600'
+                            }`}
+                          >
+                            {capOpt === null ? 'Không trần (∞)' : `Trần ${capOpt}`}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="font-bold text-slate-500">Số set</div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => updateRuleField({ bestOfSets: 1 })}
+                        className={`min-h-[42px] rounded-xl border px-2.5 py-2 text-xs font-extrabold ${
+                          eff.bestOfSets === 1
+                            ? 'border-[#C9A227] bg-[#0F3D2E] text-[#C9A227]'
+                            : 'border-slate-200 bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        1 set (Bo1)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateRuleField({ bestOfSets: 3 })}
+                        className={`min-h-[42px] rounded-xl border px-2.5 py-2 text-xs font-extrabold ${
+                          eff.bestOfSets === 3
+                            ? 'border-[#C9A227] bg-[#0F3D2E] text-[#C9A227]'
+                            : 'border-slate-200 bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        3 set (Bo3)
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
               <button
@@ -1106,18 +1190,60 @@ export function LandscapeRefereeCourt({
                         : 'us_open_blue',
                   })
                 }
-                className="flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-200"
+                className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-200"
               >
                 <Palette className="h-3.5 w-3.5 text-[#0F3D2E]" />
                 <span>Đổi màu sân: {theme.name}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setOverlay(null)}
-                className="rounded-xl bg-[#0F3D2E] px-5 py-2 text-xs font-extrabold text-white"
-              >
-                Xong
-              </button>
+
+              {onApplyRules && allowRuleEdit ? (
+                <button
+                  type="button"
+                  disabled={applyingRules}
+                  onClick={async () => {
+                    setApplyingRules(true);
+                    setRuleSaveError(null);
+                    try {
+                      const nextPayload: WaterScoringRules = {
+                        scoring_mode: draftRule.scoringMode,
+                        rally_scoring: draftRule.scoringMode === 'rally',
+                        best_of_sets: draftRule.bestOfSets,
+                        target_score: draftRule.targetScore,
+                        win_by_two: draftRule.winByTwo,
+                        cap_score: draftRule.winByTwo ? draftRule.capScore : null,
+                      };
+                      await onApplyRules(nextPayload);
+                      await dispatchAction({
+                        type: 'UPDATE_RULE',
+                        scoringMode: draftRule.scoringMode,
+                        targetScore: draftRule.targetScore,
+                        winByTwo: draftRule.winByTwo,
+                        capScore: draftRule.winByTwo ? draftRule.capScore : null,
+                        bestOfSets: draftRule.bestOfSets,
+                      });
+                      setOverlay(null);
+                    } catch (err) {
+                      setRuleSaveError(
+                        err instanceof Error ? err.message : 'Không thể cập nhật luật thi đấu.',
+                      );
+                    } finally {
+                      setApplyingRules(false);
+                    }
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-5 py-2 text-xs font-extrabold text-white hover:bg-[#165B43] disabled:opacity-50"
+                >
+                  {applyingRules && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>{applyingRules ? 'Đang lưu...' : '✓ Áp dụng luật'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setOverlay(null)}
+                  className="min-h-[44px] rounded-xl bg-[#0F3D2E] px-5 py-2 text-xs font-extrabold text-white"
+                >
+                  Xong
+                </button>
+              )}
             </div>
           </div>
         </div>
