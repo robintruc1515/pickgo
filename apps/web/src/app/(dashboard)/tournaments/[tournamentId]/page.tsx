@@ -38,6 +38,7 @@ export default async function TournamentPage({
     { data: matches },
     { data: registrations },
     { data: refereeTokens },
+    { data: rawSnapshots },
   ] = await Promise.all([
     supabase
       .from('categories')
@@ -57,7 +58,7 @@ export default async function TournamentPage({
     supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, bracket_round, bracket_position, round, match_index, team1_id, team2_id, winner_id, loser_id, status, court_id, scheduled_time, walkover, walkover_winner_id, feeder_match1_id, feeder_match2_id, feeder_match1_slot, feeder_match2_slot, live_court_state, version, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, bracket_round, bracket_position, round, match_index, team1_id, team2_id, winner_id, loser_id, status, court_id, scheduled_time, walkover, walkover_winner_id, feeder_match1_id, feeder_match2_id, feeder_match1_slot, feeder_match2_slot, live_court_state, version, is_confirmed, submitted_by_user_id, submitted_by_side, submitted_at, rejection_reason, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournamentId)
       .order('round', { ascending: true })
@@ -74,6 +75,11 @@ export default async function TournamentPage({
           .eq('tournament_id', tournamentId)
           .order('created_at', { ascending: false })
       : Promise.resolve({ data: [] }),
+    supabase
+      .from('standings_snapshots')
+      .select('category_id, version, finalized_at')
+      .eq('tournament_id', tournamentId)
+      .order('version', { ascending: false }),
   ]);
 
   const registrantPhoneMap = new Map<string, string>();
@@ -128,7 +134,44 @@ export default async function TournamentPage({
     }));
   }
 
-  const formattedMatches = (matches ?? []).map((m) => ({
+  const submitterIds = Array.from(
+    new Set(
+      (matches ?? [])
+        .map((m) => (m as unknown as { submitted_by_user_id?: string | null }).submitted_by_user_id)
+        .filter((uid): uid is string => Boolean(uid)),
+    ),
+  );
+  const submitterNameMap = new Map<string, string>();
+  if (submitterIds.length > 0) {
+    const { data: subProfiles } = await supabase
+      .from('profiles')
+      .select('id, display_name, full_name, name')
+      .in('id', submitterIds);
+    for (const sp of subProfiles ?? []) {
+      const label = sp.display_name || sp.full_name || sp.name;
+      if (label) submitterNameMap.set(sp.id, label);
+    }
+  }
+
+  const latestSnapshotByCat = new Map<
+    string,
+    { category_id: string; version: number; finalized_at: string }
+  >();
+  for (const snap of rawSnapshots ?? []) {
+    if (!latestSnapshotByCat.has(snap.category_id)) {
+      latestSnapshotByCat.set(snap.category_id, {
+        category_id: snap.category_id,
+        version: snap.version,
+        finalized_at: snap.finalized_at,
+      });
+    }
+  }
+  const standingsSnapshots = Array.from(latestSnapshotByCat.values());
+
+  const formattedMatches = (matches ?? []).map((m) => {
+    const subUid =
+      (m as unknown as { submitted_by_user_id?: string | null }).submitted_by_user_id ?? null;
+    return {
     id: m.id,
     category_id: m.category_id,
     group_id: m.group_id,
@@ -151,6 +194,14 @@ export default async function TournamentPage({
     feeder_match2_slot: m.feeder_match2_slot,
     live_court_state: (m as unknown as { live_court_state?: unknown }).live_court_state ?? null,
     version: (m as unknown as { version?: number }).version ?? 1,
+    is_confirmed: Boolean((m as unknown as { is_confirmed?: boolean }).is_confirmed),
+    submitted_by_user_id: subUid,
+    submitted_by_name: subUid ? (submitterNameMap.get(subUid) ?? null) : null,
+    submitted_by_side:
+      (m as unknown as { submitted_by_side?: string | null }).submitted_by_side ?? null,
+    submitted_at: (m as unknown as { submitted_at?: string | null }).submitted_at ?? null,
+    rejection_reason:
+      (m as unknown as { rejection_reason?: string | null }).rejection_reason ?? null,
     scores: (
       (m.game_scores as unknown as Array<{
         game_number: number;
@@ -158,7 +209,8 @@ export default async function TournamentPage({
         team2_score: number;
       }>) ?? []
     ).sort((a, b) => a.game_number - b.game_number),
-  }));
+  };
+  });
 
   const clubName =
     tournament.club_id
@@ -322,6 +374,7 @@ export default async function TournamentPage({
       matches={formattedMatches}
       registrations={safeRegistrations}
       refereeTokens={refereeTokens ?? []}
+      standingsSnapshots={standingsSnapshots}
     />
   );
 }

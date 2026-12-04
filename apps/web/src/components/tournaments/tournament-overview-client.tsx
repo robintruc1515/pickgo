@@ -72,6 +72,7 @@ import {
   type OpMatch,
   type OpRegistration,
   type OpRefereeToken,
+  type OpStandingsSnapshot,
 } from './tournament-operations';
 
 const ZaloPastePanel = dynamic(
@@ -188,6 +189,7 @@ export function TournamentOverviewClient({
   matches,
   registrations,
   refereeTokens,
+  standingsSnapshots = [],
 }: {
   tournament: TournamentData;
   isAdmin: boolean;
@@ -199,6 +201,7 @@ export function TournamentOverviewClient({
   matches: OpMatch[];
   registrations: OpRegistration[];
   refereeTokens: OpRefereeToken[];
+  standingsSnapshots?: OpStandingsSnapshot[];
 }) {
   const effectiveEntitlement = entitlement ?? resolveEntitlements({});
   const [teamLimitError, setTeamLimitError] = useState('');
@@ -212,6 +215,7 @@ export function TournamentOverviewClient({
     [
       { event: '*', table: 'matches', filter: `tournament_id=eq.${tournament.id}` },
       { event: '*', table: 'game_scores' },
+      { event: '*', table: 'standings_snapshots', filter: `tournament_id=eq.${tournament.id}` },
     ],
   );
 
@@ -232,6 +236,7 @@ export function TournamentOverviewClient({
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
   const pendingRegCount = registrations.filter((r) => r.status === 'pending').length;
+  const pendingDraftCount = matches.filter((m) => m.status === 'submitted').length;
 
   const [honorNotice, setHonorNotice] = useState('');
   const [ghostSheetOpen, setGhostSheetOpen] = useState(false);
@@ -424,8 +429,14 @@ export function TournamentOverviewClient({
       id: 'operator',
       label: matches.length > 0 ? `Tỷ số (${matches.length})` : 'Tỷ số',
       icon: Zap,
+      badgeAlert: isAdmin && pendingDraftCount > 0 ? String(pendingDraftCount) : undefined,
     },
-    { id: 'standings', label: 'Xếp hạng', icon: Trophy },
+    {
+      id: 'standings',
+      label: 'Xếp hạng',
+      icon: Trophy,
+      badgeAlert: isAdmin && pendingDraftCount > 0 ? String(pendingDraftCount) : undefined,
+    },
     ...(isAdmin ? [{ id: 'finance' as const, label: 'Tài chính', icon: Wallet }] : []),
     { id: 'sponsors', label: 'Tài trợ', icon: Award },
     ...(isAdmin ? [{ id: 'referee' as const, label: 'BTC & TT', icon: KeyRound }] : []),
@@ -992,6 +1003,7 @@ export function TournamentOverviewClient({
           groups={groups}
           matches={matches}
           registrations={registrations}
+          standingsSnapshots={standingsSnapshots}
           viewMode="draw"
           onCategoryRulesUpdated={handleCategoryRulesUpdated}
         />
@@ -1019,6 +1031,7 @@ export function TournamentOverviewClient({
           isAdmin={isAdmin}
           matches={matches}
           teams={teams}
+          categories={categoriesState}
           hasTeamBattle={hasTeamBattleFormat(null, categoriesState)}
           onOpenRulesSettings={() => {
             setBtcSettingsSection('rules');
@@ -1039,6 +1052,7 @@ export function TournamentOverviewClient({
           groups={groups}
           matches={matches}
           registrations={registrations}
+          standingsSnapshots={standingsSnapshots}
           viewMode="standings"
           onCategoryRulesUpdated={handleCategoryRulesUpdated}
         />

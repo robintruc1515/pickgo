@@ -89,6 +89,7 @@ export default async function LivePortalPage({
     { data: matches },
     { data: sponsors },
     { data: clubSeasonRows },
+    { data: rawSnapshots },
   ] = await Promise.all([
     supabase
       .from('categories')
@@ -126,6 +127,11 @@ export default async function LivePortalPage({
           .order('start_date', { ascending: false })
           .limit(20)
       : Promise.resolve({ data: [] }),
+    supabase
+      .from('standings_snapshots')
+      .select('category_id, version, finalized_at')
+      .eq('tournament_id', tournament.id)
+      .order('version', { ascending: false }),
   ]);
 
   const categoryIds = (categories ?? []).map((c) => c.id);
@@ -166,6 +172,21 @@ export default async function LivePortalPage({
 
   const clubName =
     (tournament.clubs as unknown as { name: string } | null)?.name ?? 'CLB';
+
+  const latestSnapshotByCat = new Map<
+    string,
+    { category_id: string; version: number; finalized_at: string }
+  >();
+  for (const snap of rawSnapshots ?? []) {
+    if (!latestSnapshotByCat.has(snap.category_id)) {
+      latestSnapshotByCat.set(snap.category_id, {
+        category_id: snap.category_id,
+        version: snap.version,
+        finalized_at: snap.finalized_at,
+      });
+    }
+  }
+  const standingsSnapshots = Array.from(latestSnapshotByCat.values());
 
   const formattedMatches = (matches ?? []).map((m) => ({
     id: m.id,
@@ -302,6 +323,7 @@ export default async function LivePortalPage({
         roster={rosterData}
         groups={groupsData}
         initialMatches={formattedMatches}
+        standingsSnapshots={standingsSnapshots}
       />
 
       <div className="max-w-6xl mx-auto px-4 pb-10 space-y-6">

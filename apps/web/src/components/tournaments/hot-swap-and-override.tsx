@@ -20,12 +20,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import type { OpMatch, OpTeam } from './tournament-operations';
+import type { OpCategory, OpMatch, OpTeam } from './tournament-operations';
+import { PendingDraftScoresCard } from './pending-draft-scores-card';
 
 export function QuickOperatorPanel({
   tournamentId,
   matches,
   teams,
+  categories = [],
   isAdmin,
   hasTeamBattle = false,
   onOpenRulesSettings,
@@ -33,6 +35,7 @@ export function QuickOperatorPanel({
   tournamentId: string;
   matches: OpMatch[];
   teams: OpTeam[];
+  categories?: OpCategory[];
   isAdmin: boolean;
   hasTeamBattle?: boolean;
   onOpenRulesSettings?: () => void;
@@ -40,6 +43,9 @@ export function QuickOperatorPanel({
   const router = useRouter();
   const supabase = createClient();
   const teamMap = new Map(teams.map((t) => [t.id, t]));
+  const teamNameMap = new Map(teams.map((t) => [t.id, t.name]));
+  const categoryNameMap = new Map(categories.map((c) => [c.id, c.name]));
+  const pendingDraftMatches = matches.filter((m) => m.status === 'submitted');
 
   const [opTab, setOpTab] = useState<'live' | 'queue' | 'done'>('live');
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
@@ -201,6 +207,14 @@ export function QuickOperatorPanel({
         )}
       </div>
       {/* Quick Operator Mode: 3 big thumb-friendly tabs */}
+      {isAdmin && pendingDraftMatches.length > 0 && (
+        <PendingDraftScoresCard
+          tournamentId={tournamentId}
+          draftMatches={pendingDraftMatches}
+          teamMap={teamNameMap}
+          categoryMap={categoryNameMap}
+        />
+      )}
       <div className="grid grid-cols-3 gap-2 rounded-xl bg-gray-100 p-1.5">
         <button
           type="button"

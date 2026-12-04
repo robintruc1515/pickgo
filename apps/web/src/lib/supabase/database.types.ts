@@ -1744,6 +1744,13 @@ export type Database = {
           feeder_match2_slot: Database['public']['Enums']['feeder_slot'];
           live_court_state: Json | null;
           version: number;
+          is_confirmed: boolean;
+          confirmed_at: string | null;
+          confirmed_by_user_id: string | null;
+          submitted_by_user_id: string | null;
+          submitted_by_side: string | null;
+          submitted_at: string | null;
+          rejection_reason: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -3880,6 +3887,33 @@ export type Database = {
         };
         Relationships: [];
       };
+      standings_snapshots: {
+        Row: {
+          id: string;
+          tournament_id: string;
+          category_id: string;
+          version: number;
+          standings_rows: Json;
+          finalized_by: string | null;
+          finalized_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          tournament_id: string;
+          category_id: string;
+          version?: number;
+          standings_rows?: Json;
+          finalized_by?: string | null;
+          finalized_at?: string;
+        };
+        Update: {
+          standings_rows?: Json;
+          finalized_by?: string | null;
+          finalized_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       v_public_players: {
@@ -4315,6 +4349,21 @@ export type Database = {
           p_match_id: string;
           p_decision: string;
           p_rejection_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      batch_approve_submitted_matches: {
+        Args: {
+          p_tournament_id: string;
+          p_event_id?: string | null;
+        };
+        Returns: Json;
+      };
+      finalize_event_standings_summary: {
+        Args: {
+          p_tournament_id: string;
+          p_event_id: string;
+          p_standings_rows: Json;
         };
         Returns: Json;
       };

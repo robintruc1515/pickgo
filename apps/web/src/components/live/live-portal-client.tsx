@@ -171,6 +171,7 @@ export function LivePortalClient({
   roster = [],
   groups,
   initialMatches,
+  standingsSnapshots = [],
 }: {
   tournament: LiveTournament;
   initialTab?: 'live' | 'standings' | 'schedule' | 'charter';
@@ -184,6 +185,7 @@ export function LivePortalClient({
   roster?: LiveRosterMember[];
   groups: LiveGroup[];
   initialMatches: LiveMatch[];
+  standingsSnapshots?: Array<{ category_id: string; version: number; finalized_at: string }>;
 }) {
   const supabase = createClient();
   const [matches, setMatches] = useState<LiveMatch[]>(initialMatches);
@@ -220,6 +222,11 @@ export function LivePortalClient({
   const [rosterState, setRosterState] = useState<LiveRosterMember[]>(roster);
   const [claimSheetOpen, setClaimSheetOpen] = useState(false);
   const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
+  const [snapshotsState, setSnapshotsState] = useState(standingsSnapshots);
+
+  useEffect(() => {
+    setSnapshotsState(standingsSnapshots);
+  }, [standingsSnapshots]);
 
   useEffect(() => {
     setRosterState(roster);
@@ -243,6 +250,32 @@ export function LivePortalClient({
     if (!currentUserId) return;
     const channel = supabase
       .channel(`live-my-claims-${tournament.id}-${currentUserId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'standings_snapshots',
+          filter: `tournament_id=eq.${tournament.id}`,
+        },
+        (payload) => {
+          const snap = payload.new as {
+            category_id?: string;
+            version?: number;
+            finalized_at?: string;
+          };
+          if (snap.category_id && typeof snap.version === 'number' && snap.finalized_at) {
+            setSnapshotsState((prev) => [
+              {
+                category_id: snap.category_id!,
+                version: snap.version!,
+                finalized_at: snap.finalized_at!,
+              },
+              ...prev.filter((p) => p.category_id !== snap.category_id),
+            ]);
+          }
+        },
+      )
       .on(
         'postgres_changes',
         {
@@ -277,6 +310,32 @@ export function LivePortalClient({
   useEffect(() => {
     const channel = supabase
       .channel(`live-tournament-cfg-${tournament.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'standings_snapshots',
+          filter: `tournament_id=eq.${tournament.id}`,
+        },
+        (payload) => {
+          const snap = payload.new as {
+            category_id?: string;
+            version?: number;
+            finalized_at?: string;
+          };
+          if (snap.category_id && typeof snap.version === 'number' && snap.finalized_at) {
+            setSnapshotsState((prev) => [
+              {
+                category_id: snap.category_id!,
+                version: snap.version!,
+                finalized_at: snap.finalized_at!,
+              },
+              ...prev.filter((p) => p.category_id !== snap.category_id),
+            ]);
+          }
+        },
+      )
       .on(
         'postgres_changes',
         {
@@ -1040,21 +1099,62 @@ export function LivePortalClient({
           </div>
         )}
 
-        {tab === 'standings' && (
+        {tab === 'standings' && (() => {
+          const catMatches = matches.filter((m) => m.category_id === selectedCatId);
+          const pendingDrafts = catMatches.filter((m) => m.status === 'submitted').length;
+          const incompleteCount = catMatches.filter((m) =>
+            ['pending', 'scheduled', 'calling', 'in_progress'].includes(m.status),
+          ).length;
+          const completedCount = catMatches.filter((m) =>
+            ['completed', 'walkover'].includes(m.status),
+          ).length;
+          const catSnapshot =
+            snapshotsState.find((s) => s.category_id === selectedCatId) ?? null;
+          const isFinalized =
+            Boolean(catSnapshot) &&
+            pendingDrafts === 0 &&
+            incompleteCount === 0 &&
+            completedCount > 0;
+
+          return (
           <div className="space-y-4">
-            {categories.length > 1 && (
-              <select
-                value={selectedCatId}
-                onChange={(e) => setSelectedCatId(e.target.value)}
-                className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm w-full sm:w-auto font-semibold text-[#0F172A]"
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {categories.length > 1 ? (
+                <select
+                  value={selectedCatId}
+                  onChange={(e) => setSelectedCatId(e.target.value)}
+                  className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm w-full sm:w-auto font-semibold text-[#0F172A]"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="text-xs font-bold text-slate-600">
+                  {selectedCategory?.name ?? 'Bảng xếp hạng'}
+                </span>
+              )}
+
+              {catMatches.length > 0 && (
+                isFinalized ? (
+                  <span
+                    data-testid="live-standings-finalized-badge"
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-extrabold text-[#0F3D2E]"
+                  >
+                    ✓ Đã tổng kết chính thức
+                  </span>
+                ) : (
+                  <span
+                    data-testid="live-standings-provisional-badge"
+                    className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-bold text-amber-900"
+                  >
+                    BXH Tạm tính
+                  </span>
+                )
+              )}
+            </div>
 
             {effectiveGroups.length === 0 ? (
               <Card>
@@ -1376,7 +1476,8 @@ export function LivePortalClient({
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {tab === 'schedule' && (
           <MatchListSection

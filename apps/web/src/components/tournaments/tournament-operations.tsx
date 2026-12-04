@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Shuffle,
@@ -9,6 +9,9 @@ import {
   KeyRound,
   Loader2,
   Check,
+  CheckCircle2,
+  Lock,
+  Trophy,
   X,
   Copy,
   AlertTriangle,
@@ -55,6 +58,7 @@ import {
   type PlayerMatchSummary,
   type TappedPlayerTarget,
 } from '@/components/tournaments/tournament-player-profile-sheet';
+import { PendingDraftScoresCard } from '@/components/tournaments/pending-draft-scores-card';
 
 export interface OpCategory {
   id: string;
@@ -112,6 +116,12 @@ export interface OpGroup {
   teamIds: string[];
 }
 
+export interface OpStandingsSnapshot {
+  category_id: string;
+  version: number;
+  finalized_at: string;
+}
+
 export interface OpMatch {
   id: string;
   category_id: string;
@@ -135,6 +145,12 @@ export interface OpMatch {
   feeder_match2_slot: 'winner' | 'loser';
   live_court_state?: unknown;
   version?: number;
+  is_confirmed?: boolean;
+  submitted_by_user_id?: string | null;
+  submitted_by_name?: string | null;
+  submitted_by_side?: string | null;
+  submitted_at?: string | null;
+  rejection_reason?: string | null;
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
 }
 
@@ -222,6 +238,7 @@ export function DrawAndStandingsPanel({
   groups,
   matches,
   registrations = [],
+  standingsSnapshots = [],
   viewMode = 'all',
   onCategoryRulesUpdated,
 }: {
@@ -234,6 +251,7 @@ export function DrawAndStandingsPanel({
   groups: OpGroup[];
   matches: OpMatch[];
   registrations?: OpRegistration[];
+  standingsSnapshots?: OpStandingsSnapshot[];
   viewMode?: 'all' | 'draw' | 'standings';
   onCategoryRulesUpdated?: (categoryId: string, nextRules: Record<string, unknown>) => void;
 }) {
@@ -245,6 +263,16 @@ export function DrawAndStandingsPanel({
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
   const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
+  const [snapshotsState, setSnapshotsState] = useState<OpStandingsSnapshot[]>(standingsSnapshots);
+  const [finalizing, setFinalizing] = useState(false);
+  const [finalizeFeedback, setFinalizeFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setSnapshotsState(standingsSnapshots);
+  }, [standingsSnapshots]);
 
   const category = categories.find((c) => c.id === catId);
   const catTeams = teams.filter((t) => t.category_id === catId && !t.withdrawn);
@@ -758,6 +786,54 @@ export function DrawAndStandingsPanel({
       </Card>
       )}
 
+      {/* Category switcher in Standings mode when >= 2 categories */}
+      {viewMode === 'standings' && categories.length > 1 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {categories.map((c) => {
+            const cDrafts = matches.filter(
+              (m) => m.category_id === c.id && m.status === 'submitted',
+            ).length;
+            const active = c.id === catId;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => {
+                  setCatId(c.id);
+                  setFinalizeFeedback(null);
+                }}
+                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold border whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 transition ${
+                  active
+                    ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <span>{c.name}</span>
+                {cDrafts > 0 && (
+                  <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-amber-950 text-[10px] font-extrabold inline-flex items-center justify-center tabular-nums">
+                    {cDrafts}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Khối Hàng chờ Duyệt điểm nháp ngay đầu tab Xếp hạng */}
+      {viewMode !== 'draw' && isAdmin && category && (() => {
+        const pendingDraftMatches = catMatches.filter((m) => m.status === 'submitted');
+        if (pendingDraftMatches.length === 0) return null;
+        return (
+          <PendingDraftScoresCard
+            tournamentId={tournamentId}
+            eventId={category.id}
+            draftMatches={pendingDraftMatches}
+            teamMap={teamMap}
+          />
+        );
+      })()}
+
       {/* Pro Bracket & Group Stage Viewer (only for rr_to_ko & knockout) */}
       {viewMode !== 'draw' && category && isGroupOrKoFormat && groupBracketState && (
         <ProBracketViewer
@@ -772,13 +848,28 @@ export function DrawAndStandingsPanel({
       )}
 
       {/* Bảng xếp hạng: Round Robin luôn 1 bảng chung (không hiện "Bảng A"); rr_to_ko hiện từng bảng */}
-      {viewMode !== 'draw' && category && (category.format === 'round_robin' ? catTeams.length > 0 : catGroups.length > 0) && (
-        <div
-          className={`grid grid-cols-1 gap-4 ${
-            category.format !== 'round_robin' && catGroups.length > 1 ? 'lg:grid-cols-2' : ''
-          }`}
-        >
-          {(category.format === 'round_robin'
+      {viewMode !== 'draw' && category && (category.format === 'round_robin' ? catTeams.length > 0 : catGroups.length > 0) && (() => {
+        const pendingDraftCount = catMatches.filter((m) => m.status === 'submitted').length;
+        const incompleteMatchCount = catMatches.filter((m) =>
+          ['pending', 'scheduled', 'calling', 'in_progress'].includes(m.status),
+        ).length;
+        const completedMatchCount = catMatches.filter((m) =>
+          ['completed', 'walkover'].includes(m.status),
+        ).length;
+        const latestSnapshot =
+          snapshotsState.find((s) => s.category_id === category.id) ?? null;
+        const isFinalized =
+          Boolean(latestSnapshot) &&
+          pendingDraftCount === 0 &&
+          incompleteMatchCount === 0 &&
+          completedMatchCount > 0;
+        const canFinalize =
+          pendingDraftCount === 0 &&
+          incompleteMatchCount === 0 &&
+          completedMatchCount > 0;
+
+        const targetGroups =
+          category.format === 'round_robin'
             ? [
                 {
                   id: 'single-table',
@@ -786,27 +877,141 @@ export function DrawAndStandingsPanel({
                   teamIds: catTeams.map((t) => t.id),
                 },
               ]
-            : catGroups
-          ).map((grp) => {
-            const rules = parseRules(category.scoring_rules);
-            const isSingle = category.format === 'round_robin';
-            const engineMatches = catMatches.map((m) => ({
-              ...toEngineMatch(m, tournamentId),
-              groupId: ((isSingle ? 'single-table' : m.group_id) as UUID) ?? null,
-            }));
-            const standingsRes = computeStandings(
-              engineMatches,
-              grp.id as UUID,
-              grp.teamIds as UUID[],
-              rules,
+            : catGroups;
+
+        const rules = parseRules(category.scoring_rules);
+        const isSingle = category.format === 'round_robin';
+        const engineMatches = catMatches.map((m) => ({
+          ...toEngineMatch(m, tournamentId),
+          groupId: ((isSingle ? 'single-table' : m.group_id) as UUID) ?? null,
+        }));
+
+        const groupEntries = targetGroups.map((grp) => ({
+          grp,
+          standingsRes: computeStandings(
+            engineMatches,
+            grp.id as UUID,
+            grp.teamIds as UUID[],
+            rules,
+          ),
+        }));
+
+        const handleFinalizeStandings = async () => {
+          if (finalizing || !canFinalize) return;
+          setFinalizing(true);
+          setFinalizeFeedback(null);
+          try {
+            const payloadRows = groupEntries.flatMap(({ grp, standingsRes }) =>
+              standingsRes.standings.map((s) => ({
+                group_id: grp.id,
+                group_name: grp.name,
+                rank: s.rank,
+                team_id: s.teamId,
+                team_name: teamMap.get(s.teamId) ?? 'TBD',
+                played: s.played,
+                won: s.won,
+                lost: s.lost,
+                points_for: s.pointsScored,
+                points_against: s.pointsConceded,
+                points_diff: s.pointsDiff,
+                standing_points: s.standingPoints,
+                tie_break_note: s.tieBreakNote ?? null,
+              })),
             );
 
-            return (
+            const { data, error: finErr } = await supabase.rpc(
+              'finalize_event_standings_summary',
+              {
+                p_tournament_id: tournamentId,
+                p_event_id: category.id,
+                p_standings_rows: payloadRows,
+              },
+            );
+            if (finErr) throw new Error(finErr.message);
+
+            const res = data as {
+              snapshot_version?: number;
+              finalized_at?: string;
+            } | null;
+
+            const nextSnap: OpStandingsSnapshot = {
+              category_id: category.id,
+              version: res?.snapshot_version ?? ((latestSnapshot?.version ?? 0) + 1),
+              finalized_at: res?.finalized_at ?? new Date().toISOString(),
+            };
+            setSnapshotsState((prev) => [
+              nextSnap,
+              ...prev.filter((p) => p.category_id !== category.id),
+            ]);
+            setFinalizeFeedback({
+              type: 'ok',
+              text: `Đã chốt & tổng kết BXH chính thức (phiên bản v${nextSnap.version}) và đồng bộ lên Live Portal!`,
+            });
+            router.refresh();
+          } catch (err) {
+            setFinalizeFeedback({
+              type: 'err',
+              text:
+                err instanceof Error
+                  ? err.message
+                  : 'Không thể tổng kết Bảng xếp hạng.',
+            });
+          } finally {
+            setFinalizing(false);
+          }
+        };
+
+        return (
+        <div className="space-y-4">
+          {/* Status Header Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs">
+            <div className="flex items-center gap-2 min-w-0">
+              {isFinalized ? (
+                <span
+                  data-testid="standings-finalized-badge"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-extrabold text-[#0F3D2E]"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  Đã tổng kết chính thức (v{latestSnapshot!.version})
+                </span>
+              ) : (
+                <span
+                  data-testid="standings-provisional-badge"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-bold text-amber-900"
+                >
+                  BXH Tạm tính
+                </span>
+              )}
+              {isFinalized && latestSnapshot?.finalized_at && (
+                <span className="text-[11px] text-slate-500">
+                  {new Date(latestSnapshot.finalized_at).toLocaleString('vi-VN', {
+                    day: '2-digit',
+                    month: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              )}
+            </div>
+
+            {pendingDraftCount > 0 && (
+              <p className="text-[11px] font-medium text-amber-800">
+                Điểm nháp của VĐV chưa được cộng vào BXH cho đến khi BTC bấm duyệt.
+              </p>
+            )}
+          </div>
+
+          <div
+            className={`grid grid-cols-1 gap-4 ${
+              category.format !== 'round_robin' && catGroups.length > 1 ? 'lg:grid-cols-2' : ''
+            }`}
+          >
+            {groupEntries.map(({ grp, standingsRes }) => (
               <Card key={grp.id}>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base">{grp.name}</CardTitle>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="space-y-3">
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
                       <thead>
@@ -906,12 +1111,92 @@ export function DrawAndStandingsPanel({
                       </tbody>
                     </table>
                   </div>
+                  {standingsRes.miniTableResolutions.length > 0 && (
+                    <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2 text-[11px] text-slate-600 space-y-1">
+                      <p className="font-bold text-slate-700">Giải trình phân hạng bằng điểm:</p>
+                      {standingsRes.miniTableResolutions.map((mt, idx) => (
+                        <p key={`${grp.id}-mt-${idx}`}>
+                          • {mt.resolvedOrder.map((tid) => teamMap.get(tid) ?? 'Đội').join(' › ')} (
+                          {mt.method === 'head_to_head'
+                            ? 'Đối đầu trực tiếp'
+                            : mt.method === 'mini_table'
+                              ? 'Bảng phụ các đội bằng điểm'
+                              : mt.method === 'game_diff'
+                                ? 'Hiệu số ván'
+                                : mt.method === 'point_diff'
+                                  ? 'Hiệu số điểm'
+                                  : 'Chỉ số phụ'}
+                          )
+                        </p>
+                      ))}
+                    </div>
+                  )}
                 </CardContent>
               </Card>
-            );
-          })}
+            ))}
+          </div>
+
+          {/* Nút Chốt & Tổng kết BXH chính thức */}
+          {isAdmin && catMatches.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs space-y-2.5">
+              {finalizeFeedback && (
+                <div
+                  className={`rounded-xl px-3 py-2 text-xs font-medium border ${
+                    finalizeFeedback.type === 'ok'
+                      ? 'bg-emerald-50 border-emerald-200 text-[#0F3D2E]'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
+                  {finalizeFeedback.text}
+                </div>
+              )}
+
+              {canFinalize ? (
+                <Button
+                  type="button"
+                  disabled={finalizing}
+                  onClick={() => void handleFinalizeStandings()}
+                  data-testid="finalize-standings-btn"
+                  className="w-full min-h-[48px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-bold text-sm"
+                >
+                  {finalizing ? (
+                    <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+                  ) : (
+                    <Trophy className="w-4 h-4 mr-1.5 text-[#C9A227]" />
+                  )}
+                  {isFinalized
+                    ? 'Cập nhật lại Tổng kết BXH chính thức'
+                    : 'Chốt & Tổng kết BXH chính thức'}
+                </Button>
+              ) : (
+                <div className="space-y-1.5">
+                  <Button
+                    type="button"
+                    disabled
+                    data-testid="finalize-standings-locked-btn"
+                    className="w-full min-h-[46px] rounded-xl bg-slate-100 text-slate-400 border border-slate-200 font-bold text-sm cursor-not-allowed hover:bg-slate-100"
+                  >
+                    <Lock className="w-4 h-4 mr-1.5" />
+                    Chốt &amp; Tổng kết BXH
+                  </Button>
+                  <p className="text-[11px] text-slate-500 text-center">
+                    {[
+                      pendingDraftCount > 0 ? `Còn ${pendingDraftCount} trận nháp chờ duyệt` : null,
+                      incompleteMatchCount > 0
+                        ? `Còn ${incompleteMatchCount} trận chưa đấu xong`
+                        : null,
+                      completedMatchCount === 0 ? 'Chưa có trận hoàn thành nào' : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       {/* Danh sách trận đấu (2-row stacked cards + filters + Zalo copy + quick edit) */}
       {catMatches.length > 0 && (
