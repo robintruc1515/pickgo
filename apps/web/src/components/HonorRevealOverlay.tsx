@@ -17,6 +17,14 @@ import { AvatarWithFrame } from '@/components/AvatarWithFrame';
 import { HonorShare916Sheet } from '@/components/HonorShare916Sheet';
 import { getRarityMeta } from '@/lib/prestige-labels';
 import {
+  CARD_THEME_METADATA,
+  formatClubRarityLabel,
+  isRareCardKey,
+  resolveCardVisualSpec,
+  type RareCardKey,
+  type RareCardStatusPayload,
+} from '@/lib/player-card/rare-card-themes';
+import {
   computeTiltAngles,
   enqueueHonorsDeduplicated,
   getConfettiCountForRarity,
@@ -85,27 +93,49 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
 
-  // Load player identity, preferences & uncelebrated honors
+  // Load player identity, preferences, uncelebrated honors & newly unlocked rare cards
   const fetchUncelebrated = useCallback(async () => {
-    const [{ data: prof }, { data: activeRow }, { data: prefRow }, { data: rawHonors }] =
-      await Promise.all([
-        supabase
-          .from('profiles')
-          .select('display_name, full_name, name, avatar_url')
-          .eq('id', currentUserId)
-          .maybeSingle(),
-        supabase
-          .from('player_active_frame')
-          .select('asset_key')
-          .eq('user_id', currentUserId)
-          .maybeSingle(),
-        supabase
-          .from('user_celebration_preferences')
-          .select('muted, reduced_motion')
-          .eq('user_id', currentUserId)
-          .maybeSingle(),
-        supabase.rpc('get_uncelebrated_honors'),
-      ]);
+    const [
+      { data: prof },
+      { data: activeRow },
+      { data: prefRow },
+      { data: rawHonors },
+      { data: memberClubRow },
+    ] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('display_name, full_name, name, avatar_url')
+        .eq('id', currentUserId)
+        .maybeSingle(),
+      supabase
+        .from('player_active_frame')
+        .select('asset_key')
+        .eq('user_id', currentUserId)
+        .maybeSingle(),
+      supabase
+        .from('user_celebration_preferences')
+        .select('muted, reduced_motion')
+        .eq('user_id', currentUserId)
+        .maybeSingle(),
+      supabase.rpc('get_uncelebrated_honors'),
+      supabase
+        .from('club_members')
+        .select('club_id, clubs(name)')
+        .eq('user_id', currentUserId)
+        .eq('status', 'active')
+        .limit(1)
+        .maybeSingle(),
+    ]);
+
+    const primaryClubId = memberClubRow?.club_id ?? null;
+    const primaryClubName =
+      (memberClubRow as { clubs?: { name?: string | null } | null } | null)?.clubs?.name ||
+      'PickGo Pickleball';
+
+    const { data: rawRareStatus } = await supabase.rpc('get_player_rare_card_status', {
+      p_player_id: currentUserId,
+      p_club_id: primaryClubId,
+    });
 
     if (prof) {
       setPlayerName(prof.display_name || prof.full_name || prof.name || 'VĐV PickGo');
@@ -145,8 +175,32 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
       };
     });
 
-    if (mapped.length > 0) {
-      setQueue((prev) => enqueueHonorsDeduplicated(prev, mapped, 5));
+    const rarePayload = rawRareStatus as unknown as RareCardStatusPayload | null;
+    const rareItems: HonorRevealItem[] = (rarePayload?.newly_unlocked ?? [])
+      .filter((n) => isRareCardKey(n.card_key))
+      .map((n) => {
+        const key = n.card_key as RareCardKey;
+        const meta = CARD_THEME_METADATA[key];
+        return {
+          notificationId: `rare:${key}`,
+          kind: 'rare_card_unlock',
+          awardId: key,
+          titleName: `${meta.badgeEmoji} ${meta.title}`,
+          rarity: meta.rarityTier,
+          awardType: 'rare_card',
+          clubId: primaryClubId,
+          clubName: primaryClubName,
+          reason: meta.unlockRequirement,
+          awardedAt: n.unlocked_at,
+          rareCardKey: key,
+          clubRarityPct: n.club_rarity_pct ?? null,
+          isReplay: false,
+        };
+      });
+
+    const combined = [...mapped, ...rareItems];
+    if (combined.length > 0) {
+      setQueue((prev) => enqueueHonorsDeduplicated(prev, combined, 7));
     }
   }, [currentUserId, supabase]);
 
@@ -269,15 +323,28 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
   const resetTilt = () => setTilt({ rotateX: 0, rotateY: 0, sheenX: 50, sheenY: 50 });
 
   const handleDismiss = async () => {
-    if (!current.isReplay && current.notificationId) {
-      await supabase.rpc('mark_honor_celebrated', {
-        p_notification_id: current.notificationId,
-      });
+    if (!current.isReplay) {
+      if (current.kind === 'rare_card_unlock' && current.rareCardKey) {
+        await supabase.rpc('mark_rare_card_celebrated', {
+          p_card_key: current.rareCardKey,
+        });
+      } else if (current.notificationId) {
+        await supabase.rpc('mark_honor_celebrated', {
+          p_notification_id: current.notificationId,
+        });
+      }
     }
     setFeedbackMsg(null);
     setShareOpen(false);
     setTilt({ rotateX: 0, rotateY: 0, sheenX: 50, sheenY: 50 });
     setQueue((prev) => prev.slice(1));
+  };
+
+  const handleOpenRareCardNow = async () => {
+    const key = current.rareCardKey;
+    if (!key) return;
+    await handleDismiss();
+    router.push(`/profile?openCard=${encodeURIComponent(key)}`);
   };
 
   const handleEquipFrameNow = async () => {
@@ -299,6 +366,11 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
       setEquipping(false);
     }
   };
+
+  const rareVisual =
+    current.kind === 'rare_card_unlock' && current.rareCardKey
+      ? resolveCardVisualSpec(current.rareCardKey, 'tier_3')
+      : null;
 
   const previewFrame = current.unlockedFrame
     ? {
@@ -398,7 +470,14 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
               transition: 'transform 0.14s ease-out',
             }}
           >
-            <div className="relative overflow-hidden rounded-[24.5px] bg-gradient-to-b from-[#124937] via-[#0B2E22] to-[#071D15] px-5 py-5 text-center text-white">
+            <div
+              className="relative overflow-hidden rounded-[24.5px] px-5 py-5 text-center text-white"
+              style={{
+                background: rareVisual
+                  ? `linear-gradient(155deg, ${rareVisual.bgStops[0]} 0%, ${rareVisual.bgStops[1]} 52%, ${rareVisual.bgStops[2]} 100%)`
+                  : 'linear-gradient(180deg, #124937 0%, #0B2E22 50%, #071D15 100%)',
+              }}
+            >
               {/* Holographic Diagonal Light Sheen */}
               <div
                 aria-hidden="true"
@@ -410,14 +489,45 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
 
               {/* Rarity Pill (Vietnamese) */}
               <div className="relative z-10 flex justify-center">
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#C9A227]/60 bg-[#C9A227]/20 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#FDE68A]">
-                  ★ {rarityMeta.label}
+                <span
+                  style={
+                    rareVisual
+                      ? {
+                          borderColor: rareVisual.outerBorder,
+                          background: rareVisual.pillBg,
+                          color: rareVisual.pillText,
+                        }
+                      : undefined
+                  }
+                  className="inline-flex items-center gap-1 rounded-full border border-[#C9A227]/60 bg-[#C9A227]/20 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#FDE68A]"
+                >
+                  {rareVisual ? `✨ MỞ KHÓA THẺ HIẾM • ${rareVisual.meta.rarityLabel}` : `★ ${rarityMeta.label}`}
                 </span>
               </div>
 
-              {/* Live AvatarWithFrame Preview (96px) or Trophy Emblem */}
+              {/* Live AvatarWithFrame Preview (96px) or Rare Card Mini Emblem or Trophy Emblem */}
               <div className="relative z-10 mt-4 flex justify-center overflow-visible">
-                {previewFrame ? (
+                {rareVisual ? (
+                  <div
+                    style={{
+                      borderColor: rareVisual.outerBorder,
+                      background: `linear-gradient(155deg, ${rareVisual.bgStops[0]}, ${rareVisual.bgStops[1]})`,
+                      boxShadow: `0 0 36px ${rareVisual.meta.glowColor}80`,
+                    }}
+                    className="flex h-36 w-24 flex-col items-center justify-between rounded-2xl border-2 p-2.5 text-center"
+                  >
+                    <span className="text-[10px] font-black uppercase tracking-wider text-white/80">
+                      9:16
+                    </span>
+                    <span className="text-3xl leading-none">{rareVisual.meta.badgeEmoji}</span>
+                    <span
+                      style={{ color: rareVisual.pillText }}
+                      className="text-[9px] font-extrabold uppercase leading-tight"
+                    >
+                      {rareVisual.meta.shortName}
+                    </span>
+                  </div>
+                ) : previewFrame ? (
                   <div className="p-2 overflow-visible">
                     <AvatarWithFrame
                       src={playerAvatar}
@@ -470,7 +580,11 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
               {/* Verified Footer */}
               <div className="relative z-10 mt-4 border-t border-white/10 pt-2.5 text-[11px] font-semibold text-emerald-200 flex items-center justify-center gap-1.5">
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#FDE68A]" />
-                <span>Sở hữu vĩnh viễn • Đã xác minh bởi PickGo</span>
+                <span>
+                  {rareVisual
+                    ? formatClubRarityLabel(current.clubRarityPct)
+                    : 'Sở hữu vĩnh viễn • Đã xác minh bởi PickGo'}
+                </span>
               </div>
             </div>
           </div>
@@ -484,35 +598,57 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
             </p>
           )}
 
-          {unlockedKey && (
-            <button
-              type="button"
-              disabled={equipping || isAlreadyEquipped}
-              onClick={() => void handleEquipFrameNow()}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FDE68A] via-[#C9A227] to-[#B48811] px-4 text-[15px] font-extrabold text-[#0F3D2E] shadow-[0_8px_24px_rgba(201,162,39,0.4)] transition active:scale-[0.98] disabled:opacity-80"
-            >
-              {isAlreadyEquipped ? (
-                <>
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>✓ Đang đeo khung này</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-4 w-4" />
-                  <span>{equipping ? 'Đang đeo khung...' : '✨ Đeo khung Avatar ngay'}</span>
-                </>
+          {current.kind === 'rare_card_unlock' && current.rareCardKey ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleOpenRareCardNow()}
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FDE68A] via-[#C9A227] to-[#B48811] px-4 text-[15px] font-extrabold text-[#0F3D2E] shadow-[0_8px_24px_rgba(201,162,39,0.4)] transition active:scale-[0.98]"
+              >
+                <Sparkles className="h-4 w-4" />
+                <span>✨ Xem &amp; Chia sẻ thẻ ngay</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDismiss()}
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 text-[14px] font-bold text-white backdrop-blur-md transition hover:bg-white/20 active:scale-[0.98]"
+              >
+                <span>Để sau</span>
+              </button>
+            </>
+          ) : (
+            <>
+              {unlockedKey && (
+                <button
+                  type="button"
+                  disabled={equipping || isAlreadyEquipped}
+                  onClick={() => void handleEquipFrameNow()}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FDE68A] via-[#C9A227] to-[#B48811] px-4 text-[15px] font-extrabold text-[#0F3D2E] shadow-[0_8px_24px_rgba(201,162,39,0.4)] transition active:scale-[0.98] disabled:opacity-80"
+                >
+                  {isAlreadyEquipped ? (
+                    <>
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>✓ Đang đeo khung này</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-4 w-4" />
+                      <span>{equipping ? 'Đang đeo khung...' : '✨ Đeo khung Avatar ngay'}</span>
+                    </>
+                  )}
+                </button>
               )}
-            </button>
-          )}
 
-          <button
-            type="button"
-            onClick={() => setShareOpen(true)}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-[#C9A227]/55 bg-white/12 px-4 text-[14px] font-bold text-white backdrop-blur-md transition hover:bg-white/20 active:scale-[0.98]"
-          >
-            <Megaphone className="h-4 w-4 text-[#FDE68A]" />
-            <span>📣 Khoe lên Tường nhà / Zalo</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setShareOpen(true)}
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-[#C9A227]/55 bg-white/12 px-4 text-[14px] font-bold text-white backdrop-blur-md transition hover:bg-white/20 active:scale-[0.98]"
+              >
+                <Megaphone className="h-4 w-4 text-[#FDE68A]" />
+                <span>📣 Khoe lên Tường nhà / Zalo</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 

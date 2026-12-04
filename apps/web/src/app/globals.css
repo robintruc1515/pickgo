@@ -293,11 +293,94 @@ html[data-snow='off'] .header-snow-layer {
   animation: pickgoCardSweep 4.5s ease-in-out infinite;
 }
 
+@keyframes pickgoEmberRise {
+  0% {
+    transform: translateY(18px) scale(0.8);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(-96px) scale(1.15);
+    opacity: 0;
+  }
+}
+
+.pickgo-fx-ember {
+  animation: pickgoEmberRise 3.2s ease-in infinite;
+}
+
+@keyframes pickgoLightningPulse {
+  0%, 82%, 100% {
+    opacity: 0.16;
+  }
+  85% {
+    opacity: 0.88;
+  }
+  89% {
+    opacity: 0.28;
+  }
+  92% {
+    opacity: 0.95;
+  }
+}
+
+.pickgo-fx-lightning {
+  animation: pickgoLightningPulse 4s ease-in-out infinite;
+}
+
+@keyframes pickgoFrostShimmer {
+  0%, 100% {
+    opacity: 0.3;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.06);
+  }
+}
+
+.pickgo-fx-frost {
+  animation: pickgoFrostShimmer 3.6s ease-in-out infinite;
+}
+
+@keyframes pickgoSunburstSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.pickgo-fx-sunburst {
+  animation: pickgoSunburstSpin 28s linear infinite;
+}
+
+@keyframes pickgoHoloShift {
+  0%, 100% {
+    filter: hue-rotate(0deg);
+  }
+  50% {
+    filter: hue-rotate(28deg);
+  }
+}
+
+.pickgo-fx-holo {
+  animation: pickgoHoloShift 6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .server-token-glow,
   .finish-btn-glow,
   .serve-path-dash,
-  .pickgo-card-sweep {
+  .pickgo-card-sweep,
+  .pickgo-fx-ember,
+  .pickgo-fx-lightning,
+  .pickgo-fx-frost,
+  .pickgo-fx-sunburst,
+  .pickgo-fx-holo {
     animation: none !important;
   }
 }

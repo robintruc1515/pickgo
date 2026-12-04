@@ -5,17 +5,22 @@ import {
   computeNextMilestoneProgress,
   formatDominantHandVi,
   formatPlayerSerial,
-  resolveCollectibleCardTheme,
   resolveFormMomentumLabel,
   resolveSkillTierDisplay,
   type PlayerCardPodiumCounts,
   type PlayerCardRecentResult,
-  type PlayerCardSkin,
   type PlayerCardTierCode,
   type PlayerCardTrophyBadge,
 } from '@/lib/player-card-collectible';
+import {
+  formatClubRarityLabel,
+  normalizeCardCollectionKey,
+  resolveCardVisualSpec,
+  type PlayerCardCollectionKey,
+  type RareCardFxKind,
+} from '@/lib/player-card/rare-card-themes';
 
-export type PlayerCardTheme = PlayerCardSkin;
+export type PlayerCardTheme = PlayerCardCollectionKey | 'classic' | 'minimal' | 'gold';
 
 export interface PlayerCardBadgeItem {
   id: string;
@@ -55,6 +60,7 @@ export interface PlayerCardExportData {
   recentResults?: PlayerCardRecentResult[];
   formMoodLabel?: string | null;
   sponsorName?: string | null;
+  rareCardRarityPct?: number | null;
 }
 
 async function loadCorsSafeImage(rawUrl: string): Promise<HTMLImageElement | null> {
@@ -266,6 +272,162 @@ function wrapTextLines(
   return lines;
 }
 
+function drawRareCanvasFx(
+  ctx: CanvasRenderingContext2D,
+  fxKind: RareCardFxKind,
+  W: number,
+  H: number,
+  accentHex: string,
+) {
+  if (fxKind === 'none') return;
+
+  if (fxKind === 'embers') {
+    ctx.save();
+    const glow = ctx.createRadialGradient(540, H - 180, 40, 540, H - 180, 680);
+    glow.addColorStop(0, 'rgba(249, 115, 22, 0.34)');
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, H - 900, W, 900);
+    const embers = [
+      [140, 1520, 7, 0.7], [240, 1280, 5, 0.6], [890, 1410, 6, 0.65],
+      [790, 1620, 8, 0.75], [160, 680, 4, 0.5], [930, 540, 5, 0.55],
+      [330, 320, 4, 0.45], [760, 290, 5, 0.5], [520, 1740, 6, 0.6],
+    ];
+    for (const [ex, ey, er, ea] of embers) {
+      ctx.fillStyle = '#FB923C';
+      ctx.globalAlpha = ea;
+      ctx.beginPath();
+      ctx.arc(ex, ey, er, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (fxKind === 'lightning') {
+    ctx.save();
+    const bolts = [
+      [[120, 260], [185, 390], [140, 420], [215, 580]],
+      [[960, 290], [890, 430], [935, 460], [855, 620]],
+      [[150, 1150], [210, 1260], [175, 1290], [240, 1410]],
+      [[920, 1180], [860, 1300], [900, 1330], [840, 1460]],
+    ];
+    ctx.strokeStyle = '#7DD3FC';
+    ctx.shadowColor = '#38BDF8';
+    ctx.shadowBlur = 18;
+    ctx.lineWidth = 4;
+    ctx.globalAlpha = 0.6;
+    for (const pts of bolts) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i][0], pts[i][1]);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (fxKind === 'carbon_100') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
+    ctx.lineWidth = 6;
+    for (let x = -H; x < W + H; x += 26) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + H, H);
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.075)';
+    ctx.font = '900 320px "Be Vietnam Pro", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('100', W / 2, 740);
+    ctx.restore();
+    return;
+  }
+
+  if (fxKind === 'golden_laurel') {
+    ctx.save();
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.25;
+    for (let side of [-1, 1]) {
+      for (let step = 0; step < 6; step++) {
+        const y = 330 + step * 44;
+        const x = 540 + side * (195 + Math.sin(step * 0.45) * 32);
+        ctx.beginPath();
+        ctx.ellipse(x, y, 24, 10, side * -0.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (fxKind === 'frost') {
+    ctx.save();
+    const flakes = [
+      [155, 310, 20], [925, 330, 22], [175, 860, 16],
+      [905, 890, 18], [165, 1460, 16], [915, 1480, 18],
+    ];
+    ctx.strokeStyle = '#A5F3FC';
+    ctx.lineWidth = 2.5;
+    ctx.globalAlpha = 0.48;
+    for (const [fx, fy, fr] of flakes) {
+      for (let a = 0; a < 3; a++) {
+        const rad = (a * Math.PI) / 3;
+        ctx.beginPath();
+        ctx.moveTo(fx - Math.cos(rad) * fr, fy - Math.sin(rad) * fr);
+        ctx.lineTo(fx + Math.cos(rad) * fr, fy + Math.sin(rad) * fr);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (fxKind === 'sunrise') {
+    ctx.save();
+    const horizon = ctx.createRadialGradient(540, 1280, 30, 540, 1280, 740);
+    horizon.addColorStop(0, 'rgba(253, 186, 116, 0.34)');
+    horizon.addColorStop(0.5, 'rgba(251, 113, 133, 0.16)');
+    horizon.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = horizon;
+    ctx.fillRect(0, 300, W, 1400);
+    ctx.restore();
+    return;
+  }
+
+  if (fxKind === 'mythic_holo') {
+    ctx.save();
+    const shards = [
+      [120, 240, 260, 180],
+      [780, 260, 960, 420],
+      [110, 1120, 290, 1320],
+      [790, 1180, 960, 1420],
+    ];
+    for (const [x1, y1, x2, y2] of shards) {
+      const prism = ctx.createLinearGradient(x1, y1, x2, y2);
+      prism.addColorStop(0, 'rgba(232, 121, 249, 0.24)');
+      prism.addColorStop(0.5, 'rgba(34, 211, 238, 0.2)');
+      prism.addColorStop(1, 'rgba(250, 204, 21, 0.2)');
+      ctx.fillStyle = prism;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y1 + 40);
+      ctx.lineTo(x2 - 30, y2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.strokeStyle = accentHex;
+    ctx.globalAlpha = 0.22;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(72, 98, W - 144, H - 196);
+    ctx.restore();
+  }
+}
+
 export async function renderPlayerCard9x16Blob(
   data: PlayerCardExportData,
 ): Promise<Blob | null> {
@@ -284,7 +446,8 @@ export async function renderPlayerCard9x16Blob(
     data.skillTierCode,
     data.skillTierLabel,
   );
-  const theme = resolveCollectibleCardTheme(data.variant, tierCode);
+  const collectionKey = normalizeCardCollectionKey(data.variant);
+  const theme = resolveCardVisualSpec(collectionKey, tierCode);
   const fontFamily = '"Be Vietnam Pro", "Inter", system-ui, sans-serif';
 
   // 1. Multi-stop Metallic Background Gradient
@@ -368,6 +531,9 @@ export async function renderPlayerCard9x16Blob(
     }
     ctx.restore();
   }
+
+  // 6b. Rare Collectible FX Overlay
+  drawRareCanvasFx(ctx, theme.meta.fxKind, W, H, theme.accentHex);
 
   // 7. Pickleball Court Watermark (8% opacity)
   ctx.save();
@@ -582,11 +748,13 @@ export async function renderPlayerCard9x16Blob(
     nextIdentityY += 14;
   }
 
-  // Metallic Paddle Tier Pill
+  // Metallic Paddle Tier Pill (or Rare Card Achievement Pill)
   const handVi = formatDominantHandVi(data.dominantHand);
-  const pillText = data.topHonor
-    ? `${tierLabel} • ${data.topHonor.title_label}`
-    : tierLabel;
+  const pillText = theme.meta.isRare
+    ? `${theme.meta.badgeEmoji} ${theme.meta.title} • ${tierLabel}`
+    : data.topHonor
+      ? `${tierLabel} • ${data.topHonor.title_label}`
+      : tierLabel;
   ctx.font = `800 28px ${fontFamily}`;
   const measuredPill = Math.min(780, Math.max(360, ctx.measureText(pillText).width + 130));
   const pillX = 540 - measuredPill / 2;
@@ -781,11 +949,14 @@ export async function renderPlayerCard9x16Blob(
   ctx.textAlign = 'left';
   ctx.fillStyle = theme.textPrimary;
   ctx.font = `800 26px ${fontFamily}`;
-  ctx.fillText(`Verified • PickGo (${new Date().toLocaleDateString('vi-VN')})`, 264, footerY + 46);
+  ctx.fillText(`Xác thực PickGo • ${new Date().toLocaleDateString('vi-VN')}`, 264, footerY + 46);
 
   ctx.fillStyle = theme.textSecondary;
   ctx.font = `500 22px ${fontFamily}`;
-  ctx.fillText('Lên sân, Kết nối & Cộng đồng Pickleball Việt Nam', 264, footerY + 90);
+  const footerSub = theme.meta.isRare
+    ? formatClubRarityLabel(data.rareCardRarityPct)
+    : 'Lên sân, Kết nối & Cộng đồng Pickleball Việt Nam';
+  ctx.fillText(footerSub, 264, footerY + 90);
 
   if (data.sponsorName) {
     ctx.fillStyle = theme.accentHex;

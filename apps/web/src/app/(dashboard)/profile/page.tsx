@@ -16,8 +16,18 @@ import { getClubRoleLabel } from '@/lib/prestige-labels';
 import { pickAuthoritativeSkillBadge } from '@/lib/skill-tier';
 import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
 
-export default async function MyProfilePage() {
-  const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
+export default async function MyProfilePage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [supabase, user, resolvedSearchParams] = await Promise.all([
+    createClient(),
+    getServerUser(),
+    searchParams,
+  ]);
+  const rawOpenCard = resolvedSearchParams.openCard;
+  const openCard = typeof rawOpenCard === 'string' ? rawOpenCard : null;
 
   if (!user) redirect('/login');
 
@@ -419,7 +429,9 @@ export default async function MyProfilePage() {
         winRate={overallWinRate}
         clubName={primaryClubName}
         clubSlug={clubs[0]?.slug ?? null}
+        primaryClubId={clubs[0]?.id ?? null}
         primaryPlayerId={playerIds[0] ?? null}
+        initialOpenCard={openCard}
         careerXp={careerXp}
         matchesWon={totalWins}
         badges={badges.map((b) => ({

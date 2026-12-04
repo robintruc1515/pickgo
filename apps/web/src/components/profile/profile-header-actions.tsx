@@ -59,7 +59,9 @@ interface ProfileHeaderActionsProps {
   winRate: number;
   clubName: string;
   clubSlug?: string | null;
+  primaryClubId?: string | null;
   primaryPlayerId?: string | null;
+  initialOpenCard?: string | null;
   careerXp: number;
   matchesWon: number;
   badges: PlayerCardBadgeItem[];
@@ -94,7 +96,9 @@ export function ProfileHeaderActions({
   winRate,
   clubName,
   clubSlug = null,
+  primaryClubId = null,
   primaryPlayerId = null,
+  initialOpenCard = null,
   careerXp,
   matchesWon,
   badges,
@@ -107,7 +111,7 @@ export function ProfileHeaderActions({
   const router = useRouter();
   const supabase = createClient();
 
-  const [showCardModal, setShowCardModal] = useState(false);
+  const [showCardModal, setShowCardModal] = useState(() => Boolean(initialOpenCard));
   const [showCoverLightbox, setShowCoverLightbox] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
@@ -362,6 +366,8 @@ export function ProfileHeaderActions({
               avatarUrl={avatarUrl}
               clubName={clubName}
               clubSlug={clubSlug}
+              primaryClubId={primaryClubId}
+              initialOpenCard={initialOpenCard}
               careerXp={careerXp}
               tournamentsPlayed={tournamentsPlayed}
               matchesWon={matchesWon}

@@ -1,3 +1,5 @@
+import type { RareCardKey } from '@/lib/player-card/rare-card-themes';
+
 export interface UnlockedFrameMeta {
   assetKey: string;
   name: string;
@@ -7,7 +9,7 @@ export interface UnlockedFrameMeta {
 
 export interface HonorRevealItem {
   notificationId: string | null;
-  kind: 'title_award' | 'club_award_grant';
+  kind: 'title_award' | 'club_award_grant' | 'rare_card_unlock';
   awardId: string;
   titleName: string;
   rarity: string;
@@ -18,6 +20,8 @@ export interface HonorRevealItem {
   awardedAt?: string | null;
   activeFrameKey?: string | null;
   unlockedFrame?: UnlockedFrameMeta | null;
+  rareCardKey?: RareCardKey | null;
+  clubRarityPct?: number | null;
   isReplay?: boolean;
 }
 

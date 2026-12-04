@@ -4752,6 +4752,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      get_player_rare_card_status: {
+        Args: {
+          p_player_id: string;
+          p_club_id?: string | null;
+        };
+        Returns: Json;
+      };
+      mark_rare_card_celebrated: {
+        Args: {
+          p_card_key: string;
+        };
+        Returns: boolean;
+      };
       cancel_join_club_request: {
         Args: {
           p_club_id: string;

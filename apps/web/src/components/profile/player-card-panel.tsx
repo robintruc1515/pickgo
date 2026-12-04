@@ -32,26 +32,36 @@ import {
   computeNextMilestoneProgress,
   formatDominantHandVi,
   formatPlayerSerial,
-  isChampionGoldUnlocked,
-  normalizePlayerCardSkin,
-  resolveCollectibleCardTheme,
   resolveFormMomentumLabel,
   resolveSkillTierDisplay,
   type PlayerCardPodiumCounts,
   type PlayerCardRecentResult,
-  type PlayerCardSkin,
   type PlayerCardTrophyBadge,
 } from '@/lib/player-card-collectible';
+import {
+  CARD_COLLECTION_ORDER,
+  CARD_THEME_METADATA,
+  evaluateRareCardUnlocks,
+  formatClubRarityLabel,
+  isRareCardKey,
+  normalizeCardCollectionKey,
+  resolveCardVisualSpec,
+  type PlayerCardCollectionKey,
+  type RareCardKey,
+  type RareCardProgressItem,
+  type RareCardStatusPayload,
+} from '@/lib/player-card/rare-card-themes';
 import {
   renderPlayerCard9x16Blob,
   type PlayerCardBadgeItem,
 } from '@/lib/player-card-export';
 
-export type CardVariant = PlayerCardSkin;
+export type CardVariant = PlayerCardCollectionKey;
 export type CardPrivacy = 'club_only' | 'private' | 'public';
 
 interface PlayerCardPanelProps {
   profileId: string;
+  primaryClubId?: string | null;
   primaryPlayerId?: string | null;
   displayName: string;
   avatarUrl?: string | null;
@@ -74,6 +84,7 @@ interface PlayerCardPanelProps {
   sponsorName?: string | null;
   initialVariant: string;
   initialPrivacy: CardPrivacy;
+  initialOpenCard?: string | null;
   featuredTitle?: string | null;
 }
 
@@ -81,6 +92,7 @@ const DEFAULT_PODIUMS: PlayerCardPodiumCounts = { gold: 0, silver: 0, bronze: 0 
 
 export function PlayerCardPanel({
   profileId,
+  primaryClubId = null,
   primaryPlayerId = null,
   displayName,
   avatarUrl = null,
@@ -100,17 +112,31 @@ export function PlayerCardPanel({
   sponsorName = null,
   initialVariant,
   initialPrivacy,
+  initialOpenCard = null,
   featuredTitle,
 }: PlayerCardPanelProps) {
   const supabase = createClient();
   const cardRef = useRef<HTMLDivElement | null>(null);
 
-  const [variant, setVariant] = useState<CardVariant>(() => normalizePlayerCardSkin(initialVariant));
+  const [variant, setVariant] = useState<CardVariant>(() =>
+    normalizeCardCollectionKey(initialOpenCard || initialVariant),
+  );
   const [privacy, setPrivacy] = useState<CardPrivacy>(initialPrivacy);
   const [saving, setSaving] = useState(false);
   const [savedFlag, setSavedFlag] = useState(false);
   const [exporting, setExporting] = useState<'share' | 'download' | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [rareCardsStatus, setRareCardsStatus] = useState<RareCardProgressItem[]>(() =>
+    evaluateRareCardUnlocks({
+      bestStreak: 0,
+      matchesCount: matchesPlayed,
+      winsCount: matchesWon,
+      clutchWins: 0,
+      morningAttendance: 0,
+      totalAttendance: 0,
+      championsCount: 0,
+    }),
+  );
 
   // Hydrated collectibles & form momentum
   const [prestigeTrophies, setPrestigeTrophies] = useState<PlayerCardTrophyBadge[]>([]);
@@ -133,9 +159,9 @@ export function PlayerCardPanel({
       : null,
   );
 
-  // Interactive 3D tilt & glare state
+  // Interactive 3D tilt, glare & holo-angle state
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 25, active: false });
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 25, holoDeg: 135, active: false });
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -159,7 +185,7 @@ export function PlayerCardPanel({
         pids = (myPlayers ?? []).map((p) => p.id);
       }
 
-      const [awardsRes, ownershipRes, formRes] = await Promise.all([
+      const [awardsRes, ownershipRes, formRes, rareRes] = await Promise.all([
         pids.length > 0
           ? supabase
               .from('title_awards')
@@ -184,9 +210,18 @@ export function PlayerCardPanel({
               p_time_scope: 'all',
             })
           : Promise.resolve({ data: null }),
+        supabase.rpc('get_player_rare_card_status', {
+          p_player_id: profileId,
+          p_club_id: primaryClubId ?? null,
+        }),
       ]);
 
       if (!active) return;
+
+      const rarePayload = rareRes.data as unknown as RareCardStatusPayload | null;
+      if (rarePayload?.cards && Array.isArray(rarePayload.cards)) {
+        setRareCardsStatus(rarePayload.cards);
+      }
 
       const items: PlayerCardTrophyBadge[] = [];
       const nextPodiums: PlayerCardPodiumCounts = { gold: 0, silver: 0, bronze: 0 };
@@ -272,26 +307,40 @@ export function PlayerCardPanel({
     return () => {
       active = false;
     };
-  }, [profileId, primaryPlayerId, supabase, hydratedTierCode, hydratedTierLabel, hydratedTopHonor]);
+  }, [
+    profileId,
+    primaryClubId,
+    primaryPlayerId,
+    supabase,
+    hydratedTierCode,
+    hydratedTierLabel,
+    hydratedTopHonor,
+  ]);
 
   const { tierCode, tierLabel } = resolveSkillTierDisplay(
     hydratedTierCode ?? skillTierCode,
     hydratedTierLabel ?? skillTierLabel,
   );
-  const theme = resolveCollectibleCardTheme(variant, tierCode);
+  const theme = resolveCardVisualSpec(variant, tierCode);
 
-  const combinedUnlockItems = useMemo(
-    () => [
-      ...prestigeTrophies,
-      ...badges.map((b) => ({ key: b.id, name: b.name, rarity: b.rarity ?? null })),
-    ],
-    [prestigeTrophies, badges],
+  const rareProgressMap = useMemo(() => {
+    const map = new Map<RareCardKey, RareCardProgressItem>();
+    for (const item of rareCardsStatus) {
+      map.set(item.card_key, item);
+    }
+    return map;
+  }, [rareCardsStatus]);
+
+  const activeRareProgress = isRareCardKey(variant)
+    ? rareProgressMap.get(variant) ?? null
+    : null;
+  const isLockedPreview = Boolean(
+    isRareCardKey(variant) && !activeRareProgress?.is_unlocked,
   );
-  const championUnlocked = useMemo(
-    () => isChampionGoldUnlocked(combinedUnlockItems, podiumCounts),
-    [combinedUnlockItems, podiumCounts],
+  const unlockedRareCount = useMemo(
+    () => rareCardsStatus.filter((c) => c.is_unlocked).length,
+    [rareCardsStatus],
   );
-  const isLockedPreview = variant === 'gold' && !championUnlocked;
 
   const displayedTrophies = useMemo<PlayerCardTrophyBadge[]>(() => {
     if (prestigeTrophies.length > 0) return prestigeTrophies.slice(0, 3);
@@ -322,14 +371,16 @@ export function PlayerCardPanel({
     setPrivacy(nextPrivacy);
     setStatusNote(null);
 
-    if (nextVariant === 'gold' && !championUnlocked) {
+    const nextLocked =
+      isRareCardKey(nextVariant) && !(rareProgressMap.get(nextVariant)?.is_unlocked ?? false);
+    if (nextLocked) {
       return;
     }
 
     setSaving(true);
     setSavedFlag(false);
     try {
-      await supabase.from('player_cards').upsert(
+      const { error } = await supabase.from('player_cards').upsert(
         {
           profile_id: profileId,
           variant: nextVariant,
@@ -337,8 +388,10 @@ export function PlayerCardPanel({
         },
         { onConflict: 'profile_id' },
       );
-      setSavedFlag(true);
-      setTimeout(() => setSavedFlag(false), 1800);
+      if (!error) {
+        setSavedFlag(true);
+        setTimeout(() => setSavedFlag(false), 1800);
+      }
     } finally {
       setSaving(false);
     }
@@ -370,6 +423,7 @@ export function PlayerCardPanel({
       recentResults,
       formMoodLabel: momentumLabel,
       sponsorName,
+      rareCardRarityPct: activeRareProgress?.club_rarity_pct ?? null,
     });
   };
 
@@ -450,19 +504,21 @@ export function PlayerCardPanel({
     if (!rect.width || !rect.height) return;
     const xPct = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
     const yPct = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
-    const ry = Number(((xPct - 0.5) * 18).toFixed(2));
-    const rx = Number(((0.5 - yPct) * 18).toFixed(2));
+    const ry = Number(((xPct - 0.5) * 20).toFixed(2));
+    const rx = Number(((0.5 - yPct) * 20).toFixed(2));
+    const holoDeg = Math.round(90 + xPct * 120 + (yPct - 0.5) * 45);
     setTilt({
       rx,
       ry,
       gx: Math.round(xPct * 100),
       gy: Math.round(yPct * 100),
+      holoDeg,
       active: true,
     });
   };
 
   const resetTilt = () => {
-    setTilt((prev) => ({ ...prev, rx: 0, ry: 0, active: false }));
+    setTilt((prev) => ({ ...prev, rx: 0, ry: 0, holoDeg: 135, active: false }));
   };
 
   const subIdentityParts = [
@@ -472,72 +528,71 @@ export function PlayerCardPanel({
 
   return (
     <div className="space-y-4 font-[family-name:var(--font-be-vietnam-pro)]">
-      {/* 1. 3-Tier Collectible Skin Selector */}
-      <div className="space-y-1.5">
+      {/* 1. 9-Card Collectible Album Strip (2 Base + 7 Unlockable Rare Cards) */}
+      <div className="space-y-2">
         <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-          <span>Chất liệu thẻ sưu tầm 9:16</span>
+          <span>Bộ sưu tập Thẻ 9:16 ({unlockedRareCount}/7 mẫu hiếm)</span>
           {savedFlag && (
             <span className="inline-flex items-center gap-1 text-emerald-700">
-              <Check className="h-3.5 w-3.5" /> Đã lưu
+              <Check className="h-3.5 w-3.5" /> Đã lưu thẻ
             </span>
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSave('classic', privacy)}
-            className={cn(
-              'flex min-h-[52px] flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition-all',
-              variant === 'classic'
-                ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E] ring-1 ring-[#0F3D2E]'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
-            )}
-          >
-            <span className="text-[11px] font-extrabold leading-tight">✨ Theo Bậc Vợt</span>
-            <span className="mt-0.5 text-[10px] font-semibold text-slate-500">{tierLabel}</span>
-          </button>
+        <div className="flex gap-2 overflow-x-auto pb-1.5 snap-x snap-mandatory [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {CARD_COLLECTION_ORDER.map((cardKey) => {
+            const meta = CARD_THEME_METADATA[cardKey];
+            const prog = isRareCardKey(cardKey) ? rareProgressMap.get(cardKey) : null;
+            const unlocked = !isRareCardKey(cardKey) || Boolean(prog?.is_unlocked);
+            const selected = variant === cardKey;
 
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSave('minimal', privacy)}
-            className={cn(
-              'flex min-h-[52px] flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition-all',
-              variant === 'minimal'
-                ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E] ring-1 ring-[#0F3D2E]'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
-            )}
-          >
-            <span className="text-[11px] font-extrabold leading-tight">❄️ Sáng Tối Giản</span>
-            <span className="mt-0.5 text-[10px] font-semibold text-slate-500">Ngoài trời</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSave('gold', privacy)}
-            className={cn(
-              'flex min-h-[52px] flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition-all',
-              variant === 'gold'
-                ? championUnlocked
-                  ? 'border-[#C9A227] bg-[#FEF3C7]/70 text-[#92400E] ring-1 ring-[#C9A227]'
-                  : 'border-amber-400 bg-amber-50/70 text-amber-900 ring-1 ring-amber-400'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
-            )}
-          >
-            <span className="text-[11px] font-extrabold leading-tight">
-              {championUnlocked ? '👑 Champion Gold' : '🔒 Vô địch'}
-            </span>
-            <span className="mt-0.5 text-[10px] font-semibold text-slate-500">
-              {championUnlocked ? 'Đã mở khóa' : 'Xem trước'}
-            </span>
-          </button>
+            return (
+              <button
+                key={cardKey}
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave(cardKey, privacy)}
+                className={cn(
+                  'relative flex min-w-[92px] shrink-0 snap-start flex-col items-center justify-between rounded-xl border px-2 py-2 text-center transition-all',
+                  selected
+                    ? 'border-[#0F3D2E] bg-[#ECFDF5] ring-2 ring-[#0F3D2E]/30 shadow-xs'
+                    : 'border-slate-200 bg-white hover:bg-slate-50',
+                  !unlocked && !selected && 'opacity-80',
+                )}
+              >
+                <div
+                  style={{
+                    background: meta.chipGradient,
+                    borderColor: meta.chipBorder,
+                  }}
+                  className="relative flex h-9 w-9 items-center justify-center rounded-xl border text-base shadow-xs"
+                >
+                  <span>{meta.badgeEmoji}</span>
+                  {!unlocked && (
+                    <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900 text-amber-300 ring-1 ring-white">
+                      <Lock className="h-2.5 w-2.5" />
+                    </span>
+                  )}
+                </div>
+                <span className="mt-1.5 line-clamp-1 text-[10.5px] font-extrabold text-slate-900">
+                  {meta.shortName}
+                </span>
+                <span className="mt-0.5 text-[9.5px] font-semibold text-slate-500">
+                  {unlocked
+                    ? meta.isRare
+                      ? 'Đã mở'
+                      : cardKey === 'tier_auto'
+                        ? tierLabel
+                        : 'Cơ bản'
+                    : `${Math.min(prog?.current ?? 0, prog?.target ?? meta.defaultTarget)}/${prog?.target ?? meta.defaultTarget}`}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* 2. Interactive 3D 9:16 FIFA-Style Collectible Shield Card */}
+      {/* 2. Interactive 3D 9:16 Collectible Shield Card */}
       <div className="mx-auto w-full max-w-[324px]" style={{ perspective: '1000px' }}>
         <div
           ref={cardRef}
@@ -549,13 +604,14 @@ export function PlayerCardPanel({
           onTouchEnd={resetTilt}
           style={{
             background: `linear-gradient(155deg, ${theme.bgStops[0]} 0%, ${theme.bgStops[1]} 52%, ${theme.bgStops[2]} 100%)`,
+            boxShadow: `0 24px 48px rgba(15,23,42,0.45), 0 0 28px ${theme.meta.glowColor}30`,
             transform: prefersReducedMotion
               ? undefined
               : `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
             transition: tilt.active ? 'transform 80ms ease-out' : 'transform 360ms ease-out',
             transformStyle: 'preserve-3d',
           }}
-          className="relative flex aspect-[9/16] w-full flex-col justify-between overflow-hidden rounded-[28px] p-3.5 shadow-[0_22px_45px_rgba(15,23,42,0.42)] select-none"
+          className="relative flex aspect-[9/16] w-full flex-col justify-between overflow-hidden rounded-[28px] p-3.5 select-none"
         >
           {/* Outer + Inner Chamfered Metallic Rim */}
           <div
@@ -572,17 +628,113 @@ export function PlayerCardPanel({
             className="pointer-events-none absolute inset-[9px] rounded-[19px] border opacity-50"
           />
 
-          {/* Champion Gold top Berry Crimson accent */}
+          {/* Champion / Epic top crimson accent */}
           {theme.isChampionGold && (
             <div className="pointer-events-none absolute inset-x-12 top-1.5 h-1 rounded-b-full bg-[#C81E3A]" />
           )}
 
-          {/* Sunburst Rays behind Portrait (opacity 14%) */}
+          {/* Sunburst Rays behind Portrait (Tier 3/4 / Golden / Sunrise / Mythic) */}
           {theme.hasSunburst && (
             <div
               aria-hidden
               style={{
                 background: `repeating-conic-gradient(from 0deg at 50% 28%, ${theme.accentHex}24 0deg 10deg, transparent 10deg 22deg)`,
+              }}
+              className={cn(
+                'pointer-events-none absolute inset-0',
+                !prefersReducedMotion && theme.meta.isRare && 'pickgo-fx-sunburst',
+              )}
+            />
+          )}
+
+          {/* Rare FX Layers */}
+          {theme.meta.fxKind === 'embers' && (
+            <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+              <div
+                style={{
+                  background:
+                    'radial-gradient(ellipse at 50% 100%, rgba(249,115,22,0.36) 0%, transparent 65%)',
+                }}
+                className="absolute inset-x-0 bottom-0 h-56"
+              />
+              {!prefersReducedMotion &&
+                [14, 28, 44, 62, 78, 88].map((leftPct, i) => (
+                  <span
+                    key={leftPct}
+                    style={{
+                      left: `${leftPct}%`,
+                      bottom: `${10 + (i % 3) * 14}%`,
+                      animationDelay: `${i * 0.45}s`,
+                    }}
+                    className="pickgo-fx-ember absolute h-1.5 w-1.5 rounded-full bg-orange-400 blur-[0.5px]"
+                  />
+                ))}
+            </div>
+          )}
+
+          {theme.meta.fxKind === 'lightning' && (
+            <svg
+              aria-hidden
+              viewBox="0 0 200 320"
+              fill="none"
+              className={cn(
+                'pointer-events-none absolute inset-0 h-full w-full',
+                !prefersReducedMotion && 'pickgo-fx-lightning',
+              )}
+            >
+              <path
+                d="M18 44 L36 74 L24 80 L44 116"
+                stroke="#7DD3FC"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              <path
+                d="M184 52 L164 84 L176 90 L156 128"
+                stroke="#38BDF8"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+            </svg>
+          )}
+
+          {theme.meta.fxKind === 'carbon_100' && (
+            <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div
+                style={{
+                  backgroundImage:
+                    'repeating-linear-gradient(45deg, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 2px, transparent 2px, transparent 10px)',
+                }}
+                className="absolute inset-0"
+              />
+              <span className="text-[112px] font-black tracking-tighter text-white/[0.06] select-none">
+                100
+              </span>
+            </div>
+          )}
+
+          {theme.meta.fxKind === 'frost' && (
+            <svg
+              aria-hidden
+              viewBox="0 0 200 320"
+              fill="none"
+              className={cn(
+                'pointer-events-none absolute inset-0 h-full w-full opacity-50',
+                !prefersReducedMotion && 'pickgo-fx-frost',
+              )}
+            >
+              <circle cx="28" cy="64" r="2.2" fill="#A5F3FC" />
+              <circle cx="172" cy="70" r="2.5" fill="#67E8F9" />
+              <circle cx="32" cy="215" r="2" fill="#CFFAFE" />
+              <circle cx="168" cy="222" r="2.4" fill="#A5F3FC" />
+            </svg>
+          )}
+
+          {theme.meta.fxKind === 'sunrise' && (
+            <div
+              aria-hidden
+              style={{
+                background:
+                  'radial-gradient(circle at 50% 68%, rgba(253,186,116,0.34) 0%, rgba(251,113,133,0.14) 38%, transparent 68%)',
               }}
               className="pointer-events-none absolute inset-0"
             />
@@ -598,15 +750,17 @@ export function PlayerCardPanel({
             className="pointer-events-none absolute inset-0"
           />
 
-          {/* 7-Color Holographic Foil Layer (Vợt Bạch Kim tier_4) */}
+          {/* Dynamic Holographic Foil Layer (--holo-angle driven for Mythic / Vợt Bạch Kim) */}
           {theme.hasHolographic && (
             <div
               aria-hidden
               style={{
-                background:
-                  'linear-gradient(125deg, rgba(34,211,238,0.18) 0%, rgba(167,139,250,0.16) 28%, rgba(244,114,182,0.14) 55%, rgba(250,204,21,0.12) 78%, rgba(52,211,153,0.18) 100%)',
+                background: `linear-gradient(${tilt.holoDeg}deg, rgba(34,211,238,0.22) 0%, rgba(167,139,250,0.2) 28%, rgba(244,114,182,0.18) 55%, rgba(250,204,21,0.16) 78%, rgba(52,211,153,0.22) 100%)`,
               }}
-              className="pointer-events-none absolute inset-0 mix-blend-screen"
+              className={cn(
+                'pointer-events-none absolute inset-0 mix-blend-screen',
+                theme.isMythic && !prefersReducedMotion && 'pickgo-fx-holo',
+              )}
             />
           )}
 
@@ -916,12 +1070,42 @@ export function PlayerCardPanel({
             </div>
           </div>
 
-          {/* LAYER 5: Locked Preview Banner OR Footer Signature & QR */}
+          {/* LAYER 5: Preview-to-Unlock Progress Box OR Footer Signature & QR */}
           <div className="relative z-10 mx-1 space-y-2 pb-0.5">
-            {isLockedPreview && (
-              <div className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-300/60 bg-black/75 px-2.5 py-1.5 text-center text-[10px] font-bold text-[#FEF08A] backdrop-blur-sm">
-                <Lock className="h-3.5 w-3.5 shrink-0 text-[#FDE047]" />
-                <span>Đạt Cúp Vô địch hoặc MVP để mở khóa xuất thẻ này</span>
+            {isLockedPreview && activeRareProgress && (
+              <div className="rounded-xl border border-amber-300/60 bg-black/75 px-3 py-2 text-left backdrop-blur-sm">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold text-[#FEF08A]">
+                  <span className="inline-flex items-center gap-1">
+                    <Lock className="h-3 w-3 shrink-0 text-[#FDE047]" />
+                    <span>{theme.meta.rarityLabel}</span>
+                  </span>
+                  <span className="tabular-nums">
+                    {Math.min(activeRareProgress.current, activeRareProgress.target)}/
+                    {activeRareProgress.target}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[9.5px] font-semibold text-white/90">
+                  {activeRareProgress.progress_label}
+                </p>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+                  <div
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (Math.min(activeRareProgress.current, activeRareProgress.target) /
+                            Math.max(1, activeRareProgress.target)) *
+                            100,
+                        ),
+                      )}%`,
+                      backgroundColor: theme.accentHex,
+                    }}
+                    className="h-full rounded-full transition-all"
+                  />
+                </div>
+                <p className="mt-1 text-[8.5px] font-medium text-amber-200/90">
+                  {formatClubRarityLabel(activeRareProgress.club_rarity_pct)}
+                </p>
               </div>
             )}
 
@@ -945,13 +1129,17 @@ export function PlayerCardPanel({
                   style={{ color: theme.textPrimary }}
                   className="truncate text-[10px] font-extrabold"
                 >
-                  Verified • PickGo
+                  {theme.meta.isRare
+                    ? `${theme.meta.badgeEmoji} ${theme.meta.title}`
+                    : 'Xác thực PickGo'}
                 </p>
                 <p
                   style={{ color: theme.textSecondary }}
                   className="truncate text-[9px] opacity-85"
                 >
-                  Lên sân, Kết nối &amp; Giải đấu Pickleball
+                  {theme.meta.isRare
+                    ? formatClubRarityLabel(activeRareProgress?.club_rarity_pct)
+                    : 'Lên sân, Kết nối & Giải đấu Pickleball'}
                 </p>
                 {sponsorName && (
                   <p
@@ -1008,7 +1196,7 @@ export function PlayerCardPanel({
         >
           <Share2 className="mr-2 h-4 w-4" />
           {isLockedPreview
-            ? 'Mở khóa Vô địch để chia sẻ'
+            ? `🔒 Cần mở khóa (${Math.min(activeRareProgress?.current ?? 0, activeRareProgress?.target ?? 1)}/${activeRareProgress?.target ?? 1})`
             : exporting === 'share'
               ? 'Đang chuẩn bị...'
               : 'Chia sẻ ngay'}
@@ -1022,7 +1210,7 @@ export function PlayerCardPanel({
         >
           <Download className="mr-2 h-4 w-4" />
           {isLockedPreview
-            ? 'Cần đạt Cúp / MVP'
+            ? 'Hoàn thành mốc để xuất PNG'
             : exporting === 'download'
               ? 'Đang xuất PNG...'
               : 'Lưu ảnh HD (1080×1920)'}
