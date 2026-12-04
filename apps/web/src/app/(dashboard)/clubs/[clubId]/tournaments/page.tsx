@@ -5,9 +5,11 @@ import {
   Plus,
   Tv,
   Calendar,
+  Layers,
   MapPin,
   ArrowRight,
   ShieldCheck,
+  Users,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
 import { Card, CardContent } from '@/components/ui/card';
@@ -16,6 +18,12 @@ import { Badge, statusVariant } from '@/components/ui/badge';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
 import { STATUS_LABELS } from '@/lib/utils';
+import {
+  formatCategoryDisplayLabel,
+  summarizeTournamentParticipants,
+  type TournamentCardCategoryItem,
+  type TournamentCardTeamRow,
+} from '@/lib/tournament-card-summary';
 
 export default async function ClubTournamentsPage({
   params,
@@ -39,7 +47,9 @@ export default async function ClubTournamentsPage({
       .maybeSingle(),
     supabase
       .from('tournaments')
-      .select('id, name, slug, status, start_date, location')
+      .select(
+        'id, name, slug, status, start_date, location, categories(id, name, type, format), teams(id, category_id, name, withdrawn, team_roster(id, is_active))',
+      )
       .eq('club_id', clubId)
       .order('created_at', { ascending: false }),
   ]);
@@ -92,25 +102,46 @@ export default async function ClubTournamentsPage({
         />
       ) : (
         <div className="space-y-3">
-          {tournaments.map((t) => (
+          {tournaments.map((t) => {
+            const cats = (t.categories as unknown as TournamentCardCategoryItem[] | null) ?? [];
+            const tms = (t.teams as unknown as TournamentCardTeamRow[] | null) ?? [];
+            const { teamsCount, playersCount } = summarizeTournamentParticipants(cats, tms);
+            const categoryText = formatCategoryDisplayLabel(cats);
+
+            return (
             <Card key={t.id} className="overflow-hidden border-gray-200">
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h2 className="text-base font-bold text-gray-900 truncate">{t.name}</h2>
-                    <div className="flex flex-wrap items-center gap-3 mt-1 text-xs text-gray-500">
-                      {t.start_date && (
-                        <span className="inline-flex items-center gap-1">
-                          <Calendar className="w-3.5 h-3.5" />
-                          {new Date(t.start_date).toLocaleDateString('vi-VN')}
+                    <div className="mt-1 space-y-1 text-xs text-gray-500 tabular-nums">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                        {t.start_date && (
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="w-3.5 h-3.5" />
+                            {new Date(t.start_date).toLocaleDateString('vi-VN')}
+                          </span>
+                        )}
+                        {t.location && (
+                          <span className="inline-flex items-center gap-1 truncate max-w-[180px] sm:max-w-none">
+                            <MapPin className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{t.location}</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-600">
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#0F3D2E] min-w-0 max-w-full">
+                          <Layers className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{categoryText}</span>
                         </span>
-                      )}
-                      {t.location && (
-                        <span className="inline-flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5" />
-                          {t.location}
+                        <span className="text-slate-300">•</span>
+                        <span className="inline-flex items-center gap-1 font-medium">
+                          <Users className="w-3.5 h-3.5 shrink-0 text-[#0F3D2E]" />
+                          <span>
+                            {teamsCount} đội/cặp • {playersCount} VĐV
+                          </span>
                         </span>
-                      )}
+                      </div>
                     </div>
                   </div>
                   <Badge variant={statusVariant(t.status)}>
@@ -135,7 +166,8 @@ export default async function ClubTournamentsPage({
                 </div>
               </CardContent>
             </Card>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

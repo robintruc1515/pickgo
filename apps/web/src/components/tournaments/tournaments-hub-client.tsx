@@ -27,6 +27,10 @@ import {
 } from '@/components/layout/hub-template';
 import { cn, formatDateVN, STATUS_LABELS } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import {
+  formatCategoryDisplayLabel,
+  type TournamentCardCategoryItem,
+} from '@/lib/tournament-card-summary';
 
 export interface TournamentHubItem {
   id: string;
@@ -47,8 +51,10 @@ export interface TournamentHubItem {
   club_logo_url?: string | null;
   organizer_type: string;
   organizer_name: string | null;
+  categories?: TournamentCardCategoryItem[];
   categories_count: number;
   teams_count: number;
+  players_count?: number;
   is_manager: boolean;
 }
 
@@ -130,6 +136,7 @@ export function TournamentsHubClient({
           t.venue_name ?? '',
           t.club_name ?? '',
           t.organizer_name ?? '',
+          formatCategoryDisplayLabel(t.categories),
         ]
           .join(' ')
           .toLowerCase();
@@ -244,30 +251,36 @@ export function TournamentsHubClient({
                 ) : (
                   <span className="text-slate-400">⏰ Chưa chốt giờ</span>
                 )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="text-slate-300">•</span>
                 <span className="inline-flex items-center gap-1 min-w-0">
                   <MapPin className="h-3.5 w-3.5 shrink-0 text-[#C9A227]" />
                   {t.venue_name || t.location ? (
-                    <span className="truncate max-w-[160px] sm:max-w-none">
+                    <span className="truncate max-w-[140px] sm:max-w-[200px]">
                       {t.venue_name || t.location}
                     </span>
                   ) : (
-                    <span className="text-slate-400">Chưa có sân thi đấu</span>
+                    <span className="text-slate-400">Chưa có sân</span>
                   )}
                 </span>
                 <span className="text-slate-300">•</span>
                 <span>{t.court_count} sân</span>
-                <span className="text-slate-300">•</span>
-                <span className="inline-flex items-center gap-1">
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="inline-flex items-center gap-1 min-w-0 max-w-full font-semibold text-[#0F3D2E]">
                   <Layers className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
-                  <span>{t.categories_count} nội dung</span>
+                  <span className="truncate">
+                    {t.categories && t.categories.length > 0
+                      ? formatCategoryDisplayLabel(t.categories)
+                      : `${t.categories_count} nội dung`}
+                  </span>
                 </span>
                 <span className="text-slate-300">•</span>
-                <span className="inline-flex items-center gap-1">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-slate-700">
                   <Users className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
-                  <span>{t.teams_count} đội/cặp</span>
+                  <span>
+                    {t.teams_count} đội/cặp • {t.players_count ?? t.teams_count} VĐV
+                  </span>
                 </span>
               </div>
             </div>

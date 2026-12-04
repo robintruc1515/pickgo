@@ -5,6 +5,11 @@ import {
   TournamentsHubClient,
   type TournamentHubItem,
 } from '@/components/tournaments/tournaments-hub-client';
+import {
+  summarizeTournamentParticipants,
+  type TournamentCardCategoryItem,
+  type TournamentCardTeamRow,
+} from '@/lib/tournament-card-summary';
 
 export default async function TournamentsHubPage({
   searchParams,
@@ -27,7 +32,7 @@ export default async function TournamentsHubPage({
     supabase
       .from('tournaments')
       .select(
-        'id, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, court_count, club_id, created_by, organizer_type, organizer_name, logo_url, clubs!tournaments_club_id_fkey(name, slug, logo_url), categories(id), teams(id)',
+        'id, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, court_count, club_id, created_by, organizer_type, organizer_name, logo_url, clubs!tournaments_club_id_fkey(name, slug, logo_url), categories(id, name, type, format), teams(id, category_id, name, withdrawn, team_roster(id, is_active))',
       )
       .order('start_date', { ascending: false })
       .limit(50),
@@ -43,8 +48,9 @@ export default async function TournamentsHubPage({
 
   const tournaments: TournamentHubItem[] = (rawTournaments ?? []).map((t) => {
     const clubObj = t.clubs as unknown as { name: string; slug: string; logo_url?: string | null } | null;
-    const cats = t.categories as unknown as Array<{ id: string }> | null;
-    const tms = t.teams as unknown as Array<{ id: string }> | null;
+    const cats = (t.categories as unknown as TournamentCardCategoryItem[] | null) ?? [];
+    const tms = (t.teams as unknown as TournamentCardTeamRow[] | null) ?? [];
+    const { teamsCount, playersCount } = summarizeTournamentParticipants(cats, tms);
 
     const isManager =
       t.created_by === user.id ||
@@ -70,8 +76,10 @@ export default async function TournamentsHubPage({
       club_logo_url: clubObj?.logo_url ?? null,
       organizer_type: (t as unknown as { organizer_type?: string }).organizer_type ?? (t.club_id ? 'club' : 'independent'),
       organizer_name: (t as unknown as { organizer_name?: string | null }).organizer_name ?? null,
-      categories_count: cats?.length ?? 0,
-      teams_count: tms?.length ?? 0,
+      categories: cats,
+      categories_count: cats.length,
+      teams_count: teamsCount,
+      players_count: playersCount,
       is_manager: isManager,
     };
   });
