@@ -25,9 +25,11 @@ interface H2HSummary {
 export function MemberH2HCard({
   targetUserId,
   targetName,
+  expandSignal = 0,
 }: {
   targetUserId: string;
   targetName: string;
+  expandSignal?: number;
 }) {
   const supabase = createClient();
   const [h2h, setH2H] = useState<H2HSummary | null>(null);
@@ -35,6 +37,12 @@ export function MemberH2HCard({
   const [mode, setMode] = useState<'tournament' | 'water'>('tournament');
   const [isExpanded, setIsExpanded] = useState(false);
   const [showAllMatches, setShowAllMatches] = useState(false);
+
+  useEffect(() => {
+    if (expandSignal > 0) {
+      setIsExpanded(true);
+    }
+  }, [expandSignal]);
 
   useEffect(() => {
     let mounted = true;
@@ -119,7 +127,7 @@ export function MemberH2HCard({
     : wH2h.recent_h2h.slice(0, 3);
 
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+    <div className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
       <button
         type="button"
         onClick={() => setIsExpanded((v) => !v)}

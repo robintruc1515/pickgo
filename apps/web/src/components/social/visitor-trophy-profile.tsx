@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Award,
+  Clock,
   Crown,
   Grid3X3,
   Hand,
@@ -13,17 +14,17 @@ import {
   MessageCircle,
   ShieldCheck,
   Sparkles,
+  Swords,
   Tag,
   Trophy,
   UserCheck,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 import { SmartImage } from '@/components/ui/smart-image';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import {
   ClubTopBadge,
   SkillTierBadge,
@@ -32,8 +33,7 @@ import {
 } from '@/components/skill/skill-badges';
 import { PersonalFormTab } from '@/components/profile/personal-form/PersonalFormTab';
 import { pickAuthoritativeSkillBadge } from '@/lib/skill-tier';
-import { resolveMediaUrl } from '@/lib/media/storage-adapter';
-import { BarChart3 } from 'lucide-react';
+import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { MemberH2HCard } from '@/components/social/member-h2h-card';
 import { PickleballTitleIcon } from '@/components/prestige/PickleballTitleIcon';
 import {
@@ -43,6 +43,15 @@ import {
 } from '@/components/prestige/TournamentTrophyCard';
 import { GroupedTitleDetailSheet } from '@/components/prestige/GroupedTitleDetailSheet';
 import { ClubQuickAwardSheet } from '@/components/prestige/ClubQuickAwardSheet';
+import {
+  HUB_CARD_CLASS,
+  HUB_PILL_ACTIVE,
+  HUB_PILL_BASE,
+  HUB_PILL_INACTIVE,
+  HUB_PILL_STRIP_CLASS,
+  HubPageFrame,
+} from '@/components/layout/hub-template';
+import { cn } from '@/lib/utils';
 import {
   getRarityDotClass,
   getRarityViLabel,
@@ -128,6 +137,11 @@ interface MemberPostPreview {
   club_name: string | null;
 }
 
+interface TaggedPhotoPreview {
+  id: string;
+  url: string;
+}
+
 const GENDER_LABEL: Record<string, string> = {
   male: 'Nam',
   female: 'Nữ',
@@ -145,17 +159,21 @@ export function VisitorTrophyProfile({
 }) {
   const router = useRouter();
   const supabase = createClient();
+  const h2hSectionRef = useRef<HTMLDivElement | null>(null);
+
   const [data, setData] = useState<VisitorCabinetPayload | null>(null);
   const [gender, setGender] = useState<string | null>(null);
   const [skillBadge, setSkillBadge] = useState<PublicSkillBadgeData | null>(null);
   const [clubTopHonors, setClubTopHonors] = useState<ClubTopHonorData[]>([]);
   const [sharedClubs, setSharedClubs] = useState<SharedClubBadge[]>([]);
   const [career, setCareer] = useState<{ tournaments: number; matches: number; winRate: number } | null>(null);
+  const [friendsCount, setFriendsCount] = useState(0);
   const [posts, setPosts] = useState<MemberPostPreview[]>([]);
+  const [taggedPhotos, setTaggedPhotos] = useState<TaggedPhotoPreview[]>([]);
   const [taggedCount, setTaggedCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'posts' | 'tagged' | 'awards' | 'form'>('awards');
+  const [activeTab, setActiveTab] = useState<'posts' | 'tagged' | 'awards'>('awards');
   const [filter, setFilter] = useState<'all' | 'tournament' | 'social_club'>('all');
   const [selectedTitleGroup, setSelectedTitleGroup] = useState<
     GroupedEarnedTitle<VisitorCabinetPayload['titles'][number]> | null
@@ -165,6 +183,7 @@ export function VisitorTrophyProfile({
   const [quickAwardOpen, setQuickAwardOpen] = useState(false);
   const [awardToast, setAwardToast] = useState<string | null>(null);
   const [coverLightbox, setCoverLightbox] = useState(false);
+  const [h2hExpandSignal, setH2HExpandSignal] = useState(0);
   const [myUserId, setMyUserId] = useState<string | null>(null);
   const [friendState, setFriendState] = useState<{
     status: 'none' | 'pending' | 'accepted' | 'declined' | 'blocked';
@@ -184,38 +203,55 @@ export function VisitorTrophyProfile({
   useEffect(() => {
     let mounted = true;
     const load = async () => {
-      const [{ data: authData }, { data: res, error }, { data: friendRes }, { data: profExtra }, { data: memberClubs }, { data: playerRows }, { data: postRows }, { count: tagCount }, { data: profileSkillBadgeRows }, { data: honorRows }] =
-        await Promise.all([
-          supabase.auth.getUser(),
-          supabase.rpc('get_visitor_trophy_cabinet', { p_target_user_id: targetUserId }),
-          supabase.rpc('get_friendship_status', { p_other_user_id: targetUserId }),
-          supabase.from('profiles').select('gender').eq('id', targetUserId).maybeSingle(),
-          supabase
-            .from('club_members')
-            .select('club_id, role, clubs(name)')
-            .eq('user_id', targetUserId)
-            .eq('status', 'active'),
-          supabase.from('players').select('id').eq('profile_id', targetUserId).limit(5),
-          supabase
-            .from('club_posts')
-            .select('id, content, created_at, clubs(name)')
-            .eq('author_user_id', targetUserId)
-            .order('created_at', { ascending: false })
-            .limit(18),
-          supabase
-            .from('club_post_media_tags')
-            .select('id', { count: 'exact', head: true })
-            .eq('tagged_user_id', targetUserId),
-          supabase
-            .from('player_skill_badges')
-            .select('player_id, tier_code, tier_name, tier_order, updated_at')
-            .eq('profile_id', targetUserId),
-          supabase
-            .from('club_top_tier_honors')
-            .select('club_id, top_rank, title_label, tier_code, tier_name')
-            .eq('profile_id', targetUserId)
-            .order('top_rank', { ascending: true }),
-        ]);
+      const [
+        { data: authData },
+        { data: res, error },
+        { data: friendRes },
+        { data: profExtra },
+        { data: memberClubs },
+        { data: playerRows },
+        { data: postRows },
+        { data: mediaTagRows },
+        { data: profileSkillBadgeRows },
+        { data: honorRows },
+        { count: acceptedFriendCount },
+      ] = await Promise.all([
+        supabase.auth.getUser(),
+        supabase.rpc('get_visitor_trophy_cabinet', { p_target_user_id: targetUserId }),
+        supabase.rpc('get_friendship_status', { p_other_user_id: targetUserId }),
+        supabase.from('profiles').select('gender').eq('id', targetUserId).maybeSingle(),
+        supabase
+          .from('club_members')
+          .select('club_id, role, clubs(name)')
+          .eq('user_id', targetUserId)
+          .eq('status', 'active'),
+        supabase.from('players').select('id').eq('profile_id', targetUserId).limit(5),
+        supabase
+          .from('club_posts')
+          .select('id, content, created_at, clubs(name)')
+          .eq('author_user_id', targetUserId)
+          .order('created_at', { ascending: false })
+          .limit(18),
+        supabase
+          .from('club_post_media_tags')
+          .select('id, club_post_media(storage_path, thumbnail_path)')
+          .eq('tagged_user_id', targetUserId)
+          .limit(24),
+        supabase
+          .from('player_skill_badges')
+          .select('player_id, tier_code, tier_name, tier_order, updated_at')
+          .eq('profile_id', targetUserId),
+        supabase
+          .from('club_top_tier_honors')
+          .select('club_id, top_rank, title_label, tier_code, tier_name')
+          .eq('profile_id', targetUserId)
+          .order('top_rank', { ascending: true }),
+        supabase
+          .from('user_friendships')
+          .select('id', { count: 'exact', head: true })
+          .or(`user_a_id.eq.${targetUserId},user_b_id.eq.${targetUserId}`)
+          .eq('status', 'accepted'),
+      ]);
 
       if (!mounted) return;
       if (error) setErrorMsg(error.message);
@@ -225,6 +261,7 @@ export function VisitorTrophyProfile({
       }
       setData((res as unknown as VisitorCabinetPayload | null) ?? null);
       setGender(profExtra?.gender ?? null);
+      setFriendsCount(acceptedFriendCount ?? 0);
 
       const linkedPlayerIds = (playerRows ?? []).map((p) => p.id);
       let combinedBadgeRows = profileSkillBadgeRows ?? [];
@@ -274,7 +311,29 @@ export function VisitorTrophyProfile({
           club_name: (p.clubs as unknown as { name: string } | null)?.name ?? null,
         })),
       );
-      setTaggedCount(tagCount ?? 0);
+
+      const rawTagRows = mediaTagRows ?? [];
+      setTaggedCount(rawTagRows.length);
+      const tagPaths = rawTagRows
+        .map((row) => {
+          const media = row.club_post_media as unknown as {
+            storage_path: string;
+            thumbnail_path: string | null;
+          } | null;
+          const p = media?.thumbnail_path || media?.storage_path || null;
+          return p ? { id: row.id, path: p } : null;
+        })
+        .filter((x): x is { id: string; path: string } => x !== null);
+
+      const resolvedTags = await Promise.all(
+        tagPaths.map(async (tp) => {
+          const url = await resolveClubMediaDisplayUrl(supabase, tp.path, 3600);
+          return url ? { id: tp.id, url } : null;
+        }),
+      );
+      if (mounted) {
+        setTaggedPhotos(resolvedTags.filter((x): x is TaggedPhotoPreview => x !== null));
+      }
 
       const playerIds = (playerRows ?? []).map((p) => p.id);
       if (playerIds.length > 0) {
@@ -338,6 +397,7 @@ export function VisitorTrophyProfile({
   };
 
   const handleOpenDm = async () => {
+    if (friendState.status === 'blocked') return;
     setSocialBusy(true);
     const { data: threadId, error } = await supabase.rpc('get_or_create_dm_thread', {
       p_other_user_id: targetUserId,
@@ -346,6 +406,14 @@ export function VisitorTrophyProfile({
     if (!error && threadId) {
       router.push(`/chat/dm/${threadId}`);
     }
+  };
+
+  const handleJumpToH2H = () => {
+    setActiveTab('awards');
+    setH2HExpandSignal((n) => n + 1);
+    setTimeout(() => {
+      h2hSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
   };
 
   const filteredTitles = useMemo(() => {
@@ -383,56 +451,72 @@ export function VisitorTrophyProfile({
 
   if (loading) {
     return (
-      <div className="max-w-xl mx-auto space-y-4 pb-10 animate-pulse">
-        <div className="aspect-[16/9] w-full rounded-2xl bg-slate-200" />
-        <div className="rounded-2xl bg-white p-4 space-y-3">
-          <div className="h-20 w-20 -mt-12 rounded-full bg-slate-200 ring-4 ring-white" />
-          <div className="h-6 w-48 rounded bg-slate-200" />
-          <div className="h-4 w-64 rounded bg-slate-100" />
+      <HubPageFrame className="mx-auto max-w-2xl pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-10">
+        <div className="mx-4 mt-3 sm:mx-0 sm:mt-0 overflow-hidden rounded-3xl border border-slate-200/80 bg-white animate-pulse">
+          <div className="aspect-[16/9] max-h-52 w-full bg-slate-200" />
+          <div className="px-4 pb-4 space-y-3">
+            <div className="h-20 w-20 -mt-10 rounded-full bg-slate-200 ring-4 ring-white" />
+            <div className="h-6 w-48 rounded bg-slate-200" />
+            <div className="h-4 w-64 rounded bg-slate-100" />
+            <div className="h-16 w-full rounded-2xl bg-slate-100" />
+          </div>
         </div>
-      </div>
+      </HubPageFrame>
     );
   }
 
   if (!data) {
     return (
-      <div className="max-w-xl mx-auto py-12 px-4">
-        <Card className="border-[#E5E7EB]">
-          <CardContent className="p-6 text-center space-y-3">
-            <Lock className="w-8 h-8 mx-auto text-slate-400" />
+      <HubPageFrame className="mx-auto max-w-2xl pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-10">
+        <div className="px-4 pt-6 sm:px-0">
+          <div className={cn(HUB_CARD_CLASS, 'p-6 text-center items-center space-y-3')}>
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+              <Lock className="w-6 h-6" />
+            </div>
             <h2 className="text-base font-bold text-[#0F172A]">Không tìm thấy hồ sơ VĐV</h2>
-            <p className="text-sm text-slate-500">
+            <p className="text-[13.5px] text-slate-500">
               {errorMsg || 'Hồ sơ này không tồn tại hoặc đang ở chế độ riêng tư.'}
             </p>
             <button
               type="button"
               onClick={handleBack}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-5 text-sm font-bold text-white hover:bg-[#165B43]"
+              className="inline-flex h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-5 text-[14px] font-semibold text-white hover:bg-[#165B43] transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
-              {backLabel}
+              <span>{backLabel}</span>
             </button>
-          </CardContent>
-        </Card>
-      </div>
+          </div>
+        </div>
+      </HubPageFrame>
     );
   }
 
   const { profile, equipped_frame, featured_title, can_view_cabinet, grants } = data;
+  const isIncomingRequest =
+    friendState.status === 'pending' && friendState.requester_id !== myUserId;
+  const isLeftPrimaryDark =
+    friendState.status === 'none' || friendState.status === 'declined';
 
   return (
-    <div className="max-w-xl mx-auto space-y-4 pb-10">
-      {/* Profile Header Card — 16:9 Cover untouched + Back button + AvatarWithFrame */}
-      <Card className="overflow-hidden border-[#E5E7EB]">
-        <div className="aspect-[16/9] w-full overflow-hidden relative bg-gradient-to-br from-[#0F3D2E] to-[#165B43]">
+    <HubPageFrame className="mx-auto max-w-2xl pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-10">
+      {/* 1. Floating Profile Header Card matching /profile */}
+      <section className="mx-4 mt-3 sm:mx-0 sm:mt-0 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.05)]">
+        {/* Top Half: Clean 16:9 Cover Photo + Frosted Top-Left Back Button */}
+        <div className="relative aspect-[16/9] max-h-52 w-full overflow-hidden bg-gradient-to-br from-[#0F3D2E] to-[#165B43]">
           {profile.cover_url ? (
             <button
               type="button"
               onClick={() => setCoverLightbox(true)}
-              className="w-full h-full block cursor-zoom-in"
+              className="block h-full w-full cursor-zoom-in focus:outline-none"
               aria-label="Phóng to ảnh bìa"
             >
-              <SmartImage src={profile.cover_url} alt="Ảnh bìa" priority aspectRatio="16/9" className="w-full h-full" />
+              <SmartImage
+                src={profile.cover_url}
+                alt="Ảnh bìa"
+                priority
+                aspectRatio="16/9"
+                className="h-full w-full"
+              />
             </button>
           ) : (
             <svg
@@ -443,21 +527,27 @@ export function VisitorTrophyProfile({
             >
               <rect x="24" y="20" width="272" height="140" stroke="#C9A227" strokeWidth="1.5" />
               <line x1="160" y1="20" x2="160" y2="160" stroke="#C9A227" strokeWidth="1.5" />
+              <line x1="104" y1="20" x2="104" y2="160" stroke="#C9A227" strokeWidth="1.2" />
+              <line x1="216" y1="20" x2="216" y2="160" stroke="#C9A227" strokeWidth="1.2" />
+              <line x1="24" y1="90" x2="104" y2="90" stroke="#C9A227" strokeWidth="1" />
+              <line x1="216" y1="90" x2="296" y2="90" stroke="#C9A227" strokeWidth="1" />
             </svg>
           )}
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/30 via-transparent to-transparent" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-black/25 via-transparent to-transparent" />
           <button
             type="button"
             onClick={handleBack}
-            className="absolute left-3 top-3 z-10 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/20 bg-black/35 px-3 text-xs font-bold text-white backdrop-blur-sm transition hover:bg-black/50"
+            aria-label={backLabel}
+            className="absolute left-3 top-3 z-10 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full border border-white/20 bg-black/35 text-white backdrop-blur-sm transition hover:bg-black/50"
           >
-            <ArrowLeft className="h-4 w-4" />
-            {backLabel}
+            <ArrowLeft className="h-5 w-5" />
           </button>
         </div>
 
-        <CardContent className="bg-white px-4 pb-4">
-          <div className="relative z-10 -mt-11 mb-2.5 flex items-end justify-between">
+        {/* Bottom Half: White Profile Info & Action Cluster */}
+        <div className="bg-white px-4 pb-4">
+          {/* Overlapping Avatar (80x80 / -mt-10) */}
+          <div className="relative z-10 -mt-10 mb-2.5 flex items-end justify-between gap-2">
             <AvatarWithFrame
               src={profile.avatar_url}
               name={profile.display_name}
@@ -465,18 +555,25 @@ export function VisitorTrophyProfile({
               frame={equipped_frame}
               className="ring-4 ring-white rounded-full shadow-md"
             />
-            {featured_title && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#C9A227]/50 bg-[#FFFDF5] px-2.5 py-1 text-[11px] font-bold text-[#0F3D2E]">
+            {featured_title ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#C9A227]/50 bg-[#FFFDF5] px-2.5 py-1 text-[11px] font-bold text-[#0F3D2E] shrink-0">
                 <Crown className="h-3.5 w-3.5 text-[#C9A227]" />
                 {localizeTitleName(null, featured_title.name)}
+              </span>
+            ) : (
+              <span className="pb-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#C9A227]">
+                VĐV PickGo
               </span>
             )}
           </div>
 
-          <h1 className="text-xl font-extrabold text-[#0F172A]">{profile.display_name}</h1>
-          {profile.bio && <p className="mt-1 text-sm text-slate-600">{profile.bio}</p>}
+          {/* Identity */}
+          <h1 className="text-[20px] font-extrabold tracking-tight text-[#0F172A]">
+            {profile.display_name}
+          </h1>
 
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {/* Badges */}
+          <div className="mt-2 flex flex-wrap gap-1.5">
             {skillBadge && (
               <SkillTierBadge
                 tierCode={skillBadge.tier_code}
@@ -493,406 +590,458 @@ export function VisitorTrophyProfile({
               />
             ))}
             {gender && GENDER_LABEL[gender] && (
-              <Badge variant="default" className="text-xs">
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[12px] font-semibold text-slate-700">
                 {GENDER_LABEL[gender]}
-              </Badge>
+              </span>
             )}
             {profile.dominant_hand && (
-              <Badge variant="info" className="text-xs">
-                <Hand className="w-3 h-3 mr-1" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[12px] font-semibold text-[#0F3D2E]">
+                <Hand className="h-3 w-3 text-[#C9A227]" />
                 Tay {profile.dominant_hand === 'left' ? 'trái' : 'phải'}
-              </Badge>
+              </span>
             )}
             {profile.play_style && (
-              <Badge variant="success" className="text-xs">
+              <span className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[12px] font-semibold text-[#0F3D2E]">
                 {profile.play_style}
-              </Badge>
-            )}
-            {data.is_super_admin && !data.is_owner && (
-              <Badge variant="purple" className="text-xs">
-                Quyền Coder / Super Admin
-              </Badge>
+              </span>
             )}
           </div>
 
-          {/* CLB đang cùng sinh hoạt */}
-          {sharedClubs.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-1.5">
+          {profile.bio && (
+            <p className="mt-2.5 text-[13.5px] leading-relaxed text-slate-600">{profile.bio}</p>
+          )}
+
+          {/* Friends & Shared Clubs Pills */}
+          {(friendsCount > 0 || sharedClubs.length > 0) && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {friendsCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 text-[12px] font-semibold text-[#0F172A]">
+                  <Users className="h-3.5 w-3.5 text-[#0F3D2E]" />
+                  <span>{friendsCount} bạn bè</span>
+                </span>
+              )}
               {sharedClubs.map((c) => (
                 <span
                   key={c.clubId}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#0F3D2E]"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-1 text-[12px] font-semibold text-[#0F3D2E]"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#165B43]" />
-                  {c.clubName}
-                  {c.role === 'owner' ? ' (Chủ CLB)' : c.role === 'admin' ? ' (Phó nhóm)' : ''}
+                  <ShieldCheck className="h-3.5 w-3.5 text-[#165B43]" />
+                  <span>
+                    {c.clubName}
+                    {c.role === 'owner' ? ' (Chủ CLB)' : c.role === 'admin' ? ' (Phó nhóm)' : ''}
+                  </span>
                 </span>
               ))}
             </div>
           )}
 
-          {/* Kết bạn 2 chiều + Nhắn tin riêng (1-1 DM) */}
+          {/* 3-Stat Strip matching /profile */}
+          <div className="mt-3 grid grid-cols-3 divide-x divide-slate-200/80 rounded-2xl border border-slate-200/80 bg-[#F8FAFC] py-2.5 text-center tabular-nums">
+            <div>
+              <p className="text-lg font-extrabold text-[#0F3D2E]">{career?.tournaments ?? 0}</p>
+              <p className="text-[12px] font-medium text-slate-500">Số giải</p>
+            </div>
+            <div>
+              <p className="text-lg font-extrabold text-[#0F3D2E]">{career?.matches ?? 0}</p>
+              <p className="text-[12px] font-medium text-slate-500">Số trận</p>
+            </div>
+            <div>
+              <p className="text-lg font-extrabold text-[#C9A227]">{career?.winRate ?? 0}%</p>
+              <p className="text-[12px] font-medium text-slate-500">Tỷ lệ thắng</p>
+            </div>
+          </div>
+
+          {/* 2-Row Mobile-Standard Action Buttons */}
           {!data.is_owner && (
-            <div className="mt-3.5 flex flex-wrap gap-2">
-              {friendState.status === 'blocked' ? (
-                friendState.blocked_by === myUserId ? (
+            <>
+              <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+                {friendState.status === 'blocked' ? (
+                  friendState.blocked_by === myUserId ? (
+                    <button
+                      type="button"
+                      disabled={socialBusy}
+                      onClick={() => void handleFriendAction('unblock')}
+                      className="inline-flex h-[46px] items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-[14px] font-semibold text-[#C81E3A] transition-colors hover:bg-rose-100 disabled:opacity-50"
+                    >
+                      Bỏ chặn
+                    </button>
+                  ) : (
+                    <span className="inline-flex h-[46px] items-center justify-center rounded-xl bg-slate-100 px-3 text-[14px] font-semibold text-slate-500">
+                      Đã chặn
+                    </span>
+                  )
+                ) : friendState.status === 'accepted' ? (
                   <button
                     type="button"
                     disabled={socialBusy}
-                    onClick={() => void handleFriendAction('unblock')}
-                    className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 text-sm font-bold text-red-700"
+                    onClick={() => void handleFriendAction('cancel_or_unfriend')}
+                    className="inline-flex h-[46px] items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E] bg-[#ECFDF5] px-3 text-[14px] font-semibold text-[#0F3D2E] transition-colors hover:bg-[#D1FAE5] disabled:opacity-50"
                   >
-                    Bỏ chặn
+                    <UserCheck className="h-4 w-4 shrink-0" />
+                    <span>Bạn bè</span>
                   </button>
-                ) : (
-                  <span className="flex-1 min-h-[44px] inline-flex items-center justify-center rounded-xl bg-slate-100 px-4 text-sm font-semibold text-slate-500">
-                    Không khả dụng
-                  </span>
-                )
-              ) : friendState.status === 'accepted' ? (
-                <button
-                  type="button"
-                  disabled={socialBusy}
-                  onClick={() => void handleFriendAction('cancel_or_unfriend')}
-                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E]/30 bg-[#ECFDF5] px-4 text-sm font-bold text-[#0F3D2E]"
-                >
-                  <UserCheck className="w-4 h-4" />
-                  Bạn bè
-                </button>
-              ) : friendState.status === 'pending' && friendState.requester_id === myUserId ? (
-                <button
-                  type="button"
-                  disabled={socialBusy}
-                  onClick={() => void handleFriendAction('cancel_or_unfriend')}
-                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-100 px-4 text-sm font-bold text-slate-700"
-                >
-                  Đã gửi lời mời (Hủy)
-                </button>
-              ) : friendState.status === 'pending' ? (
-                <>
+                ) : friendState.status === 'pending' && friendState.requester_id === myUserId ? (
+                  <button
+                    type="button"
+                    disabled={socialBusy}
+                    onClick={() => void handleFriendAction('cancel_or_unfriend')}
+                    className="inline-flex h-[46px] items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 text-[13.5px] font-semibold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50"
+                  >
+                    <Clock className="h-4 w-4 shrink-0" />
+                    <span className="truncate">Đã gửi lời mời</span>
+                  </button>
+                ) : friendState.status === 'pending' ? (
                   <button
                     type="button"
                     disabled={socialBusy}
                     onClick={() => void handleFriendAction('accept')}
-                    className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 text-sm font-bold text-white"
+                    className="inline-flex h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#C9A227] px-3 text-[14px] font-bold text-[#0F172A] transition-colors hover:bg-[#D4AF37] disabled:opacity-50"
                   >
-                    <UserCheck className="w-4 h-4" />
-                    Chấp nhận kết bạn
+                    <UserCheck className="h-4 w-4 shrink-0" />
+                    <span>Chấp nhận</span>
                   </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={socialBusy}
+                    onClick={() => void handleFriendAction('send')}
+                    className="inline-flex h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-[14px] font-semibold text-white transition-colors hover:bg-[#165B43] disabled:opacity-50"
+                  >
+                    <UserPlus className="h-4 w-4 shrink-0" />
+                    <span>Kết bạn</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={socialBusy || friendState.status === 'blocked'}
+                  onClick={() => void handleOpenDm()}
+                  className={cn(
+                    'inline-flex h-[46px] items-center justify-center gap-1.5 rounded-xl px-3 text-[14px] transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                    isLeftPrimaryDark
+                      ? 'bg-[#C9A227] font-bold text-[#0F172A] hover:bg-[#D4AF37]'
+                      : 'bg-[#0F3D2E] font-semibold text-white hover:bg-[#165B43]',
+                  )}
+                >
+                  <MessageCircle className="h-4 w-4 shrink-0" />
+                  <span>Nhắn tin</span>
+                </button>
+              </div>
+
+              {isIncomingRequest && (
+                <div className="mt-2 flex justify-start">
                   <button
                     type="button"
                     disabled={socialBusy}
                     onClick={() => void handleFriendAction('decline')}
-                    className="min-h-[44px] rounded-xl border border-red-200 px-3 text-sm font-semibold text-red-600"
+                    className="text-[13px] font-semibold text-[#C81E3A] hover:underline disabled:opacity-50"
                   >
-                    Từ chối
+                    Từ chối lời mời kết bạn
                   </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  disabled={socialBusy}
-                  onClick={() => void handleFriendAction('send')}
-                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 text-sm font-bold text-white hover:bg-[#165B43]"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  Kết bạn
-                </button>
+                </div>
               )}
 
-              {friendState.status !== 'blocked' && (
+              <div className="mt-2.5">
                 <button
                   type="button"
-                  disabled={socialBusy}
-                  onClick={() => void handleOpenDm()}
-                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E] bg-white px-4 text-sm font-bold text-[#0F3D2E] hover:bg-[#ECFDF5]"
+                  onClick={handleJumpToH2H}
+                  className="inline-flex h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#C9A227] bg-white px-4 text-[14px] font-semibold text-[#0F3D2E] transition-colors hover:bg-[#FFFDF5]"
                 >
-                  <MessageCircle className="w-4 h-4" />
-                  Nhắn tin
+                  <Swords className="h-4 w-4 shrink-0 text-[#C81E3A]" />
+                  <span>So sánh Đối đầu (H2H) &amp; Đồng đội</span>
                 </button>
-              )}
-            </div>
+              </div>
+            </>
           )}
+        </div>
+      </section>
 
-          {/* Thanh 3 chỉ số sự nghiệp */}
-          <div className="mt-4 grid grid-cols-3 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 text-center">
-            <div>
-              <p className="text-base font-extrabold text-[#0F172A]">{career?.tournaments ?? 0}</p>
-              <p className="text-xs text-slate-500">Số giải</p>
-            </div>
-            <div>
-              <p className="text-base font-extrabold text-[#0F172A]">{career?.matches ?? 0}</p>
-              <p className="text-xs text-slate-500">Số trận</p>
-            </div>
-            <div>
-              <p className="text-base font-extrabold text-[#0F3D2E]">{career?.winRate ?? 0}%</p>
-              <p className="text-xs text-slate-500">Tỷ lệ thắng</p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Thanh 4 tab nội dung (cuộn ngang mượt trên 390px) */}
-      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-2xl border border-[#E5E7EB] bg-white p-1">
-        {([
-          { id: 'posts', label: 'Bài viết', icon: Grid3X3 },
-          { id: 'tagged', label: 'Được gắn thẻ', icon: Tag },
-          { id: 'awards', label: 'Thành tích', icon: Trophy },
-          { id: 'form', label: 'Phong độ', icon: BarChart3 },
-        ] as const).map((t) => {
-          const Icon = t.icon;
-          const active = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveTab(t.id)}
-              className={`min-h-[44px] flex-1 shrink-0 flex items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs sm:text-sm font-semibold transition whitespace-nowrap ${
-                active ? 'bg-[#0F3D2E] text-white' : 'text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{t.label}</span>
-            </button>
-          );
-        })}
+      {/* 2. Unified Horizontal Pill Tabs (3 tabs: Bài viết | Được gắn thẻ | Thành tích) */}
+      <div className="mt-4 px-4 sm:px-0">
+        <div className={HUB_PILL_STRIP_CLASS}>
+          {([
+            { id: 'posts', label: 'Bài viết', icon: Grid3X3 },
+            {
+              id: 'tagged',
+              label: taggedCount > 0 ? `Được gắn thẻ (${taggedCount})` : 'Được gắn thẻ',
+              icon: Tag,
+            },
+            { id: 'awards', label: 'Thành tích', icon: Trophy },
+          ] as const).map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={cn(
+                  HUB_PILL_BASE,
+                  active ? HUB_PILL_ACTIVE : HUB_PILL_INACTIVE,
+                )}
+              >
+                <Icon className={cn('h-3.5 w-3.5 shrink-0', active ? 'text-[#C9A227]' : '')} />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* TAB: Phong độ */}
-      {activeTab === 'form' && (
-        <PersonalFormTab
-          targetUserId={targetUserId}
-          isOwnProfile={myUserId === targetUserId}
-        />
-      )}
-
-      {/* TAB 1: Bài viết */}
-      {activeTab === 'posts' && (
-        <Card className="border-[#E5E7EB]">
-          <CardContent className="p-4 space-y-2.5">
+      {/* 3. Tab Contents using Unified Card Shell */}
+      <div className="mt-3 px-4 sm:px-0 space-y-3">
+        {/* TAB 1: Bài viết */}
+        {activeTab === 'posts' && (
+          <div className={cn(HUB_CARD_CLASS, 'space-y-2.5')}>
             {posts.length === 0 ? (
-              <div className="py-8 text-center text-sm text-slate-500">
+              <div className="py-8 text-center text-[13.5px] text-slate-500">
                 <ImageIcon className="w-7 h-7 mx-auto mb-2 text-slate-300" />
                 Chưa có bài viết nào hiển thị với bạn.
               </div>
             ) : (
               posts.map((p) => (
-                <div key={p.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-sm">
-                  <p className="text-xs font-semibold text-[#0F3D2E] mb-1">
+                <div
+                  key={p.id}
+                  className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] p-3.5 text-[14px]"
+                >
+                  <p className="text-[12.5px] font-semibold text-[#0F3D2E] mb-1">
                     {p.club_name ?? 'Cộng đồng'} • {new Date(p.created_at).toLocaleDateString('vi-VN')}
                   </p>
-                  <p className="text-slate-800 whitespace-pre-line">{p.content || '(Bài đăng ảnh/media)'}</p>
+                  <p className="text-slate-800 whitespace-pre-line leading-relaxed">
+                    {p.content || '(Bài đăng ảnh/media)'}
+                  </p>
                 </div>
               ))
             )}
-          </CardContent>
-        </Card>
-      )}
+          </div>
+        )}
 
-      {/* TAB 2: Được gắn thẻ */}
-      {activeTab === 'tagged' && (
-        <Card className="border-[#E5E7EB]">
-          <CardContent className="p-6 text-center text-sm text-slate-500">
-            <Tag className="w-7 h-7 mx-auto mb-2 text-slate-300" />
-            {taggedCount > 0
-              ? `VĐV này được gắn thẻ trong ${taggedCount} khoảnh khắc cùng CLB.`
-              : 'Chưa có ảnh gắn thẻ nào hiển thị với bạn.'}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* TAB 3: Thành tích & Tủ Cúp + H2H */}
-      {activeTab === 'awards' && (
-        <div className="space-y-4">
-          {!data.is_owner && (
-            <MemberH2HCard targetUserId={targetUserId} targetName={profile.display_name} />
-          )}
-          {!can_view_cabinet ? (
-          <Card className="border-[#E5E7EB]">
-            <CardContent className="p-6 text-center space-y-2">
-              <Lock className="w-7 h-7 mx-auto text-slate-400" />
-              <p className="text-sm font-bold text-[#0F172A]">Tủ Cúp đang ở chế độ giới hạn</p>
-              <p className="text-xs text-slate-500">
-                VĐV chỉ chia sẻ Tủ Cúp với thành viên cùng CLB hoặc chưa bật chế độ công khai.
-              </p>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="space-y-4">
-            {groupedShowcase.length > 0 && (
-              <div className="rounded-2xl border border-[#C9A227]/60 bg-gradient-to-br from-[#0F3D2E] via-[#165B43] to-[#071D15] p-4 text-white shadow-md space-y-2.5">
-                <p className="text-xs font-extrabold uppercase tracking-wider text-[#FDE68A] flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-[#FDE68A]" />
-                  Danh hiệu tiêu biểu
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {groupedShowcase.map((group) => (
-                    <button
-                      key={group.groupKey}
-                      type="button"
-                      onClick={() => setSelectedTitleGroup(group)}
-                      className="relative flex flex-col items-center rounded-xl border border-[#C9A227]/40 bg-black/25 p-2.5 text-center hover:border-[#FDE68A] transition"
-                    >
-                      {group.count > 1 && (
-                        <span className="absolute right-1.5 top-1.5 rounded-full bg-[#C9A227] px-1.5 py-0.5 text-[10px] font-extrabold text-[#0F3D2E]">
-                          ×{group.count}
-                        </span>
-                      )}
-                      <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10">
-                        <PickleballTitleIcon
-                          titleKey={group.titleKey}
-                          rarity={group.rarity}
-                          size={22}
-                          inverted
-                        />
-                      </div>
-                      <p className="mt-1.5 w-full text-xs font-bold text-white truncate">
-                        {group.titleName}
-                      </p>
-                      <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium text-[#FDE68A]">
-                        <span className={`h-1.5 w-1.5 rounded-full ${getRarityDotClass(group.rarity)}`} />
-                        {getRarityViLabel(group.rarity)}
-                      </span>
-                    </button>
-                  ))}
+        {/* TAB 2: Được gắn thẻ */}
+        {activeTab === 'tagged' && (
+          taggedPhotos.length > 0 ? (
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+              {taggedPhotos.map((img) => (
+                <div
+                  key={img.id}
+                  className="aspect-square rounded-2xl overflow-hidden bg-slate-100 border border-slate-200/80"
+                >
+                  <SmartImage src={img.url} aspectRatio="1/1" alt="" className="w-full h-full" />
                 </div>
+              ))}
+            </div>
+          ) : (
+            <div className={cn(HUB_CARD_CLASS, 'py-8 text-center text-[13.5px] text-slate-500')}>
+              <Tag className="w-7 h-7 mx-auto mb-2 text-slate-300" />
+              {taggedCount > 0
+                ? `VĐV này được gắn thẻ trong ${taggedCount} khoảnh khắc cùng CLB.`
+                : 'Chưa có ảnh gắn thẻ nào hiển thị với bạn.'}
+            </div>
+          )
+        )}
+
+        {/* TAB 3: Thành tích (H2H thu gọn + Tủ Cúp + Danh hiệu + Phong độ) */}
+        {activeTab === 'awards' && (
+          <div className="space-y-3">
+            {!data.is_owner && (
+              <div ref={h2hSectionRef}>
+                <MemberH2HCard
+                  targetUserId={targetUserId}
+                  targetName={profile.display_name}
+                  expandSignal={h2hExpandSignal}
+                />
               </div>
             )}
 
-            {(data.trophies?.length ?? 0) > 0 && (
-              <Card className="border-[#E5E7EB]">
-                <CardContent className="p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold text-[#0F172A] flex items-center gap-1.5">
-                      <Trophy className="h-4 w-4 text-[#C9A227]" />
-                      Tủ Cúp Giải Đấu ({data.trophies?.length ?? 0})
-                    </h2>
-                    <span className="text-[11px] text-slate-500">Chạm để xem chi tiết</span>
-                  </div>
-                  <div className="space-y-2.5">
-                    {(data.trophies ?? []).map((tr) => (
-                      <TournamentTrophyCard
-                        key={tr.id}
-                        trophy={tr}
-                        onSelect={setSelectedTrophy}
-                      />
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            <Card className="border-[#E5E7EB]">
-              <CardContent className="p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold text-[#0F172A] flex items-center gap-1.5">
-                    <Award className="h-4 w-4 text-[#C9A227]" />
-                    Bộ sưu tập Danh hiệu ({groupedFilteredTitles.length})
-                  </h2>
-                  {!data.is_owner && staffClubs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setQuickAwardOpen(true)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-[#C9A227]/60 bg-[#FFFDF5] px-2.5 py-1.5 text-xs font-bold text-[#0F3D2E] hover:bg-[#FEF3C7] transition"
-                    >
-                      <Award className="h-3.5 w-3.5 text-[#C9A227]" />
-                      Trao danh hiệu CLB
-                    </button>
-                  )}
-                </div>
-
-                {awardToast && (
-                  <p className="rounded-xl bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#0F3D2E]">
-                    {awardToast}
-                  </p>
-                )}
-
-                <div className="flex flex-wrap gap-1.5">
-                  {([
-                    { id: 'all', label: 'Tất cả' },
-                    { id: 'tournament', label: 'Giải đấu' },
-                    { id: 'social_club', label: 'Giao lưu & CLB' },
-                  ] as const).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setFilter(tab.id)}
-                      className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-                        filter === tab.id ? 'bg-[#0F3D2E] text-white' : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-
-                {groupedFilteredTitles.length === 0 ? (
-                  <p className="text-xs text-slate-500">Chưa có danh hiệu nào ở mục này.</p>
-                ) : (
-                  <div className="grid grid-cols-2 gap-3">
-                    {groupedFilteredTitles.map((group) => (
-                      <button
-                        key={group.groupKey}
-                        type="button"
-                        onClick={() => setSelectedTitleGroup(group)}
-                        className="relative flex flex-col items-start gap-2 rounded-2xl border border-slate-200 bg-white p-3 text-left shadow-xs hover:border-[#C9A227] transition"
-                      >
-                        <div className="flex w-full items-center justify-between gap-2">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F8F9FA] border border-slate-200/80">
-                            <PickleballTitleIcon
-                              titleKey={group.titleKey}
-                              rarity={group.rarity}
-                              size={20}
-                            />
-                          </span>
+            {!can_view_cabinet ? (
+              <div className={cn(HUB_CARD_CLASS, 'py-8 text-center items-center space-y-2')}>
+                <Lock className="w-7 h-7 text-slate-400" />
+                <p className="text-[15px] font-bold text-[#0F172A]">
+                  Tủ Cúp đang ở chế độ giới hạn
+                </p>
+                <p className="text-[13px] text-slate-500">
+                  VĐV chỉ chia sẻ Tủ Cúp với thành viên cùng CLB hoặc chưa bật chế độ công khai.
+                </p>
+              </div>
+            ) : (
+              <>
+                {groupedShowcase.length > 0 && (
+                  <div className="rounded-2xl border border-[#C9A227]/60 bg-gradient-to-br from-[#0F3D2E] via-[#165B43] to-[#071D15] p-4 text-white shadow-[0_2px_10px_rgba(15,23,42,0.08)] space-y-2.5">
+                    <p className="text-[12px] font-extrabold uppercase tracking-wider text-[#FDE68A] flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-[#FDE68A]" />
+                      Danh hiệu tiêu biểu
+                    </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {groupedShowcase.map((group) => (
+                        <button
+                          key={group.groupKey}
+                          type="button"
+                          onClick={() => setSelectedTitleGroup(group)}
+                          className="relative flex flex-col items-center rounded-2xl border border-[#C9A227]/40 bg-black/25 p-2.5 text-center hover:border-[#FDE68A] transition"
+                        >
                           {group.count > 1 && (
-                            <span className="rounded-full bg-[#C9A227] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                            <span className="absolute right-1.5 top-1.5 rounded-full bg-[#C9A227] px-1.5 py-0.5 text-[10px] font-extrabold text-[#0F3D2E]">
                               ×{group.count}
                             </span>
                           )}
-                        </div>
-                        <div className="w-full min-w-0 space-y-1">
-                          <p className="text-xs font-bold text-[#0F172A] line-clamp-2 leading-snug">
+                          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10">
+                            <PickleballTitleIcon
+                              titleKey={group.titleKey}
+                              rarity={group.rarity}
+                              size={22}
+                              inverted
+                            />
+                          </div>
+                          <p className="mt-1.5 w-full text-[13px] font-bold text-white truncate">
                             {group.titleName}
                           </p>
-                          <p className="flex items-center gap-1.5 text-[11px] text-slate-500 truncate">
-                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${getRarityDotClass(group.rarity)}`} />
-                            <span className="truncate">{group.primaryScopeLabel}</span>
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {grants.length > 0 && (
-                  <div className="pt-2 border-t border-slate-100 space-y-2">
-                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
-                      <Trophy className="h-3.5 w-3.5 text-[#C9A227]" />
-                      Cúp &amp; Huy chương CLB ({grants.length})
-                    </p>
-                    <div className="space-y-1.5">
-                      {grants.map((g) => (
-                        <div key={g.id} className="rounded-xl bg-slate-50 px-3 py-2 text-xs">
-                          <p className="font-bold text-[#0F172A]">
-                            {g.award_name} — {g.club_name}
-                          </p>
-                          {(g.event_name || g.note) && (
-                            <p className="text-[11px] text-slate-500">
-                              {g.event_name ? `${g.event_name}${g.result ? ` (${g.result})` : ''}` : g.note}
-                            </p>
-                          )}
-                        </div>
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium text-[#FDE68A]">
+                            <span className={`h-1.5 w-1.5 rounded-full ${getRarityDotClass(group.rarity)}`} />
+                            {getRarityViLabel(group.rarity)}
+                          </span>
+                        </button>
                       ))}
                     </div>
                   </div>
                 )}
-              </CardContent>
-            </Card>
+
+                {(data.trophies?.length ?? 0) > 0 && (
+                  <div className={cn(HUB_CARD_CLASS, 'space-y-3')}>
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-[15px] font-bold text-[#0F172A] flex items-center gap-1.5">
+                        <Trophy className="h-4 w-4 text-[#C9A227]" />
+                        Tủ Cúp Giải Đấu ({data.trophies?.length ?? 0})
+                      </h2>
+                      <span className="text-[12px] text-slate-500">Chạm để xem chi tiết</span>
+                    </div>
+                    <div className="space-y-2.5">
+                      {(data.trophies ?? []).map((tr) => (
+                        <TournamentTrophyCard
+                          key={tr.id}
+                          trophy={tr}
+                          onSelect={setSelectedTrophy}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className={cn(HUB_CARD_CLASS, 'space-y-3')}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-[15px] font-bold text-[#0F172A] flex items-center gap-1.5">
+                      <Award className="h-4 w-4 text-[#C9A227]" />
+                      Bộ sưu tập Danh hiệu ({groupedFilteredTitles.length})
+                    </h2>
+                    {!data.is_owner && staffClubs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setQuickAwardOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#C9A227]/60 bg-[#FFFDF5] px-3 py-1.5 text-[12.5px] font-bold text-[#0F3D2E] hover:bg-[#FEF3C7] transition"
+                      >
+                        <Award className="h-3.5 w-3.5 text-[#C9A227]" />
+                        Trao danh hiệu CLB
+                      </button>
+                    )}
+                  </div>
+
+                  {awardToast && (
+                    <p className="rounded-xl bg-[#ECFDF5] px-3 py-2 text-[13px] font-semibold text-[#0F3D2E]">
+                      {awardToast}
+                    </p>
+                  )}
+
+                  <div className="flex gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+                    {([
+                      { id: 'all', label: 'Tất cả' },
+                      { id: 'tournament', label: 'Giải đấu' },
+                      { id: 'social_club', label: 'Giao lưu & CLB' },
+                    ] as const).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setFilter(tab.id)}
+                        className={cn(
+                          'h-8 px-3.5 rounded-full text-[12.5px] font-semibold whitespace-nowrap shrink-0 transition-colors',
+                          filter === tab.id ? HUB_PILL_ACTIVE : HUB_PILL_INACTIVE,
+                        )}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {groupedFilteredTitles.length === 0 ? (
+                    <p className="text-[13px] text-slate-500">Chưa có danh hiệu nào ở mục này.</p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {groupedFilteredTitles.map((group) => (
+                        <button
+                          key={group.groupKey}
+                          type="button"
+                          onClick={() => setSelectedTitleGroup(group)}
+                          className="relative flex flex-col items-start gap-2 rounded-2xl border border-slate-200/80 bg-white p-3 text-left shadow-xs hover:border-[#C9A227] transition"
+                        >
+                          <div className="flex w-full items-center justify-between gap-2">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F8FAFC] border border-slate-200/80">
+                              <PickleballTitleIcon
+                                titleKey={group.titleKey}
+                                rarity={group.rarity}
+                                size={20}
+                              />
+                            </span>
+                            {group.count > 1 && (
+                              <span className="rounded-full bg-[#C9A227] px-2 py-0.5 text-[10px] font-extrabold text-[#0F172A]">
+                                ×{group.count}
+                              </span>
+                            )}
+                          </div>
+                          <div className="w-full min-w-0 space-y-1">
+                            <p className="text-[13px] font-bold text-[#0F172A] line-clamp-2 leading-snug">
+                              {group.titleName}
+                            </p>
+                            <p className="flex items-center gap-1.5 text-[12px] text-slate-500 truncate">
+                              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${getRarityDotClass(group.rarity)}`} />
+                              <span className="truncate">{group.primaryScopeLabel}</span>
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {grants.length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 space-y-2">
+                      <p className="text-[12px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                        <Trophy className="h-3.5 w-3.5 text-[#C9A227]" />
+                        Cúp &amp; Huy chương CLB ({grants.length})
+                      </p>
+                      <div className="space-y-1.5">
+                        {grants.map((g) => (
+                          <div key={g.id} className="rounded-xl bg-[#F8FAFC] border border-slate-200/60 px-3 py-2 text-[13px]">
+                            <p className="font-bold text-[#0F172A]">
+                              {g.award_name} — {g.club_name}
+                            </p>
+                            {(g.event_name || g.note) && (
+                              <p className="text-[12px] text-slate-500">
+                                {g.event_name ? `${g.event_name}${g.result ? ` (${g.result})` : ''}` : g.note}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Personal Form stats inside Thành tích tab */}
+                <PersonalFormTab
+                  targetUserId={targetUserId}
+                  isOwnProfile={myUserId === targetUserId}
+                />
+              </>
+            )}
           </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Cover Lightbox */}
       {coverLightbox && profile.cover_url && (
@@ -958,6 +1107,6 @@ export function VisitorTrophyProfile({
           }
         }}
       />
-    </div>
+    </HubPageFrame>
   );
 }
