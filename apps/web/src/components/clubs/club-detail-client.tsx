@@ -41,6 +41,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { ClubLeaderboardPanel } from './club-leaderboard-panel';
 import { ClubLogoUploadSheet } from './club-logo-upload-sheet';
+import { ClubJoinPolicySwitch } from './club-join-policy-switch';
 import { ClubRolesSheet } from './club-roles-sheet';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import type { Json } from '@/lib/supabase/database.types';
@@ -281,18 +282,25 @@ export function ClubDetailClient({
     showToast('Đã tạo lại mã mời CLB mới.');
   };
 
-  const handleToggleApproval = async (nextVal: boolean) => {
+  const handlePolicyUpdated = (nextVal: boolean, approvedPendingCount: number) => {
     setRequireApproval(nextVal);
-    const { error } = await supabase.rpc('update_club_settings', {
-      p_club_id: club.id,
-      p_require_member_approval: nextVal,
-    });
-    if (error) {
-      setRequireApproval(!nextVal);
-      showToast(`Lỗi cập nhật: ${error.message}`, 'err');
-    } else {
-      showToast(nextVal ? 'Đã bật duyệt thành viên mới.' : 'Đã tắt duyệt tự động.');
+    if (approvedPendingCount > 0) {
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.status === 'pending'
+            ? { ...m, status: 'active', role: 'member' }
+            : m,
+        ),
+      );
     }
+    showToast(
+      nextVal
+        ? 'Đã bật chế độ Cần duyệt thành viên mới.'
+        : approvedPendingCount > 0
+          ? `Đã mở Vào tự do và duyệt ${approvedPendingCount} đơn đang chờ.`
+          : 'Đã bật chế độ Vào tự do cho thành viên mới.',
+    );
+    router.refresh();
   };
 
   const handleInviteByEmail = async (e: React.FormEvent) => {
@@ -410,7 +418,7 @@ export function ClubDetailClient({
       p_name: clubName.trim(),
       p_description: clubDesc.trim() || null,
       p_invite_link_enabled: inviteEnabled,
-      p_require_member_approval: requireApproval,
+      p_require_member_approval: null,
       p_permissions: isStaff ? (clubPerms as unknown as Json) : null,
       p_is_recruiting: isStaff ? isRecruiting : null,
       p_location_label: canEditInfo ? locationLabel.trim() : null,
@@ -1110,17 +1118,14 @@ export function ClubDetailClient({
                     className="h-5 w-5 accent-[#0F3D2E]"
                   />
                 </label>
-                <label className="flex items-center justify-between gap-3 py-1.5 text-sm">
-                  <span className="font-medium text-[#0F172A]">
-                    Bắt buộc Ban Quản trị duyệt thành viên mới
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={requireApproval}
-                    onChange={(e) => setRequireApproval(e.target.checked)}
-                    className="h-5 w-5 accent-[#0F3D2E]"
-                  />
-                </label>
+                <ClubJoinPolicySwitch
+                  clubId={club.id}
+                  requireApproval={requireApproval}
+                  pendingCount={pendingMembers.length}
+                  isOwner={isOwner}
+                  onUpdated={handlePolicyUpdated}
+                  onError={(msg) => showToast(msg, 'err')}
+                />
               </div>
 
               <div className="space-y-2 border-t border-slate-100 pt-3">
@@ -1344,15 +1349,15 @@ export function ClubDetailClient({
                 </div>
 
                 {isStaff && (
-                  <label className="flex items-center justify-between rounded-xl border border-slate-200 px-3 py-2.5 text-left text-xs">
-                    <span className="font-semibold text-slate-700">Phê duyệt khi tham gia</span>
-                    <input
-                      type="checkbox"
-                      checked={requireApproval}
-                      onChange={(e) => void handleToggleApproval(e.target.checked)}
-                      className="h-4 w-4 accent-[#0F3D2E]"
-                    />
-                  </label>
+                  <ClubJoinPolicySwitch
+                    clubId={club.id}
+                    requireApproval={requireApproval}
+                    pendingCount={pendingMembers.length}
+                    isOwner={isOwner}
+                    compact
+                    onUpdated={handlePolicyUpdated}
+                    onError={(msg) => showToast(msg, 'err')}
+                  />
                 )}
               </div>
             ) : (

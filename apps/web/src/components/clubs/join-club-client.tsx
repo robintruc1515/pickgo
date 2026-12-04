@@ -37,6 +37,7 @@ export function JoinClubClient({
   const router = useRouter();
   const [joining, setJoining] = useState(false);
   const [status, setStatus] = useState(preview.my_status ?? null);
+  const [welcomeMsg, setWelcomeMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
   if (!preview.found || !preview.club) {
@@ -68,7 +69,10 @@ export function JoinClubClient({
         p_invite_code: inviteCode,
       });
       if (error) {
-        if (error.message.includes('USER_BLOCKED_FROM_CLUB')) {
+        if (
+          error.message.includes('CLUB_MEMBER_BLOCKED') ||
+          error.message.includes('USER_BLOCKED_FROM_CLUB')
+        ) {
           setStatus('blocked');
           setErrorMsg('Bạn đã bị chặn khỏi CLB này.');
         } else if (error.message.includes('INVITE_LINK_DISABLED')) {
@@ -82,7 +86,9 @@ export function JoinClubClient({
       const res = data as { status?: string; club_id?: string } | null;
       if (res?.status === 'active') {
         setStatus('active');
-        router.push(`/clubs/${club.id}/chat`);
+        setWelcomeMsg(`Chào mừng bạn đã gia nhập ${club.name}!`);
+        router.push(`/clubs/${club.id}`);
+        router.refresh();
       } else if (res?.status === 'pending') {
         setStatus('pending');
       }
@@ -110,10 +116,28 @@ export function JoinClubClient({
         </div>
 
         <CardContent className="p-5 space-y-4">
+          <div className="flex items-center justify-center">
+            <span
+              className={
+                club.require_member_approval
+                  ? 'rounded-full bg-[#FEF3C7] px-3 py-1 text-xs font-bold text-[#92400E]'
+                  : 'rounded-full bg-[#ECFDF5] px-3 py-1 text-xs font-bold text-[#0F3D2E]'
+              }
+            >
+              {club.require_member_approval ? '⏳ Cần duyệt' : '🟢 Vào tự do'}
+            </span>
+          </div>
+
           {club.description && (
             <p className="text-sm text-gray-700 bg-gray-50 rounded-xl p-3 border">
               {club.description}
             </p>
+          )}
+
+          {welcomeMsg && (
+            <div className="rounded-xl bg-[#ECFDF5] border border-emerald-200 p-3 text-sm text-[#0F3D2E] font-semibold text-center">
+              {welcomeMsg}
+            </div>
           )}
 
           {errorMsg && (
@@ -160,7 +184,7 @@ export function JoinClubClient({
               className="w-full min-h-[52px] bg-[#0F3D2E] hover:bg-[#165B43] text-base font-semibold"
             >
               {joining && <Loader2 className="w-5 h-5 animate-spin" />}
-              {club.require_member_approval ? 'Gửi yêu cầu tham gia CLB' : 'Tham gia CLB ngay'}
+              {club.require_member_approval ? 'Nộp đơn gia nhập' : 'Tham gia ngay →'}
             </Button>
           )}
         </CardContent>

@@ -4744,6 +4744,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      update_club_join_policy: {
+        Args: {
+          p_club_id: string;
+          p_require_approval: boolean;
+          p_approve_existing_pending?: boolean;
+        };
+        Returns: Json;
+      };
       cancel_join_club_request: {
         Args: {
           p_club_id: string;

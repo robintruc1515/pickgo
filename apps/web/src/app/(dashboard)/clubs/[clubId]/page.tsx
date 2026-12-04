@@ -157,7 +157,7 @@ export default async function ClubDetailPage({
           description: club.description ?? null,
           invite_code: club.invite_code ?? null,
           invite_link_enabled: club.invite_link_enabled ?? true,
-          require_member_approval: club.require_member_approval ?? false,
+          require_member_approval: club.require_member_approval ?? true,
           is_recruiting: recruitingMeta?.is_recruiting ?? true,
           location_label: recruitingMeta?.location_label ?? null,
           recruiting_note: recruitingMeta?.recruiting_note ?? null,

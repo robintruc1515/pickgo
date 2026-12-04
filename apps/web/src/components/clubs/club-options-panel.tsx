@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Users,
@@ -21,6 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
+import { ClubJoinPolicySwitch } from '@/components/clubs/club-join-policy-switch';
 
 export type PermValue = 'all_members' | 'staff_only';
 
@@ -73,6 +75,8 @@ export function ClubOptionsPanel({
   activeCount: number;
 }) {
   const supabase = createClient();
+  const router = useRouter();
+  const isOwner = myRole === 'owner';
   const isStaff = myRole === 'owner' || myRole === 'admin';
   const canEditInfo = isStaff || club.permissions.edit_club_info === 'all_members';
 
@@ -131,7 +135,7 @@ export function ClubOptionsPanel({
         p_chat_wallpaper_url: canEditInfo ? wallpaper : null,
         p_permissions: isStaff ? (perms as unknown as Record<string, string>) : null,
         p_invite_link_enabled: isStaff ? inviteEnabled : null,
-        p_require_member_approval: isStaff ? requireApproval : null,
+        p_require_member_approval: null,
       });
 
       if (error) {
@@ -306,20 +310,24 @@ export function ClubOptionsPanel({
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-[#0F3D2E]/15 bg-[#ECFDF5]/50 cursor-pointer">
-                <div>
-                  <p className="text-sm font-semibold text-gray-900">Phê duyệt thành viên mới</p>
-                  <p className="text-xs text-gray-500">
-                    Khi bật, người bấm Link nhóm sẽ vào hàng chờ để Trưởng/Phó nhóm duyệt.
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={requireApproval}
-                  onChange={(e) => setRequireApproval(e.target.checked)}
-                  className="w-5 h-5 rounded accent-[#0F3D2E] shrink-0"
-                />
-              </label>
+              <ClubJoinPolicySwitch
+                clubId={club.id}
+                requireApproval={requireApproval}
+                pendingCount={pendingCount}
+                isOwner={isOwner}
+                onUpdated={(nextVal, approvedCount) => {
+                  setRequireApproval(nextVal);
+                  setNotice(
+                    nextVal
+                      ? 'Đã bật chế độ Cần duyệt thành viên mới.'
+                      : approvedCount > 0
+                        ? `Đã mở Vào tự do và duyệt ${approvedCount} đơn đang chờ.`
+                        : 'Đã bật chế độ Vào tự do cho thành viên mới.',
+                  );
+                  router.refresh();
+                }}
+                onError={(msg) => setNotice(msg)}
+              />
 
               <div className="divide-y">
                 {PERMISSION_ITEMS.map((item) => (

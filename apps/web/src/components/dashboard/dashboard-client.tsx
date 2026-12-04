@@ -131,11 +131,13 @@ export function DashboardClient({
     setBusyClubId(null);
 
     if (error) {
-      const msg = error.message.includes('USER_BLOCKED_FROM_CLUB')
-        ? 'Bạn không thể gửi yêu cầu tới CLB này.'
-        : error.message.includes('CLUB_NOT_RECRUITING')
-          ? 'CLB này hiện đã tạm đóng tuyển thành viên.'
-          : `Không thể gửi yêu cầu: ${error.message}`;
+      const msg =
+        error.message.includes('CLUB_MEMBER_BLOCKED') ||
+        error.message.includes('USER_BLOCKED_FROM_CLUB')
+          ? 'Bạn đã bị chặn và không thể gia nhập CLB này.'
+          : error.message.includes('CLUB_NOT_RECRUITING')
+            ? 'CLB này hiện đã tạm đóng tuyển thành viên.'
+            : `Không thể gửi yêu cầu: ${error.message}`;
       showToast(msg, 'err');
       return;
     }
@@ -160,7 +162,8 @@ export function DashboardClient({
     );
 
     if (nextStatus === 'active') {
-      showToast(`Đã gia nhập ${club.name}!`);
+      showToast(`Chào mừng bạn đã gia nhập ${club.name}!`);
+      router.push(`/clubs/${club.id}`);
       router.refresh();
     } else {
       showToast(`Đã gửi đơn xin gia nhập ${club.name}. Chờ Ban Quản trị duyệt!`);
@@ -362,7 +365,7 @@ export function DashboardClient({
                             : 'bg-[#ECFDF5] text-[#0F3D2E]',
                         )}
                       >
-                        {club.require_member_approval ? 'Cần duyệt' : 'Vào ngay'}
+                        {club.require_member_approval ? '⏳ Cần duyệt' : '🟢 Vào tự do'}
                       </span>
                     </div>
 
@@ -413,7 +416,7 @@ export function DashboardClient({
                         ) : (
                           <UserPlus className="mr-2 h-4 w-4" />
                         )}
-                        {club.require_member_approval ? 'Nộp đơn gia nhập' : 'Gia nhập ngay'}
+                        {club.require_member_approval ? 'Nộp đơn gia nhập' : 'Tham gia ngay →'}
                       </Button>
                     )}
                   </div>
