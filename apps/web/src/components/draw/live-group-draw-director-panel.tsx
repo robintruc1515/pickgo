@@ -536,7 +536,7 @@ export function LiveGroupDrawDirectorPanel({
               Bốc thăm lại (Ghi Nhật ký BTC)
             </h4>
             <p className="text-xs text-slate-600">
-              Giải đấu đã có bản bốc thăm trước đó. Vui lòng nhập lý do tối thiểu 5 ký tự để lưu `audit_logs` và phát sóng đồng bộ lại cho VĐV.
+              Giải đấu đã có bản bốc thăm trước đó. Vui lòng nhập lý do tối thiểu 5 ký tự để lưu Nhật ký hệ thống và phát sóng đồng bộ lại cho VĐV.
             </p>
             <textarea
               rows={3}

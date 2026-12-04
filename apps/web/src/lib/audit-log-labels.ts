@@ -1,0 +1,137 @@
+/**
+ * Centralized Vietnamese label formatters for `audit_logs` actions and entity types.
+ * Handles both underscore_case and space-separated variants consistently.
+ */
+
+function normalizeAuditKey(raw: string | null | undefined): string {
+  if (!raw) return '';
+  return raw.trim().toLowerCase().replace(/[\s-]+/g, '_').replace(/_+/g, '_');
+}
+
+function formatFallbackVietnameseLabel(raw: string | null | undefined): string {
+  const spaced = (raw ?? '').trim().replace(/_/g, ' ').replace(/\s+/g, ' ');
+  if (!spaced) return 'Thao tác hệ thống';
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
+  // Match scoring & brackets
+  update_match_score: 'Cập nhật tỷ số trận đấu',
+  submit_match_score: 'Cập nhật tỷ số trận đấu',
+  reset_match_score: 'Xóa điểm / Đặt lại trận chưa đấu',
+  knockout_override_progression: 'Điều chỉnh nhánh loại trực tiếp',
+  finalize_event_standings: 'Chốt tổng kết bảng xếp hạng',
+  tournament_auto_completed_on_standings_finalize:
+    'Tự động chuyển giải sang Hoàn thành khi chốt BXH',
+
+  // Player draft approval
+  confirm_player_draft: 'Duyệt điểm nháp của VĐV',
+  confirm_draft_score: 'Duyệt điểm nháp của VĐV',
+  batch_approve_player_draft: 'Duyệt điểm nháp của VĐV',
+  reject_player_draft: 'Báo sai điểm nháp của VĐV',
+  reject_draft_score: 'Báo sai điểm nháp của VĐV',
+
+  // Tournament settings & charter
+  tournament_charter_updated: 'Cập nhật thể lệ giải đấu',
+  tournament_venue_schedule_updated: 'Cập nhật thời gian & sân thi đấu',
+  update_tournament_venue_schedule: 'Cập nhật thời gian & sân thi đấu',
+  tournament_logo_updated: 'Cập nhật logo giải đấu',
+  tournament_score_mode_updated: 'Đổi quyền nhập điểm của VĐV',
+  event_scoring_rules_updated: 'Cập nhật luật thi đấu nội dung',
+  update_tournament_status: 'Cập nhật trạng thái giải đấu',
+  lock_tournament_registration: 'Khóa đăng ký giải đấu',
+  reopen_tournament_registration: 'Mở lại đăng ký giải đấu',
+
+  // Tournament organizers, teams, draw & player claims
+  manage_tournament_organizer: 'Cập nhật nhân sự Ban Tổ Chức',
+  invite_tournament_organizer_by_phone: 'Mời thành viên BTC qua SĐT',
+  bulk_add_club_members_to_event: 'Thêm thành viên CLB vào nội dung',
+  bulk_add_ghost_players: 'Thêm nhanh VĐV chưa có tài khoản',
+  remove_event_team: 'Gỡ đội khỏi nội dung thi đấu',
+  open_live_draw_lobby: 'Mở phòng bốc thăm trực tiếp',
+  execute_live_partner_draw: 'Quay bốc thăm ghép cặp trực tiếp',
+  publish_live_draw_teams: 'Công bố danh sách đội sau bốc thăm',
+  tournament_player_claim_link_created: 'Tạo link liên kết tên VĐV',
+  tournament_player_claim_link_claimed: 'VĐV xác nhận liên kết tên thi đấu',
+  tournament_player_claim_approved: 'Duyệt liên kết tên VĐV',
+
+  // Club management
+  club_logo_updated: 'Cập nhật logo CLB',
+  update_club_settings: 'Cập nhật cài đặt CLB',
+  update_club_join_policy: 'Đổi chính sách duyệt thành viên CLB',
+  request_join_club: 'Gửi yêu cầu gia nhập CLB',
+  cancel_join_club_request: 'Hủy yêu cầu gia nhập CLB',
+  member_approve: 'Duyệt thành viên vào CLB',
+  membership_approved: 'Duyệt thành viên vào CLB',
+  club_member_remove: 'Xóa thành viên khỏi CLB',
+  set_member_role: 'Đổi vai trò thành viên CLB',
+  club_recognition_created: 'Ghi nhận vinh danh CLB',
+  club_social_title_awarded: 'Trao danh hiệu giao lưu CLB',
+  title_nominated: 'Đề cử danh hiệu CLB',
+  title_revoked: 'Thu hồi danh hiệu',
+
+  // Player profile, rank & external achievements
+  prestige_frame_equipped: 'Đổi khung đại diện uy tín',
+  set_initial_hidden_skill_tier: 'Chọn bậc vợt khởi đầu',
+  sync_player_skill_tier: 'Đồng bộ bậc vợt VĐV',
+  external_achievement_submitted: 'Gửi thành tích giải ngoài',
+  external_achievement_verified: 'Xác minh thành tích giải ngoài',
+
+  // Water matches & blacklist
+  create_water_match: 'Tạo kèo giao lưu',
+  create_water_rematch: 'Tạo trận tái đấu kèo giao lưu',
+  complete_water_match: 'Hoàn tất kèo giao lưu',
+  settle_water_match_treat: 'Xác nhận thanh toán kèo nước',
+  water_match_deleted: 'Xóa kèo giao lưu',
+  waive_blacklist_pair: 'Bỏ qua cảnh báo cặp tránh bốc thăm',
+  restore_blacklist_pair: 'Khôi phục cặp tránh bốc thăm',
+
+  // Platform Super Admin
+  platform_suspend_user: 'Khóa tài khoản',
+  platform_unsuspend_user: 'Mở khóa tài khoản',
+  platform_grant_admin: 'Cấp quyền quản trị hệ thống',
+  platform_revoke_admin: 'Thu hồi quyền quản trị hệ thống',
+  merge_ghost_player: 'Gộp hồ sơ VĐV chưa liên kết',
+};
+
+const ENTITY_TYPE_LABELS_VI: Record<string, string> = {
+  match: 'Trận đấu',
+  event: 'Nội dung',
+  category: 'Nội dung',
+  tournament: 'Giải đấu',
+  club: 'CLB',
+  clubs: 'CLB',
+  club_members: 'Thành viên CLB',
+  club_pair_blacklists: 'Cặp tránh bốc thăm',
+  club_recognition: 'Vinh danh CLB',
+  player: 'VĐV / Hồ sơ',
+  players: 'VĐV / Hồ sơ',
+  profile: 'VĐV / Hồ sơ',
+  player_active_frame: 'Khung đại diện',
+  team: 'Đội thi đấu',
+  draws: 'Bốc thăm',
+  external_achievement: 'Thành tích ngoài',
+  title_award: 'Danh hiệu',
+  tournament_staff: 'Nhân sự BTC',
+  tournament_staff_invites: 'Lời mời BTC',
+  water_match: 'Kèo giao lưu',
+  water_matches: 'Kèo giao lưu',
+  registration: 'Đăng ký giải',
+  registrations: 'Đăng ký giải',
+  standings_snapshot: 'Bảng xếp hạng',
+  standings_snapshots: 'Bảng xếp hạng',
+  user: 'Tài khoản',
+  users: 'Tài khoản',
+};
+
+export function formatAuditActionVN(action: string | null | undefined): string {
+  const key = normalizeAuditKey(action);
+  if (!key) return 'Thao tác hệ thống';
+  return AUDIT_ACTION_LABELS_VI[key] ?? formatFallbackVietnameseLabel(action);
+}
+
+export function formatEntityTypeVN(entityType: string | null | undefined): string {
+  const key = normalizeAuditKey(entityType);
+  if (!key) return 'Hệ thống';
+  return ENTITY_TYPE_LABELS_VI[key] ?? formatFallbackVietnameseLabel(entityType);
+}

@@ -86,7 +86,7 @@ export default async function SuperAdminSaasPage() {
           href="/admin/celebrations"
           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 text-xs font-bold text-white hover:bg-[#165B43]"
         >
-          ✨ Celebration Control Center (AAA)
+          ✨ Trung tâm Hiệu ứng Vinh danh
         </Link>
       </div>
       <SaasAdminClient clubs={clubItems} tournaments={tourItems} />

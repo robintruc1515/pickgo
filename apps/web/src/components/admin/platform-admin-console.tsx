@@ -34,6 +34,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { formatAuditActionVN, formatEntityTypeVN } from '@/lib/audit-log-labels';
 
 export interface PlatformOverviewTotals {
   total_users: number;
@@ -191,18 +192,6 @@ function formatDateTimeVN(iso: string | null | undefined): string {
   const hh = String(d.getHours()).padStart(2, '0');
   const mi = String(d.getMinutes()).padStart(2, '0');
   return `${dd}/${mm} ${hh}:${mi}`;
-}
-
-function formatAuditAction(action: string): string {
-  const map: Record<string, string> = {
-    platform_suspend_user: 'Khóa tài khoản',
-    platform_unsuspend_user: 'Mở khóa tài khoản',
-    platform_grant_admin: 'Cấp quyền Super Admin',
-    platform_revoke_admin: 'Thu hồi Super Admin',
-    merge_ghost_player: 'Gộp hồ sơ Ghost',
-    update_tournament_venue_schedule: 'Cập nhật lịch/sân giải',
-  };
-  return map[action] ?? action.replace(/_/g, ' ');
 }
 
 export function PlatformAdminConsole({
@@ -840,18 +829,18 @@ export function PlatformAdminConsole({
                       key={log.id}
                       className="rounded-xl bg-[#F8FAFC] border border-slate-100 px-3 py-2.5 space-y-1"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#0F3D2E] truncate">
-                          {formatAuditAction(log.action)}
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-xs font-bold text-[#0F3D2E] leading-snug break-words">
+                          {formatAuditActionVN(log.action)}
                         </span>
-                        <span className="text-[10px] font-medium text-slate-400 tabular-nums shrink-0">
+                        <span className="text-[10px] font-medium text-slate-400 tabular-nums shrink-0 mt-0.5">
                           {formatDateTimeVN(log.created_at)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
                         <span className="truncate">Bởi: {log.actor_name}</span>
                         <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 border border-slate-200/70 shrink-0">
-                          {log.entity_type}
+                          {formatEntityTypeVN(log.entity_type)}
                         </span>
                       </div>
                     </div>
