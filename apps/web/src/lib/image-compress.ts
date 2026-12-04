@@ -1,9 +1,37 @@
 export const LONG_TERM_CACHE_CONTROL = '31536000';
 
+export const FULL_IMAGE_MAX_WIDTH = 1440;
+export const FULL_IMAGE_MAX_HEIGHT = 3200;
+export const FULL_IMAGE_QUALITY = 0.85;
+export const THUMB_IMAGE_MAX_WIDTH = 640;
+export const THUMB_IMAGE_MAX_HEIGHT = 1600;
+export const THUMB_IMAGE_QUALITY = 0.8;
+
+/**
+ * Compute target dimensions constrained by maxWidth & maxHeight without upscaling.
+ * Preserves full width of vertical screenshots (e.g. 1170x2532) instead of crushing
+ * by long edge alone.
+ */
+export function computeScaledDimensions(
+  width: number,
+  height: number,
+  maxWidth: number,
+  maxHeight: number,
+): { width: number; height: number } {
+  const safeW = Math.max(1, width);
+  const safeH = Math.max(1, height);
+  const scale = Math.min(1, maxWidth / safeW, maxHeight / safeH);
+  return {
+    width: Math.max(1, Math.round(safeW * scale)),
+    height: Math.max(1, Math.round(safeH * scale)),
+  };
+}
+
 async function encodeCanvasWebP(
   canvas: HTMLCanvasElement,
   initialQuality: number,
   maxBytes?: number,
+  minQuality = 0.72,
 ): Promise<Blob> {
   const encode = (q: number) =>
     new Promise<Blob>((resolve, reject) => {
@@ -20,8 +48,8 @@ async function encodeCanvasWebP(
   let q = initialQuality;
   let blob = await encode(q);
   if (maxBytes) {
-    while (blob.size > maxBytes && q > 0.32) {
-      q = Math.max(0.32, Number((q - 0.1).toFixed(2)));
+    while (blob.size > maxBytes && q > minQuality) {
+      q = Math.max(minQuality, Number((q - 0.05).toFixed(2)));
       blob = await encode(q);
     }
   }
@@ -29,20 +57,23 @@ async function encodeCanvasWebP(
 }
 
 /**
- * Compress an image File to WebP in the browser before uploading to Supabase Storage.
- * Supports target max long edge, quality, and optional max byte size.
+ * Compress an image File to WebP in the browser using width-first scaling so
+ * tall screenshots retain crisp readable typography.
  */
 export async function compressImageToWebP(
   file: File,
-  maxEdge = 1440,
-  quality = 0.8,
-  maxBytes = 220 * 1024,
+  maxWidth = FULL_IMAGE_MAX_WIDTH,
+  quality = FULL_IMAGE_QUALITY,
+  maxBytes = 420 * 1024,
+  maxHeight = FULL_IMAGE_MAX_HEIGHT,
 ): Promise<Blob> {
   const bitmap = await createImageBitmap(file);
-  const longEdge = Math.max(bitmap.width, bitmap.height);
-  const scale = longEdge > maxEdge ? maxEdge / longEdge : 1;
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const { width, height } = computeScaledDimensions(
+    bitmap.width,
+    bitmap.height,
+    maxWidth,
+    maxHeight,
+  );
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -53,14 +84,17 @@ export async function compressImageToWebP(
     throw new Error('Canvas 2D không khả dụng');
   }
 
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
 
-  return encodeCanvasWebP(canvas, quality, maxBytes);
+  return encodeCanvasWebP(canvas, quality, maxBytes, 0.72);
 }
 
 /**
- * Generate both full (~180KB, <=1440px, q=0.80) and thumb (~30KB, <=480px, q=0.72) WebP blobs in one pass.
+ * Generate both full (<=1440px width x 3200px height, q=0.85) and thumb
+ * (<=640px width x 1600px height, q=0.80) WebP blobs in one pass.
  */
 export async function compressImageDualWebP(file: File): Promise<{
   fullBlob: Blob;
@@ -69,27 +103,31 @@ export async function compressImageDualWebP(file: File): Promise<{
 }> {
   const bitmap = await createImageBitmap(file);
   const aspectRatio = bitmap.height > 0 ? Number((bitmap.width / bitmap.height).toFixed(3)) : 1;
-  const longEdge = Math.max(bitmap.width, bitmap.height);
 
-  const renderScaled = (maxEdge: number) => {
-    const scale = longEdge > maxEdge ? maxEdge / longEdge : 1;
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
+  const renderScaled = (maxWidth: number, maxHeight: number) => {
+    const { width, height } = computeScaledDimensions(
+      bitmap.width,
+      bitmap.height,
+      maxWidth,
+      maxHeight,
+    );
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D không khả dụng');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bitmap, 0, 0, width, height);
     return canvas;
   };
 
   try {
-    const fullCanvas = renderScaled(1440);
-    const thumbCanvas = renderScaled(480);
+    const fullCanvas = renderScaled(FULL_IMAGE_MAX_WIDTH, FULL_IMAGE_MAX_HEIGHT);
+    const thumbCanvas = renderScaled(THUMB_IMAGE_MAX_WIDTH, THUMB_IMAGE_MAX_HEIGHT);
     const [fullBlob, thumbBlob] = await Promise.all([
-      encodeCanvasWebP(fullCanvas, 0.8, 220 * 1024),
-      encodeCanvasWebP(thumbCanvas, 0.72, 45 * 1024),
+      encodeCanvasWebP(fullCanvas, FULL_IMAGE_QUALITY, 420 * 1024, 0.75),
+      encodeCanvasWebP(thumbCanvas, THUMB_IMAGE_QUALITY, 140 * 1024, 0.68),
     ]);
     return { fullBlob, thumbBlob, aspectRatio };
   } finally {
@@ -140,7 +178,7 @@ export async function cropAndCompressProfileImage(
   bitmap.close();
 
   const maxBytes = mode === 'avatar' ? 45 * 1024 : 160 * 1024;
-  return encodeCanvasWebP(canvas, 0.78, maxBytes);
+  return encodeCanvasWebP(canvas, 0.78, maxBytes, 0.45);
 }
 
 const ALLOWED_LOGO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -169,5 +207,5 @@ export async function cropAndCompressClubLogo(file: File): Promise<Blob> {
   ctx.drawImage(bitmap, sx, sy, size, size, 0, 0, 256, 256);
   bitmap.close();
 
-  return encodeCanvasWebP(canvas, 0.78, 45 * 1024);
+  return encodeCanvasWebP(canvas, 0.78, 45 * 1024, 0.45);
 }

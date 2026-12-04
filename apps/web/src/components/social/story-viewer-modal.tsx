@@ -12,6 +12,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import type { StorySticker } from '@/components/social/story-composer-modal';
 import { UserProfileLink } from '@/components/UserProfileLink';
 import { Button } from '@/components/ui/button';
@@ -206,7 +207,7 @@ export function StoryViewerModal({
           >
             <div className="w-9 h-9 rounded-full bg-white/20 overflow-hidden flex items-center justify-center font-bold text-sm">
               {story.author_avatar ? (
-                <img src={story.author_avatar} alt="" className="w-full h-full object-cover" />
+                <img src={resolveMediaUrl(story.author_avatar) ?? undefined} alt="" className="w-full h-full object-cover" />
               ) : (
                 story.author_name.charAt(0).toUpperCase()
               )}

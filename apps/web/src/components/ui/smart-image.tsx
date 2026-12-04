@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ImageOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
@@ -48,11 +48,25 @@ export function SmartImage({
       ? resolvedFull
       : null;
 
+  const imgRef = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [failedPrimary, setFailedPrimary] = useState(false);
   const [failedAll, setFailedAll] = useState(false);
 
   const activeSrc = !failedPrimary ? primarySrc : secondarySrc;
+
+  useEffect(() => {
+    setFailedPrimary(false);
+    setFailedAll(false);
+    setLoaded(false);
+  }, [primarySrc, secondarySrc]);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      setLoaded(true);
+    }
+  }, [activeSrc]);
 
   if (!activeSrc || failedAll) {
     return (
@@ -87,6 +101,7 @@ export function SmartImage({
       )}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
+        ref={imgRef}
         src={activeSrc}
         alt={alt}
         loading={priority ? 'eager' : 'lazy'}

@@ -498,7 +498,9 @@ export function FeedPostCard({
             {post.media.map((m) => (
               <div
                 key={m.id}
-                className="w-full shrink-0 snap-center relative flex items-center justify-center max-h-[440px]"
+                className={`w-full shrink-0 snap-center relative flex items-center justify-center ${
+                  post.media.length === 1 ? 'max-h-[520px]' : 'max-h-[440px]'
+                }`}
               >
                 {m.media_type === 'video' ? (
                   <video
@@ -507,17 +509,24 @@ export function FeedPostCard({
                     controls
                     playsInline
                     preload="metadata"
-                    className="w-full max-h-[440px] object-contain"
+                    className={`w-full object-contain ${
+                      post.media.length === 1 ? 'max-h-[520px]' : 'max-h-[440px]'
+                    }`}
                   />
                 ) : (
                   <SmartImage
                     thumbnailSrc={m.thumbnailSignedUrl}
                     fullSrc={m.signedUrl}
+                    useFull
                     priority={priority}
                     alt=""
                     onClick={() => m.signedUrl && setLightboxUrl(m.signedUrl)}
-                    className="w-full max-h-[440px] cursor-zoom-in"
-                    imgClassName="max-h-[440px] object-cover"
+                    className={`w-full cursor-zoom-in ${
+                      post.media.length === 1 ? 'max-h-[520px]' : 'max-h-[440px]'
+                    }`}
+                    imgClassName={`${
+                      post.media.length === 1 ? 'max-h-[520px]' : 'max-h-[440px]'
+                    } object-cover`}
                   />
                 )}
 
