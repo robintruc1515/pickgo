@@ -241,6 +241,7 @@ export function DrawAndStandingsPanel({
   standingsSnapshots = [],
   viewMode = 'all',
   onCategoryRulesUpdated,
+  onTournamentStatusChanged,
 }: {
   tournamentId: string;
   tournamentStatus?: string;
@@ -254,6 +255,7 @@ export function DrawAndStandingsPanel({
   standingsSnapshots?: OpStandingsSnapshot[];
   viewMode?: 'all' | 'draw' | 'standings';
   onCategoryRulesUpdated?: (categoryId: string, nextRules: Record<string, unknown>) => void;
+  onTournamentStatusChanged?: (nextStatus: string) => void;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -932,6 +934,8 @@ export function DrawAndStandingsPanel({
             const res = data as {
               snapshot_version?: number;
               finalized_at?: string;
+              tournament_status?: string;
+              tournament_auto_completed?: boolean;
             } | null;
 
             const nextSnap: OpStandingsSnapshot = {
@@ -943,9 +947,14 @@ export function DrawAndStandingsPanel({
               nextSnap,
               ...prev.filter((p) => p.category_id !== category.id),
             ]);
+            if (res?.tournament_status) {
+              onTournamentStatusChanged?.(res.tournament_status);
+            }
             setFinalizeFeedback({
               type: 'ok',
-              text: `Đã chốt & tổng kết BXH chính thức (phiên bản v${nextSnap.version}) và đồng bộ lên Live Portal!`,
+              text: res?.tournament_auto_completed
+                ? `Đã chốt & tổng kết BXH chính thức (v${nextSnap.version}) — Giải đấu đã tự động chuyển sang Hoàn thành!`
+                : `Đã chốt & tổng kết BXH chính thức (phiên bản v${nextSnap.version}) và đồng bộ lên Live Portal!`,
             });
             router.refresh();
           } catch (err) {

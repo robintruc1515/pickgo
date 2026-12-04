@@ -213,6 +213,7 @@ export function TournamentOverviewClient({
     `tournament-ops-${tournament.id}`,
     () => router.refresh(),
     [
+      { event: 'UPDATE', table: 'tournaments', filter: `id=eq.${tournament.id}` },
       { event: '*', table: 'matches', filter: `tournament_id=eq.${tournament.id}` },
       { event: '*', table: 'game_scores' },
       { event: '*', table: 'standings_snapshots', filter: `tournament_id=eq.${tournament.id}` },
@@ -233,6 +234,9 @@ export function TournamentOverviewClient({
   const [teamSeed, setTeamSeed] = useState('');
   const [addingTeam, setAddingTeam] = useState(false);
   const [tournamentStatus, setTournamentStatus] = useState(tournament.status);
+  useEffect(() => {
+    setTournamentStatus(tournament.status);
+  }, [tournament.status]);
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
   const pendingRegCount = registrations.filter((r) => r.status === 'pending').length;
@@ -995,7 +999,7 @@ export function TournamentOverviewClient({
       {tab === 'draw' && (
         <DrawAndStandingsPanel
           tournamentId={tournament.id}
-          tournamentStatus={tournament.status}
+          tournamentStatus={tournamentStatus}
           isAdmin={isAdmin}
           categories={categoriesState}
           courts={courts}
@@ -1044,7 +1048,7 @@ export function TournamentOverviewClient({
       {tab === 'standings' && (
         <DrawAndStandingsPanel
           tournamentId={tournament.id}
-          tournamentStatus={tournament.status}
+          tournamentStatus={tournamentStatus}
           isAdmin={isAdmin}
           categories={categoriesState}
           courts={courts}
@@ -1055,6 +1059,12 @@ export function TournamentOverviewClient({
           standingsSnapshots={standingsSnapshots}
           viewMode="standings"
           onCategoryRulesUpdated={handleCategoryRulesUpdated}
+          onTournamentStatusChanged={(nextStatus) => {
+            setTournamentStatus(nextStatus);
+            if (nextStatus === 'completed') {
+              setHonorNotice('🏆 Đã chốt tổng kết BXH — Giải đấu đã tự động chuyển sang trạng thái Hoàn thành.');
+            }
+          }}
         />
       )}
 
@@ -1191,7 +1201,7 @@ export function TournamentOverviewClient({
                 />
               </div>
 
-              {isAdmin && tournament.status === 'completed' && (
+              {isAdmin && tournamentStatus === 'completed' && (
                 <Button
                   type="button"
                   variant="outline"

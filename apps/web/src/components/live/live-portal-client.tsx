@@ -189,6 +189,7 @@ export function LivePortalClient({
 }) {
   const supabase = createClient();
   const [matches, setMatches] = useState<LiveMatch[]>(initialMatches);
+  const [tournamentStatusState, setTournamentStatusState] = useState<string>(tournament.status);
   const [logoUrl, setLogoUrl] = useState<string | null>(tournament.logoUrl ?? null);
   const [playerScoreMode, setPlayerScoreMode] = useState<'director_only' | 'player_submit_confirm'>(
     tournament.playerScoreMode ?? 'director_only',
@@ -295,6 +296,10 @@ export function LivePortalClient({
   }, [supabase, tournament.id, currentUserId, refetchRoster]);
 
   useEffect(() => {
+    setTournamentStatusState(tournament.status);
+  }, [tournament.status]);
+
+  useEffect(() => {
     setLogoUrl(tournament.logoUrl ?? null);
   }, [tournament.logoUrl]);
 
@@ -346,6 +351,7 @@ export function LivePortalClient({
         },
         (payload) => {
           const nextRow = payload.new as {
+            status?: string;
             logo_url?: string | null;
             player_score_mode?: 'director_only' | 'player_submit_confirm';
             start_date?: string;
@@ -356,6 +362,9 @@ export function LivePortalClient({
             charter_text?: string | null;
             charter_updated_at?: string | null;
           };
+          if (nextRow.status) {
+            setTournamentStatusState(nextRow.status);
+          }
           if (nextRow.logo_url !== undefined) {
             setLogoUrl(nextRow.logo_url ?? null);
           }
@@ -776,8 +785,8 @@ export function LivePortalClient({
                 <span className="text-xs font-extrabold text-[#0F3D2E] uppercase">
                   {tournament.clubName}
                 </span>
-                <Badge variant={statusVariant(tournament.status)}>
-                  {STATUS_LABELS[tournament.status] ?? tournament.status}
+                <Badge variant={statusVariant(tournamentStatusState)}>
+                  {STATUS_LABELS[tournamentStatusState] ?? tournamentStatusState}
                 </Badge>
               </div>
               <h1 className="text-lg sm:text-xl font-extrabold text-[#0F172A] truncate">
