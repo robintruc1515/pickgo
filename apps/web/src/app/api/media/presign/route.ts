@@ -173,6 +173,12 @@ export async function POST(request: Request) {
       if (!membership && !(await checkPlatformAdmin())) {
         return NextResponse.json({ error: 'FORBIDDEN_CLUB_MEMBER_ONLY' }, { status: 403 });
       }
+    } else if (scope === 'public-assets') {
+      const isOwnPersonalFolder =
+        folder === `avatars/${user.id}` || folder === `covers/${user.id}`;
+      if (!isOwnPersonalFolder && !(await checkPlatformAdmin())) {
+        return NextResponse.json({ error: 'FORBIDDEN_PUBLIC_ASSET_FOLDER' }, { status: 403 });
+      }
     }
 
     const cleanSuffix = body.suffix
@@ -187,6 +193,7 @@ export async function POST(request: Request) {
       Bucket: cfg.bucketName,
       Key: objectKey,
       ContentType: contentType,
+      ContentLength: Math.trunc(fileSize),
       CacheControl: 'public, max-age=31536000, immutable',
     });
 
@@ -200,8 +207,7 @@ export async function POST(request: Request) {
       publicUrl,
       objectKey,
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Presign failed';
-    return NextResponse.json({ error: 'PRESIGN_FAILED', message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'PRESIGN_FAILED', message: 'Không thể khởi tạo URL tải ảnh.' }, { status: 500 });
   }
 }

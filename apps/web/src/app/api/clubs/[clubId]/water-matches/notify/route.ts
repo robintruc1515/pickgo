@@ -50,13 +50,28 @@ export async function POST(
       return NextResponse.json({ ok: true, skipped: 'admin_not_configured' });
     }
 
-    const [{ data: club }, { data: parts }] = await Promise.all([
+    const [{ data: club }, { data: matchRow }, { data: parts }] = await Promise.all([
       admin.from('clubs').select('name').eq('id', clubId).maybeSingle(),
+      admin.from('water_matches').select('id, club_id').eq('id', body.matchId).maybeSingle(),
       admin
         .from('water_match_participants')
         .select('player_id, role, players!inner(profile_id)')
         .eq('water_match_id', body.matchId),
     ]);
+
+    if (!matchRow || matchRow.club_id !== clubId) {
+      return NextResponse.json({ error: 'FORBIDDEN_CROSS_CLUB_MATCH' }, { status: 403 });
+    }
+
+    const allowedEvents = new Set<NotifyEventKind>([
+      'created',
+      'pending_confirm',
+      'completed',
+      'settled',
+    ]);
+    if (!allowedEvents.has(body.eventKind)) {
+      return NextResponse.json({ error: 'INVALID_EVENT_KIND' }, { status: 400 });
+    }
 
     const clubName = club?.name ?? 'PickGo CLB';
     const recipientIds = Array.from(
@@ -71,23 +86,24 @@ export async function POST(
       return NextResponse.json({ ok: true, targetUsers: 0 });
     }
 
-    const court = body.courtLabel || 'Sân CLB';
+    const court = (body.courtLabel || 'Sân CLB').slice(0, 60);
+    const customSummary = body.summaryText ? body.summaryText.slice(0, 240) : null;
     const copyMap: Record<NotifyEventKind, { title: string; message: string }> = {
       created: {
         title: `🥤 Kèo nước mới tại ${court}`,
-        message: body.summaryText || `${clubName} vừa mở ván giao lưu mời nước mới. Vào xem ngay!`,
+        message: customSummary || `${clubName} vừa mở ván giao lưu mời nước mới. Vào xem ngay!`,
       },
       pending_confirm: {
         title: `⏳ Chờ xác nhận tỷ số (${court})`,
-        message: body.summaryText || 'Đội bạn vừa gửi tỷ số giao lưu Kèo Nước. Chạm để xác nhận ngay!',
+        message: customSummary || 'Đội bạn vừa gửi tỷ số giao lưu Kèo Nước. Chạm để xác nhận ngay!',
       },
       completed: {
         title: `🎁 Phiếu mời nước mới (${court})`,
-        message: body.summaryText || 'Trận giao lưu đã chốt! Vào xem phiếu mời nước và tick nhận nước.',
+        message: customSummary || 'Trận giao lưu đã chốt! Vào xem phiếu mời nước và tick nhận nước.',
       },
       settled: {
         title: `✅ Đã mời đủ nước (${court})`,
-        message: body.summaryText || 'Cả nhóm đã hoàn tất kèo mời nước và cập nhật BXH Vui CLB!',
+        message: customSummary || 'Cả nhóm đã hoàn tất kèo mời nước và cập nhật BXH Vui CLB!',
       },
     };
 
@@ -133,9 +149,9 @@ export async function POST(
       notifiedInApp: insertErr ? 0 : rows.length,
       pushSent,
     });
-  } catch (err: unknown) {
+  } catch {
     return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : 'Internal error' },
+      { ok: false, error: 'INTERNAL_NOTIFY_ERROR' },
       { status: 500 },
     );
   }

@@ -12,8 +12,10 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = new URL(req.url);
-  const limit = Math.min(Math.max(Number(searchParams.get('limit') ?? '20'), 1), 50);
-  const offset = Math.max(Number(searchParams.get('offset') ?? '0'), 0);
+  const rawLimit = Number(searchParams.get('limit') ?? '20');
+  const rawOffset = Number(searchParams.get('offset') ?? '0');
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 50) : 20;
+  const offset = Number.isFinite(rawOffset) ? Math.max(Math.trunc(rawOffset), 0) : 0;
 
   const { data, error, count } = await supabase
     .from('club_membership_history')

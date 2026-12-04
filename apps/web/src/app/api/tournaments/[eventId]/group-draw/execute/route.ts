@@ -115,7 +115,9 @@ export async function POST(
       return NextResponse.json({ error: teamsErr.message }, { status: 400 });
     }
 
-    const isDoublesCategory = String(cat.type) !== 'singles';
+    const isDoublesCategory = !['singles', 'mens_singles', 'womens_singles'].includes(
+      String(cat.type),
+    );
     const unpairedCount = (teamRows ?? []).filter((row) => {
       const roster = ((row as unknown as { team_roster?: Array<{ is_active?: boolean }> }).team_roster ?? []).filter(
         (r) => r.is_active !== false,

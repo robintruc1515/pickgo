@@ -86,13 +86,18 @@ export async function POST(
       if (admin) {
         await admin.from('user_notifications').insert(
           recipientIds.map((uid) => ({
-            user_id: uid,
+            recipient_user_id: uid,
+            actor_user_id: user.id,
             club_id: tournament?.club_id ?? null,
-            type: 'group_draw_lobby',
+            type: 'club_announcement',
+            category: 'tournament',
+            entity_type: 'category',
+            entity_id: eventId,
+            group_key: `group-draw-lobby:${eventId}`,
             title,
             body,
-            link_url: targetUrl,
-            metadata: { event_id: eventId },
+            target_url: targetUrl,
+            metadata: { event_id: eventId, kind: 'group_draw_lobby' },
           })),
         );
       }
@@ -113,8 +118,7 @@ export async function POST(
     }
 
     return NextResponse.json({ notified: recipientIds.length, pushSent });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Lỗi gửi thông báo phòng bốc thăm.';
-    return NextResponse.json({ error: message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Lỗi gửi thông báo phòng bốc thăm.' }, { status: 500 });
   }
 }

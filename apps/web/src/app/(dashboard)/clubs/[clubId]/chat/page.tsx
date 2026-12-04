@@ -98,11 +98,11 @@ export default async function ClubChatPage({
   } | null = null;
 
   if (activeTour) {
-    const { count: regCount } = await supabase
-      .from('registrations')
-      .select('id', { count: 'exact', head: true })
-      .eq('tournament_id', activeTour.id)
-      .neq('status', 'rejected');
+    const { data: regCount } = await (
+      supabase as unknown as {
+        rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: number | null }>;
+      }
+    ).rpc('count_tournament_registrations', { p_tournament_id: activeTour.id });
     activeTournamentWithCount = {
       ...activeTour,
       registered_count: regCount ?? 0,
