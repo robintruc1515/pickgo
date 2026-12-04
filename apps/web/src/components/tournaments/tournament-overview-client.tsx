@@ -42,6 +42,7 @@ import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { resolveEntitlements, type EntitlementStatus } from '@/lib/saas/entitlements';
 import { QuickOperatorPanel } from './hot-swap-and-override';
 import { hasTeamBattleFormat } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -461,7 +462,7 @@ export function TournamentOverviewClient({
               {(logoUrl ?? tournament.clubLogoUrl) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={logoUrl ?? tournament.clubLogoUrl ?? ''}
+                  src={resolveMediaUrl(logoUrl ?? tournament.clubLogoUrl) ?? ''}
                   alt={tournament.name}
                   className="w-full h-full object-cover"
                 />

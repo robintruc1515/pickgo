@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
+import { resolveClubMediaDisplayUrl } from '@/lib/media/storage-adapter';
 import type { HeroTrophyBanner } from './club-hero-wall';
 
 export const loadClubHeroData = cache(async (clubId: string) => {
@@ -23,10 +24,7 @@ export const loadClubHeroData = cache(async (clubId: string) => {
 
   let coverSignedUrl: string | null = null;
   if (club?.cover_url) {
-    const { data: signed } = await supabase.storage
-      .from('club-media')
-      .createSignedUrl(club.cover_url, 3600);
-    coverSignedUrl = signed?.signedUrl ?? null;
+    coverSignedUrl = await resolveClubMediaDisplayUrl(supabase, club.cover_url, 3600);
   }
 
   const banners: HeroTrophyBanner[] = (trophyRows ?? []).map((t) => {

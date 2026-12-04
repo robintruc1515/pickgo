@@ -20,12 +20,31 @@ const serwist = new Serwist({
   navigationPreload: true,
   runtimeCaching: [
     {
-      matcher: ({ url, request }) =>
-        url.hostname.endsWith('.supabase.co') &&
-        url.pathname.startsWith('/storage/v1/object/') &&
-        (request.destination === 'image' ||
-          url.pathname.includes('/public/') ||
-          /\.(webp|png|jpe?g|gif|avif)$/i.test(url.pathname)),
+      matcher: ({ url, request }) => {
+        const isSupabaseImage =
+          url.hostname.endsWith('.supabase.co') &&
+          url.pathname.startsWith('/storage/v1/object/') &&
+          (request.destination === 'image' ||
+            url.pathname.includes('/public/') ||
+            /\.(webp|png|jpe?g|gif|avif)$/i.test(url.pathname));
+
+        const r2PublicOrigin = (() => {
+          try {
+            const raw = process.env.NEXT_PUBLIC_R2_PUBLIC_URL;
+            return raw ? new URL(raw).hostname : '';
+          } catch {
+            return '';
+          }
+        })();
+
+        const isR2Image =
+          (url.hostname.endsWith('.r2.dev') ||
+            (Boolean(r2PublicOrigin) && url.hostname === r2PublicOrigin)) &&
+          (request.destination === 'image' ||
+            /\.(webp|png|jpe?g|gif|avif)$/i.test(url.pathname));
+
+        return isSupabaseImage || isR2Image;
+      },
       handler: new CacheFirst({
         cacheName: 'pickgo-storage-images',
         plugins: [

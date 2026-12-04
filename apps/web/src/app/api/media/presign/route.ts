@@ -1,0 +1,207 @@
+import { NextResponse } from 'next/server';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { createClient } from '@/lib/supabase/server';
+import { buildR2PublicUrl, getR2ServerConfig, isR2Configured } from '@/lib/r2/config';
+import { getR2S3Client } from '@/lib/r2/client';
+
+const ALLOWED_SCOPES = new Set(['public-assets', 'club-media'] as const);
+
+const CONTENT_TYPE_EXT: Record<string, { ext: string; maxBytes: number }> = {
+  'image/webp': { ext: 'webp', maxBytes: 5 * 1024 * 1024 },
+  'image/jpeg': { ext: 'jpg', maxBytes: 5 * 1024 * 1024 },
+  'image/png': { ext: 'png', maxBytes: 5 * 1024 * 1024 },
+  'video/mp4': { ext: 'mp4', maxBytes: 15 * 1024 * 1024 },
+  'video/quicktime': { ext: 'mov', maxBytes: 15 * 1024 * 1024 },
+};
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function sanitizeFolder(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^\/+|\/+$/g, '')
+    .replace(/\.\.+/g, '')
+    .replace(/[^a-zA-Z0-9/_-]/g, '')
+    .replace(/\/{2,}/g, '/');
+}
+
+function extractClubIdFromFolder(scope: string, folder: string): string | null {
+  const parts = folder.split('/').filter(Boolean);
+  if (scope === 'club-media' && parts.length > 0 && UUID_REGEX.test(parts[0])) {
+    return parts[0];
+  }
+  if (parts[0] === 'club-logos' && parts[1] && UUID_REGEX.test(parts[1])) {
+    return parts[1];
+  }
+  return null;
+}
+
+function extractTournamentIdFromFolder(folder: string): string | null {
+  const parts = folder.split('/').filter(Boolean);
+  if (parts[0] === 'tournament-logos' && parts[1] && UUID_REGEX.test(parts[1])) {
+    return parts[1];
+  }
+  return null;
+}
+
+export async function POST(request: Request) {
+  try {
+    if (!isR2Configured()) {
+      return NextResponse.json(
+        { error: 'R2_NOT_CONFIGURED', message: 'Cloudflare R2 chưa được cấu hình trên máy chủ.' },
+        { status: 503 },
+      );
+    }
+
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+    }
+
+    const body = (await request.json().catch(() => null)) as {
+      scope?: string;
+      folder?: string;
+      contentType?: string;
+      fileSize?: number;
+      clubId?: string | null;
+      suffix?: string;
+    } | null;
+
+    if (!body) {
+      return NextResponse.json({ error: 'INVALID_BODY' }, { status: 400 });
+    }
+
+    const scope = String(body.scope ?? '').trim();
+    if (scope === 'private-financials') {
+      return NextResponse.json(
+        { error: 'FORBIDDEN_PRIVATE_BUCKET', message: 'private-financials bắt buộc lưu trên Supabase Storage.' },
+        { status: 403 },
+      );
+    }
+    if (!ALLOWED_SCOPES.has(scope as 'public-assets' | 'club-media')) {
+      return NextResponse.json({ error: 'INVALID_SCOPE' }, { status: 400 });
+    }
+
+    const contentType = String(body.contentType ?? '').trim().toLowerCase();
+    const typeRule = CONTENT_TYPE_EXT[contentType];
+    if (!typeRule) {
+      return NextResponse.json(
+        { error: 'UNSUPPORTED_CONTENT_TYPE', message: `Định dạng không hỗ trợ: ${contentType}` },
+        { status: 400 },
+      );
+    }
+
+    const fileSize = Number(body.fileSize ?? 0);
+    if (!Number.isFinite(fileSize) || fileSize <= 0 || fileSize > typeRule.maxBytes) {
+      const limitMb = Math.round(typeRule.maxBytes / (1024 * 1024));
+      return NextResponse.json(
+        { error: 'FILE_TOO_LARGE', message: `Dung lượng vượt giới hạn tối đa ${limitMb}MB.` },
+        { status: 400 },
+      );
+    }
+
+    const folder = sanitizeFolder(String(body.folder ?? ''));
+    if (!folder) {
+      return NextResponse.json({ error: 'INVALID_FOLDER' }, { status: 400 });
+    }
+
+    // Check platform admin bypass once if needed
+    const checkPlatformAdmin = async () => {
+      const { data } = await (
+        supabase as unknown as {
+          rpc: (fn: string) => Promise<{ data: unknown }>;
+        }
+      ).rpc('is_platform_admin');
+      return data === true;
+    };
+
+    // Authorization checks by folder/scope
+    const clubId =
+      (body.clubId && UUID_REGEX.test(body.clubId) ? body.clubId : null) ??
+      extractClubIdFromFolder(scope, folder);
+
+    if (folder.startsWith('club-logos/')) {
+      if (!clubId) {
+        return NextResponse.json({ error: 'INVALID_CLUB_ID' }, { status: 400 });
+      }
+      const { data: membership } = await supabase
+        .from('club_members')
+        .select('role')
+        .eq('club_id', clubId)
+        .eq('user_id', user.id)
+        .eq('status', 'active')
+        .maybeSingle();
+
+      const isClubAdmin = membership && ['owner', 'admin'].includes(membership.role);
+      if (!isClubAdmin && !(await checkPlatformAdmin())) {
+        return NextResponse.json({ error: 'FORBIDDEN_CLUB_ADMIN_ONLY' }, { status: 403 });
+      }
+    } else if (folder.startsWith('tournament-logos/')) {
+      const tournamentId = extractTournamentIdFromFolder(folder);
+      if (!tournamentId) {
+        return NextResponse.json({ error: 'INVALID_TOURNAMENT_ID' }, { status: 400 });
+      }
+      const { data: isOrganizer } = await (
+        supabase as unknown as {
+          rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown }>;
+        }
+      ).rpc('is_tournament_organizer', {
+        p_tournament_id: tournamentId,
+        p_roles: ['director', 'coordinator'],
+      });
+      if (isOrganizer !== true && !(await checkPlatformAdmin())) {
+        return NextResponse.json({ error: 'FORBIDDEN_TOURNAMENT_BTC_ONLY' }, { status: 403 });
+      }
+    } else if (scope === 'club-media') {
+      if (!clubId) {
+        return NextResponse.json({ error: 'CLUB_ID_REQUIRED' }, { status: 400 });
+      }
+      const { data: membership } = await supabase
+        .from('club_members')
+        .select('id')
+        .eq('club_id', clubId)
+        .eq('user_id', user.id)
+        .eq('status', 'active')
+        .maybeSingle();
+
+      if (!membership && !(await checkPlatformAdmin())) {
+        return NextResponse.json({ error: 'FORBIDDEN_CLUB_MEMBER_ONLY' }, { status: 403 });
+      }
+    }
+
+    const cleanSuffix = body.suffix
+      ? `-${String(body.suffix).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}`
+      : '';
+    const objectKey = `${scope}/${folder}/${Date.now()}-${crypto.randomUUID()}${cleanSuffix}.${typeRule.ext}`;
+
+    const cfg = getR2ServerConfig();
+    const s3 = getR2S3Client();
+
+    const command = new PutObjectCommand({
+      Bucket: cfg.bucketName,
+      Key: objectKey,
+      ContentType: contentType,
+      CacheControl: 'public, max-age=31536000, immutable',
+    });
+
+    const uploadUrl = await getSignedUrl(s3, command, { expiresIn: 120 });
+    const storagePath = `r2:${objectKey}`;
+    const publicUrl = buildR2PublicUrl(objectKey);
+
+    return NextResponse.json({
+      uploadUrl,
+      storagePath,
+      publicUrl,
+      objectKey,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Presign failed';
+    return NextResponse.json({ error: 'PRESIGN_FAILED', message }, { status: 500 });
+  }
+}

@@ -15,6 +15,11 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { compressImageToWebP } from '@/lib/image-compress';
+import {
+  isDirectMediaPath,
+  resolveMediaUrl,
+  uploadMediaToR2,
+} from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -107,10 +112,19 @@ export function ClubMemoriesTab({
     const rawPhotos = (phData ?? []) as PhotoRow[];
     const photoPaths = rawPhotos.map((p) => p.storage_path).filter(Boolean);
     const signedMap = new Map<string, string>();
-    if (photoPaths.length > 0) {
+    const legacyPaths: string[] = [];
+    for (const p of photoPaths) {
+      if (isDirectMediaPath(p)) {
+        const directUrl = resolveMediaUrl(p, 'club-media');
+        if (directUrl) signedMap.set(p, directUrl);
+      } else {
+        legacyPaths.push(p);
+      }
+    }
+    if (legacyPaths.length > 0) {
       const { data: signedList } = await supabase.storage
         .from('club-media')
-        .createSignedUrls(photoPaths, 3600);
+        .createSignedUrls(legacyPaths, 3600);
       for (const s of signedList ?? []) {
         if (s.path && s.signedUrl) signedMap.set(s.path, s.signedUrl);
       }
@@ -186,19 +200,17 @@ export function ClubMemoriesTab({
     setNotice('');
     try {
       const webpBlob = await compressImageToWebP(file, 1600, 0.84);
-      const path = `${clubId}/memories/${albumId}/${Date.now()}.webp`;
-      const { error: upErr } = await supabase.storage
-        .from('club-media')
-        .upload(path, webpBlob, { contentType: 'image/webp', cacheControl: '31536000' });
-      if (upErr) {
-        setNotice(`Lỗi upload: ${upErr.message}`);
-        return;
-      }
+      const uploaded = await uploadMediaToR2(webpBlob, {
+        scope: 'club-media',
+        folder: `${clubId}/memories/${albumId}`,
+        clubId,
+        fallbackPath: `${clubId}/memories/${albumId}/${Date.now()}.webp`,
+      });
       await supabase.from('memory_photos').insert({
         album_id: albumId,
         club_id: clubId,
         uploaded_by: currentUserId,
-        storage_path: path,
+        storage_path: uploaded.path,
         category: uploadCategory,
       });
       setNotice('Đã nén WebP và thêm ảnh vào album!');

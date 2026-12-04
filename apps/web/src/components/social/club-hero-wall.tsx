@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Camera, Trophy, Sparkles, Newspaper, Award, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { cropAndCompressProfileImage } from '@/lib/image-compress';
+import { uploadMediaToR2 } from '@/lib/media/storage-adapter';
 import { HeaderSnowfall } from '@/components/layout/header-snowfall';
 import { SmartImage } from '@/components/ui/smart-image';
 import { cn } from '@/lib/utils';
@@ -50,14 +51,14 @@ export function ClubHeroWall({
     setUploadingCover(true);
     try {
       const webp = await cropAndCompressProfileImage(file, 'cover');
-      const path = `clubs/${clubId}/hero-cover-${Date.now()}.webp`;
-      const { error: upErr } = await supabase.storage
-        .from('club-media')
-        .upload(path, webp, { contentType: 'image/webp', cacheControl: '31536000', upsert: true });
-      if (!upErr) {
-        await supabase.from('clubs').update({ cover_url: path }).eq('id', clubId);
-        router.refresh();
-      }
+      const uploaded = await uploadMediaToR2(webp, {
+        scope: 'club-media',
+        folder: `${clubId}/hero-cover`,
+        clubId,
+        fallbackPath: `clubs/${clubId}/hero-cover-${Date.now()}.webp`,
+      });
+      await supabase.from('clubs').update({ cover_url: uploaded.path }).eq('id', clubId);
+      router.refresh();
     } finally {
       setUploadingCover(false);
     }

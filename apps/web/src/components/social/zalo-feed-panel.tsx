@@ -14,6 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { resolveClubMediaDisplayUrl } from '@/lib/media/storage-adapter';
 import { getSwrCache, setSwrCache } from '@/lib/cache/swr-cache';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Button } from '@/components/ui/button';
@@ -361,11 +362,11 @@ export function ZaloFeedPanel({
     const mediaByPost: Record<string, FeedMediaItem[]> = {};
     await Promise.all(
       (mediaRows ?? []).map(async (m) => {
-        const [{ data: signed }, thumbRes] = await Promise.all([
-          supabase.storage.from('club-media').createSignedUrl(m.storage_path, 3600),
+        const [signedUrl, thumbnailSignedUrl] = await Promise.all([
+          resolveClubMediaDisplayUrl(supabase, m.storage_path, 3600),
           m.thumbnail_path
-            ? supabase.storage.from('club-media').createSignedUrl(m.thumbnail_path, 3600)
-            : Promise.resolve({ data: null }),
+            ? resolveClubMediaDisplayUrl(supabase, m.thumbnail_path, 3600)
+            : Promise.resolve(null),
         ]);
         const rawTags =
           (m.club_post_media_tags as unknown as Array<{
@@ -378,8 +379,8 @@ export function ZaloFeedPanel({
           id: m.id,
           storage_path: m.storage_path,
           media_type: m.media_type,
-          signedUrl: signed?.signedUrl,
-          thumbnailSignedUrl: thumbRes.data?.signedUrl,
+          signedUrl: signedUrl ?? undefined,
+          thumbnailSignedUrl: thumbnailSignedUrl ?? undefined,
           tags: rawTags.map((tg) => ({
             id: tg.id,
             tagged_user_id: tg.tagged_user_id,

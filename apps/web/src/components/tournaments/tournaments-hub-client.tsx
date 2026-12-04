@@ -22,6 +22,7 @@ import { Badge, statusVariant } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
 import { cn, formatDateVN, STATUS_LABELS } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 export interface TournamentHubItem {
   id: string;
@@ -170,7 +171,7 @@ export function TournamentsHubClient({
             {(t.logo_url ?? t.club_logo_url) ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={t.logo_url ?? t.club_logo_url ?? ''}
+                src={resolveMediaUrl(t.logo_url ?? t.club_logo_url) ?? ''}
                 alt={t.name}
                 className="w-full h-full object-cover"
               />

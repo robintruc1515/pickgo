@@ -14,6 +14,7 @@ import type { StoryItem } from '@/components/social/story-viewer-modal';
 import type { StorySticker } from '@/components/social/story-composer-modal';
 import { getClubRoleLabel } from '@/lib/prestige-labels';
 import { pickAuthoritativeSkillBadge } from '@/lib/skill-tier';
+import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 export default async function MyProfilePage() {
   const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
@@ -125,15 +126,13 @@ export default async function MyProfilePage() {
 
   const highlights: StoryItem[] = await Promise.all(
     (highlightRows ?? []).map(async (h) => {
-      const { data: signed } = await supabase.storage
-        .from('club-media')
-        .createSignedUrl(h.media_path, 3600);
+      const signedUrl = await resolveClubMediaDisplayUrl(supabase, h.media_path, 3600);
       return {
         id: h.id,
         club_id: h.club_id,
         author_user_id: h.author_user_id,
         author_name: displayName,
-        author_avatar: profile?.avatar_url ?? null,
+        author_avatar: resolveMediaUrl(profile?.avatar_url) ?? null,
         media_path: h.media_path,
         media_type: (h.media_type === 'video' ? 'video' : 'image') as 'image' | 'video',
         duration_sec: h.duration_sec,
@@ -141,7 +140,7 @@ export default async function MyProfilePage() {
         stickers: Array.isArray(h.stickers) ? (h.stickers as unknown as StorySticker[]) : [],
         is_highlight: h.is_highlight,
         created_at: h.created_at,
-        signedUrl: signed?.signedUrl,
+        signedUrl: signedUrl ?? undefined,
       };
     }),
   );
@@ -158,14 +157,14 @@ export default async function MyProfilePage() {
       let imageUrl: string | null = null;
       let thumbnailUrl: string | null = null;
       if (firstMedia?.storage_path) {
-        const [{ data: signed }, thumbRes] = await Promise.all([
-          supabase.storage.from('club-media').createSignedUrl(firstMedia.storage_path, 3600),
+        const [imgUrl, thumbUrl] = await Promise.all([
+          resolveClubMediaDisplayUrl(supabase, firstMedia.storage_path, 3600),
           firstMedia.thumbnail_path
-            ? supabase.storage.from('club-media').createSignedUrl(firstMedia.thumbnail_path, 3600)
-            : Promise.resolve({ data: null }),
+            ? resolveClubMediaDisplayUrl(supabase, firstMedia.thumbnail_path, 3600)
+            : Promise.resolve(null),
         ]);
-        imageUrl = signed?.signedUrl ?? null;
-        thumbnailUrl = thumbRes.data?.signedUrl ?? null;
+        imageUrl = imgUrl;
+        thumbnailUrl = thumbUrl;
       }
       return {
         postId: p.id,
@@ -197,8 +196,8 @@ export default async function MyProfilePage() {
   const taggedImages = (
     await Promise.all(
       taggedPaths.map(async (tp) => {
-        const { data: signed } = await supabase.storage.from('club-media').createSignedUrl(tp.path, 3600);
-        return signed?.signedUrl ? { id: tp.id, url: signed.signedUrl } : null;
+        const url = await resolveClubMediaDisplayUrl(supabase, tp.path, 3600);
+        return url ? { id: tp.id, url } : null;
       }),
     )
   ).filter((x): x is { id: string; url: string } => x !== null);

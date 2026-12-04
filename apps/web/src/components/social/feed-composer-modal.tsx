@@ -17,6 +17,7 @@ import {
   extractVideoThumbnailWebP,
   processImageForFeedOrStory,
 } from '@/lib/media-client';
+import { uploadMediaToR2 } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { ActiveClubSummary } from '@/components/clubs/active-club-context';
@@ -203,33 +204,43 @@ export function FeedComposerModal({
           durationSec = meta.durationSec;
           aspectRatio = meta.aspectRatio;
           const ext = item.file.name.split('.').pop() || 'mp4';
-          storagePath = `${targetClubId}/feed/${user.id}-${ts}.${ext}`;
-          thumbnailPath = `${targetClubId}/feed/${user.id}-${ts}-thumb.webp`;
-          await Promise.all([
-            supabase.storage.from('club-media').upload(storagePath, item.file, {
-              contentType: item.file.type,
-              cacheControl: '31536000',
+          const [vidUp, thumbUp] = await Promise.all([
+            uploadMediaToR2(item.file, {
+              scope: 'club-media',
+              folder: `${targetClubId}/feed`,
+              clubId: targetClubId,
+              fallbackPath: `${targetClubId}/feed/${user.id}-${ts}.${ext}`,
             }),
-            supabase.storage.from('club-media').upload(thumbnailPath, meta.thumbnailBlob, {
-              contentType: 'image/webp',
-              cacheControl: '31536000',
+            uploadMediaToR2(meta.thumbnailBlob, {
+              scope: 'club-media',
+              folder: `${targetClubId}/feed`,
+              clubId: targetClubId,
+              suffix: 'thumb',
+              fallbackPath: `${targetClubId}/feed/${user.id}-${ts}-thumb.webp`,
             }),
           ]);
+          storagePath = vidUp.path;
+          thumbnailPath = thumbUp.path;
         } else {
           const processed = await processImageForFeedOrStory(item.file);
           aspectRatio = processed.aspectRatio;
-          storagePath = `${targetClubId}/feed/${user.id}-${ts}.webp`;
-          thumbnailPath = `${targetClubId}/feed/${user.id}-${ts}-thumb.webp`;
-          await Promise.all([
-            supabase.storage.from('club-media').upload(storagePath, processed.blob, {
-              contentType: 'image/webp',
-              cacheControl: '31536000',
+          const [imgUp, thumbUp] = await Promise.all([
+            uploadMediaToR2(processed.blob, {
+              scope: 'club-media',
+              folder: `${targetClubId}/feed`,
+              clubId: targetClubId,
+              fallbackPath: `${targetClubId}/feed/${user.id}-${ts}.webp`,
             }),
-            supabase.storage.from('club-media').upload(thumbnailPath, processed.thumbnailBlob, {
-              contentType: 'image/webp',
-              cacheControl: '31536000',
+            uploadMediaToR2(processed.thumbnailBlob, {
+              scope: 'club-media',
+              folder: `${targetClubId}/feed`,
+              clubId: targetClubId,
+              suffix: 'thumb',
+              fallbackPath: `${targetClubId}/feed/${user.id}-${ts}-thumb.webp`,
             }),
           ]);
+          storagePath = imgUp.path;
+          thumbnailPath = thumbUp.path;
         }
 
         const { data: mediaRow } = await supabase

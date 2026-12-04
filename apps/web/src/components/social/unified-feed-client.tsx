@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown, Layers, Star, Trophy, Users } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { resolveClubMediaDisplayUrl } from '@/lib/media/storage-adapter';
 import {
   ActiveClubProvider,
   formatClubRoleLabel,
@@ -82,14 +83,7 @@ function UnifiedFeedInner({
 
       let coverSignedUrl: string | null = null;
       if (clubRow?.cover_url) {
-        if (clubRow.cover_url.startsWith('http')) {
-          coverSignedUrl = clubRow.cover_url;
-        } else {
-          const { data: signed } = await supabase.storage
-            .from('club-media')
-            .createSignedUrl(clubRow.cover_url, 3600);
-          coverSignedUrl = signed?.signedUrl ?? null;
-        }
+        coverSignedUrl = await resolveClubMediaDisplayUrl(supabase, clubRow.cover_url, 3600);
       }
 
       const banners: HeroTrophyBanner[] = (trophyRows ?? []).map((t) => {

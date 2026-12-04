@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Camera, Check, ImagePlus, Loader2, Trash2, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { cropAndCompressClubLogo } from '@/lib/image-compress';
+import { deleteMediaAsset, uploadMediaToR2 } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 
 interface ClubLogoUploadSheetProps {
@@ -85,39 +86,31 @@ export function ClubLogoUploadSheet({
     setBusy(true);
     setErrorMsg(null);
     try {
-      const storagePath = `club-logos/${clubId}/logo-${Date.now()}.webp`;
-      const { error: uploadErr } = await supabase.storage
-        .from('public-assets')
-        .upload(storagePath, pendingBlob, {
-          contentType: 'image/webp',
-          cacheControl: '31536000',
-          upsert: false,
-        });
-
-      if (uploadErr) {
-        throw new Error(`Lỗi tải ảnh lên Storage: ${uploadErr.message}`);
-      }
-
-      const { data: pub } = supabase.storage.from('public-assets').getPublicUrl(storagePath);
-      const nextUrl = pub.publicUrl;
+      const uploaded = await uploadMediaToR2(pendingBlob, {
+        scope: 'public-assets',
+        folder: `club-logos/${clubId}`,
+        clubId,
+        fallbackPath: `club-logos/${clubId}/logo-${Date.now()}.webp`,
+      });
+      const nextStored = uploaded.provider === 'r2' ? uploaded.path : uploaded.publicUrl;
 
       const { error: rpcErr } = await supabase.rpc('update_club_logo', {
         p_club_id: clubId,
-        p_logo_url: nextUrl,
+        p_logo_url: nextStored,
       });
 
       if (rpcErr) {
-        await supabase.storage.from('public-assets').remove([storagePath]);
+        await deleteMediaAsset(nextStored, 'public-assets');
         throw new Error(rpcErr.message);
       }
 
-      // Remove old logo from storage if it belongs to club-logos/<clubId>/
-      const oldPath = extractClubLogoStoragePath(currentLogoUrl, clubId);
-      if (oldPath && oldPath !== storagePath) {
-        void supabase.storage.from('public-assets').remove([oldPath]);
+      // Remove old logo from R2 or legacy Supabase Storage
+      if (currentLogoUrl && currentLogoUrl !== nextStored) {
+        const oldLegacyPath = extractClubLogoStoragePath(currentLogoUrl, clubId);
+        void deleteMediaAsset(oldLegacyPath ?? currentLogoUrl, 'public-assets');
       }
 
-      onUpdated(nextUrl);
+      onUpdated(nextStored);
       onToast?.('Đã cập nhật Logo CLB thành công!');
       router.refresh();
       onClose();
@@ -141,9 +134,9 @@ export function ClubLogoUploadSheet({
         throw new Error(rpcErr.message);
       }
 
-      const oldPath = extractClubLogoStoragePath(currentLogoUrl, clubId);
-      if (oldPath) {
-        void supabase.storage.from('public-assets').remove([oldPath]);
+      if (currentLogoUrl) {
+        const oldLegacyPath = extractClubLogoStoragePath(currentLogoUrl, clubId);
+        void deleteMediaAsset(oldLegacyPath ?? currentLogoUrl, 'public-assets');
       }
 
       onUpdated(null);

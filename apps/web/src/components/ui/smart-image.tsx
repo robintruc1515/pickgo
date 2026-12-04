@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { ImageOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 export interface SmartImageProps {
   src?: string | null;
@@ -34,13 +35,17 @@ export function SmartImage({
   fallbackText,
   onClick,
 }: SmartImageProps) {
+  const resolvedSrc = resolveMediaUrl(src);
+  const resolvedThumb = resolveMediaUrl(thumbnailSrc);
+  const resolvedFull = resolveMediaUrl(fullSrc);
+
   const primarySrc = useFull
-    ? fullSrc || src || thumbnailSrc || null
-    : thumbnailSrc || src || fullSrc || null;
+    ? resolvedFull || resolvedSrc || resolvedThumb || null
+    : resolvedThumb || resolvedSrc || resolvedFull || null;
   const secondarySrc = useFull
-    ? thumbnailSrc || src || null
-    : fullSrc && fullSrc !== primarySrc
-      ? fullSrc
+    ? resolvedThumb || resolvedSrc || null
+    : resolvedFull && resolvedFull !== primarySrc
+      ? resolvedFull
       : null;
 
   const [loaded, setLoaded] = useState(false);

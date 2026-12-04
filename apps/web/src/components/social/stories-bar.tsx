@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import type { ActiveClubSummary } from '@/components/clubs/active-club-context';
 import type { StorySticker } from '@/components/social/story-composer-modal';
@@ -112,10 +113,8 @@ export function StoriesBar({
     ]);
 
     if (memoryRows && memoryRows[0]?.storage_path) {
-      const { data: signedMem } = await supabase.storage
-        .from('club-media')
-        .createSignedUrl(memoryRows[0].storage_path, 3600);
-      setHighlightPhotoUrl(signedMem?.signedUrl ?? null);
+      const memUrl = await resolveClubMediaDisplayUrl(supabase, memoryRows[0].storage_path, 3600);
+      setHighlightPhotoUrl(memUrl);
     } else {
       setHighlightPhotoUrl(null);
     }
@@ -124,7 +123,7 @@ export function StoriesBar({
     if (user) {
       const me = memberMap.get(user.id);
       if (me?.avatar_url) {
-        setMyAvatar(me.avatar_url);
+        setMyAvatar(resolveMediaUrl(me.avatar_url));
       }
     }
     const nextViewed = new Set((viewRows ?? []).map((v) => v.story_id));
@@ -133,11 +132,11 @@ export function StoriesBar({
     const hydrated = await Promise.all(
       (storyRows ?? []).map(async (s) => {
         const author = memberMap.get(s.author_user_id);
-        const [{ data: signed }, thumbRes] = await Promise.all([
-          supabase.storage.from('club-media').createSignedUrl(s.media_path, 3600),
+        const [signedUrl, thumbnailSignedUrl] = await Promise.all([
+          resolveClubMediaDisplayUrl(supabase, s.media_path, 3600),
           s.thumbnail_path
-            ? supabase.storage.from('club-media').createSignedUrl(s.thumbnail_path, 3600)
-            : Promise.resolve({ data: null }),
+            ? resolveClubMediaDisplayUrl(supabase, s.thumbnail_path, 3600)
+            : Promise.resolve(null),
         ]);
         return {
           id: s.id,
@@ -145,7 +144,7 @@ export function StoriesBar({
           club_name: clubNameMap.get(s.club_id) ?? null,
           author_user_id: s.author_user_id,
           author_name: author?.display_name || 'Thành viên',
-          author_avatar: author?.avatar_url ?? null,
+          author_avatar: resolveMediaUrl(author?.avatar_url) ?? null,
           media_path: s.media_path,
           media_type: (s.media_type === 'video' ? 'video' : 'image') as 'image' | 'video',
           duration_sec: s.duration_sec,
@@ -153,8 +152,8 @@ export function StoriesBar({
           stickers: Array.isArray(s.stickers) ? (s.stickers as unknown as StorySticker[]) : [],
           is_highlight: s.is_highlight,
           created_at: s.created_at,
-          signedUrl: signed?.signedUrl,
-          thumbnailSignedUrl: thumbRes.data?.signedUrl,
+          signedUrl: signedUrl ?? undefined,
+          thumbnailSignedUrl: thumbnailSignedUrl ?? undefined,
         };
       }),
     );

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { PrestigeFrameSvg } from '@/components/ui/prestige-frame-svg';
 
 export interface AvatarFrameInfo {
@@ -109,7 +110,11 @@ export function AvatarWithFrame({
         )}
       >
         {src ? (
-          <img src={src} alt={name ?? 'Avatar'} className="h-full w-full object-cover" />
+          <img
+            src={resolveMediaUrl(src) ?? src}
+            alt={name ?? 'Avatar'}
+            className="h-full w-full object-cover"
+          />
         ) : (
           <span>{initials}</span>
         )}

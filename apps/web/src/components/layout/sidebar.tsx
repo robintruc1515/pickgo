@@ -16,6 +16,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import { PwaInstallGuide, PwaInstallTriggerButton } from '@/components/pwa/pwa-install-guide';
@@ -179,7 +180,7 @@ export function Sidebar({
           >
             <div className="w-8 h-8 rounded-full bg-green-100 text-green-700 flex items-center justify-center text-sm font-semibold overflow-hidden shrink-0">
               {userAvatar ? (
-                <img src={userAvatar} alt="" className="w-8 h-8 rounded-full object-cover" />
+                <img src={resolveMediaUrl(userAvatar) ?? userAvatar} alt="" className="w-8 h-8 rounded-full object-cover" />
               ) : (
                 userName.charAt(0).toUpperCase()
               )}

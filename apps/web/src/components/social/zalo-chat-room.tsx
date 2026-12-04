@@ -28,6 +28,10 @@ import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { useVisualViewportHeight } from '@/hooks/use-visual-viewport-height';
 import { compressImageToWebP } from '@/lib/image-compress';
+import {
+  resolveClubMediaDisplayUrl,
+  uploadMediaToR2,
+} from '@/lib/media/storage-adapter';
 import { Badge } from '@/components/ui/badge';
 import { SmartImage } from '@/components/ui/smart-image';
 import { PollCreatorModal } from './poll-creator-modal';
@@ -299,10 +303,8 @@ export function ZaloChatRoom({
       const rawMedia = (medData as MediaItem[]) ?? [];
       const withUrls = await Promise.all(
         rawMedia.map(async (item) => {
-          const { data } = await supabase.storage
-            .from('club-media')
-            .createSignedUrl(item.storage_path, 3600);
-          return { ...item, signedUrl: data?.signedUrl };
+          const url = await resolveClubMediaDisplayUrl(supabase, item.storage_path, 3600);
+          return { ...item, signedUrl: url ?? undefined };
         }),
       );
       setAllChannelMedia(withUrls);
@@ -624,18 +626,22 @@ export function ZaloChatRoom({
 
         for (let i = 0; i < selected.length; i++) {
           const webp = await compressImageToWebP(selected[i]!.file, 1600, 0.8);
-          const path = `${clubId}/chat/${activeChannelId}/${msgRow.id}-${i}.webp`;
-          const { error: upErr } = await supabase.storage
-            .from('club-media')
-            .upload(path, webp, { contentType: 'image/webp', cacheControl: '31536000' });
-          if (!upErr) {
+          try {
+            const uploaded = await uploadMediaToR2(webp, {
+              scope: 'club-media',
+              folder: `${clubId}/chat/${activeChannelId}`,
+              clubId,
+              fallbackPath: `${clubId}/chat/${activeChannelId}/${msgRow.id}-${i}.webp`,
+            });
             mediaRows.push({
               message_id: msgRow.id,
               channel_id: activeChannelId,
               club_id: clubId,
-              storage_path: path,
+              storage_path: uploaded.path,
               sort_order: i,
             });
+          } catch {
+            // continue with remaining images
           }
           URL.revokeObjectURL(selected[i]!.previewUrl);
         }

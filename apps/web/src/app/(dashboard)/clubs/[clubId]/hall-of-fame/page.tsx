@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { createClient, getServerUser } from '@/lib/supabase/server';
+import { isDirectMediaPath, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import type { RankBranch } from '@tournament-os/engine';
 import { ClubHeroWall } from '@/components/social/club-hero-wall';
 import { loadClubHeroData } from '@/components/social/load-club-hero-data';
@@ -222,10 +223,19 @@ export default async function ClubHallOfFamePage({
 
   const memPaths = (memoryRows ?? []).map((m) => m.storage_path).filter(Boolean);
   const signedMap = new Map<string, string>();
-  if (memPaths.length > 0) {
+  const legacyMemPaths: string[] = [];
+  for (const p of memPaths) {
+    if (isDirectMediaPath(p)) {
+      const url = resolveMediaUrl(p, 'club-media');
+      if (url) signedMap.set(p, url);
+    } else {
+      legacyMemPaths.push(p);
+    }
+  }
+  if (legacyMemPaths.length > 0) {
     const { data: signedList } = await supabase.storage
       .from('club-media')
-      .createSignedUrls(memPaths, 3600);
+      .createSignedUrls(legacyMemPaths, 3600);
     for (const s of signedList ?? []) {
       if (s.path && s.signedUrl) signedMap.set(s.path, s.signedUrl);
     }

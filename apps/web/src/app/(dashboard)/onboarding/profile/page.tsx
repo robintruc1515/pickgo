@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { cropAndCompressProfileImage } from '@/lib/image-compress';
+import { resolveMediaUrl, uploadMediaToR2 } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -224,19 +225,15 @@ export default function OnboardingProfilePage() {
     setMsg(null);
     try {
       const webpBlob = await cropAndCompressProfileImage(file, mode);
-      const path = `profiles/${userId}/${mode}-${Date.now()}.webp`;
-      const { error: upErr } = await supabase.storage
-        .from('public-assets')
-        .upload(path, webpBlob, { contentType: 'image/webp', cacheControl: '31536000', upsert: true });
+      const folder = mode === 'avatar' ? `avatars/${userId}` : `covers/${userId}`;
+      const uploaded = await uploadMediaToR2(webpBlob, {
+        scope: 'public-assets',
+        folder,
+        fallbackPath: `profiles/${userId}/${mode}-${Date.now()}.webp`,
+      });
 
-      if (upErr) {
-        setMsg({ type: 'err', text: `Lỗi tải ảnh: ${upErr.message}` });
-        return;
-      }
-
-      const { data } = supabase.storage.from('public-assets').getPublicUrl(path);
-      if (mode === 'avatar') setAvatarUrl(data.publicUrl);
-      else setCoverUrl(data.publicUrl);
+      if (mode === 'avatar') setAvatarUrl(uploaded.path);
+      else setCoverUrl(uploaded.path);
     } catch {
       setMsg({ type: 'err', text: 'Không thể xử lý ảnh. Vui lòng thử ảnh khác.' });
     } finally {
@@ -365,7 +362,7 @@ export default function OnboardingProfilePage() {
             {coverUrl && (
               <>
                 <img
-                  src={coverUrl}
+                  src={resolveMediaUrl(coverUrl) ?? coverUrl}
                   alt="Ảnh bìa VĐV"
                   className="absolute inset-0 h-full w-full object-cover"
                 />
@@ -412,7 +409,7 @@ export default function OnboardingProfilePage() {
               <label className="relative h-[76px] w-[76px] shrink-0 cursor-pointer">
                 <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full border-2 border-[#C9A227] bg-[#09241B] text-xl font-black text-[#C9A227] shadow-md">
                   {avatarUrl ? (
-                    <img src={avatarUrl} alt="Avatar" className="h-full w-full object-cover" />
+                    <img src={resolveMediaUrl(avatarUrl) ?? avatarUrl} alt="Avatar" className="h-full w-full object-cover" />
                   ) : (
                     <span>{getInitials(displayName || 'PG')}</span>
                   )}

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { cropAndCompressClubLogo } from '@/lib/image-compress';
+import { deleteMediaAsset, uploadMediaToR2 } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 import { cn, formatDateVN } from '@/lib/utils';
 
@@ -151,41 +152,32 @@ export function TournamentBtcSettingsSheet({
     setLogoBusy(true);
     setStatusMsg(null);
     try {
-      const storagePath = `tournament-logos/${tournamentId}/logo-${Date.now()}.webp`;
-      const { error: uploadErr } = await supabase.storage
-        .from('public-assets')
-        .upload(storagePath, pendingBlob, {
-          contentType: 'image/webp',
-          cacheControl: '31536000',
-          upsert: false,
-        });
-
-      if (uploadErr) {
-        throw new Error(uploadErr.message);
-      }
-
-      const { data: pub } = supabase.storage.from('public-assets').getPublicUrl(storagePath);
-      const nextUrl = pub.publicUrl;
+      const uploaded = await uploadMediaToR2(pendingBlob, {
+        scope: 'public-assets',
+        folder: `tournament-logos/${tournamentId}`,
+        fallbackPath: `tournament-logos/${tournamentId}/logo-${Date.now()}.webp`,
+      });
+      const nextStored = uploaded.provider === 'r2' ? uploaded.path : uploaded.publicUrl;
 
       const { error: rpcErr } = await supabase.rpc('update_tournament_logo', {
         p_tournament_id: tournamentId,
-        p_logo_url: nextUrl,
+        p_logo_url: nextStored,
       });
 
       if (rpcErr) {
-        await supabase.storage.from('public-assets').remove([storagePath]);
+        await deleteMediaAsset(nextStored, 'public-assets');
         throw new Error(rpcErr.message);
       }
 
-      const oldPath = extractTournamentLogoPath(currentLogoUrl, tournamentId);
-      if (oldPath && oldPath !== storagePath) {
-        void supabase.storage.from('public-assets').remove([oldPath]);
+      if (currentLogoUrl && currentLogoUrl !== nextStored) {
+        const oldLegacyPath = extractTournamentLogoPath(currentLogoUrl, tournamentId);
+        void deleteMediaAsset(oldLegacyPath ?? currentLogoUrl, 'public-assets');
       }
 
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPendingBlob(null);
       setPreviewUrl(null);
-      onLogoUpdated(nextUrl);
+      onLogoUpdated(nextStored);
       setStatusMsg({ type: 'ok', text: 'Đã cập nhật Logo giải đấu thành công!' });
       router.refresh();
     } catch (err) {
@@ -209,9 +201,9 @@ export function TournamentBtcSettingsSheet({
       });
       if (rpcErr) throw new Error(rpcErr.message);
 
-      const oldPath = extractTournamentLogoPath(currentLogoUrl, tournamentId);
-      if (oldPath) {
-        void supabase.storage.from('public-assets').remove([oldPath]);
+      if (currentLogoUrl) {
+        const oldLegacyPath = extractTournamentLogoPath(currentLogoUrl, tournamentId);
+        void deleteMediaAsset(oldLegacyPath ?? currentLogoUrl, 'public-assets');
       }
 
       setConfirmRemoveLogo(false);
