@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { UserProfileLink } from '@/components/UserProfileLink';
 import { QuickAddGhostPlayerSheet } from '@/components/clubs/quick-add-ghost-player-sheet';
+import { ClubRolesSheet } from '@/components/clubs/club-roles-sheet';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
@@ -69,6 +70,7 @@ export function ClubMembersManager({
   const [notice, setNotice] = useState('');
   const [ghostSheetOpen, setGhostSheetOpen] = useState(false);
   const [actionMember, setActionMember] = useState<ManagedMember | null>(null);
+  const [rolesMember, setRolesMember] = useState<ManagedMember | null>(null);
   const [confirmTransfer, setConfirmTransfer] = useState(false);
 
   const isStaff = myRole === 'owner' || myRole === 'admin';
@@ -513,6 +515,21 @@ export function ClubMembersManager({
             </div>
 
             <div className="p-4 space-y-2">
+              {actionMember.status === 'active' && isStaff && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = actionMember;
+                    setActionMember(null);
+                    setRolesMember(target);
+                  }}
+                  className="w-full min-h-[48px] px-4 rounded-2xl bg-[#ECFDF5] hover:bg-[#0F3D2E]/10 text-[#0F3D2E] text-sm font-semibold flex items-center gap-3 transition"
+                >
+                  <ShieldCheck className="w-5 h-5 shrink-0" />
+                  <span>Phân vai trò chuyên trách (7 vai trò)</span>
+                </button>
+              )}
+
               {actionMember.status === 'active' && isOwner && (
                 <>
                   <button
@@ -618,6 +635,21 @@ export function ClubMembersManager({
             </div>
           </div>
         </div>
+      )}
+
+      {rolesMember && (
+        <ClubRolesSheet
+          open={Boolean(rolesMember)}
+          onClose={() => setRolesMember(null)}
+          clubId={clubId}
+          targetUserId={rolesMember.user_id}
+          targetName={rolesMember.display_name}
+          isOwner={isOwner}
+          onUpdated={() => {
+            void reloadMembers();
+            router.refresh();
+          }}
+        />
       )}
     </div>
   );

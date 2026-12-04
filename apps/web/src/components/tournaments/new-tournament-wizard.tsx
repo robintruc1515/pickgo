@@ -66,7 +66,8 @@ type TournamentTemplateId =
   | 'internal_round_robin'
   | 'group_knockout'
   | 'kings_court'
-  | 'club_dual_meet';
+  | 'club_dual_meet'
+  | 'team_round_robin';
 
 const TOURNAMENT_TEMPLATES: Array<{
   id: TournamentTemplateId;
@@ -97,6 +98,12 @@ const TOURNAMENT_TEMPLATES: Array<{
     title: '4. Giao Lưu 2 CLB + Team Battle',
     subtitle: 'Ma trận Đôi Nam/Nữ/Mixed/Đơn + Team Battle 75đ (+5đ)',
     badge: 'Dual Meet',
+  },
+  {
+    id: 'team_round_robin',
+    title: '5. Đồng Đội Đa Nội Dung',
+    subtitle: 'Đánh vòng tròn đồng đội Đôi Nam, Đôi Nữ, Đôi Nam Nữ (trọng số 2đ)',
+    badge: 'Đồng đội',
   },
 ];
 
@@ -302,6 +309,33 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           pointsToWin: 15,
           mustWinByTwo: false,
           maxPoints: 15,
+          gamesPerMatch: 1,
+          winPoints: 1,
+          tieBreakerMode: 'point_diff_first',
+          walkoverPolicy: 'default_score',
+          teamFormationMode: 'self_register',
+          rrVariant: 'choose_partner',
+          enforceBlacklist: false,
+          blacklistSeriesKey: '',
+          blacklistTopN: 3,
+          blacklistScope: 'permanent',
+          blacklistLastNSeasons: 3,
+          deadlockFallbackPolicy: 'block_and_ask',
+        },
+      ]);
+      handleCourtCountChange(4);
+    } else if (tpl === 'team_round_robin') {
+      setCategories([
+        {
+          id: crypto.randomUUID(),
+          name: 'Đồng Đội Đa Nội Dung',
+          type: 'mixed_doubles',
+          format: 'team_round_robin',
+          groupCount: 1,
+          advancingPerGroup: 2,
+          pointsToWin: 11,
+          mustWinByTwo: true,
+          maxPoints: null,
           gamesPerMatch: 1,
           winPoints: 1,
           tieBreakerMode: 'point_diff_first',

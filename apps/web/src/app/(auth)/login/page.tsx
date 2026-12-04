@@ -10,6 +10,8 @@ import { InAppBrowserGuard, InAppOAuthModal } from '@/components/pwa/in-app-brow
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [mode, setMode] = useState<'password' | 'magic'>('password');
   const [loading, setLoading] = useState(false);
@@ -95,8 +97,41 @@ export default function LoginPage() {
     if (error) {
       setError(error.message);
     } else {
-      setMessage('Đã gửi liên kết đăng nhập tới email của bạn. Vui lòng kiểm tra hộp thư.');
+      setOtpSent(true);
+      setOtpCode('');
+      setMessage(
+        'Đã gửi email chứa liên kết đăng nhập & mã OTP 6 số. Bạn có thể bấm link trong email hoặc nhập trực tiếp mã 6 số bên dưới.',
+      );
     }
+  };
+
+  const handleVerifyEmailOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = email.trim();
+    const cleanToken = otpCode.trim();
+    if (!cleanEmail || cleanToken.length !== 6) return;
+
+    setLoading(true);
+    setError('');
+    setMessage('');
+
+    const { error } = await supabase.auth.verifyOtp({
+      email: cleanEmail,
+      token: cleanToken,
+      type: 'email',
+    });
+
+    if (error) {
+      setError('Mã OTP không hợp lệ hoặc đã hết hạn. Vui lòng kiểm tra lại hoặc gửi lại mã mới.');
+      setLoading(false);
+      return;
+    }
+
+    const rawNext = new URLSearchParams(window.location.search).get('next');
+    const safeNext =
+      rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/clubs';
+    router.push(safeNext);
+    router.refresh();
   };
 
   return (
@@ -159,6 +194,8 @@ export default function LoginPage() {
                 type="button"
                 onClick={() => {
                   setMode('magic');
+                  setOtpSent(false);
+                  setOtpCode('');
                   setError('');
                   setMessage('');
                 }}
@@ -168,7 +205,7 @@ export default function LoginPage() {
                     : 'text-slate-500 hover:text-slate-700'
                 }`}
               >
-                Magic Link
+                Email OTP / Magic Link
               </button>
             </div>
 
@@ -208,28 +245,60 @@ export default function LoginPage() {
                 </button>
               </form>
             ) : (
-              <form onSubmit={handleMagicLink} className="space-y-3">
-                <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Email của bạn"
-                    required
-                    disabled={loading}
-                    className="w-full min-h-[48px] pl-10 pr-4 py-3 border border-slate-200 rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-[#0F3D2E] disabled:opacity-50"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={loading || !email.trim()}
-                  className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 bg-[#0F3D2E] text-white font-bold rounded-xl hover:bg-[#165B43] transition disabled:opacity-50"
-                >
-                  {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                  Gửi liên kết đăng nhập
-                </button>
-              </form>
+              <div className="space-y-3">
+                <form onSubmit={handleMagicLink} className="space-y-3">
+                  <div className="relative">
+                    <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Email của bạn"
+                      required
+                      disabled={loading}
+                      className="w-full min-h-[48px] pl-10 pr-4 py-3 border border-slate-200 rounded-xl text-base focus:outline-none focus:ring-2 focus:ring-[#0F3D2E] disabled:opacity-50"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={loading || !email.trim()}
+                    className="w-full min-h-[48px] flex items-center justify-center gap-2 px-4 py-3 bg-[#0F3D2E] text-white font-bold rounded-xl hover:bg-[#165B43] transition disabled:opacity-50"
+                  >
+                    {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {otpSent ? 'Gửi lại mã / liên kết' : 'Gửi mã OTP & liên kết đăng nhập'}
+                  </button>
+                </form>
+
+                {otpSent && (
+                  <form
+                    onSubmit={handleVerifyEmailOtp}
+                    className="space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3"
+                  >
+                    <label className="block text-xs font-semibold text-[#0F3D2E]">
+                      Nhập mã OTP 6 số từ email
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="000000"
+                      disabled={loading}
+                      className="w-full min-h-[48px] px-4 py-2.5 border border-emerald-300 bg-white rounded-xl text-center text-lg font-extrabold tracking-[0.35em] text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E] disabled:opacity-50"
+                    />
+                    <button
+                      type="submit"
+                      disabled={loading || otpCode.trim().length !== 6}
+                      className="w-full min-h-[44px] flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0F3D2E] text-white text-sm font-bold rounded-xl hover:bg-[#165B43] transition disabled:opacity-50"
+                    >
+                      {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                      Xác nhận mã 6 số
+                    </button>
+                  </form>
+                )}
+              </div>
             )}
           </div>
         )}

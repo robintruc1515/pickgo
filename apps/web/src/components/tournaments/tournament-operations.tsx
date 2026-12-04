@@ -21,6 +21,9 @@ import {
   serpentineDraw,
   generateRoundRobinMatches,
   generateKnockoutBracket,
+  initKingsCourt,
+  generateDualMeetSchedule,
+  generateTeamRoundRobin,
   computeStandings,
   scheduleMatches,
   parseScoringRules,
@@ -30,6 +33,8 @@ import {
   type Match as EngineMatch,
   type Court as EngineCourt,
   type ScoringRules,
+  type DualMeetSubEvent,
+  type SquadTeam,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -273,7 +278,10 @@ export function DrawAndStandingsPanel({
       catTeams.map((t) => [t.id, getTeamMemberCount(t)]),
     );
 
-    if (isDoubles) {
+    const isSpecialSquadFormat = ['team_round_robin', 'club_dual_meet', 'kings_court'].includes(
+      category.format,
+    );
+    if (isDoubles && !isSpecialSquadFormat) {
       const unpairedCount = catTeams.filter((t) => teamMemberCounts[t.id] !== 2).length;
       if (unpairedCount > 0) {
         setError(
@@ -285,9 +293,12 @@ export function DrawAndStandingsPanel({
 
     setRunning(true);
     try {
-      // Clear existing groups & matches for this category if re-drawing
+      // Clear existing groups, king's court rounds & matches for this category if re-drawing
       await supabase.from('matches').delete().eq('category_id', category.id);
       await supabase.from('groups').delete().eq('category_id', category.id);
+      if (category.format === 'kings_court') {
+        await supabase.from('kings_court_rounds').delete().eq('category_id', category.id);
+      }
 
       const engineTeams: EngineTeam[] = catTeams.map((t) => ({
         id: t.id as UUID,
@@ -361,6 +372,143 @@ export function DrawAndStandingsPanel({
               status: m.status,
             })),
           );
+          if (mErr) throw mErr;
+        }
+      } else if (category.format === 'kings_court') {
+        const courtCount = Math.max(1, courts.length || Math.floor(catTeams.length / 2));
+        const kcState = initKingsCourt(
+          catTeams.map((t) => ({ id: t.id, name: t.name, withdrawn: t.withdrawn })),
+          { courtCount },
+        );
+        const activeCourts = kcState.courtAssignments.filter((c) => c.team1Id || c.team2Id);
+        if (activeCourts.length > 0) {
+          const { error: kcErr } = await supabase.from('kings_court_rounds').insert(
+            activeCourts.map((c) => ({
+              tournament_id: tournamentId,
+              category_id: category.id,
+              round_number: 1,
+              court_number: c.courtNumber,
+              is_king_court: c.isKingCourt,
+              team1_id: c.team1Id,
+              team2_id: c.team2Id,
+              status: 'pending',
+            })),
+          );
+          if (kcErr) throw kcErr;
+
+          const { error: mErr } = await supabase.from('matches').insert(
+            activeCourts.map((c, idx) => {
+              const isBye = Boolean(c.team1Id && !c.team2Id);
+              return {
+                id: crypto.randomUUID(),
+                category_id: category.id,
+                tournament_id: tournamentId,
+                group_id: null,
+                round: 1,
+                match_index: idx + 1,
+                team1_id: c.team1Id,
+                team2_id: c.team2Id,
+                court_id: courts[c.courtNumber - 1]?.id ?? null,
+                status: isBye ? 'walkover' : 'pending',
+                walkover: isBye,
+                walkover_winner_id: isBye ? c.team1Id : null,
+              };
+            }),
+          );
+          if (mErr) throw mErr;
+        }
+      } else if (category.format === 'club_dual_meet') {
+        const subEvent: DualMeetSubEvent =
+          category.type === 'mens_singles' ||
+          category.type === 'womens_doubles' ||
+          category.type === 'mixed_doubles'
+            ? category.type
+            : 'mens_doubles';
+        const half = Math.ceil(catTeams.length / 2);
+        const clubAPairs = catTeams.slice(0, half).map((t) => ({
+          id: t.id,
+          clubId: 'clubA' as const,
+          subEvent,
+          playerIds: (t.members ?? []).map((m) => m.id || m.name),
+          label: t.name,
+        }));
+        const clubBPairs = catTeams.slice(half).map((t) => ({
+          id: t.id,
+          clubId: 'clubB' as const,
+          subEvent,
+          playerIds: (t.members ?? []).map((m) => m.id || m.name),
+          label: t.name,
+        }));
+        const dualMatches = generateDualMeetSchedule(
+          clubAPairs,
+          clubBPairs,
+          Math.max(1, courts.length || 4),
+        );
+        if (dualMatches.length > 0) {
+          const { error: mErr } = await supabase.from('matches').insert(
+            dualMatches.map((dm) => ({
+              id: crypto.randomUUID(),
+              category_id: category.id,
+              tournament_id: tournamentId,
+              group_id: null,
+              round: dm.slotIndex,
+              match_index: dm.matchNumber,
+              team1_id: dm.clubAPairId,
+              team2_id: dm.clubBPairId,
+              court_id: courts[dm.courtIndex - 1]?.id ?? null,
+              status: 'pending',
+            })),
+          );
+          if (mErr) throw mErr;
+        }
+      } else if (category.format === 'team_round_robin') {
+        const squadTeams: SquadTeam[] = catTeams.map((t) => {
+          const realPlayers = (t.members ?? []).map((m, idx) => ({
+            id: m.id || `${t.id}-p-${idx}`,
+            name: m.name,
+            gender: (m.gender === 'female' ? 'female' : 'male') as 'male' | 'female',
+          }));
+          const players =
+            realPlayers.length >= 2
+              ? realPlayers
+              : [
+                  { id: `${t.id}-m1`, name: `${t.name} Nam 1`, gender: 'male' as const },
+                  { id: `${t.id}-m2`, name: `${t.name} Nam 2`, gender: 'male' as const },
+                  { id: `${t.id}-f1`, name: `${t.name} Nữ 1`, gender: 'female' as const },
+                  { id: `${t.id}-f2`, name: `${t.name} Nữ 2`, gender: 'female' as const },
+                ];
+          return { id: t.id, name: t.name, players };
+        });
+        const ties = generateTeamRoundRobin(squadTeams);
+        const matchRows: Array<{
+          id: string;
+          category_id: string;
+          tournament_id: string;
+          group_id: null;
+          round: number;
+          match_index: number;
+          team1_id: string;
+          team2_id: string;
+          status: 'pending';
+        }> = [];
+        let runningMatchIndex = 1;
+        for (const tie of ties) {
+          for (const _sub of tie.subMatches) {
+            matchRows.push({
+              id: crypto.randomUUID(),
+              category_id: category.id,
+              tournament_id: tournamentId,
+              group_id: null,
+              round: tie.round,
+              match_index: runningMatchIndex++,
+              team1_id: tie.team1Id,
+              team2_id: tie.team2Id,
+              status: 'pending',
+            });
+          }
+        }
+        if (matchRows.length > 0) {
+          const { error: mErr } = await supabase.from('matches').insert(matchRows);
           if (mErr) throw mErr;
         }
       } else {
@@ -475,7 +623,11 @@ export function DrawAndStandingsPanel({
               </select>
             </div>
 
-            {category?.format !== 'knockout' && category?.format !== 'round_robin' && (
+            {category?.format !== 'knockout' &&
+              category?.format !== 'round_robin' &&
+              category?.format !== 'kings_court' &&
+              category?.format !== 'club_dual_meet' &&
+              category?.format !== 'team_round_robin' && (
               <label className="flex items-center gap-2 text-sm text-gray-700 h-10 px-2">
                 <input
                   type="checkbox"
@@ -500,6 +652,21 @@ export function DrawAndStandingsPanel({
                       ? (category.draw_rules as Record<string, unknown>)
                       : null,
                   );
+                  if (category?.format === 'kings_court') {
+                    return catMatches.length > 0
+                      ? "Tạo lại Vòng 1 Vua Sân (King's Court)"
+                      : "Khởi tạo Vòng 1 Vua Sân (King's Court)";
+                  }
+                  if (category?.format === 'club_dual_meet') {
+                    return catMatches.length > 0
+                      ? 'Tạo lại lịch Giao lưu 2 CLB'
+                      : 'Tạo lịch Giao lưu 2 CLB';
+                  }
+                  if (category?.format === 'team_round_robin') {
+                    return catMatches.length > 0
+                      ? 'Tạo lại lịch Đồng đội Đa nội dung'
+                      : 'Tạo lịch Đồng đội Đa nội dung';
+                  }
                   if (category?.format === 'round_robin') {
                     if (dr.rr_variant === 'random_partner') {
                       return catMatches.length > 0

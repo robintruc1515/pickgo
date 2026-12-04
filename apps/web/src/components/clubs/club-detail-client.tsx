@@ -6,6 +6,7 @@ import { UserProfileLink } from '@/components/UserProfileLink';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
+  Archive,
   Ban,
   BarChart3,
   Calendar,
@@ -40,6 +41,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { ClubLeaderboardPanel } from './club-leaderboard-panel';
 import { ClubLogoUploadSheet } from './club-logo-upload-sheet';
+import { ClubRolesSheet } from './club-roles-sheet';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import type { Json } from '@/lib/supabase/database.types';
 import { ClubFundPanel } from './club-fund-panel';
@@ -188,6 +190,10 @@ export function ClubDetailClient({
   const [confirmDeleteName, setConfirmDeleteName] = useState('');
   const [deleteReason, setDeleteReason] = useState('');
   const [deletingClub, setDeletingClub] = useState(false);
+  const [archiveModalOpen, setArchiveModalOpen] = useState(false);
+  const [archiveReason, setArchiveReason] = useState('');
+  const [archivingClub, setArchivingClub] = useState(false);
+  const [rolesSheetMember, setRolesSheetMember] = useState<ClubMemberRow | null>(null);
 
   const activeMembers = useMemo(() => members.filter((m) => m.status === 'active'), [members]);
   const pendingMembers = useMemo(() => members.filter((m) => m.status === 'pending'), [members]);
@@ -450,6 +456,24 @@ export function ClubDetailClient({
     }
     setDeleteModalOpen(false);
     showToast('Đã xóa CLB an toàn.');
+    router.push('/clubs');
+    router.refresh();
+  };
+
+  const handleArchiveClub = async () => {
+    setArchivingClub(true);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any).rpc('archive_club_safely', {
+      p_club_id: club.id,
+      p_reason: archiveReason.trim() || null,
+    });
+    setArchivingClub(false);
+    if (error) {
+      showToast(error.message, 'err');
+      return;
+    }
+    setArchiveModalOpen(false);
+    showToast('Đã lưu trữ CLB an toàn (lịch sử & quỹ CLB vẫn được giữ nguyên).');
     router.push('/clubs');
     router.refresh();
   };
@@ -1181,7 +1205,27 @@ export function ClubDetailClient({
                   </div>
                 )}
 
-                {/* Option 2: Delete Club */}
+                {/* Option 2: Safe Archive Club */}
+                <div className="space-y-2 rounded-xl border border-amber-200 bg-white p-3.5">
+                  <p className="text-sm font-bold text-amber-900">Lưu trữ CLB (Archive)</p>
+                  <p className="text-xs text-[#64748B]">
+                    Tạm đóng CLB &amp; khóa link mời nhưng vẫn giữ nguyên 100% lịch sử trận đấu, cúp vinh danh và sổ quỹ.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setArchiveReason('');
+                      setArchiveModalOpen(true);
+                    }}
+                    className="min-h-[44px] w-full rounded-xl border-amber-400 text-xs font-bold text-amber-900 hover:bg-amber-50"
+                  >
+                    <Archive className="mr-2 h-4 w-4" />
+                    Lưu trữ CLB an toàn
+                  </Button>
+                </div>
+
+                {/* Option 3: Delete Club */}
                 <div className="space-y-2 rounded-xl border border-red-200/70 bg-white p-3.5">
                   <p className="text-sm font-bold text-[#C81E3A]">Xóa CLB này</p>
                   <p className="text-xs text-[#64748B]">
@@ -1405,6 +1449,19 @@ export function ClubDetailClient({
                       : 'Thăng làm Phó nhóm'}
                   </Button>
                 )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      const target = selectedMember;
+                      setSelectedMember(null);
+                      setRolesSheetMember(target);
+                    }}
+                    className="min-h-[48px] w-full justify-start rounded-xl border-emerald-200 text-sm font-semibold text-[#0F3D2E] hover:bg-emerald-50"
+                  >
+                    <Shield className="mr-2 h-4 w-4 text-[#0F3D2E]" />
+                    Phân vai trò chuyên trách (7 vai trò)
+                  </Button>
                 <Button
                   type="button"
                   variant="outline"
@@ -1474,6 +1531,48 @@ export function ClubDetailClient({
         </div>
       )}
 
+      {/* MODAL XÁC NHẬN: LƯU TRỮ CLB */}
+      {archiveModalOpen && isOwner && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+            <div className="mb-3 flex items-center gap-2 text-amber-800">
+              <Archive className="h-5 w-5 shrink-0" />
+              <h3 className="text-base font-extrabold">Lưu trữ CLB an toàn</h3>
+            </div>
+            <div className="space-y-3 text-xs leading-relaxed text-slate-700">
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
+                CLB <strong>{club.name}</strong> sẽ chuyển sang trạng thái Lưu trữ và ngừng link mời, nhưng toàn bộ dữ liệu giải đấu, sổ quỹ và cúp của thành viên được bảo toàn nguyên vẹn.
+              </div>
+              <Input
+                value={archiveReason}
+                onChange={(e) => setArchiveReason(e.target.value)}
+                placeholder="Lý do lưu trữ (tùy chọn)"
+                className="h-11 rounded-xl"
+              />
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setArchiveModalOpen(false)}
+                  className="min-h-[48px] rounded-xl font-semibold"
+                >
+                  Hủy
+                </Button>
+                <Button
+                  type="button"
+                  disabled={archivingClub}
+                  onClick={() => void handleArchiveClub()}
+                  className="min-h-[48px] rounded-xl bg-amber-700 font-bold text-white hover:bg-amber-800"
+                >
+                  {archivingClub && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                  Xác nhận lưu trữ
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODAL XÁC NHẬN 2 LỚP: XÓA CLB */}
       {deleteModalOpen && isOwner && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
@@ -1533,6 +1632,17 @@ export function ClubDetailClient({
             </div>
           </div>
         </div>
+      )}
+      {rolesSheetMember && (
+        <ClubRolesSheet
+          open={Boolean(rolesSheetMember)}
+          onClose={() => setRolesSheetMember(null)}
+          clubId={club.id}
+          targetUserId={rolesSheetMember.userId}
+          targetName={rolesSheetMember.name}
+          isOwner={isOwner}
+          onUpdated={() => router.refresh()}
+        />
       )}
       {/* Club Logo Upload Sheet */}
       {isStaff && (
