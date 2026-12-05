@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Trophy,
   Medal,
@@ -12,6 +13,7 @@ import {
   CheckCircle2,
   Flame,
   Image as ImageIcon,
+  RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
 import { computePassLevel, resolveRankFromXp, type RankBranch } from '@tournament-os/engine';
@@ -147,6 +149,8 @@ export function HallOfFamePanel({
   rankPass = null,
   challenges = [],
 }: HallOfFamePanelProps) {
+  const router = useRouter();
+  const [isRefreshing, startRefreshTransition] = useTransition();
   const [activeWall, setActiveWall] = useState<HallWallKey>(initialWall);
   const [selectedSeason, setSelectedSeason] = useState<string>('all');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
@@ -338,12 +342,24 @@ export function HallOfFamePanel({
                 </p>
               </div>
             </div>
-            <Link
-              href={`/clubs/${clubId}/stats`}
-              className="text-xs font-semibold text-[#0F3D2E] min-h-[36px] inline-flex items-center"
-            >
-              Xem BXH
-            </Link>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => startRefreshTransition(() => router.refresh())}
+                disabled={isRefreshing}
+                aria-label="Làm mới bảng vàng VĐV"
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <RefreshCw className={cn('w-3.5 h-3.5', isRefreshing && 'animate-spin')} />
+                <span className="hidden sm:inline">Làm mới</span>
+              </button>
+              <Link
+                href={`/clubs/${clubId}/stats`}
+                className="text-xs font-semibold text-[#0F3D2E] min-h-[36px] inline-flex items-center px-1.5"
+              >
+                Xem BXH
+              </Link>
+            </div>
           </div>
 
           {legends.length === 0 ? (

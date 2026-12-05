@@ -1,5 +1,7 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+
+export const dynamic = 'force-dynamic';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { isDirectMediaPath, resolveMediaUrl } from '@/lib/media/storage-adapter';
@@ -60,12 +62,14 @@ export default async function ClubHallOfFamePage({
       .select('id, tournament_id, placement, team_name, player_ids, season_label, awarded_at, tournaments(name), categories(name)')
       .eq('club_id', clubId)
       .order('awarded_at', { ascending: false })
-      .limit(60),
+      .limit(500),
     supabase
       .from('v_player_career_stats')
       .select('player_id, player_name, matches_won, matches_played, win_rate')
       .eq('club_id', clubId)
-      .limit(60),
+      .order('matches_won', { ascending: false })
+      .order('matches_played', { ascending: false })
+      .limit(200),
     supabase.from('player_badges').select('player_id, badge_id').eq('club_id', clubId),
     supabase.from('players').select('id, name, profile_id').eq('club_id', clubId),
     supabase
@@ -198,7 +202,7 @@ export default async function ClubHallOfFamePage({
       const scoreB = b.gold_count * 100 + b.silver_count * 40 + b.bronze_count * 20 + b.matches_won;
       return scoreB - scoreA;
     })
-    .slice(0, 20);
+    .slice(0, 30);
 
   const myPlayerIds = new Set(
     (playerRows ?? []).filter((p) => p.profile_id === user.id).map((p) => p.id),
