@@ -6,11 +6,20 @@ export type ClubEffectiveRole = 'owner' | 'admin' | 'member';
 export const SUPER_ADMIN_SYSTEM_MODE_BADGE =
   '🛡️ Super Admin (Chế độ hệ thống — Không thuộc danh sách TV CLB)';
 
+export const SUPER_ADMIN_BYPASS_TITLE = 'Vào mọi CLB không cần duyệt';
+
+export const SUPER_ADMIN_BYPASS_ON_DESC =
+  'Đang bật — Bạn có thể mở trực tiếp mọi CLB kể cả CLB yêu cầu duyệt thành viên (không tính vào sĩ số TV CLB).';
+
+export const SUPER_ADMIN_BYPASS_OFF_DESC =
+  'Đang tắt — Bạn đang xem các CLB dưới góc nhìn người dùng thông thường để kiểm tra luồng xin gia nhập.';
+
 export interface ClubEntryAccessInput {
   membershipRole?: string | null;
   membershipStatus?: string | null;
   functionalRole?: string | null;
   isPlatformAdmin?: boolean | null;
+  superAdminClubBypassEnabled?: boolean | null;
 }
 
 export interface ClubEntryAccessResult {
@@ -38,8 +47,10 @@ export function evaluateClubEntryAccess(
 ): ClubEntryAccessResult {
   const isActualActiveMember = input.membershipStatus === 'active';
   const isPlatformAdmin = Boolean(input.isPlatformAdmin);
-  const canEnterClub = isActualActiveMember || isPlatformAdmin;
-  const isSystemSuperAdminMode = isPlatformAdmin && !isActualActiveMember;
+  const isSuperAdminBypassActive =
+    isPlatformAdmin && input.superAdminClubBypassEnabled !== false;
+  const canEnterClub = isActualActiveMember || isSuperAdminBypassActive;
+  const isSystemSuperAdminMode = isSuperAdminBypassActive && !isActualActiveMember;
 
   const rawRole = input.membershipRole ?? null;
   const rawFunc = input.functionalRole ?? null;

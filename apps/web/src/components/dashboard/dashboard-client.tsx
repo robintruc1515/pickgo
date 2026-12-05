@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -29,6 +29,7 @@ import {
   HubSearchAndFilterBar,
 } from '@/components/layout/hub-template';
 import { ClubActionCenter, type PendingJoinRequestItem } from './club-action-center';
+import { SuperAdminClubBypassToggle } from '@/components/clubs/super-admin-club-bypass-toggle';
 
 export interface MyClubItem {
   id: string;
@@ -56,6 +57,7 @@ interface DashboardClientProps {
   currentUserId: string;
   userName: string;
   isPlatformAdmin?: boolean;
+  superAdminClubBypassEnabled?: boolean;
   myClubs: MyClubItem[];
   recruitingClubs: RecruitingClubItem[];
   pendingJoinRequests: PendingJoinRequestItem[];
@@ -78,6 +80,7 @@ export function DashboardClient({
   currentUserId,
   userName: _userName,
   isPlatformAdmin = false,
+  superAdminClubBypassEnabled = true,
   myClubs: initialMyClubs,
   recruitingClubs: initialRecruiting,
   pendingJoinRequests,
@@ -85,10 +88,21 @@ export function DashboardClient({
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
 
+  const [clubBypassEnabled, setClubBypassEnabled] = useState<boolean>(
+    superAdminClubBypassEnabled,
+  );
   const [myClubs, setMyClubs] = useState<MyClubItem[]>(initialMyClubs);
   const [hasMoreClubs, setHasMoreClubs] = useState(initialMyClubs.length >= 20);
   const [loadingMoreClubs, setLoadingMoreClubs] = useState(false);
   const [recruitingClubs, setRecruitingClubs] = useState<RecruitingClubItem[]>(initialRecruiting);
+
+  useEffect(() => {
+    setClubBypassEnabled(superAdminClubBypassEnabled);
+  }, [superAdminClubBypassEnabled]);
+
+  useEffect(() => {
+    setRecruitingClubs(initialRecruiting);
+  }, [initialRecruiting]);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ClubFilterKey>('all');
   const [busyClubId, setBusyClubId] = useState<string | null>(null);
@@ -320,6 +334,25 @@ export function DashboardClient({
           </div>
         )}
 
+        {isPlatformAdmin && (
+          <div
+            data-testid="clubs-hub-super-admin-banner"
+            className="rounded-2xl border border-[#C9A227]/45 bg-[#FFFBEB] px-3.5 py-2.5 shadow-2xs space-y-1.5"
+          >
+            <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-[#0F3D2E]">
+              <span>🛡️ Chế độ Super Admin</span>
+            </div>
+            <SuperAdminClubBypassToggle
+              variant="inline"
+              initialEnabled={clubBypassEnabled}
+              onToggled={setClubBypassEnabled}
+              onToast={(kind, msg) =>
+                showToast(msg, kind === 'error' ? 'err' : 'ok')
+              }
+            />
+          </div>
+        )}
+
         <ClubActionCenter
           currentUserId={currentUserId}
           initialPendingRequests={pendingJoinRequests}
@@ -437,7 +470,7 @@ export function DashboardClient({
                         <span>Vào CLB</span>
                         <ArrowRight className="h-4 w-4 shrink-0" />
                       </Link>
-                    ) : isPlatformAdmin ? (
+                    ) : isPlatformAdmin && clubBypassEnabled ? (
                       <Link
                         href={`/clubs/${club.id}`}
                         data-testid={`super-admin-enter-club-${club.id}`}

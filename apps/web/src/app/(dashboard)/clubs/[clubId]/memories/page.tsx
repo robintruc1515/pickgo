@@ -15,7 +15,7 @@ export default async function ClubMemoriesPage({
   const { clubId } = await params;
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
   if (!ctx) redirect('/login');
-  const { user, isPlatformAdmin } = ctx;
+  const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
   const [{ data: membership }, hero] = await Promise.all([
     supabase
@@ -32,15 +32,22 @@ export default async function ClubMemoriesPage({
     membershipStatus: membership?.status,
     functionalRole: membership?.functional_role,
     isPlatformAdmin,
+    superAdminClubBypassEnabled,
   });
 
-  if (!hero.club || !access.canEnterClub) redirect('/dashboard');
+  if (!hero.club || !access.canEnterClub) {
+    redirect(isPlatformAdmin ? `/clubs/${clubId}` : '/dashboard');
+  }
   const isStaff = access.isActualSocialStaff;
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
       {access.isSystemSuperAdminMode && (
-        <SuperAdminSystemBanner clubId={clubId} clubName={hero.club.name} />
+        <SuperAdminSystemBanner
+          clubId={clubId}
+          clubName={hero.club.name}
+          bypassEnabled={superAdminClubBypassEnabled}
+        />
       )}
       <ClubHeroWall
         clubId={clubId}

@@ -13,7 +13,7 @@ export default async function ClubMembersPage({
   const { clubId } = await params;
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
   if (!ctx) redirect('/login');
-  const { user, isPlatformAdmin } = ctx;
+  const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
   const [{ data: club }, { data: membership }, { data: rows }] = await Promise.all([
     supabase.from('clubs').select('id, name').eq('id', clubId).single(),
@@ -35,10 +35,11 @@ export default async function ClubMembersPage({
     membershipRole: membership?.role,
     membershipStatus: membership?.status,
     isPlatformAdmin,
+    superAdminClubBypassEnabled,
   });
 
   if (!club || !access.canEnterClub) {
-    redirect('/dashboard');
+    redirect(isPlatformAdmin ? `/clubs/${clubId}` : '/dashboard');
   }
 
   const isStaff = access.isActualClubStaff;
@@ -75,7 +76,11 @@ export default async function ClubMembersPage({
   return (
     <>
       {access.isSystemSuperAdminMode && (
-        <SuperAdminSystemBanner clubId={clubId} clubName={club.name} />
+        <SuperAdminSystemBanner
+          clubId={clubId}
+          clubName={club.name}
+          bypassEnabled={superAdminClubBypassEnabled}
+        />
       )}
       <ClubMembersManager
         clubId={clubId}

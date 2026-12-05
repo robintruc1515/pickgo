@@ -48,6 +48,7 @@ import {
   filterActiveClubMembers,
   SUPER_ADMIN_SYSTEM_MODE_BADGE,
 } from '@/lib/clubs/club-access';
+import { SuperAdminClubBypassToggle } from './super-admin-club-bypass-toggle';
 import type { Json } from '@/lib/supabase/database.types';
 import { ClubFundPanel } from './club-fund-panel';
 import { Button } from '@/components/ui/button';
@@ -135,6 +136,8 @@ export function ClubDetailClient({
   club,
   myUserId,
   myRole,
+  isPlatformAdmin = false,
+  superAdminClubBypassEnabled = true,
   isSystemSuperAdminMode = false,
   tournaments,
   initialMembers,
@@ -142,6 +145,8 @@ export function ClubDetailClient({
   club: ClubDetailInfo;
   myUserId: string;
   myRole: 'owner' | 'admin' | 'member';
+  isPlatformAdmin?: boolean;
+  superAdminClubBypassEnabled?: boolean;
   isSystemSuperAdminMode?: boolean;
   tournaments: ClubTournamentItem[];
   initialMembers: ClubMemberRow[];
@@ -705,9 +710,26 @@ export function ClubDetailClient({
             </div>
           </div>
 
-          {isSystemSuperAdminMode && (
-            <div className="rounded-xl border border-[#C9A227]/45 bg-black/20 px-3 py-2 text-[11.5px] font-medium text-amber-100">
-              Bạn đang xem CLB ở chế độ Super Admin hệ thống — vào thẳng không cần duyệt và không cộng vào sĩ số thành viên CLB.
+          {isPlatformAdmin && (
+            <div
+              data-testid="club-hero-super-admin-toggle-banner"
+              className="rounded-2xl border border-[#C9A227]/45 bg-[#FFFBEB] px-3 py-2.5 text-[#0F3D2E] shadow-2xs space-y-1.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                <span className="font-extrabold">🛡️ Chế độ Super Admin</span>
+                {isSystemSuperAdminMode && (
+                  <span className="font-semibold text-slate-600">
+                    Không tính vào sĩ số TV CLB
+                  </span>
+                )}
+              </div>
+              <SuperAdminClubBypassToggle
+                variant="inline"
+                initialEnabled={superAdminClubBypassEnabled}
+                onToast={(kind, msg) =>
+                  showToast(msg, kind === 'error' ? 'err' : 'ok')
+                }
+              />
             </div>
           )}
 

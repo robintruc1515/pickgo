@@ -36,7 +36,7 @@ export default async function ClubTournamentsPage({
   const { clubId } = await params;
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
   if (!ctx) redirect('/login');
-  const { user, isPlatformAdmin } = ctx;
+  const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
   const [{ data: club }, { data: membership }, { data: tournaments }] = await Promise.all([
     supabase.from('clubs').select('id, name, slug').eq('id', clubId).single(),
@@ -59,15 +59,22 @@ export default async function ClubTournamentsPage({
     membershipRole: membership?.role,
     membershipStatus: membership?.status,
     isPlatformAdmin,
+    superAdminClubBypassEnabled,
   });
 
-  if (!club || !access.canEnterClub) redirect('/dashboard');
+  if (!club || !access.canEnterClub) {
+    redirect(isPlatformAdmin ? `/clubs/${clubId}` : '/dashboard');
+  }
   const isStaff = access.isActualClubStaff;
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
       {access.isSystemSuperAdminMode && (
-        <SuperAdminSystemBanner clubId={clubId} clubName={club.name} />
+        <SuperAdminSystemBanner
+          clubId={clubId}
+          clubName={club.name}
+          bypassEnabled={superAdminClubBypassEnabled}
+        />
       )}
       <UnifiedPageHeader
         title="Giải đấu CLB"

@@ -16,12 +16,12 @@ export default async function JoinClubPage({
 
   let isPlatformAdmin = false;
   if (userData?.user) {
-    const { data: adminFlag } = await (
+    const { data: bypassFlag } = await (
       supabase as unknown as {
         rpc: (name: string) => Promise<{ data: unknown; error: unknown }>;
       }
-    ).rpc('is_platform_admin');
-    isPlatformAdmin = adminFlag === true;
+    ).rpc('is_platform_admin_club_bypass');
+    isPlatformAdmin = bypassFlag === true;
   }
 
   const preview = (previewRaw as unknown as InvitePreviewData | null) ?? { found: false };

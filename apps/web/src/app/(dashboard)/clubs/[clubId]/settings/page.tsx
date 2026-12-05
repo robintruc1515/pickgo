@@ -24,7 +24,7 @@ export default async function ClubSettingsPage({
   const { clubId } = await params;
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
   if (!ctx) redirect('/login');
-  const { user, isPlatformAdmin } = ctx;
+  const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
   const [
     { data: club },
@@ -83,10 +83,11 @@ export default async function ClubSettingsPage({
     membershipRole: membership?.role,
     membershipStatus: membership?.status,
     isPlatformAdmin,
+    superAdminClubBypassEnabled,
   });
 
   if (!club || !access.canEnterClub) {
-    redirect('/dashboard');
+    redirect(isPlatformAdmin ? `/clubs/${clubId}` : '/dashboard');
   }
 
   const activeCount = (memberRows ?? []).filter((m) => m.status === 'active').length;
@@ -124,7 +125,11 @@ export default async function ClubSettingsPage({
   return (
     <div className="space-y-6 pb-8">
       {access.isSystemSuperAdminMode && (
-        <SuperAdminSystemBanner clubId={clubId} clubName={club.name} />
+        <SuperAdminSystemBanner
+          clubId={clubId}
+          clubName={club.name}
+          bypassEnabled={superAdminClubBypassEnabled}
+        />
       )}
       <ClubOptionsPanel
         club={{

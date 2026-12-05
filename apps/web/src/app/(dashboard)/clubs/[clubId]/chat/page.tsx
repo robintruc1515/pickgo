@@ -18,7 +18,7 @@ export default async function ClubChatPage({
   const { channel } = await searchParams;
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
   if (!ctx) redirect('/login');
-  const { user, isPlatformAdmin } = ctx;
+  const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
   const [
     { data: club },
@@ -93,9 +93,12 @@ export default async function ClubChatPage({
     membershipRole: membership?.role,
     membershipStatus: membership?.status,
     isPlatformAdmin,
+    superAdminClubBypassEnabled,
   });
 
-  if (!club || !access.canEnterClub) redirect('/dashboard');
+  if (!club || !access.canEnterClub) {
+    redirect(isPlatformAdmin ? `/clubs/${clubId}` : '/dashboard');
+  }
 
   let activeTournamentWithCount: {
     id: string;
@@ -134,7 +137,11 @@ export default async function ClubChatPage({
   return (
     <div className="max-w-5xl mx-auto space-y-2">
       {access.isSystemSuperAdminMode && (
-        <SuperAdminSystemBanner clubId={clubId} clubName={club.name} />
+        <SuperAdminSystemBanner
+          clubId={clubId}
+          clubName={club.name}
+          bypassEnabled={superAdminClubBypassEnabled}
+        />
       )}
       <div className="lg:grid lg:grid-cols-[340px_1fr] lg:gap-4 lg:items-start">
       {/* Mobile full-bleed edge-to-edge (-mx-3 -mt-3) when viewing list */}

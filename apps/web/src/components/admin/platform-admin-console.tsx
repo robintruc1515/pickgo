@@ -35,6 +35,7 @@ import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { formatAuditActionVN, formatEntityTypeVN } from '@/lib/audit-log-labels';
+import { SuperAdminClubBypassToggle } from '@/components/clubs/super-admin-club-bypass-toggle';
 
 export interface PlatformOverviewTotals {
   total_users: number;
@@ -164,6 +165,7 @@ interface PlatformAdminConsoleProps {
   initialClubs: AdminClubsPage;
   initialGhosts: AdminGhostsPage;
   currentUserId: string;
+  initialClubBypassEnabled?: boolean;
 }
 
 type AdminTab = 'overview' | 'members' | 'clubs' | 'ghosts';
@@ -200,6 +202,7 @@ export function PlatformAdminConsole({
   initialClubs,
   initialGhosts,
   currentUserId,
+  initialClubBypassEnabled = true,
 }: PlatformAdminConsoleProps) {
   const supabase = useMemo(() => createClient(), []);
   const callRpc = useCallback(
@@ -1115,6 +1118,13 @@ export function PlatformAdminConsole({
       {/* ===================================================================== */}
       {activeTab === 'clubs' && (
         <div className="space-y-3">
+          {/* Super Admin Club Bypass Switch */}
+          <SuperAdminClubBypassToggle
+            variant="card"
+            initialEnabled={initialClubBypassEnabled}
+            onToast={showToast}
+          />
+
           {/* Search & Plan Filter */}
           <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-xs space-y-3">
             <div className="relative">

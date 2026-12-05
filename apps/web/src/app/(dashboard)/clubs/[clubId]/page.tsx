@@ -4,6 +4,10 @@ import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { evaluateClubEntryAccess, isClubUuid } from '@/lib/clubs/club-access';
 import { ClubDetailClient } from '@/components/clubs/club-detail-client';
 import {
+  ClubGuestPreviewClient,
+  type ClubGuestPreviewData,
+} from '@/components/clubs/club-guest-preview-client';
+import {
   ClubSkillShowcase,
   type ClubPlayerBadgeItem,
   type ClubTopHonorItem,
@@ -33,7 +37,7 @@ export default async function ClubDetailPage({
   ]);
 
   if (!ctx) redirect('/login');
-  const { user, isPlatformAdmin } = ctx;
+  const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
   const baseClubQuery = supabase
     .from('clubs')
@@ -48,7 +52,33 @@ export default async function ClubDetailPage({
       : baseClubQuery.eq('slug', clubParam.trim())
   ).maybeSingle();
 
-  if (!club) notFound();
+  const renderSuperAdminGuestPreview = async () => {
+    const { data: previewRaw } = await (
+      supabase as unknown as {
+        rpc: (
+          fn: string,
+          args: { p_club_ref: string },
+        ) => Promise<{ data: unknown; error: unknown }>;
+      }
+    ).rpc('get_club_guest_preview', { p_club_ref: clubParam.trim() });
+    const preview = previewRaw as ClubGuestPreviewData | null;
+    if (!preview?.found || !preview.club) {
+      notFound();
+    }
+    return (
+      <ClubGuestPreviewClient
+        preview={preview}
+        initialBypassEnabled={superAdminClubBypassEnabled}
+      />
+    );
+  };
+
+  if (!club) {
+    if (isPlatformAdmin) {
+      return renderSuperAdminGuestPreview();
+    }
+    notFound();
+  }
 
   const resolvedClubId = club.id;
 
@@ -82,9 +112,13 @@ export default async function ClubDetailPage({
     membershipRole: myMembership?.role,
     membershipStatus: myMembership?.status,
     isPlatformAdmin,
+    superAdminClubBypassEnabled,
   });
 
   if (!access.canEnterClub) {
+    if (isPlatformAdmin) {
+      return renderSuperAdminGuestPreview();
+    }
     redirect('/dashboard');
   }
 
@@ -176,6 +210,8 @@ export default async function ClubDetailPage({
         }}
         myUserId={user.id}
         myRole={access.effectiveRole}
+        isPlatformAdmin={isPlatformAdmin}
+        superAdminClubBypassEnabled={superAdminClubBypassEnabled}
         isSystemSuperAdminMode={access.isSystemSuperAdminMode}
         tournaments={tournaments ?? []}
         initialMembers={formattedMembers}

@@ -113,6 +113,7 @@ export default async function ClubsHubPage() {
       currentUserId={user.id}
       userName={userName}
       isPlatformAdmin={ctx.isPlatformAdmin}
+      superAdminClubBypassEnabled={ctx.superAdminClubBypassEnabled}
       myClubs={myClubs}
       recruitingClubs={recruitingClubs}
       pendingJoinRequests={pendingJoinRequests}

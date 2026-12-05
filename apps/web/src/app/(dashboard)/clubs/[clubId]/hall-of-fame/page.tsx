@@ -31,7 +31,7 @@ export default async function ClubHallOfFamePage({
   const { wall } = await searchParams;
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
   if (!ctx) redirect('/login');
-  const { user, isPlatformAdmin } = ctx;
+  const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
   const [
     { data: membership },
@@ -116,9 +116,12 @@ export default async function ClubHallOfFamePage({
     membershipStatus: membership?.status,
     functionalRole: membership?.functional_role,
     isPlatformAdmin,
+    superAdminClubBypassEnabled,
   });
 
-  if (!hero.club || !access.canEnterClub) redirect('/dashboard');
+  if (!hero.club || !access.canEnterClub) {
+    redirect(isPlatformAdmin ? `/clubs/${clubId}` : '/dashboard');
+  }
 
   let finalCatalog = catalogRows ?? [];
   if (finalCatalog.length < 12 && access.isActualActiveMember) {
@@ -286,7 +289,11 @@ export default async function ClubHallOfFamePage({
   return (
     <div className="max-w-3xl mx-auto space-y-4">
       {access.isSystemSuperAdminMode && (
-        <SuperAdminSystemBanner clubId={clubId} clubName={hero.club.name} />
+        <SuperAdminSystemBanner
+          clubId={clubId}
+          clubName={hero.club.name}
+          bypassEnabled={superAdminClubBypassEnabled}
+        />
       )}
       <ClubHeroWall
         clubId={clubId}

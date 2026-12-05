@@ -24,6 +24,7 @@ export interface CachedUserContext {
   staffClubIds: string[];
   userName: string;
   isPlatformAdmin: boolean;
+  superAdminClubBypassEnabled: boolean;
 }
 
 /**
@@ -42,24 +43,30 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
   const [supabase, user] = await Promise.all([createClient(), getCachedAuthUser()]);
   if (!user) return null;
 
-  const [{ data: profile }, { data: memberships }, { data: isAdminRpc }] = await Promise.all([
-    supabase
-      .from('profiles')
-      .select('name, display_name, avatar_url, onboarding_completed_at')
-      .eq('id', user.id)
-      .maybeSingle(),
-    supabase
-      .from('club_members')
-      .select('role, clubs(id, name, slug, logo_url)')
-      .eq('user_id', user.id)
-      .eq('status', 'active')
-      .order('joined_at', { ascending: true }),
-    (
-      supabase as unknown as {
-        rpc: (name: string) => Promise<{ data: unknown; error: unknown }>;
-      }
-    ).rpc('is_platform_admin'),
-  ]);
+  const [{ data: profile }, { data: memberships }, { data: isAdminRpc }, { data: isBypassRpc }] =
+    await Promise.all([
+      supabase
+        .from('profiles')
+        .select('name, display_name, avatar_url, onboarding_completed_at')
+        .eq('id', user.id)
+        .maybeSingle(),
+      supabase
+        .from('club_members')
+        .select('role, clubs(id, name, slug, logo_url)')
+        .eq('user_id', user.id)
+        .eq('status', 'active')
+        .order('joined_at', { ascending: true }),
+      (
+        supabase as unknown as {
+          rpc: (name: string) => Promise<{ data: unknown; error: unknown }>;
+        }
+      ).rpc('is_platform_admin'),
+      (
+        supabase as unknown as {
+          rpc: (name: string) => Promise<{ data: unknown; error: unknown }>;
+        }
+      ).rpc('is_platform_admin_club_bypass'),
+    ]);
 
   const clubs: CachedClubSummary[] = (memberships ?? [])
     .map((m) => {
@@ -93,6 +100,7 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
     .map((c) => c.id);
 
   const isPlatformAdmin = isAdminRpc === true;
+  const superAdminClubBypassEnabled = isPlatformAdmin && isBypassRpc === true;
 
   return {
     user,
@@ -102,5 +110,6 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
     staffClubIds,
     userName,
     isPlatformAdmin,
+    superAdminClubBypassEnabled,
   };
 });

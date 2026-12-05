@@ -4,6 +4,9 @@ import {
   evaluateClubEntryAccess,
   filterActiveClubMembers,
   isClubUuid,
+  SUPER_ADMIN_BYPASS_OFF_DESC,
+  SUPER_ADMIN_BYPASS_ON_DESC,
+  SUPER_ADMIN_BYPASS_TITLE,
   SUPER_ADMIN_SYSTEM_MODE_BADGE,
 } from '../club-access';
 
@@ -106,6 +109,66 @@ describe('evaluateClubEntryAccess', () => {
       isActualClubStaff: true,
       isActualSocialStaff: true,
     });
+  });
+
+  it('Scenario 2 (Toggle OFF): treats non-member Super Admin like a regular guest when bypass is OFF', () => {
+    expect(
+      evaluateClubEntryAccess({
+        membershipRole: null,
+        membershipStatus: null,
+        isPlatformAdmin: true,
+        superAdminClubBypassEnabled: false,
+      }),
+    ).toEqual({
+      isActualActiveMember: false,
+      canEnterClub: false,
+      isSystemSuperAdminMode: false,
+      effectiveRole: 'member',
+      isActualClubStaff: false,
+      isActualSocialStaff: false,
+    });
+  });
+
+  it('keeps active club membership access for Super Admin even when bypass is OFF', () => {
+    expect(
+      evaluateClubEntryAccess({
+        membershipRole: 'owner',
+        membershipStatus: 'active',
+        isPlatformAdmin: true,
+        superAdminClubBypassEnabled: false,
+      }),
+    ).toEqual({
+      isActualActiveMember: true,
+      canEnterClub: true,
+      isSystemSuperAdminMode: false,
+      effectiveRole: 'owner',
+      isActualClubStaff: true,
+      isActualSocialStaff: true,
+    });
+  });
+
+  it('Scenario 3 (Regular user): never allows bypass regardless of superAdminClubBypassEnabled flag', () => {
+    expect(
+      evaluateClubEntryAccess({
+        membershipRole: null,
+        membershipStatus: null,
+        isPlatformAdmin: false,
+        superAdminClubBypassEnabled: true,
+      }),
+    ).toEqual({
+      isActualActiveMember: false,
+      canEnterClub: false,
+      isSystemSuperAdminMode: false,
+      effectiveRole: 'member',
+      isActualClubStaff: false,
+      isActualSocialStaff: false,
+    });
+  });
+
+  it('provides exact toggle title and status descriptions', () => {
+    expect(SUPER_ADMIN_BYPASS_TITLE).toBe('Vào mọi CLB không cần duyệt');
+    expect(SUPER_ADMIN_BYPASS_ON_DESC).toContain('Đang bật');
+    expect(SUPER_ADMIN_BYPASS_OFF_DESC).toContain('Đang tắt');
   });
 });
 

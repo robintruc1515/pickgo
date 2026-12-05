@@ -130,6 +130,7 @@ export default async function PlatformSuperAdminPage() {
       initialClubs={initialClubs}
       initialGhosts={initialGhosts}
       currentUserId={ctx.user.id}
+      initialClubBypassEnabled={ctx.superAdminClubBypassEnabled}
     />
   );
 }
