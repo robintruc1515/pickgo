@@ -132,6 +132,7 @@ export async function publishClubPost(
     const tournamentId = isValidUuid(input.tournamentId)
       ? input.tournamentId.trim()
       : null;
+    const visibility = input.visibility ?? 'club_only';
 
     const { data, error } = await supabase
       .from('club_posts')
@@ -140,7 +141,8 @@ export async function publishClubPost(
         author_user_id: user.id,
         tournament_id: tournamentId,
         post_type: input.postType ?? 'post',
-        visibility: input.visibility ?? 'club_only',
+        visibility,
+        is_public: visibility === 'public_community',
         title: input.title?.trim() || null,
         content: trimmedContent,
         metadata: (input.metadata ?? {}) as Json,

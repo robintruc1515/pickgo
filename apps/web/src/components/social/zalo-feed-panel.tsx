@@ -521,6 +521,7 @@ export function ZaloFeedPanel({
         author_user_id: currentUserId,
         post_type: 'poll',
         visibility: 'club_only',
+        is_public: false,
         content: `📊 Bình chọn: ${question}`,
         metadata: { poll_id: pollId },
       })

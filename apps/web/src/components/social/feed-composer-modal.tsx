@@ -187,6 +187,7 @@ export function FeedComposerModal({
           tournament_id: selectedTournamentId || null,
           content: content.trim() || '📸 Khoảnh khắc trên sân!',
           visibility,
+          is_public: visibility === 'public_community',
           location_label: locationLabel.trim() || null,
           feeling_tag: feeling || null,
         })

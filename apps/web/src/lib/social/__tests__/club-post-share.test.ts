@@ -63,10 +63,29 @@ describe('publishClubPost', () => {
       tournament_id: TOUR_UUID,
       post_type: 'tournament_recap',
       visibility: 'club_only',
+      is_public: false,
       title: 'Bảng xếp hạng chính thức',
       content: '🏆 Bảng A hoàn tất',
       metadata: { share_kind: 'tournament_standings' },
     });
+    expect('author_id' in payload).toBe(false);
+  });
+
+  it('sets is_public=true when visibility is public_community', async () => {
+    const { supabase, insertSpy } = createMockSupabase({});
+
+    const res = await publishClubPost(supabase, {
+      clubId: CLUB_UUID,
+      postType: 'post',
+      visibility: 'public_community',
+      content: 'Chia sẻ cộng đồng',
+    });
+
+    expect(res).toEqual({ ok: true, postId: POST_UUID });
+    const payload = insertSpy.mock.calls[0]?.[0] as unknown as Record<string, unknown>;
+    expect(payload.visibility).toBe('public_community');
+    expect(payload.is_public).toBe(true);
+    expect(payload.author_user_id).toBe(USER_UUID);
     expect('author_id' in payload).toBe(false);
   });
 
