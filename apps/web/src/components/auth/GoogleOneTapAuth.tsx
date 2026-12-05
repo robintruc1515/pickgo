@@ -2,12 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Script from 'next/script';
-import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { clampGisButtonWidth, generateGoogleNonce } from '@/lib/google-nonce';
-import { LAST_LOGIN_EMAIL_STORAGE_KEY, sanitizeNextPath } from '@/lib/auth/login-helpers';
+import {
+  LAST_LOGIN_EMAIL_STORAGE_KEY,
+  resolvePostLoginRedirect,
+  sanitizeNextPath,
+} from '@/lib/auth/login-helpers';
 
 export interface GoogleCredentialResponse {
   credential: string;
@@ -77,7 +80,13 @@ interface GoogleOneTapAuthProps {
 function readExplicitRedirectPath(): string {
   if (typeof window === 'undefined') return '';
   const params = new URLSearchParams(window.location.search);
-  return sanitizeNextPath(params.get('next') ?? params.get('redirect'), '');
+  const raw = params.get('redirect') ?? params.get('next');
+  if (!raw) return '';
+  const safe = sanitizeNextPath(raw, '');
+  if (!safe || safe === '/' || safe === '/login' || safe.startsWith('/login?') || safe.startsWith('/login/')) {
+    return '';
+  }
+  return safe;
 }
 
 export function GoogleOneTapAuth({
@@ -101,7 +110,6 @@ export function GoogleOneTapAuth({
   onErrorRef.current = onError;
   onBusyChangeRef.current = onBusyChange;
 
-  const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
 
   // Detect WebView & preloaded GIS script cleanly on mount
@@ -176,39 +184,39 @@ export function GoogleOneTapAuth({
               }
             }
 
-            let targetPath = readExplicitRedirectPath();
-            if (!targetPath) {
-              targetPath = '/dashboard';
-              if (data.user) {
-                try {
-                  const [{ data: prof }, { data: membership }] = await Promise.all([
-                    supabase
-                      .from('profiles')
-                      .select('onboarding_completed_at')
-                      .eq('id', data.user.id)
-                      .maybeSingle(),
-                    supabase
-                      .from('club_members')
-                      .select('club_id')
-                      .eq('user_id', data.user.id)
-                      .order('joined_at', { ascending: true })
-                      .limit(1)
-                      .maybeSingle(),
-                  ]);
+            // Confirm session cookies are persisted before forcing a hard full-page reload
+            await supabase.auth.getSession();
 
-                  if (prof && !prof.onboarding_completed_at) {
-                    targetPath = '/onboarding/profile';
-                  } else if (membership?.club_id) {
-                    targetPath = `/clubs/${membership.club_id}/chat`;
-                  }
-                } catch {
-                  // Fallback cleanly to /dashboard if profile lookup errors
+            let targetPath = resolvePostLoginRedirect(readExplicitRedirectPath(), '/dashboard');
+            if (targetPath === '/dashboard' && data.user) {
+              try {
+                const [{ data: prof }, { data: membership }] = await Promise.all([
+                  supabase
+                    .from('profiles')
+                    .select('onboarding_completed_at')
+                    .eq('id', data.user.id)
+                    .maybeSingle(),
+                  supabase
+                    .from('club_members')
+                    .select('club_id')
+                    .eq('user_id', data.user.id)
+                    .eq('status', 'active')
+                    .order('joined_at', { ascending: true })
+                    .limit(1)
+                    .maybeSingle(),
+                ]);
+
+                if (prof && !prof.onboarding_completed_at) {
+                  targetPath = '/onboarding/profile';
+                } else if (membership?.club_id) {
+                  targetPath = `/clubs/${membership.club_id}/chat`;
                 }
+              } catch {
+                // Fallback cleanly to /dashboard if profile lookup errors
               }
             }
 
-            router.push(targetPath);
-            router.refresh();
+            window.location.assign(targetPath);
           },
         });
 
@@ -245,7 +253,7 @@ export function GoogleOneTapAuth({
         // Ignore cleanup errors if GIS prompt is inactive
       }
     };
-  }, [canUseGis, clientId, router, scriptReady, supabase]);
+  }, [canUseGis, clientId, scriptReady, supabase]);
 
   return (
     <div className="w-full">

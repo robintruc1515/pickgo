@@ -1,11 +1,18 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import {
+  resolvePostLoginRedirect,
+  withPersistentSessionCookieOptions,
+} from '@/lib/auth/login-helpers';
 
 /**
- * Supabase Auth middleware: refresh session on every request.
- * Also redirects unauthenticated users away from protected routes.
+ * Supabase Auth middleware: refresh session on every request (400-day persistent cookie),
+ * redirect authenticated visitors on `/` or `/login` directly to `/dashboard` (or `?redirect`/`?next`),
+ * and redirect unauthenticated users away from protected routes.
  */
 export async function updateSession(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+
   // Public routes — no auth check needed (webhook authenticates via x-webhook-secret)
   const publicPaths = [
     '/',
@@ -20,10 +27,9 @@ export async function updateSession(request: NextRequest) {
     '/api/push/dispatch',
   ];
   const isPublic = publicPaths.some(
-    (path) =>
-      request.nextUrl.pathname === path ||
-      request.nextUrl.pathname.startsWith(path + '/'),
+    (path) => pathname === path || pathname.startsWith(path + '/'),
   );
+  const isEntryAuthRoute = pathname === '/' || pathname === '/login';
 
   // Fast-path: anonymous visitors on public routes with no Supabase auth cookies
   // bypass Supabase client creation and session parsing completely (0ms overhead).
@@ -32,6 +38,7 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.next({ request });
   }
 
+  const isProduction = process.env.NODE_ENV === 'production';
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -48,15 +55,45 @@ export async function updateSession(request: NextRequest) {
           );
           supabaseResponse = NextResponse.next({ request });
           cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options),
+            supabaseResponse.cookies.set(
+              name,
+              value,
+              withPersistentSessionCookieOptions(value, options, isProduction),
+            ),
           );
         },
       },
     },
   );
 
-  // Use local JWT session read in middleware (0ms) instead of blocking every
-  // route transition with a network getUser() round-trip. Server layouts still
+  // Entry auth pages (`/` and `/login`) with existing `sb-*` cookies: validate user
+  // with Auth server so expired cookies don't bounce into redirect loops.
+  if (isEntryAuthRoute) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (user) {
+      const rawRedirect =
+        request.nextUrl.searchParams.get('redirect') ??
+        request.nextUrl.searchParams.get('next');
+      const targetPath = resolvePostLoginRedirect(rawRedirect, '/dashboard');
+      const redirectResponse = NextResponse.redirect(new URL(targetPath, request.url));
+      supabaseResponse.cookies.getAll().forEach((cookie) => {
+        const { name, value, ...cookieOpts } = cookie;
+        redirectResponse.cookies.set(
+          name,
+          value,
+          withPersistentSessionCookieOptions(value, cookieOpts, isProduction),
+        );
+      });
+      return redirectResponse;
+    }
+
+    return supabaseResponse;
+  }
+
+  // Use local JWT session read in middleware (0ms) for all other routes; Server layouts still
   // verify getUser() for protected pages.
   const {
     data: { session },
@@ -65,8 +102,17 @@ export async function updateSession(request: NextRequest) {
   if (!session?.user && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
-    url.searchParams.set('next', request.nextUrl.pathname);
-    return NextResponse.redirect(url);
+    url.searchParams.set('next', pathname);
+    const redirectResponse = NextResponse.redirect(url);
+    supabaseResponse.cookies.getAll().forEach((cookie) => {
+      const { name, value, ...cookieOpts } = cookie;
+      redirectResponse.cookies.set(
+        name,
+        value,
+        withPersistentSessionCookieOptions(value, cookieOpts, isProduction),
+      );
+    });
+    return redirectResponse;
   }
 
   return supabaseResponse;

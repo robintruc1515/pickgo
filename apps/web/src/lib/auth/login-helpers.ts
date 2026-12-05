@@ -1,6 +1,7 @@
 export const LAST_LOGIN_EMAIL_STORAGE_KEY = 'pickgo_last_login_email';
 export const OTP_LENGTH = 6;
 export const OTP_RESEND_COOLDOWN_SECONDS = 60;
+export const SESSION_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 400;
 
 /**
  * Only allow relative internal paths (starting with `/` and not `//`)
@@ -16,6 +17,63 @@ export function sanitizeNextPath(
     return fallback;
   }
   return trimmed;
+}
+
+/**
+ * Resolves the post-login destination safely while never looping back to `/` or `/login`.
+ */
+export function resolvePostLoginRedirect(
+  rawNext: string | null | undefined,
+  fallback = '/dashboard',
+): string {
+  const sanitized = sanitizeNextPath(rawNext, fallback);
+  if (
+    sanitized === '/' ||
+    sanitized === '/login' ||
+    sanitized.startsWith('/login?') ||
+    sanitized.startsWith('/login/')
+  ) {
+    return fallback;
+  }
+  return sanitized;
+}
+
+/**
+ * Normalizes Supabase auth cookies to persist for 400 days across Safari/PWA reloads,
+ * while preserving cookie deletions (`value === ''` or `maxAge === 0`).
+ */
+export function withPersistentSessionCookieOptions<
+  T extends {
+    maxAge?: number;
+    sameSite?: 'lax' | 'strict' | 'none' | boolean;
+    path?: string;
+    secure?: boolean;
+    httpOnly?: boolean;
+    domain?: string;
+  },
+>(
+  value: string,
+  options: T | undefined,
+  isProduction: boolean,
+): T & { maxAge: number; sameSite: 'lax'; path: string; secure?: boolean } {
+  const isDeletion = value === '' || options?.maxAge === 0;
+  if (isDeletion) {
+    return {
+      ...(options ?? ({} as T)),
+      maxAge: 0,
+      sameSite: 'lax' as const,
+      path: '/',
+      ...(isProduction ? { secure: true } : {}),
+    };
+  }
+
+  return {
+    ...(options ?? ({} as T)),
+    maxAge: SESSION_COOKIE_MAX_AGE_SECONDS,
+    sameSite: 'lax' as const,
+    path: '/',
+    ...(isProduction ? { secure: true } : {}),
+  };
 }
 
 export function extractOtpDigits(raw: string, length = OTP_LENGTH): string {

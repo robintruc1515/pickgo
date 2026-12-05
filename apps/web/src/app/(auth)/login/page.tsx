@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { Mail, Lock, Loader2, ShieldCheck, RotateCcw } from 'lucide-react';
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
@@ -13,7 +12,7 @@ import {
   OTP_RESEND_COOLDOWN_SECONDS,
   applyOtpInput,
   isOtpComplete,
-  sanitizeNextPath,
+  resolvePostLoginRedirect,
 } from '@/lib/auth/login-helpers';
 
 const EMPTY_OTP_DIGITS = Array.from({ length: OTP_LENGTH }, () => '');
@@ -21,7 +20,7 @@ const EMPTY_OTP_DIGITS = Array.from({ length: OTP_LENGTH }, () => '');
 function readRedirectTarget(fallback = '/dashboard'): string {
   if (typeof window === 'undefined') return fallback;
   const params = new URLSearchParams(window.location.search);
-  return sanitizeNextPath(params.get('next') ?? params.get('redirect'), fallback);
+  return resolvePostLoginRedirect(params.get('redirect') ?? params.get('next'), fallback);
 }
 
 export default function LoginPage() {
@@ -39,7 +38,6 @@ export default function LoginPage() {
 
   const emailInputRef = useRef<HTMLInputElement | null>(null);
   const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
-  const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
 
   const isBusy = loadingAction !== null;
@@ -102,10 +100,8 @@ export default function LoginPage() {
     setError('');
     setMessage('');
 
-    const safeNext = readRedirectTarget('');
-    const callbackUrl = safeNext
-      ? `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`
-      : `${window.location.origin}/auth/callback`;
+    const safeNext = readRedirectTarget('/dashboard');
+    const callbackUrl = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
 
     const { error: oauthError } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -180,9 +176,9 @@ export default function LoginPage() {
     }
 
     persistLastEmail(trimmedEmail);
+    await supabase.auth.getSession();
     const nextPath = readRedirectTarget('/dashboard');
-    router.push(nextPath);
-    router.refresh();
+    window.location.assign(nextPath);
   };
 
   const handleOtpBoxChange = (index: number, rawValue: string) => {
@@ -255,9 +251,9 @@ export default function LoginPage() {
     }
 
     persistLastEmail(trimmedEmail);
+    await supabase.auth.getSession();
     const nextPath = readRedirectTarget('/dashboard');
-    router.push(nextPath);
-    router.refresh();
+    window.location.assign(nextPath);
   };
 
   const switchAuthMode = (nextMode: 'otp' | 'password') => {

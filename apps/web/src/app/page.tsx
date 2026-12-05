@@ -1,7 +1,10 @@
 import Link from 'next/link';
-import { Trophy, Users, Calendar, Wifi, ArrowRight, LogIn } from 'lucide-react';
+import { redirect } from 'next/navigation';
+import { Users, Calendar, Wifi } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
 import { BRAND_NAME, BRAND_TAGLINE } from '@/lib/brand';
+import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
+import { HomeOneTapLogin } from '@/components/auth/HomeOneTapLogin';
 
 export default async function HomePage() {
   const supabase = await createClient();
@@ -9,81 +12,64 @@ export default async function HomePage() {
     data: { user },
   } = await supabase.auth.getUser();
 
+  if (user) {
+    redirect('/dashboard');
+  }
+
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center p-6 bg-gradient-to-b from-green-50 to-white">
-      <div className="max-w-2xl text-center space-y-8">
-        {/* Logo & Title */}
-        <div className="space-y-4">
-          <div className="inline-flex items-center justify-center w-20 h-20 rounded-2xl zalo-header-gradient text-white shadow-lg">
-            <Trophy className="w-10 h-10" />
-          </div>
-          <h1 className="text-4xl font-bold text-gray-900">{BRAND_NAME}</h1>
-          <p className="text-lg text-gray-600">
-            {BRAND_TAGLINE}
-          </p>
-        </div>
+    <div className="min-h-[100dvh] flex flex-col bg-gradient-to-b from-[#ECFDF5] via-[#F8FAFC] to-[#F1F5F9] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+      <InAppBrowserGuard />
 
-        {/* CTA Buttons */}
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          {user ? (
+      <main className="flex-1 flex flex-col items-center justify-center px-5 py-6">
+        <div className="w-full max-w-2xl text-center space-y-6 sm:space-y-8">
+          {/* Logo & Title */}
+          <div className="space-y-3">
+            <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl overflow-hidden shadow-md ring-1 ring-black/5">
+              <img src="/icon.svg" alt={BRAND_NAME} className="w-16 h-16 rounded-2xl object-cover" />
+            </div>
+            <div className="space-y-1">
+              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#0F172A]">
+                {BRAND_NAME}
+              </h1>
+              <p className="text-sm sm:text-base text-slate-600">{BRAND_TAGLINE}</p>
+            </div>
+          </div>
+
+          {/* 1-Tap Google Auth + 6-digit OTP fallback */}
+          <HomeOneTapLogin />
+
+          {/* Features Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left pt-1">
             <Link
-              href="/dashboard"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-green-600 text-white font-semibold shadow-sm hover:bg-green-700 transition"
+              href="/clubs"
+              className="p-4 rounded-2xl border border-slate-200/80 bg-white/95 shadow-xs hover:border-[#0F3D2E]/30 hover:shadow-sm transition"
             >
-              Vào Dashboard
-              <ArrowRight className="w-4 h-4" />
+              <Users className="w-5 h-5 text-[#0F3D2E] mb-2" />
+              <h2 className="font-bold text-sm text-[#0F172A]">Đa CLB</h2>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5 leading-snug">
+                Quản lý nhiều CLB, một tài khoản thuộc nhiều CLB.
+              </p>
             </Link>
-          ) : (
-            <>
-              <Link
-                href="/login"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-green-600 text-white font-semibold shadow-sm hover:bg-green-700 transition"
-              >
-                <LogIn className="w-4 h-4" />
-                Đăng nhập để bắt đầu
-              </Link>
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl border border-gray-300 bg-white text-gray-700 font-semibold shadow-sm hover:bg-gray-50 transition"
-              >
-                Vào Dashboard
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-            </>
-          )}
-        </div>
-
-        {/* Features Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-left">
-          <Link
-            href="/clubs"
-            className="p-4 rounded-xl border border-gray-200 bg-white shadow-sm hover:border-green-300 hover:shadow transition"
-          >
-            <Users className="w-6 h-6 text-green-600 mb-2" />
-            <h3 className="font-semibold text-gray-900">Đa CLB</h3>
-            <p className="text-sm text-gray-500">
-              Quản lý nhiều CLB, một tài khoản thuộc nhiều CLB.
-            </p>
-          </Link>
-          <Link
-            href="/tournaments"
-            className="p-4 rounded-xl border border-gray-200 bg-white shadow-sm hover:border-green-300 hover:shadow transition"
-          >
-            <Calendar className="w-6 h-6 text-green-600 mb-2" />
-            <h3 className="font-semibold text-gray-900">Điều hành giải</h3>
-            <p className="text-sm text-gray-500">
-              Bốc thăm, xếp lịch, nhập điểm, BXH tự động.
-            </p>
-          </Link>
-          <div className="p-4 rounded-xl border border-gray-200 bg-white shadow-sm">
-            <Wifi className="w-6 h-6 text-green-600 mb-2" />
-            <h3 className="font-semibold text-gray-900">Offline-first</h3>
-            <p className="text-sm text-gray-500">
-              Trọng tài nhập điểm không cần 4G, tự đồng bộ.
-            </p>
+            <Link
+              href="/tournaments"
+              className="p-4 rounded-2xl border border-slate-200/80 bg-white/95 shadow-xs hover:border-[#0F3D2E]/30 hover:shadow-sm transition"
+            >
+              <Calendar className="w-5 h-5 text-[#0F3D2E] mb-2" />
+              <h2 className="font-bold text-sm text-[#0F172A]">Điều hành giải</h2>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5 leading-snug">
+                Bốc thăm, xếp lịch, nhập điểm, BXH tự động.
+              </p>
+            </Link>
+            <div className="p-4 rounded-2xl border border-slate-200/80 bg-white/95 shadow-xs">
+              <Wifi className="w-5 h-5 text-[#0F3D2E] mb-2" />
+              <h2 className="font-bold text-sm text-[#0F172A]">Offline-first</h2>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5 leading-snug">
+                Trọng tài nhập điểm không cần 4G, tự đồng bộ.
+              </p>
+            </div>
           </div>
         </div>
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }
