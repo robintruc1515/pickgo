@@ -16,6 +16,7 @@ interface ZaloBottomNavProps {
   userAvatar?: string | null;
   userName?: string | null;
   pendingClubRequests?: number;
+  hidden?: boolean;
 }
 
 export function ZaloBottomNav({
@@ -24,6 +25,7 @@ export function ZaloBottomNav({
   userAvatar = null,
   userName = null,
   pendingClubRequests = 0,
+  hidden = false,
 }: ZaloBottomNavProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -94,16 +96,18 @@ export function ZaloBottomNav({
     realtimeFilters,
   );
 
-  // Auto-hide in chat detail (group channel or DM 1-1), referee, live, or onboarding
+  // Auto-hide in chat detail (group channel or DM 1-1), referee, onboarding, or fullscreen TV view
   const isChatDetail =
     (pathname.includes('/chat') && Boolean(searchParams.get('channel'))) ||
     /^\/chat\/dm\/[^/]+/.test(pathname);
   const isSpecialMode =
     pathname.startsWith('/referee') ||
-    pathname.startsWith('/live') ||
     pathname.startsWith('/onboarding');
+  const isLiveTvQuery =
+    pathname.startsWith('/live') &&
+    (searchParams.get('view') === 'bracket-tv' || searchParams.get('view') === 'draw-tv');
 
-  if (isChatDetail || isSpecialMode) {
+  if (hidden || isChatDetail || isSpecialMode || isLiveTvQuery) {
     return null;
   }
 

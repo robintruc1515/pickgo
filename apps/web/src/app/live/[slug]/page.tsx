@@ -137,7 +137,7 @@ export default async function LivePortalPage({
   const categoryIds = (categories ?? []).map((c) => c.id);
   const teamIds = (teams ?? []).map((t) => t.id);
 
-  const [groupsRes, rosterRes] = await Promise.all([
+  const [groupsRes, rosterRes, profileRes, membershipRes] = await Promise.all([
     categoryIds.length > 0
       ? supabase
           .from('groups')
@@ -152,7 +152,42 @@ export default async function LivePortalPage({
           .in('team_id', teamIds)
           .eq('is_active', true)
       : Promise.resolve({ data: [] }),
+    user
+      ? supabase
+          .from('profiles')
+          .select('display_name, full_name, name, avatar_url')
+          .eq('id', user.id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    user
+      ? supabase
+          .from('club_members')
+          .select('club_id')
+          .eq('user_id', user.id)
+          .eq('status', 'active')
+          .limit(1)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
+
+  const activeClubId =
+    (membershipRes.data as { club_id?: string | null } | null)?.club_id ??
+    tournament.club_id ??
+    null;
+  const userProfile = profileRes.data as {
+    display_name?: string | null;
+    full_name?: string | null;
+    name?: string | null;
+    avatar_url?: string | null;
+  } | null;
+  const userAvatar = userProfile?.avatar_url ?? null;
+  const userName = user
+    ? userProfile?.display_name ||
+      userProfile?.full_name ||
+      userProfile?.name ||
+      user.email ||
+      null
+    : null;
 
   const groupsData = (groupsRes.data ?? []).map((g) => ({
     id: g.id,
@@ -314,6 +349,12 @@ export default async function LivePortalPage({
         }}
         initialTab={resolveInitialTab(rawTab, tournament.status)}
         currentUserId={user?.id ?? null}
+        bottomNavUser={{
+          activeClubId,
+          userId: user?.id ?? null,
+          userAvatar,
+          userName,
+        }}
         initialDrawOpen={rawDraw === '1' || rawDraw === 'true' || rawView === 'draw-tv'}
         initialDrawTvMode={rawView === 'draw-tv'}
         clubSeasons={clubSeasons}
@@ -326,7 +367,7 @@ export default async function LivePortalPage({
         standingsSnapshots={standingsSnapshots}
       />
 
-      <div className="max-w-6xl mx-auto px-4 pb-10 space-y-6">
+      <div className="max-w-6xl mx-auto px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-10 space-y-6">
         {sponsors && sponsors.length > 0 && (
           <div className="rounded-xl border bg-white p-4 shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-3">
@@ -354,7 +395,7 @@ export default async function LivePortalPage({
           championTeamId={computedChampionTeamId}
         />
       </div>
-      <PwaInstallGuide />
+      <PwaInstallGuide offsetForBottomNav />
     </div>
   );
 }

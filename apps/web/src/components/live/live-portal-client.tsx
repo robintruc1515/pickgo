@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useState, useCallback, useMemo } from 'react';
+import { Fragment, Suspense, useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Tv,
@@ -30,6 +30,7 @@ import { LiveBlacklistReveal } from '@/components/live/live-blacklist-reveal';
 import { LiveDrawRoomOverlay } from '@/components/draw/live-draw-room-overlay';
 import { LiveGroupDrawRoomOverlay } from '@/components/draw/live-group-draw-room-overlay';
 import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
+import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 import { MatchListSection } from '@/components/tournaments/match-list-section';
 import { TeamPlayersStack } from '@/components/tournaments/team-players-stack';
 import {
@@ -141,6 +142,7 @@ export function LivePortalClient({
   tournament,
   initialTab = 'live',
   currentUserId = null,
+  bottomNavUser,
   initialDrawOpen = false,
   initialDrawTvMode = false,
   clubSeasons = [],
@@ -155,6 +157,12 @@ export function LivePortalClient({
   tournament: LiveTournament;
   initialTab?: 'live' | 'standings' | 'schedule' | 'charter';
   currentUserId?: string | null;
+  bottomNavUser?: {
+    activeClubId: string | null;
+    userId: string | null;
+    userAvatar: string | null;
+    userName: string | null;
+  };
   initialDrawOpen?: boolean;
   initialDrawTvMode?: boolean;
   clubSeasons?: ClubSeasonOption[];
@@ -742,7 +750,7 @@ export function LivePortalClient({
   const switchTabQuery = tab === 'schedule' ? 'matches' : tab;
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] overflow-x-hidden">
+    <div className="bg-[#F8F9FA] overflow-x-clip">
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
         <div className="max-w-4xl mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -856,7 +864,7 @@ export function LivePortalClient({
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto p-4 space-y-6">
+      <main className="max-w-4xl mx-auto p-4 pb-6 space-y-6">
         {rosterState.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs">
             <div className="flex items-center gap-2 min-w-0">
@@ -1462,6 +1470,16 @@ export function LivePortalClient({
           onMarkDrawSeen={markDrawSeen}
         />
       )}
+
+      <Suspense fallback={null}>
+        <ZaloBottomNav
+          activeClubId={bottomNavUser?.activeClubId ?? null}
+          userId={bottomNavUser?.userId ?? currentUserId ?? null}
+          userAvatar={bottomNavUser?.userAvatar ?? null}
+          userName={bottomNavUser?.userName ?? null}
+          hidden={bracketTvMode || (drawOverlayOpen && drawOverlayTvMode)}
+        />
+      </Suspense>
     </div>
   );
 }
