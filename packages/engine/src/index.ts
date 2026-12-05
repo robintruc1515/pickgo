@@ -181,6 +181,18 @@ export {
   type ClubFundEntry,
   type ClubFundBalanceSummary,
 } from './finance/emvco-qr.js';
+export {
+  computeScarCostSplit,
+  buildScarTransferMemo,
+  formatScarZaloSummary,
+  type ScarRoundingMode,
+  type ScarExpenseItem,
+  type ScarParticipantSplitInput,
+  type ScarHostBankInfo,
+  type ScarSplitInput,
+  type ScarParticipantSplitResult,
+  type ScarSplitResult,
+} from './finance/scar-splitter.js';
 
 // Zalo Post Formatters
 export {

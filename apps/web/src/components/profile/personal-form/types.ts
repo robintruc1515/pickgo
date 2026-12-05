@@ -1,6 +1,8 @@
 import type { PublicSkillTierCode } from '@/components/skill/skill-badges';
+import type { ScarPlayerStatsPayload } from '@/lib/scar/types';
 
-export type FormMode = 'tournament' | 'water';
+export type FormMode = 'tournament' | 'water' | 'scar';
+export type ScarFormStatsPayload = ScarPlayerStatsPayload;
 
 export interface FormClubOption {
   club_id: string;

@@ -15,6 +15,7 @@ import { FormCardExportModal } from './FormCardExportModal';
 import type {
   FormMode,
   PersonalFormStatsPayload,
+  ScarFormStatsPayload,
   ViewerH2HSummary,
   WaterFormStatsPayload,
 } from './types';
@@ -38,6 +39,7 @@ export function PersonalFormTab({
 
   const [formStats, setFormStats] = useState<PersonalFormStatsPayload | null>(null);
   const [waterStats, setWaterStats] = useState<WaterFormStatsPayload | null>(null);
+  const [scarStats, setScarStats] = useState<ScarFormStatsPayload | null>(null);
   const [h2hTour, setH2hTour] = useState<ViewerH2HSummary | null>(null);
   const [h2hWater, setH2hWater] = useState<ViewerH2HSummary | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -81,7 +83,7 @@ export function PersonalFormTab({
     async function fetchStats() {
       setLoading(true);
       try {
-        const [{ data: formRes }, { data: waterRes }] = await Promise.all([
+        const [{ data: formRes }, { data: waterRes }, { data: scarRes }] = await Promise.all([
           supabase.rpc('get_player_personal_form_stats', {
             p_player_id: resolvedPlayerId!,
             p_club_id: clubId,
@@ -92,11 +94,17 @@ export function PersonalFormTab({
             p_club_id: clubId,
             p_time_scope: timeScope,
           }),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (supabase as any).rpc('get_player_scar_stats', {
+            p_user_id: targetUserId ?? null,
+            p_player_id: resolvedPlayerId!,
+          }),
         ]);
 
         if (!active) return;
         setFormStats((formRes as unknown as PersonalFormStatsPayload) ?? null);
         setWaterStats((waterRes as unknown as WaterFormStatsPayload) ?? null);
+        setScarStats((scarRes as unknown as ScarFormStatsPayload) ?? null);
 
         if (!isOwnProfile && targetUserId) {
           const [{ data: hTour }, { data: hWater }] = await Promise.all([
@@ -251,6 +259,7 @@ export function PersonalFormTab({
             mode={mode}
             tournamentKpis={formStats.kpis}
             waterStats={waterStats}
+            scarStats={scarStats}
           />
 
           {mode === 'tournament' && (
@@ -274,6 +283,7 @@ export function PersonalFormTab({
             totalCount={formStats.total_matches_count ?? 0}
             hasMore={Boolean(formStats.has_more)}
             waterChains={waterStats?.recent_chains ?? []}
+            scarSessions={scarStats?.recent_sessions ?? []}
           />
 
           {mode === 'tournament' && (

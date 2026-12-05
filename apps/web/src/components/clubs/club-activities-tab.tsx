@@ -17,6 +17,7 @@ import {
   XCircle,
   Lock,
   ScanLine,
+  Swords,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -328,6 +329,34 @@ export function ClubActivitiesTab({
           </div>
         }
       />
+
+      {/* Quick Social Shortcuts: Kèo Nước & Gạ Kèo Kiếm Sẹo */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <Link
+          href={`/clubs/${clubId}/water-matches`}
+          className="min-h-[48px] flex items-center justify-between gap-2 rounded-2xl border border-amber-200/80 bg-[#FFFDF5] px-3.5 py-2.5 shadow-xs hover:border-amber-300 transition"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <CupSoda className="w-4 h-4 text-[#B45309] shrink-0" />
+            <span className="text-xs sm:text-sm font-bold text-[#0F172A] truncate">
+              🥤 Kèo Nước
+            </span>
+          </span>
+          <span className="text-[11px] font-semibold text-[#B45309] shrink-0">Mở →</span>
+        </Link>
+        <Link
+          href={`/scar-sessions?clubId=${clubId}`}
+          className="min-h-[48px] flex items-center justify-between gap-2 rounded-2xl border border-red-200/80 bg-gradient-to-r from-red-50/70 to-white px-3.5 py-2.5 shadow-xs hover:border-[#C81E3A]/40 transition"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <Swords className="w-4 h-4 text-[#C81E3A] shrink-0" />
+            <span className="text-xs sm:text-sm font-bold text-[#0F172A] truncate">
+              ⚔️ Kiếm Sẹo
+            </span>
+          </span>
+          <span className="text-[11px] font-semibold text-[#C81E3A] shrink-0">Mở →</span>
+        </Link>
+      </div>
 
       {showCreate && isStaff && (
         <Card>

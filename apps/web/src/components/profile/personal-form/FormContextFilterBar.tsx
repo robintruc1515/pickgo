@@ -25,11 +25,11 @@ export function FormContextFilterBar({
   return (
     <div className="space-y-2.5">
       {/* Row 1: Segmented Control (min-h 44px) */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm">
+      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm">
         <button
           type="button"
           onClick={() => onModeChange('tournament')}
-          className={`min-h-[44px] rounded-xl px-3 text-sm font-bold transition-colors ${
+          className={`min-h-[44px] rounded-xl px-2 text-xs sm:text-sm font-bold transition-colors ${
             mode === 'tournament'
               ? 'bg-[#0F3D2E] text-white shadow-sm'
               : 'text-slate-600 hover:bg-slate-50'
@@ -40,7 +40,7 @@ export function FormContextFilterBar({
         <button
           type="button"
           onClick={() => onModeChange('water')}
-          className={`min-h-[44px] rounded-xl px-3 text-sm font-bold transition-colors ${
+          className={`min-h-[44px] rounded-xl px-2 text-xs sm:text-sm font-bold transition-colors ${
             mode === 'water'
               ? 'bg-teal-700 text-white shadow-sm'
               : 'text-slate-600 hover:bg-slate-50'
@@ -48,9 +48,21 @@ export function FormContextFilterBar({
         >
           🥤 Kèo nước
         </button>
+        <button
+          type="button"
+          onClick={() => onModeChange('scar')}
+          className={`min-h-[44px] rounded-xl px-2 text-xs sm:text-sm font-bold transition-colors ${
+            mode === 'scar'
+              ? 'bg-[#C81E3A] text-white shadow-sm'
+              : 'text-slate-600 hover:bg-slate-50'
+          }`}
+        >
+          ⚔️ Kiếm sẹo
+        </button>
       </div>
 
       {/* Row 2: Horizontal Scrollable Club + Time/Season Pills */}
+      {mode !== 'scar' && (
       <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
         {clubs.length > 1 && (
           <select
@@ -123,6 +135,7 @@ export function FormContextFilterBar({
             );
           })}
       </div>
+      )}
     </div>
   );
 }

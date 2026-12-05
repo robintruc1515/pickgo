@@ -4,6 +4,7 @@ import React from 'react';
 import type {
   FormMode,
   PersonalFormStatsPayload,
+  ScarFormStatsPayload,
   WaterFormStatsPayload,
 } from './types';
 
@@ -11,11 +12,78 @@ export function FormKpiGrid({
   mode,
   tournamentKpis,
   waterStats,
+  scarStats,
 }: {
   mode: FormMode;
   tournamentKpis?: PersonalFormStatsPayload['kpis'];
   waterStats?: WaterFormStatsPayload | null;
+  scarStats?: ScarFormStatsPayload | null;
 }) {
+  if (mode === 'scar') {
+    const won = scarStats?.matches_won ?? 0;
+    const lost = scarStats?.matches_lost ?? 0;
+    const winRate = scarStats?.win_rate_pct ?? 0;
+    const totalSessions = scarStats?.total_sessions ?? 0;
+    const totalScars = scarStats?.total_scars ?? 0;
+    const undefeated = scarStats?.undefeated_sessions_count ?? 0;
+
+    return (
+      <div className="space-y-2.5">
+        <div className="rounded-xl border border-red-200/80 bg-red-50/70 px-3 py-2 text-xs font-medium text-[#881337]">
+          Giao lưu Kiếm Sẹo (chia chi phí sân bóng) — Tách biệt hoàn toàn khỏi Bậc Vợt &amp; BXH Giải đấu
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-3.5 shadow-sm">
+            <div className="text-[11px] font-semibold text-slate-500">
+              Tỷ lệ thắng giao lưu
+            </div>
+            <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
+              {winRate}%
+            </div>
+            <div className="mt-1 text-xs text-slate-600 tabular-nums">
+              {won} Thắng • {lost} Thua
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-3.5 shadow-sm">
+            <div className="text-[11px] font-semibold text-slate-500">
+              Số buổi tham gia
+            </div>
+            <div className="mt-1 text-2xl font-bold text-[#0F3D2E] tabular-nums">
+              {totalSessions} buổi
+            </div>
+            <div className="mt-1 text-xs text-slate-600">
+              Giao lưu Kiếm Sẹo
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-3.5 shadow-sm">
+            <div className="text-[11px] font-semibold text-slate-500">
+              Tổng số sẹo
+            </div>
+            <div className="mt-1 text-2xl font-bold text-[#C81E3A] tabular-nums">
+              {totalScars} 🩹
+            </div>
+            <div className="mt-1 text-xs text-slate-600">
+              Tích lũy các buổi
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white p-3.5 shadow-sm">
+            <div className="text-[11px] font-semibold text-slate-500">
+              Buổi bất bại (0 sẹo)
+            </div>
+            <div className="mt-1 text-2xl font-bold text-[#16A34A] tabular-nums">
+              {undefeated} 🛡️
+            </div>
+            <div className="mt-1 text-xs text-slate-600">
+              Không dính sẹo nào
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (mode === 'water') {
     const won = waterStats?.matches_won ?? 0;
     const lost = waterStats?.matches_lost ?? 0;

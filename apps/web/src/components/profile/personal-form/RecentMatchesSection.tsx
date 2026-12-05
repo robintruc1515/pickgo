@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import Link from 'next/link';
+import { ChevronRight, X } from 'lucide-react';
 import type { FormDotMatch, FormMode, WaterChainItem } from './types';
+import type { ScarRecentSessionSummary } from '@/lib/scar/types';
 
 function MatchRow({ m }: { m: FormDotMatch }) {
   const isWin = m.result === 'W';
@@ -43,12 +45,14 @@ export function RecentMatchesSection({
   totalCount,
   hasMore,
   waterChains,
+  scarSessions = [],
 }: {
   mode: FormMode;
   matches: FormDotMatch[];
   totalCount: number;
   hasMore: boolean;
   waterChains: WaterChainItem[];
+  scarSessions?: ScarRecentSessionSummary[];
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'W' | 'L'>('all');
@@ -58,6 +62,65 @@ export function RecentMatchesSection({
     if (filter === 'all') return matches;
     return matches.filter((m) => m.result === filter);
   }, [matches, filter]);
+
+  if (mode === 'scar') {
+    return (
+      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-sm">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-slate-900">
+            Lịch sử buổi Gạ Kèo Kiếm Sẹo
+          </h3>
+          <Link
+            href="/scar-sessions"
+            className="text-xs font-bold text-[#0F3D2E] hover:underline"
+          >
+            Xem tất cả →
+          </Link>
+        </div>
+        {scarSessions.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            Chưa có buổi Gạ Kèo Kiếm Sẹo nào. Hãy tạo kèo cùng bạn bè hoặc CLB!
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {scarSessions.map((s) => {
+              const dateText = s.scheduled_at
+                ? new Date(s.scheduled_at).toLocaleDateString('vi-VN')
+                : '';
+              return (
+                <Link
+                  key={s.session_id}
+                  href={`/scar-sessions/${s.session_id}`}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2.5 hover:border-[#0F3D2E]/30 transition"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 truncate">
+                      {s.title}
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                      {dateText} • {s.my_wins}T–{s.my_losses}B ({s.completed_matches_count} trận)
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                        s.my_scars === 0
+                          ? 'bg-emerald-50 text-[#0F3D2E]'
+                          : 'bg-red-50 text-[#C81E3A]'
+                      }`}
+                    >
+                      {s.my_scars === 0 ? '🛡️ 0 sẹo' : `${s.my_scars} 🩹`}
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-slate-400" />
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (mode === 'water') {
     return (

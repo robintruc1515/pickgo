@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Swords,
   Trophy,
   Users,
   Wallet,
@@ -221,6 +222,14 @@ export function FacebookTopBar({
                       <Trophy className="w-4 h-4 text-[#C9A227]" />
                       <span>Tạo giải đấu / Rủ kèo</span>
                     </button>
+                    <Link
+                      href={currentClubId ? `/scar-sessions/new?clubId=${currentClubId}` : '/scar-sessions/new'}
+                      onClick={() => setCreateOpen(false)}
+                      className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
+                    >
+                      <Swords className="w-4 h-4 text-[#C81E3A]" />
+                      <span>⚔️ Gạ Kèo Kiếm Sẹo</span>
+                    </Link>
                     {currentClubId && (
                       <Link
                         href={`/clubs/${currentClubId}/water-matches?create=1`}
@@ -340,6 +349,13 @@ export function FacebookTopBar({
                       href: currentClubId ? `/clubs/${currentClubId}/water-matches` : '/clubs',
                       icon: CupSoda,
                       iconWrap: 'bg-[#FEF3C7] text-[#B45309]',
+                    },
+                    {
+                      title: 'Kiếm sẹo',
+                      desc: 'Giao lưu & Chia sân',
+                      href: currentClubId ? `/scar-sessions?clubId=${currentClubId}` : '/scar-sessions',
+                      icon: Swords,
+                      iconWrap: 'bg-red-50 text-[#C81E3A]',
                     },
                     {
                       title: 'Quỹ CLB',
