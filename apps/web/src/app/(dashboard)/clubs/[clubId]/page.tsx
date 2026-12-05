@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { evaluateClubEntryAccess, isClubUuid } from '@/lib/clubs/club-access';
 import { ClubDetailClient } from '@/components/clubs/club-detail-client';
+import { ClubLiveBanner } from '@/components/club-live/club-live-banner';
 import {
   ClubGuestPreviewClient,
   type ClubGuestPreviewData,
@@ -192,6 +193,7 @@ export default async function ClubDetailPage({
 
   return (
     <div className="space-y-4">
+      <ClubLiveBanner clubId={club.id} clubPathSegment={club.slug || club.id} />
       <ClubDetailClient
         club={{
           id: club.id,

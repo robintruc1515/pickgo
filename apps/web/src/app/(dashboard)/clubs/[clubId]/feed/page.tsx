@@ -5,6 +5,7 @@ import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { ZaloFeedPanel } from '@/components/social/zalo-feed-panel';
 import { StoriesBar } from '@/components/social/stories-bar';
 import { ClubHeroWall } from '@/components/social/club-hero-wall';
+import { ClubLiveBanner } from '@/components/club-live/club-live-banner';
 import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 import { loadClubHeroData } from '@/components/social/load-club-hero-data';
 
@@ -62,6 +63,10 @@ export default async function ClubFeedPage({
         activeTab="feed"
         isStaff={isStaff}
       />
+
+      <div className="px-3 pb-2.5 sm:px-0">
+        <ClubLiveBanner clubId={clubId} />
+      </div>
 
       <ZaloFeedPanel
         clubId={clubId}

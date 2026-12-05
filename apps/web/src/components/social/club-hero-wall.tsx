@@ -66,6 +66,7 @@ export function ClubHeroWall({
 
   const navPills = [
     { key: 'feed', label: '📰 Bảng tin', href: `/clubs/${clubId}/feed` },
+    { key: 'live', label: '🔴 Phòng Live', href: `/clubs/${clubId}/live` },
     { key: 'activities', label: '📅 Lịch sân', href: `/clubs/${clubId}/activities` },
     { key: 'hall-of-fame', label: '🏆 Tủ Cúp & Danh vọng', href: `/clubs/${clubId}/hall-of-fame` },
     { key: 'rank', label: '🎖️ Rank CLB', href: `/clubs/${clubId}/hall-of-fame?wall=rank` },

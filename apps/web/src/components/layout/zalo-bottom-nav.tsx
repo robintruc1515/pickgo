@@ -102,7 +102,8 @@ export function ZaloBottomNav({
     /^\/chat\/dm\/[^/]+/.test(pathname);
   const isSpecialMode =
     pathname.startsWith('/referee') ||
-    pathname.startsWith('/onboarding');
+    pathname.startsWith('/onboarding') ||
+    /^\/clubs\/[^/]+\/live\/[^/]+/.test(pathname);
   const isLiveTvQuery =
     pathname.startsWith('/live') &&
     (searchParams.get('view') === 'bracket-tv' || searchParams.get('view') === 'draw-tv');

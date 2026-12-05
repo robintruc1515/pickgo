@@ -4,6 +4,7 @@ import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { ZaloChatList } from '@/components/social/zalo-chat-list';
 import { ZaloChatRoom } from '@/components/social/zalo-chat-room';
+import { ClubLiveBanner } from '@/components/club-live/club-live-banner';
 import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 import { loadActiveClubsForUser } from '@/lib/clubs/load-active-clubs';
 
@@ -143,6 +144,7 @@ export default async function ClubChatPage({
           bypassEnabled={superAdminClubBypassEnabled}
         />
       )}
+      <ClubLiveBanner clubId={club.id} />
       <div className="lg:grid lg:grid-cols-[340px_1fr] lg:gap-4 lg:items-start">
       {/* Mobile full-bleed edge-to-edge (-mx-3 -mt-3) when viewing list */}
       <div className={channel ? 'hidden lg:block' : '-mx-3 -mt-3 sm:mx-0 sm:mt-0 block'}>

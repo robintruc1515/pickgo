@@ -2308,6 +2308,75 @@ export type Database = {
         };
         Relationships: [];
       };
+      club_live_rooms: {
+        Row: {
+          id: string;
+          club_id: string;
+          host_user_id: string;
+          co_scorer_user_id: string | null;
+          title: string;
+          external_tournament_name: string | null;
+          stream_source_type: string;
+          stream_url: string;
+          status: string;
+          scoreboard_enabled: boolean;
+          scoreboard_state: Json;
+          viewer_peak_count: number;
+          started_at: string;
+          ended_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          club_id: string;
+          host_user_id: string;
+          co_scorer_user_id?: string | null;
+          title: string;
+          external_tournament_name?: string | null;
+          stream_source_type?: string;
+          stream_url: string;
+          status?: string;
+          scoreboard_enabled?: boolean;
+          scoreboard_state?: Json;
+          viewer_peak_count?: number;
+        };
+        Update: {
+          co_scorer_user_id?: string | null;
+          title?: string;
+          external_tournament_name?: string | null;
+          stream_source_type?: string;
+          stream_url?: string;
+          status?: string;
+          scoreboard_enabled?: boolean;
+          scoreboard_state?: Json;
+          viewer_peak_count?: number;
+          ended_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      club_live_room_messages: {
+        Row: {
+          id: string;
+          room_id: string;
+          club_id: string;
+          sender_user_id: string;
+          content: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          room_id: string;
+          club_id: string;
+          sender_user_id: string;
+          content: string;
+        };
+        Update: {
+          content?: string;
+        };
+        Relationships: [];
+      };
       club_posts: {
         Row: {
           id: string;

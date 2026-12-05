@@ -15,6 +15,7 @@ import {
   MessageCircle,
   PenSquare,
   Plus,
+  Radio,
   Search,
   Settings,
   ShieldCheck,
@@ -231,14 +232,25 @@ export function FacebookTopBar({
                       <span>⚔️ Gạ Kèo Kiếm Sẹo</span>
                     </Link>
                     {currentClubId && (
-                      <Link
-                        href={`/clubs/${currentClubId}/water-matches?create=1`}
-                        onClick={() => setCreateOpen(false)}
-                        className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
-                      >
-                        <CupSoda className="w-4 h-4 text-[#0F3D2E]" />
-                        <span>Mở Kèo Nước CLB</span>
-                      </Link>
+                      <>
+                        <Link
+                          href={`/clubs/${currentClubId}/live?create=1`}
+                          onClick={() => setCreateOpen(false)}
+                          data-testid="quick-create-club-live-link"
+                          className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
+                        >
+                          <Radio className="w-4 h-4 text-[#C81E3A]" />
+                          <span>🔴 Phòng Live CLB</span>
+                        </Link>
+                        <Link
+                          href={`/clubs/${currentClubId}/water-matches?create=1`}
+                          onClick={() => setCreateOpen(false)}
+                          className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
+                        >
+                          <CupSoda className="w-4 h-4 text-[#0F3D2E]" />
+                          <span>Mở Kèo Nước CLB</span>
+                        </Link>
+                      </>
                     )}
                   </div>
                 </>

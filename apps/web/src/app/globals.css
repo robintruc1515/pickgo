@@ -371,6 +371,25 @@ html[data-snow='off'] .header-snow-layer {
   animation: pickgoHoloShift 6s ease-in-out infinite;
 }
 
+@keyframes cheerFloatUp {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.7);
+  }
+  18% {
+    opacity: 1;
+    transform: translateY(-10px) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-130px) scale(1.3);
+  }
+}
+
+.pickgo-cheer-float {
+  animation: cheerFloatUp 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .server-token-glow,
   .finish-btn-glow,
