@@ -149,7 +149,7 @@ function UnifiedFeedInner({
   );
 
   return (
-    <div className="mx-auto max-w-2xl -mx-3 sm:mx-auto space-y-0 pb-10">
+    <div className="max-w-2xl -mx-3 sm:mx-auto space-y-0 pb-10">
       {/* 1-Tap Quick Filter Chip Strip (>= 2 clubs) */}
       {clubs.length >= 2 && (
         <div className="bg-white border-b border-slate-100 flex items-center justify-start gap-2 overflow-x-auto no-scrollbar whitespace-nowrap px-3 py-2">
