@@ -65,7 +65,7 @@ export async function loadActiveClubsForUser(userId: string): Promise<ActiveClub
 
   return rawClubs.map((c) => ({
     ...c,
-    member_count: memberCountMap.get(c.id) ?? 1,
+    member_count: memberCountMap.get(c.id) ?? 0,
     pending_count: pendingCountMap.get(c.id) ?? 0,
   }));
 }

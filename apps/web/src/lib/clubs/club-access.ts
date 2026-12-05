@@ -3,6 +3,9 @@ const CLUB_UUID_REGEX =
 
 export type ClubEffectiveRole = 'owner' | 'admin' | 'member';
 
+export const SUPER_ADMIN_SYSTEM_MODE_BADGE =
+  '🛡️ Super Admin (Chế độ hệ thống — Không thuộc danh sách TV CLB)';
+
 export interface ClubEntryAccessInput {
   membershipRole?: string | null;
   membershipStatus?: string | null;
@@ -65,4 +68,24 @@ export function evaluateClubEntryAccess(
     isActualClubStaff,
     isActualSocialStaff,
   };
+}
+
+/**
+ * Filter a club member list strictly to genuine `status === 'active'` rows,
+ * never synthesizing or injecting a non-member Super Admin viewing in System Mode.
+ */
+export function filterActiveClubMembers<T extends { status?: string | null }>(
+  members: readonly T[],
+): T[] {
+  return members.filter((m) => m.status === 'active');
+}
+
+/**
+ * Count strictly `status === 'active'` club members without ever adding +1
+ * for a Super Admin viewing the club in System Mode.
+ */
+export function countActiveClubMembers<T extends { status?: string | null }>(
+  members: readonly T[],
+): number {
+  return filterActiveClubMembers(members).length;
 }

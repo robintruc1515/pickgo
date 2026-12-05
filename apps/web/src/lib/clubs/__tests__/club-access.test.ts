@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateClubEntryAccess, isClubUuid } from '../club-access';
+import {
+  countActiveClubMembers,
+  evaluateClubEntryAccess,
+  filterActiveClubMembers,
+  isClubUuid,
+  SUPER_ADMIN_SYSTEM_MODE_BADGE,
+} from '../club-access';
 
 describe('isClubUuid', () => {
   it('distinguishes club UUIDs from club slugs', () => {
@@ -100,5 +106,57 @@ describe('evaluateClubEntryAccess', () => {
       isActualClubStaff: true,
       isActualSocialStaff: true,
     });
+  });
+});
+
+describe('filterActiveClubMembers & countActiveClubMembers', () => {
+  it('exposes the exact System Mode badge label without membership ambiguity', () => {
+    expect(SUPER_ADMIN_SYSTEM_MODE_BADGE).toBe(
+      '🛡️ Super Admin (Chế độ hệ thống — Không thuộc danh sách TV CLB)',
+    );
+  });
+
+  it('Scenario 1: excludes non-active Super Admin rows and never inflates member count', () => {
+    const members = [
+      { userId: 'owner-1', role: 'owner', status: 'active' },
+      { userId: 'member-2', role: 'member', status: 'active' },
+      { userId: 'super-admin-1', role: 'member', status: 'pending' },
+      { userId: 'left-3', role: 'member', status: 'left' },
+      { userId: 'blocked-4', role: 'member', status: 'blocked' },
+      { userId: 'unknown-5', role: 'member', status: null },
+    ];
+
+    const access = evaluateClubEntryAccess({
+      membershipRole: 'member',
+      membershipStatus: 'pending',
+      isPlatformAdmin: true,
+    });
+    expect(access.isSystemSuperAdminMode).toBe(true);
+    expect(access.isActualActiveMember).toBe(false);
+
+    const active = filterActiveClubMembers(members);
+    expect(active.map((m) => m.userId)).toEqual(['owner-1', 'member-2']);
+    expect(active.some((m) => m.userId === 'super-admin-1')).toBe(false);
+    expect(countActiveClubMembers(members)).toBe(2);
+  });
+
+  it('Scenario 2: keeps Super Admin included when genuinely an active club member without duplication', () => {
+    const members = [
+      { userId: 'super-admin-1', role: 'owner', status: 'active' },
+      { userId: 'member-2', role: 'member', status: 'active' },
+      { userId: 'pending-3', role: 'member', status: 'pending' },
+    ];
+
+    const access = evaluateClubEntryAccess({
+      membershipRole: 'owner',
+      membershipStatus: 'active',
+      isPlatformAdmin: true,
+    });
+    expect(access.isSystemSuperAdminMode).toBe(false);
+    expect(access.isActualActiveMember).toBe(true);
+
+    const active = filterActiveClubMembers(members);
+    expect(active.map((m) => m.userId)).toEqual(['super-admin-1', 'member-2']);
+    expect(countActiveClubMembers(members)).toBe(2);
   });
 });

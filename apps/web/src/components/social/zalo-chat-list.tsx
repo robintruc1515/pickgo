@@ -125,7 +125,7 @@ export function ZaloChatList({
       slug: c.id,
       logo_url: null,
       role: c.role,
-      member_count: c.id === clubId ? memberCount : 1,
+      member_count: c.id === clubId ? memberCount : 0,
       pending_count: 0,
     }));
   }, [activeClubs, myClubs, clubId, memberCount]);

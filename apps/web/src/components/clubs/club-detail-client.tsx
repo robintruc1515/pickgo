@@ -44,6 +44,10 @@ import { ClubLogoUploadSheet } from './club-logo-upload-sheet';
 import { ClubJoinPolicySwitch } from './club-join-policy-switch';
 import { ClubRolesSheet } from './club-roles-sheet';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import {
+  filterActiveClubMembers,
+  SUPER_ADMIN_SYSTEM_MODE_BADGE,
+} from '@/lib/clubs/club-access';
 import type { Json } from '@/lib/supabase/database.types';
 import { ClubFundPanel } from './club-fund-panel';
 import { Button } from '@/components/ui/button';
@@ -198,7 +202,7 @@ export function ClubDetailClient({
   const [archivingClub, setArchivingClub] = useState(false);
   const [rolesSheetMember, setRolesSheetMember] = useState<ClubMemberRow | null>(null);
 
-  const activeMembers = useMemo(() => members.filter((m) => m.status === 'active'), [members]);
+  const activeMembers = useMemo(() => filterActiveClubMembers(members), [members]);
   const pendingMembers = useMemo(() => members.filter((m) => m.status === 'pending'), [members]);
   const blockedMembers = useMemo(() => members.filter((m) => m.status === 'blocked'), [members]);
 
@@ -664,9 +668,9 @@ export function ClubDetailClient({
                   {isSystemSuperAdminMode ? (
                     <span
                       data-testid="super-admin-system-mode-badge"
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-extrabold text-[#0F3D2E]"
+                      className="inline-flex max-w-full items-center gap-1 rounded-2xl bg-[#FEF3C7] px-2.5 py-1 text-left text-[11px] font-extrabold leading-snug text-[#0F3D2E] whitespace-normal"
                     >
-                      🛡️ Super Admin • Chế độ hệ thống
+                      {SUPER_ADMIN_SYSTEM_MODE_BADGE}
                     </span>
                   ) : (
                     <span className="inline-flex shrink-0 items-center rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D2E]">

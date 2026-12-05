@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ArrowLeft, Shield } from 'lucide-react';
+import { SUPER_ADMIN_SYSTEM_MODE_BADGE } from '@/lib/clubs/club-access';
 
 export function SuperAdminSystemBanner({
   clubId,
@@ -10,14 +11,16 @@ export function SuperAdminSystemBanner({
 }) {
   return (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#C9A227]/45 bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#0F3D2E] shadow-2xs">
-      <div className="flex items-center gap-2 min-w-0">
-        <Shield className="h-4 w-4 shrink-0 text-[#C9A227]" />
-        <span className="font-extrabold">🛡️ Super Admin • Chế độ hệ thống</span>
-        {clubName && (
-          <span className="hidden sm:inline text-slate-600 truncate">
-            ({clubName})
-          </span>
-        )}
+      <div className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
+        <Shield className="mt-0.5 h-4 w-4 shrink-0 text-[#C9A227] sm:mt-0" />
+        <div className="min-w-0 leading-snug">
+          <span className="font-extrabold">{SUPER_ADMIN_SYSTEM_MODE_BADGE}</span>
+          {clubName && (
+            <span className="ml-1.5 hidden text-slate-600 sm:inline">
+              ({clubName})
+            </span>
+          )}
+        </div>
       </div>
       <Link
         href={`/clubs/${clubId}`}
