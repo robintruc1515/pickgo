@@ -37,6 +37,8 @@ import {
   StandingsTableCard,
   type StandingsTeamMember,
 } from '@/components/tournaments/standings-table-card';
+import { ShareToClubFeedModal } from '@/components/social/share-to-club-feed-modal';
+import { formatStandingsClubPost } from '@/lib/social/club-post-share';
 import { TournamentPlayerClaimSheet } from '@/components/live/tournament-player-claim-sheet';
 import {
   TournamentPlayerProfileSheet,
@@ -49,6 +51,7 @@ import { formatDateVN, STATUS_LABELS } from '@/lib/utils';
 
 interface LiveTournament {
   id: string;
+  clubId?: string | null;
   name: string;
   slug: string;
   status: string;
@@ -210,6 +213,11 @@ export function LivePortalClient({
   const [claimSheetOpen, setClaimSheetOpen] = useState(false);
   const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
   const [snapshotsState, setSnapshotsState] = useState(standingsSnapshots);
+  const [shareStandingsPayload, setShareStandingsPayload] = useState<{
+    title: string;
+    content: string;
+    metadata: Record<string, unknown>;
+  } | null>(null);
 
   useEffect(() => {
     setSnapshotsState(standingsSnapshots);
@@ -1227,6 +1235,32 @@ export function LivePortalClient({
                       teamMap={teamMap}
                       teamMembersByTeam={standingsMembersByTeam}
                       onSelectPlayer={(target) => setTappedPlayer(target)}
+                      onShareToClub={
+                        currentUserId
+                          ? () => {
+                              const origin =
+                                typeof window !== 'undefined' ? window.location.origin : '';
+                              setShareStandingsPayload(
+                                formatStandingsClubPost({
+                                  tournamentName: tournament.name,
+                                  tournamentSlug: tournament.slug,
+                                  categoryName: selectedCategory?.name ?? null,
+                                  groupName: grp.name,
+                                  isFinalized,
+                                  rows: res.standings.map((row) => ({
+                                    rank: row.rank,
+                                    teamName: teamMap.get(row.teamId) ?? 'Chờ xác định',
+                                    won: row.won,
+                                    lost: row.lost,
+                                    pointsDiff: row.pointsDiff,
+                                    standingPoints: row.standingPoints,
+                                  })),
+                                  origin,
+                                }),
+                              );
+                            }
+                          : undefined
+                      }
                     />
 
                     {/* Stat Strip (4 thẻ thống kê) & Podium Top 3 (RR v1.0) */}
@@ -1346,6 +1380,10 @@ export function LivePortalClient({
               )
             }
             tournamentId={tournament.id}
+            tournamentName={tournament.name}
+            tournamentSlug={tournament.slug}
+            tournamentClubId={tournament.clubId ?? bottomNavUser?.activeClubId ?? null}
+            canShareToClub={Boolean(currentUserId)}
             isAdmin={false}
             myTeamIds={myTeamIds}
             playerScoreMode={playerScoreMode}
@@ -1480,6 +1518,18 @@ export function LivePortalClient({
           hidden={bracketTvMode || (drawOverlayOpen && drawOverlayTvMode)}
         />
       </Suspense>
+
+      <ShareToClubFeedModal
+        open={Boolean(shareStandingsPayload)}
+        onClose={() => setShareStandingsPayload(null)}
+        modalTitle="Chia sẻ Bảng xếp hạng lên Tường CLB"
+        preferredClubId={tournament.clubId ?? bottomNavUser?.activeClubId ?? null}
+        tournamentId={tournament.id}
+        postType="tournament_recap"
+        initialContent={shareStandingsPayload?.content ?? ''}
+        title={shareStandingsPayload?.title ?? null}
+        metadata={shareStandingsPayload?.metadata}
+      />
     </div>
   );
 }

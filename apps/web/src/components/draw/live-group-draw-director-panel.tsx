@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { GroupDrawRule, RevealPace } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { publishClubPost } from '@/lib/social/club-post-share';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import type { GroupDrawResultSnapshot } from '@/lib/draw/group-draw-types';
 
@@ -217,20 +218,35 @@ export function LiveGroupDrawDirectorPanel({
   const handlePostClubFeed = async () => {
     if (!clubId || !effectiveSnapshot) return;
     setBusy('feed');
-    const summary = effectiveSnapshot.groups
-      .map((g) => `${g.name}: ${g.teams.map((t) => t.name).join(', ')}`)
-      .join(' | ');
-    const content = `🏆 Đã chốt kết quả bốc thăm chia bảng ${state?.event.tournament_name ?? ''} (${state?.event.name ?? ''})!\n${summary}\nXem trực tiếp trên PickGo!`;
-    const { data: auth } = await supabase.auth.getUser();
-    if (auth.user) {
-      await supabase.from('club_posts').insert({
-        club_id: clubId,
-        author_user_id: auth.user.id,
+    setErr(null);
+    setMsg(null);
+    try {
+      const summary = effectiveSnapshot.groups
+        .map((g) => `${g.name}: ${g.teams.map((t) => t.name).join(', ')}`)
+        .join(' | ');
+      const content = `🏆 Đã chốt kết quả bốc thăm chia bảng ${state?.event.tournament_name ?? ''} (${state?.event.name ?? ''})!\n${summary}\nXem trực tiếp trên PickGo!`;
+
+      const res = await publishClubPost(supabase, {
+        clubId,
+        tournamentId,
+        postType: 'announcement',
+        visibility: 'club_only',
+        title: `Kết quả chia bảng — ${state?.event.name ?? ''}`,
         content,
+        metadata: {
+          share_kind: 'group_draw',
+          event_id: eventId,
+          seed: effectiveSnapshot.rngSeed,
+        },
       });
+      if (!res.ok) {
+        setErr(res.error);
+        return;
+      }
       setMsg('Đã đăng bảng đấu lên Tường nhà CLB!');
+    } finally {
+      setBusy(null);
     }
-    setBusy(null);
   };
 
   const tvUrl = state?.event.tournament_slug

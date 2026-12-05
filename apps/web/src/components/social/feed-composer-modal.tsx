@@ -13,6 +13,7 @@ import {
   Handshake,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { formatClubPostErrorVi, isValidUuid } from '@/lib/social/club-post-share';
 import {
   extractVideoThumbnailWebP,
   processImageForFeedOrStory,
@@ -160,6 +161,10 @@ export function FeedComposerModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isValidUuid(targetClubId)) {
+      setErrorMsg('Chưa chọn CLB đích. Vui lòng chọn một CLB bạn đang tham gia.');
+      return;
+    }
     if (!content.trim() && draftMedia.length === 0) {
       setErrorMsg('Hãy nhập nội dung hoặc chọn ảnh/video.');
       return;
@@ -188,7 +193,9 @@ export function FeedComposerModal({
         .select('id')
         .single();
 
-      if (postErr || !createdPost) throw postErr ?? new Error('Không thể tạo bài viết.');
+      if (postErr || !createdPost) {
+        throw new Error(formatClubPostErrorVi(postErr));
+      }
 
       // Upload media & attach coordinate tags
       for (let i = 0; i < draftMedia.length; i++) {

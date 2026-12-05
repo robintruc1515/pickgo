@@ -998,6 +998,9 @@ export function TournamentOverviewClient({
       {tab === 'draw' && (
         <DrawAndStandingsPanel
           tournamentId={tournament.id}
+          tournamentName={tournament.name}
+          tournamentSlug={tournament.slug}
+          tournamentClubId={tournament.clubId}
           tournamentStatus={tournamentStatus}
           isAdmin={isAdmin}
           categories={categoriesState}
@@ -1016,6 +1019,9 @@ export function TournamentOverviewClient({
       {tab === 'schedule' && (
         <SchedulerPanel
           tournamentId={tournament.id}
+          tournamentName={tournament.name}
+          tournamentSlug={tournament.slug}
+          tournamentClubId={tournament.clubId}
           startDate={tournament.startDate}
           isAdmin={isAdmin}
           categories={categoriesState}
@@ -1048,6 +1054,8 @@ export function TournamentOverviewClient({
         <DrawAndStandingsPanel
           tournamentId={tournament.id}
           tournamentName={tournament.name}
+          tournamentSlug={tournament.slug}
+          tournamentClubId={tournament.clubId}
           tournamentLogoUrl={logoUrl}
           clubLogoUrl={tournament.clubLogoUrl}
           tournamentStatus={tournamentStatus}

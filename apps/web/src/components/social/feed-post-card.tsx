@@ -33,6 +33,7 @@ import { PollCard } from '@/components/social/poll-card';
 import { WaterFeedCard } from '@/components/water/water-feed-card';
 import type { WaterMatchCardSharePayload } from '@/lib/water/types';
 import { renderMentionText, type MentionMember } from '@/components/social/mention-textarea';
+import { STATUS_LABELS } from '@/lib/utils';
 
 const FEED_REACTIONS: Array<{ key: string; icon: string; label: string }> = [
   { key: 'like', icon: '👍', label: 'Thích' },
@@ -440,18 +441,26 @@ export function FeedPostCard({
           </div>
         )}
 
-      {/* Tournament Invite Card */}
-      {post.tournament && (
+      {/* Tournament Recap / Invite Card */}
+      {post.tournament && (() => {
+        const isRecapOrResult =
+          post.post_type === 'tournament_recap' ||
+          post.post_type === 'announcement' ||
+          post.tournament.status === 'completed';
+        const statusText = STATUS_LABELS[post.tournament.status] ?? post.tournament.status;
+        return (
         <div className="mx-4 mb-3 rounded-2xl border border-[#0F3D2E]/20 bg-gradient-to-br from-[#ECFDF5] to-white p-3.5 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0F3D2E] uppercase">
                 <Trophy className="w-3.5 h-3.5" />
-                Thẻ Mời Giải Đấu
+                {isRecapOrResult ? 'Kết quả & BXH Giải đấu' : 'Thẻ Mời Giải Đấu'}
               </span>
               <h4 className="font-bold text-gray-900 text-base mt-0.5">{post.tournament.name}</h4>
             </div>
-            <Badge variant="info">{post.tournament.status}</Badge>
+            <Badge variant={post.tournament.status === 'completed' ? 'success' : 'info'}>
+              {statusText}
+            </Badge>
           </div>
           <div className="flex flex-wrap gap-3 text-xs text-gray-600">
             <span className="inline-flex items-center gap-1">
@@ -465,24 +474,44 @@ export function FeedPostCard({
               </span>
             )}
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <Link href={`/register/${post.tournament.slug}`}>
-              <Button className="w-full min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43] text-xs font-semibold">
-                Đăng ký tham gia
+          {isRecapOrResult ? (
+            <div className="grid grid-cols-2 gap-2">
+              <Link href={`/live/${post.tournament.slug}?tab=standings`}>
+                <Button className="w-full min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43] text-xs font-semibold">
+                  Xem BXH Live
+                </Button>
+              </Link>
+              <Link href={`/live/${post.tournament.slug}?tab=matches`}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full min-h-[44px] text-xs font-semibold border-[#0F3D2E]/40 text-[#0F3D2E]"
+                >
+                  Xem Kết quả
+                </Button>
+              </Link>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <Link href={`/register/${post.tournament.slug}`}>
+                <Button className="w-full min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43] text-xs font-semibold">
+                  Đăng ký tham gia
+                </Button>
+              </Link>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setInviteOpen(true)}
+                className="w-full min-h-[48px] text-xs font-semibold border-[#0F3D2E]/40 text-[#0F3D2E]"
+              >
+                <Users className="w-4 h-4" />
+                Mời đồng đội
               </Button>
-            </Link>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setInviteOpen(true)}
-              className="w-full min-h-[48px] text-xs font-semibold border-[#0F3D2E]/40 text-[#0F3D2E]"
-            >
-              <Users className="w-4 h-4" />
-              Mời đồng đội
-            </Button>
-          </div>
+            </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       {/* Instagram Carousel Media + Double-Tap Heart + Coordinate Tags */}
       {post.media.length > 0 && (

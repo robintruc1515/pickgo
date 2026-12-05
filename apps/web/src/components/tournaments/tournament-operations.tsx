@@ -64,6 +64,8 @@ import {
   StandingsTableCard,
   type StandingsTeamMember,
 } from '@/components/tournaments/standings-table-card';
+import { ShareToClubFeedModal } from '@/components/social/share-to-club-feed-modal';
+import { formatStandingsClubPost } from '@/lib/social/club-post-share';
 
 export interface OpCategory {
   id: string;
@@ -236,6 +238,8 @@ function toEngineMatch(m: OpMatch, tournamentId: string): EngineMatch {
 export function DrawAndStandingsPanel({
   tournamentId,
   tournamentName,
+  tournamentSlug,
+  tournamentClubId = null,
   tournamentLogoUrl,
   clubLogoUrl,
   tournamentStatus,
@@ -254,6 +258,8 @@ export function DrawAndStandingsPanel({
 }: {
   tournamentId: string;
   tournamentName?: string;
+  tournamentSlug?: string;
+  tournamentClubId?: string | null;
   tournamentLogoUrl?: string | null;
   clubLogoUrl?: string | null;
   tournamentStatus?: string;
@@ -283,6 +289,11 @@ export function DrawAndStandingsPanel({
   const [finalizeFeedback, setFinalizeFeedback] = useState<{
     type: 'ok' | 'err';
     text: string;
+  } | null>(null);
+  const [shareStandingsPayload, setShareStandingsPayload] = useState<{
+    title: string;
+    content: string;
+    metadata: Record<string, unknown>;
   } | null>(null);
 
   useEffect(() => {
@@ -1074,6 +1085,28 @@ export function DrawAndStandingsPanel({
                   isAdmin={isAdmin}
                   onSelectPlayer={(target) => setTappedPlayer(target)}
                   onWalkover={isAdmin ? (tid, tname) => void handleWalkover(tid, tname) : undefined}
+                  onShareToClub={() => {
+                    const origin =
+                      typeof window !== 'undefined' ? window.location.origin : '';
+                    setShareStandingsPayload(
+                      formatStandingsClubPost({
+                        tournamentName: tournamentName || 'Giải đấu PickGo',
+                        tournamentSlug,
+                        categoryName: category.name,
+                        groupName: grp.name,
+                        isFinalized,
+                        rows: standingsRes.standings.map((row) => ({
+                          rank: row.rank,
+                          teamName: teamMap.get(row.teamId) ?? 'Chờ xác định',
+                          won: row.won,
+                          lost: row.lost,
+                          pointsDiff: row.pointsDiff,
+                          standingPoints: row.standingPoints,
+                        })),
+                        origin,
+                      }),
+                    );
+                  }}
                 />
               );
             })}
@@ -1164,6 +1197,11 @@ export function DrawAndStandingsPanel({
             )
           }
           tournamentId={tournamentId}
+          tournamentName={tournamentName}
+          tournamentSlug={tournamentSlug}
+          tournamentClubId={tournamentClubId}
+          canShareToClub={true}
+          categoryMap={new Map(categories.map((c) => [c.id, c.name]))}
           scoringRulesByCategory={
             new Map(
               categories.map((c) => [
@@ -1216,6 +1254,18 @@ export function DrawAndStandingsPanel({
         }
         onClose={() => setTappedPlayer(null)}
       />
+
+      <ShareToClubFeedModal
+        open={Boolean(shareStandingsPayload)}
+        onClose={() => setShareStandingsPayload(null)}
+        modalTitle="Chia sẻ Bảng xếp hạng lên Tường CLB"
+        preferredClubId={tournamentClubId}
+        tournamentId={tournamentId}
+        postType="tournament_recap"
+        initialContent={shareStandingsPayload?.content ?? ''}
+        title={shareStandingsPayload?.title ?? null}
+        metadata={shareStandingsPayload?.metadata}
+      />
     </div>
   );
 }
@@ -1226,6 +1276,9 @@ export function DrawAndStandingsPanel({
 
 export function SchedulerPanel({
   tournamentId,
+  tournamentName,
+  tournamentSlug,
+  tournamentClubId = null,
   startDate,
   isAdmin,
   categories,
@@ -1236,6 +1289,9 @@ export function SchedulerPanel({
   onCategoryRulesUpdated,
 }: {
   tournamentId: string;
+  tournamentName?: string;
+  tournamentSlug?: string;
+  tournamentClubId?: string | null;
   startDate: string;
   isAdmin: boolean;
   categories: OpCategory[];
@@ -1744,6 +1800,10 @@ export function SchedulerPanel({
           )
         }
         tournamentId={tournamentId}
+        tournamentName={tournamentName}
+        tournamentSlug={tournamentSlug}
+        tournamentClubId={tournamentClubId}
+        canShareToClub={true}
         scoringRulesByCategory={
           new Map(
             categories.map((c) => [

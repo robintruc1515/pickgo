@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { formatWaterZaloText } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { publishClubPost } from '@/lib/social/club-post-share';
 import { compressImageToWebP, LONG_TERM_CACHE_CONTROL } from '@/lib/image-compress';
 import {
   buildWaterCardPayload,
@@ -331,25 +332,15 @@ export function WaterShareModal({
     setBusyAction('feed');
     setErrorMsg(null);
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        setErrorMsg('Vui lòng đăng nhập.');
-        return;
-      }
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error } = await (supabase as any).from('club_posts').insert({
-        club_id: match.club_id,
-        author_user_id: user.id,
-        post_type: 'water_match_card',
+      const res = await publishClubPost(supabase, {
+        clubId: match.club_id,
+        postType: 'water_match_card',
+        visibility: 'club_only',
         content: zaloText,
         metadata: { water_card: cardPayload },
-        visibility: 'club_only',
       });
-      if (error) {
-        setErrorMsg(error.message || 'Không thể đăng lên Tường nhà CLB.');
+      if (!res.ok) {
+        setErrorMsg(res.error);
         return;
       }
       onShared('📰 Đã chia sẻ thẻ Kèo Nước lên Tường nhà CLB!');

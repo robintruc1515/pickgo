@@ -29,6 +29,7 @@ import {
   type UnbalancedStrategy,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { publishClubPost } from '@/lib/social/club-post-share';
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import {
   normalizeDrawMode,
@@ -411,27 +412,26 @@ export function LiveDrawDirectorPanel({
     if (!eventInfo?.club_id || committedTeams.length === 0) return;
     setBusyAction('feed');
     setErrorMessage(null);
+    setStatusMessage(null);
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        setErrorMessage('Vui lòng đăng nhập để đăng lên tường CLB.');
-        return;
-      }
-
       const content = buildZaloSummaryText();
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error } = await (supabase as any).from('club_posts').insert({
-        club_id: eventInfo.club_id,
-        author_id: user.id,
+      const res = await publishClubPost(supabase, {
+        clubId: eventInfo.club_id,
+        tournamentId: eventInfo.tournament_id,
+        postType: 'announcement',
+        visibility: 'club_only',
+        title: `Kết quả bốc thăm ghép cặp — ${eventInfo.event_name}`,
         content,
-        post_type: 'announcement',
+        metadata: {
+          share_kind: 'partner_draw',
+          event_id: eventId,
+          team_count: committedTeams.length,
+        },
       });
 
-      if (error) {
-        setErrorMessage(error.message || 'Không thể đăng bài lên tường CLB.');
+      if (!res.ok) {
+        setErrorMessage(res.error);
         return;
       }
       setStatusMessage('📣 Đã đăng danh sách cặp đôi chính thức lên Tường CLB!');

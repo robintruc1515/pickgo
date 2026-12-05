@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Check, Download, Loader2, Send, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { publishClubPost } from '@/lib/social/club-post-share';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/AvatarWithFrame';
 import { getRarityMeta } from '@/lib/prestige-labels';
 import type { HonorRevealItem } from '@/lib/honor-reveal-logic';
@@ -235,17 +236,16 @@ export function HonorShare916Sheet({
         setStatusMsg('Hãy tham gia một CLB để đăng bài chúc mừng lên Tường nhà.');
         return;
       }
-      const { error } = await supabase.from('club_posts').insert({
-        club_id: targetClubId,
-        author_user_id: currentUserId,
-        post_type: 'post',
+      const res = await publishClubPost(supabase, {
+        clubId: targetClubId,
+        postType: 'post',
         visibility: 'public_community',
         content: `🏆 Vừa nhận vinh danh "${honor.titleName}" (${rarityMeta.label})${
           honor.unlockedFrame ? ` cùng ${honor.unlockedFrame.name}` : ''
         } trên PickGo! Hẹn anh em kèo cuối tuần nhé 🏓✨`,
       });
-      if (error) {
-        setStatusMsg(`Không thể đăng bài: ${error.message}`);
+      if (!res.ok) {
+        setStatusMsg(`Không thể đăng bài: ${res.error}`);
       } else {
         setStatusMsg('Đã đăng thẻ chúc mừng lên Tường nhà CLB!');
       }

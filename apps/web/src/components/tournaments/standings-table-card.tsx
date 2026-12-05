@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Trophy } from 'lucide-react';
+import { AlertTriangle, Share2, Trophy } from 'lucide-react';
 import type { StandingsResult } from '@tournament-os/engine';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
@@ -30,6 +30,7 @@ interface StandingsTableCardProps {
   isAdmin?: boolean;
   onSelectPlayer?: (target: TappedPlayerTarget) => void;
   onWalkover?: (teamId: string, teamName: string) => void;
+  onShareToClub?: () => void;
 }
 
 export function formatTieBreakMethodVN(method: string): string {
@@ -69,6 +70,7 @@ export function StandingsTableCard({
   isAdmin = false,
   onSelectPlayer,
   onWalkover,
+  onShareToClub,
 }: StandingsTableCardProps) {
   const [logoStage, setLogoStage] = useState<'tournament' | 'club' | 'fallback'>('tournament');
 
@@ -117,33 +119,47 @@ export function StandingsTableCard({
   return (
     <Card className="border-slate-200 shadow-xs overflow-hidden rounded-2xl">
       <CardHeader className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white py-3 px-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <div
-            data-testid="standings-header-logo"
-            className="w-10 h-10 rounded-xl bg-white border border-white/25 overflow-hidden flex items-center justify-center shrink-0 shadow-xs"
-          >
-            {activeLogoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={activeLogoUrl}
-                alt={tournamentName || title}
-                onError={handleLogoError}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <Trophy className="h-5 w-5 text-[#C9A227]" />
-            )}
+        <div className="flex items-center justify-between gap-2.5 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div
+              data-testid="standings-header-logo"
+              className="w-10 h-10 rounded-xl bg-white border border-white/25 overflow-hidden flex items-center justify-center shrink-0 shadow-xs"
+            >
+              {activeLogoUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={activeLogoUrl}
+                  alt={tournamentName || title}
+                  onError={handleLogoError}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Trophy className="h-5 w-5 text-[#C9A227]" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              {tournamentName && (
+                <p className="text-[11px] font-semibold text-emerald-100/90 truncate">
+                  {tournamentName}
+                </p>
+              )}
+              <CardTitle className="text-sm sm:text-base font-extrabold leading-snug truncate">
+                {title}
+              </CardTitle>
+            </div>
           </div>
-          <div className="min-w-0 flex-1">
-            {tournamentName && (
-              <p className="text-[11px] font-semibold text-emerald-100/90 truncate">
-                {tournamentName}
-              </p>
-            )}
-            <CardTitle className="text-sm sm:text-base font-extrabold leading-snug truncate">
-              {title}
-            </CardTitle>
-          </div>
+          {onShareToClub && (
+            <button
+              type="button"
+              onClick={onShareToClub}
+              data-testid="share-standings-club-btn"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/15 hover:bg-white/25 px-2.5 py-1.5 text-xs font-bold text-white shrink-0 transition"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Chia sẻ Tường CLB</span>
+              <span className="sm:hidden">Tường CLB</span>
+            </button>
+          )}
         </div>
       </CardHeader>
 

@@ -10,6 +10,7 @@ import {
   Copy,
   Loader2,
   Search,
+  Share2,
   Trophy,
   X,
 } from 'lucide-react';
@@ -26,6 +27,8 @@ import { PlayerSelfScoreModal } from '@/components/tournaments/player-self-score
 import { BtcMatchScoreSheet } from '@/components/tournaments/btc-match-score-sheet';
 import { TournamentLandscapeRefereeModal } from '@/components/tournaments/tournament-landscape-referee-modal';
 import { TeamPlayersStack } from '@/components/tournaments/team-players-stack';
+import { ShareToClubFeedModal } from '@/components/social/share-to-club-feed-modal';
+import { formatMatchResultClubPost } from '@/lib/social/club-post-share';
 import {
   TournamentPlayerProfileSheet,
   type PlayerMatchSummary,
@@ -78,6 +81,10 @@ interface MatchListSectionProps {
   rosterByTeam?: Map<string, string[]>;
   teamMembersByTeam?: Map<string, MatchTeamMember[]>;
   tournamentId?: string;
+  tournamentName?: string;
+  tournamentSlug?: string;
+  tournamentClubId?: string | null;
+  canShareToClub?: boolean;
   myTeamIds?: Set<string>;
   isAdmin?: boolean;
   playerScoreMode?: 'director_only' | 'player_submit_confirm';
@@ -155,6 +162,10 @@ export function MatchListSection({
   rosterByTeam,
   teamMembersByTeam,
   tournamentId,
+  tournamentName,
+  tournamentSlug,
+  tournamentClubId = null,
+  canShareToClub = false,
   myTeamIds,
   isAdmin = false,
   playerScoreMode = 'player_submit_confirm',
@@ -394,6 +405,11 @@ export function MatchListSection({
   const [selfScoreOpen, setSelfScoreOpen] = useState(false);
   const [landscapeRefOpen, setLandscapeRefOpen] = useState(false);
   const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
+  const [shareMatchPayload, setShareMatchPayload] = useState<{
+    title: string;
+    content: string;
+    metadata: Record<string, unknown>;
+  } | null>(null);
 
   const handleSelfScoreSuccess = () => {
     onUpdated?.();
@@ -820,6 +836,54 @@ export function MatchListSection({
                 </div>
               )}
 
+              {/* Share Match Result to Club Feed */}
+              {canShareToClub &&
+                activeMatch.team1_id &&
+                activeMatch.team2_id &&
+                (getMatchStatusMetaVi(activeMatch.status).isFinished ||
+                  activeMatch.scores.length > 0) && (
+                  <button
+                    type="button"
+                    data-testid="share-match-club-feed-btn"
+                    onClick={() => {
+                      const origin =
+                        typeof window !== 'undefined' ? window.location.origin : '';
+                      const winnerSide =
+                        activeMatch.winner_id && activeMatch.winner_id === activeMatch.team1_id
+                          ? 'team1'
+                          : activeMatch.winner_id &&
+                              activeMatch.winner_id === activeMatch.team2_id
+                            ? 'team2'
+                            : null;
+                      const formatted = formatMatchResultClubPost({
+                        tournamentName,
+                        tournamentSlug,
+                        categoryName: categoryMap?.get(activeMatch.category_id) ?? null,
+                        round: activeMatch.round,
+                        matchNumber: matchNumberMap.get(activeMatch.id) ?? null,
+                        team1Name: activeMatch.team1_id
+                          ? (teamMap.get(activeMatch.team1_id) ?? 'Đội 1')
+                          : 'Đội 1',
+                        team2Name: activeMatch.team2_id
+                          ? (teamMap.get(activeMatch.team2_id) ?? 'Đội 2')
+                          : 'Đội 2',
+                        scores: activeMatch.scores,
+                        winnerSide,
+                        status: activeMatch.status,
+                        courtName: activeMatch.court_id
+                          ? (courtMap.get(activeMatch.court_id) ?? null)
+                          : null,
+                        origin,
+                      });
+                      setShareMatchPayload(formatted);
+                    }}
+                    className="w-full min-h-[44px] rounded-xl border border-[#0F3D2E]/25 bg-white hover:bg-[#ECFDF5] px-3 py-2 text-xs font-bold text-[#0F3D2E] flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Chia sẻ kết quả lên Tường CLB</span>
+                  </button>
+                )}
+
               {/* Player Self-Scoring & Draft Confirmation */}
               {activeMatch.team1_id &&
                 activeMatch.team2_id &&
@@ -1066,6 +1130,18 @@ export function MatchListSection({
             : []
         }
         onClose={() => setTappedPlayer(null)}
+      />
+
+      <ShareToClubFeedModal
+        open={Boolean(shareMatchPayload)}
+        onClose={() => setShareMatchPayload(null)}
+        modalTitle="Chia sẻ kết quả trận đấu lên Tường CLB"
+        preferredClubId={tournamentClubId}
+        tournamentId={tournamentId ?? null}
+        postType="tournament_recap"
+        initialContent={shareMatchPayload?.content ?? ''}
+        title={shareMatchPayload?.title ?? null}
+        metadata={shareMatchPayload?.metadata}
       />
     </>
   );

@@ -330,6 +330,7 @@ export default async function LivePortalPage({
       <LivePortalClient
         tournament={{
           id: tournament.id,
+          clubId: tournament.club_id ?? null,
           name: tournament.name,
           slug: tournament.slug,
           status: tournament.status,

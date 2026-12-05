@@ -514,18 +514,22 @@ export function ZaloFeedPanel({
 
   const handlePollCreated = async (pollId: string, question: string) => {
     if (!currentUserId || !targetClubId) return;
-    const { data: newPost } = await supabase
+    const { data: newPost, error: pollPostErr } = await supabase
       .from('club_posts')
       .insert({
         club_id: targetClubId,
         author_user_id: currentUserId,
         post_type: 'poll',
+        visibility: 'club_only',
         content: `📊 Bình chọn: ${question}`,
         metadata: { poll_id: pollId },
       })
       .select('id')
       .single();
 
+    if (pollPostErr) {
+      return;
+    }
     if (newPost) {
       await supabase.from('club_polls').update({ post_id: newPost.id }).eq('id', pollId);
     }
