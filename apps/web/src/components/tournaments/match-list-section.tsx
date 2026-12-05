@@ -1,21 +1,22 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Component, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  AlertTriangle,
   BellRing,
   CalendarClock,
   Check,
   ChevronRight,
   Copy,
   Loader2,
+  RotateCcw,
   Search,
   Share2,
   Trophy,
   X,
 } from 'lucide-react';
 import {
-  normalizeVietnameseForMatch,
   type PickleballLiveStateJson,
   type ScoringRules,
 } from '@tournament-os/engine';
@@ -29,6 +30,10 @@ import { TournamentLandscapeRefereeModal } from '@/components/tournaments/tourna
 import { TeamPlayersStack } from '@/components/tournaments/team-players-stack';
 import { ShareToClubFeedModal } from '@/components/social/share-to-club-feed-modal';
 import { formatMatchResultClubPost } from '@/lib/social/club-post-share';
+import {
+  filterMatchesSafely,
+  type MatchStatusFilter,
+} from '@/lib/tournaments/match-filter';
 import {
   TournamentPlayerProfileSheet,
   type PlayerMatchSummary,
@@ -93,7 +98,61 @@ interface MatchListSectionProps {
   onRulesUpdated?: (categoryId: string, nextRules: Record<string, unknown>) => void;
 }
 
-type StatusFilter = 'all' | 'pending' | 'in_progress' | 'completed';
+type StatusFilter = MatchStatusFilter;
+
+interface MatchListBoundaryProps {
+  resetKey: string;
+  onResetFilters: () => void;
+  children: ReactNode;
+}
+
+interface MatchListBoundaryState {
+  hasError: boolean;
+}
+
+class MatchListErrorBoundary extends Component<
+  MatchListBoundaryProps,
+  MatchListBoundaryState
+> {
+  state: MatchListBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): MatchListBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: MatchListBoundaryProps) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-center space-y-2.5">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900">
+            <AlertTriangle className="w-4 h-4 text-amber-600" />
+            <span>Không thể hiển thị danh sách trận với bộ lọc hiện tại.</span>
+          </div>
+          <div className="flex justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false });
+                this.props.onResetFilters();
+              }}
+              className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-[#0F3D2E] text-white text-xs font-bold"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Xóa bộ lọc &amp; thử lại</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export function getMatchStatusMetaVi(status: string): {
   label: string;
@@ -181,6 +240,7 @@ export function MatchListSection({
   const [roundFilter, setRoundFilter] = useState<number | 'all'>('all');
   const [onlyMine, setOnlyMine] = useState(false);
   const [copiedZalo, setCopiedZalo] = useState(false);
+  const filterBoxRef = useRef<HTMLDivElement | null>(null);
 
   // Detail / Admin Quick Edit Sheet state
   const [activeMatch, setActiveMatch] = useState<MatchListItem | null>(null);
@@ -189,21 +249,30 @@ export function MatchListSection({
   const [saving, setSaving] = useState(false);
   const [sheetMsg, setSheetMsg] = useState('');
 
+  const safeMatches = useMemo(
+    () => (Array.isArray(matches) ? matches : []),
+    [matches],
+  );
+
   const rounds = useMemo(() => {
     const set = new Set<number>();
-    for (const m of matches) {
+    for (const m of safeMatches) {
       if (Number.isFinite(m.round)) set.add(m.round);
     }
     return Array.from(set).sort((a, b) => a - b);
-  }, [matches]);
+  }, [safeMatches]);
 
   const orderedMatches = useMemo(
     () =>
-      [...matches].sort((a, b) => {
-        if (a.round !== b.round) return a.round - b.round;
-        return a.match_index - b.match_index;
+      [...safeMatches].sort((a, b) => {
+        const ra = Number.isFinite(a.round) ? a.round : 0;
+        const rb = Number.isFinite(b.round) ? b.round : 0;
+        if (ra !== rb) return ra - rb;
+        const ia = Number.isFinite(a.match_index) ? a.match_index : 0;
+        const ib = Number.isFinite(b.match_index) ? b.match_index : 0;
+        return ia - ib;
       }),
-    [matches],
+    [safeMatches],
   );
 
   // Sequential match number map (#01, #02...) + Lượt sân map + consecutive-slot detection
@@ -251,42 +320,55 @@ export function MatchListSection({
     ).length;
   }, [orderedMatches, myTeamIds]);
 
-  const filteredMatches = useMemo(() => {
-    const q = normalizeVietnameseForMatch(search.trim());
-    return orderedMatches.filter((m) => {
-      if (onlyMine && myTeamIds && myTeamIds.size > 0) {
-        const isMine =
-          (m.team1_id && myTeamIds.has(m.team1_id)) || (m.team2_id && myTeamIds.has(m.team2_id));
-        if (!isMine) return false;
-      }
-      if (roundFilter !== 'all' && m.round !== roundFilter) return false;
-      if (statusFilter === 'pending' && !['pending', 'scheduled', 'calling'].includes(m.status)) {
-        return false;
-      }
-      if (statusFilter === 'in_progress' && !['in_progress', 'submitted'].includes(m.status)) {
-        return false;
-      }
-      if (
-        statusFilter === 'completed' &&
-        !['completed', 'confirmed', 'walkover'].includes(m.status)
-      ) {
-        return false;
-      }
-      if (q) {
-        const t1 = normalizeVietnameseForMatch(m.team1_id ? (teamMap.get(m.team1_id) ?? '') : '');
-        const t2 = normalizeVietnameseForMatch(m.team2_id ? (teamMap.get(m.team2_id) ?? '') : '');
-        if (!t1.includes(q) && !t2.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [orderedMatches, roundFilter, statusFilter, search, teamMap]);
+  const filteredMatches = useMemo(
+    () =>
+      filterMatchesSafely(orderedMatches, {
+        search,
+        statusFilter,
+        roundFilter,
+        onlyMine,
+        myTeamIds,
+        teamMap,
+        rosterByTeam,
+        teamMembersByTeam,
+        courtMap,
+        categoryMap,
+      }),
+    [
+      orderedMatches,
+      roundFilter,
+      statusFilter,
+      search,
+      onlyMine,
+      myTeamIds,
+      teamMap,
+      rosterByTeam,
+      teamMembersByTeam,
+      courtMap,
+      categoryMap,
+    ],
+  );
+
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    statusFilter !== 'all' ||
+    roundFilter !== 'all' ||
+    onlyMine;
+
+  const clearAllFilters = () => {
+    setSearch('');
+    setStatusFilter('all');
+    setRoundFilter('all');
+    setOnlyMine(false);
+  };
 
   const handleCopyZalo = async () => {
     const byRound = new Map<number, MatchListItem[]>();
     for (const m of filteredMatches) {
-      const arr = byRound.get(m.round) ?? [];
+      const rKey = Number.isFinite(m.round) ? m.round : 0;
+      const arr = byRound.get(rKey) ?? [];
       arr.push(m);
-      byRound.set(m.round, arr);
+      byRound.set(rKey, arr);
     }
 
     const lines: string[] = [`🎾 LỊCH THI ĐẤU (${filteredMatches.length} TRẬN)`];
@@ -299,9 +381,10 @@ export function MatchListSection({
         const court = m.court_id ? (courtMap.get(m.court_id) ?? '') : '';
         const tm = formatTimeHm(m.scheduled_time);
         const loc = court ? ` (${court}${tm ? ` • ${tm}` : ''})` : '';
+        const scoresList = Array.isArray(m.scores) ? m.scores : [];
         const scoreStr =
-          m.scores.length > 0
-            ? ` [${m.scores.map((s) => `${s.team1_score}-${s.team2_score}`).join(', ')}]`
+          scoresList.length > 0
+            ? ` [${scoresList.map((s) => `${s.team1_score}-${s.team2_score}`).join(', ')}]`
             : '';
         lines.push(`#${num}${loc}: ${t1} vs ${t2}${scoreStr}`);
       }
@@ -393,14 +476,14 @@ export function MatchListSection({
 
   const h2hMatches = useMemo(() => {
     if (!activeMatch?.team1_id || !activeMatch?.team2_id) return [];
-    return matches.filter(
+    return safeMatches.filter(
       (m) =>
         m.id !== activeMatch.id &&
         ((m.team1_id === activeMatch.team1_id && m.team2_id === activeMatch.team2_id) ||
           (m.team1_id === activeMatch.team2_id && m.team2_id === activeMatch.team1_id)) &&
         ['completed', 'confirmed', 'walkover'].includes(m.status),
     );
-  }, [activeMatch, matches]);
+  }, [activeMatch, safeMatches]);
 
   const [selfScoreOpen, setSelfScoreOpen] = useState(false);
   const [landscapeRefOpen, setLandscapeRefOpen] = useState(false);
@@ -422,9 +505,9 @@ export function MatchListSection({
         <CardHeader className="pb-3 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base font-bold text-[#0F172A]">
-              {title ?? `Danh sách trận đấu (${matches.length} trận)`}
+              {title ?? `Danh sách trận đấu (${safeMatches.length} trận)`}
             </CardTitle>
-            {matches.length > 0 && (
+            {safeMatches.length > 0 && (
               <button
                 type="button"
                 onClick={() => void handleCopyZalo()}
@@ -441,23 +524,47 @@ export function MatchListSection({
             )}
           </div>
 
-          {matches.length > 0 && (
-            <div className="space-y-2.5">
+          {safeMatches.length > 0 && (
+            <div ref={filterBoxRef} className="space-y-2.5 scroll-mt-20">
               {/* Search by player or pair name */}
               <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
-                  type="text"
+                  type="search"
+                  inputMode="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
+                  onFocus={() => {
+                    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+                      window.setTimeout(() => {
+                        filterBoxRef.current?.scrollIntoView({
+                          block: 'start',
+                          behavior: 'smooth',
+                        });
+                      }, 120);
+                    }
+                  }}
                   placeholder="Lọc trận theo tên VĐV hoặc cặp đấu..."
                   data-testid="match-search-input"
-                  className="w-full min-h-[42px] pl-9 pr-3 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
+                  className="w-full min-h-[42px] pl-9 pr-10 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
                 />
+                {search.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    aria-label="Xóa từ khóa tìm kiếm"
+                    data-testid="clear-match-search-btn"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
 
               {/* Status filter pills */}
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap pb-0.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap -mx-1 px-1 pb-0.5">
                 {(
                   [
                     { key: 'all', label: 'Tất cả' },
@@ -483,38 +590,42 @@ export function MatchListSection({
                 ))}
               </div>
 
-              {/* Round filter pills */}
-              {rounds.length > 1 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap pb-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setRoundFilter('all')}
-                    data-testid="match-round-filter-all"
-                    className={cn(
-                      'min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors shrink-0',
-                      roundFilter === 'all'
-                        ? 'bg-[#0F3D2E] text-white'
-                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50',
-                    )}
-                  >
-                    Tất cả vòng
-                  </button>
-                  {rounds.map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => setRoundFilter(r)}
-                      data-testid={`match-round-filter-V${r}`}
-                      className={cn(
-                        'min-h-[32px] px-3 rounded-full text-xs font-semibold tabular-nums transition-colors shrink-0',
-                        roundFilter === r
-                          ? 'bg-[#0F3D2E] text-white'
-                          : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50',
-                      )}
-                    >
-                      V{r}
-                    </button>
-                  ))}
+              {/* Round filter pills + My matches chip */}
+              {(rounds.length > 1 || (myTeamIds && myTeamIds.size > 0)) && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap -mx-1 px-1 pb-0.5">
+                  {rounds.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setRoundFilter('all')}
+                        data-testid="match-round-filter-all"
+                        className={cn(
+                          'min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors shrink-0',
+                          roundFilter === 'all'
+                            ? 'bg-[#0F3D2E] text-white'
+                            : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50',
+                        )}
+                      >
+                        Tất cả vòng
+                      </button>
+                      {rounds.map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setRoundFilter(r)}
+                          data-testid={`match-round-filter-V${r}`}
+                          className={cn(
+                            'min-h-[32px] px-3 rounded-full text-xs font-semibold tabular-nums transition-colors shrink-0',
+                            roundFilter === r
+                              ? 'bg-[#0F3D2E] text-white'
+                              : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50',
+                          )}
+                        >
+                          V{r}
+                        </button>
+                      ))}
+                    </>
+                  )}
                   {myTeamIds && myTeamIds.size > 0 && (
                     <button
                       type="button"
@@ -532,56 +643,91 @@ export function MatchListSection({
                   )}
                 </div>
               )}
+
+              {hasActiveFilters && filteredMatches.length > 0 && (
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-500 pt-0.5">
+                  <span className="tabular-nums">
+                    Hiển thị <strong className="text-[#0F3D2E]">{filteredMatches.length}</strong> /{' '}
+                    {safeMatches.length} trận
+                  </span>
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    data-testid="clear-match-filters-inline-btn"
+                    className="inline-flex items-center gap-1 font-semibold text-[#0F3D2E] hover:underline"
+                  >
+                    <X className="w-3 h-3" />
+                    Xóa bộ lọc
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </CardHeader>
 
-        <CardContent className="pt-0">
-          {filteredMatches.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-500">
-              {matches.length === 0 ? emptyText : 'Không tìm thấy trận đấu phù hợp bộ lọc.'}
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {filteredMatches.map((m) => {
-                const matchNum = matchNumberMap.get(m.id) ?? 1;
-                const slotNum = m.scheduled_time ? (slotNumberMap.get(m.scheduled_time) ?? null) : null;
-                const isConsec = consecutiveMatchIds.has(m.id);
-                const meta = getMatchStatusMetaVi(m.status);
-                const courtName = m.court_id ? (courtMap.get(m.court_id) ?? '') : '';
-                const timeStr = formatTimeHm(m.scheduled_time);
-                const t1Name = m.team1_id ? (teamMap.get(m.team1_id) ?? 'TBD') : 'Chờ kết quả';
-                const t2Name = m.team2_id ? (teamMap.get(m.team2_id) ?? 'TBD') : 'Chờ kết quả';
-                const catName = categoryMap?.get(m.category_id);
+        <CardContent className="pt-0 pb-6 sm:pb-4">
+          <MatchListErrorBoundary
+            resetKey={`${search}|${statusFilter}|${String(roundFilter)}|${String(onlyMine)}`}
+            onResetFilters={clearAllFilters}
+          >
+            {filteredMatches.length === 0 ? (
+              <div
+                data-testid="match-filter-empty-state"
+                className="py-8 px-4 text-center space-y-3 rounded-2xl border border-dashed border-slate-200 bg-slate-50/50"
+              >
+                <p className="text-sm font-medium text-slate-600">
+                  {safeMatches.length === 0
+                    ? emptyText
+                    : 'Không tìm thấy trận nào khớp bộ lọc'}
+                </p>
+                {safeMatches.length > 0 && hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={clearAllFilters}
+                    data-testid="clear-match-filters-btn"
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-[#0F3D2E] shadow-2xs transition"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Xóa bộ lọc</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {filteredMatches.map((m) => {
+                  const matchNum = matchNumberMap.get(m.id) ?? 1;
+                  const slotNum = m.scheduled_time ? (slotNumberMap.get(m.scheduled_time) ?? null) : null;
+                  const isConsec = consecutiveMatchIds.has(m.id);
+                  const meta = getMatchStatusMetaVi(m.status);
+                  const courtName = m.court_id ? (courtMap.get(m.court_id) ?? '') : '';
+                  const timeStr = formatTimeHm(m.scheduled_time);
+                  const t1Name = m.team1_id ? (teamMap.get(m.team1_id) ?? 'TBD') : 'Chờ kết quả';
+                  const t2Name = m.team2_id ? (teamMap.get(m.team2_id) ?? 'TBD') : 'Chờ kết quả';
+                  const catName = categoryMap?.get(m.category_id);
 
-                const t1Won = meta.isFinished && m.winner_id === m.team1_id;
-                const t2Won = meta.isFinished && m.winner_id === m.team2_id;
-                const t1Lost = meta.isFinished && Boolean(m.winner_id) && !t1Won;
-                const t2Lost = meta.isFinished && Boolean(m.winner_id) && !t2Won;
+                  const t1Won = meta.isFinished && m.winner_id === m.team1_id;
+                  const t2Won = meta.isFinished && m.winner_id === m.team2_id;
+                  const t1Lost = meta.isFinished && Boolean(m.winner_id) && !t1Won;
+                  const t2Lost = meta.isFinished && Boolean(m.winner_id) && !t2Won;
 
-                const t1ScoreText =
-                  m.scores.length > 0
-                    ? m.scores.map((s) => s.team1_score).join(' · ')
-                    : '–';
-                const t2ScoreText =
-                  m.scores.length > 0
-                    ? m.scores.map((s) => s.team2_score).join(' · ')
-                    : '–';
+                  const safeScores = Array.isArray(m.scores) ? m.scores : [];
+                  const t1ScoreText =
+                    safeScores.length > 0
+                      ? safeScores.map((s) => s.team1_score).join(' · ')
+                      : '–';
+                  const t2ScoreText =
+                    safeScores.length > 0
+                      ? safeScores.map((s) => s.team2_score).join(' · ')
+                      : '–';
 
-                const [selfScoreOpen, setSelfScoreOpen] = useState(false);
+                  const isMyMatch = Boolean(
+                    myTeamIds &&
+                      myTeamIds.size > 0 &&
+                      ((m.team1_id && myTeamIds.has(m.team1_id)) ||
+                        (m.team2_id && myTeamIds.has(m.team2_id))),
+                  );
 
-  const handleSelfScoreSuccess = () => {
-    onUpdated?.();
-    router.refresh();
-  };
-
-  const isMyMatch = Boolean(
-    myTeamIds &&
-      myTeamIds.size > 0 &&
-      ((m.team1_id && myTeamIds.has(m.team1_id)) || (m.team2_id && myTeamIds.has(m.team2_id))),
-  );
-
-  return (
+                  return (
                   <div
                     key={m.id}
                     role="button"
@@ -741,10 +887,11 @@ export function MatchListSection({
                       <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            )}
+          </MatchListErrorBoundary>
         </CardContent>
       </Card>
 
@@ -820,7 +967,7 @@ export function MatchListSection({
               </div>
 
               {/* Set scores */}
-              {activeMatch.scores.length > 0 && (
+              {Array.isArray(activeMatch.scores) && activeMatch.scores.length > 0 && (
                 <div className="space-y-1.5">
                   <p className="text-xs font-bold text-slate-700 uppercase">Tỷ số từng set</p>
                   <div className="flex flex-wrap gap-2">
@@ -841,7 +988,7 @@ export function MatchListSection({
                 activeMatch.team1_id &&
                 activeMatch.team2_id &&
                 (getMatchStatusMetaVi(activeMatch.status).isFinished ||
-                  activeMatch.scores.length > 0) && (
+                  (Array.isArray(activeMatch.scores) && activeMatch.scores.length > 0)) && (
                   <button
                     type="button"
                     data-testid="share-match-club-feed-btn"
@@ -867,7 +1014,7 @@ export function MatchListSection({
                         team2Name: activeMatch.team2_id
                           ? (teamMap.get(activeMatch.team2_id) ?? 'Đội 2')
                           : 'Đội 2',
-                        scores: activeMatch.scores,
+                        scores: Array.isArray(activeMatch.scores) ? activeMatch.scores : [],
                         winnerSide,
                         status: activeMatch.status,
                         courtName: activeMatch.court_id
@@ -917,7 +1064,9 @@ export function MatchListSection({
                       {h2hMatches.map((hm) => (
                         <p key={hm.id} className="text-xs text-slate-700">
                           V{hm.round}:{' '}
-                          {hm.scores.map((s) => `${s.team1_score}-${s.team2_score}`).join(', ')}
+                          {(Array.isArray(hm.scores) ? hm.scores : [])
+                            .map((s) => `${s.team1_score}-${s.team2_score}`)
+                            .join(', ')}
                         </p>
                       ))}
                     </div>
@@ -1033,8 +1182,8 @@ export function MatchListSection({
                 team1Name: teamMap.get(activeMatch.team1_id) ?? 'Đội 1',
                 team2Name: teamMap.get(activeMatch.team2_id) ?? 'Đội 2',
                 status: activeMatch.status,
-                score1: activeMatch.scores[0]?.team1_score,
-                score2: activeMatch.scores[0]?.team2_score,
+                score1: activeMatch.scores?.[0]?.team1_score,
+                score2: activeMatch.scores?.[0]?.team2_score,
               }
             : null
         }
@@ -1073,7 +1222,7 @@ export function MatchListSection({
                 live_court_state:
                   (activeMatch.live_court_state as Partial<PickleballLiveStateJson> | null) ??
                   null,
-                scores: activeMatch.scores,
+                scores: Array.isArray(activeMatch.scores) ? activeMatch.scores : [],
               }
             : null
         }
@@ -1097,7 +1246,7 @@ export function MatchListSection({
         isAdmin={isAdmin}
         matches={
           tappedPlayer
-            ? matches
+            ? safeMatches
                 .filter(
                   (m) =>
                     m.team1_id === tappedPlayer.teamId || m.team2_id === tappedPlayer.teamId,
@@ -1106,9 +1255,10 @@ export function MatchListSection({
                   const isTeam1 = m.team1_id === tappedPlayer.teamId;
                   const oppId = isTeam1 ? m.team2_id : m.team1_id;
                   const oppName = oppId ? (teamMap.get(oppId) ?? 'TBD') : 'Chờ KQ';
+                  const mScores = Array.isArray(m.scores) ? m.scores : [];
                   const scoreText =
-                    m.scores.length > 0
-                      ? m.scores
+                    mScores.length > 0
+                      ? mScores
                           .map((s) =>
                             isTeam1
                               ? `${s.team1_score}-${s.team2_score}`

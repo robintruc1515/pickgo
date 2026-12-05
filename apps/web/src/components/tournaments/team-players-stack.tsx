@@ -8,8 +8,8 @@ export interface SplitPlayerItem {
   avatar_url?: string | null;
 }
 
-export function splitDoublesTeamName(teamName: string): string[] {
-  const trimmed = teamName.trim();
+export function splitDoublesTeamName(teamName: string | null | undefined): string[] {
+  const trimmed = (teamName ?? '').trim();
   if (!trimmed) return ['TBD'];
   const parts = trimmed
     .split(/\s*(?:\s[-–—/&+]\s|[-–—/&+])\s*/)
@@ -19,31 +19,44 @@ export function splitDoublesTeamName(teamName: string): string[] {
 }
 
 export function resolveTeamPlayersForDisplay(
-  teamName: string,
+  teamName: string | null | undefined,
   players?: Array<SplitPlayerItem | string> | null,
 ): SplitPlayerItem[] {
-  if (players && players.length >= 2) {
-    return players.map((p) => (typeof p === 'string' ? { name: p } : p));
+  const safePlayers = Array.isArray(players)
+    ? players
+        .map((p): SplitPlayerItem | null => {
+          if (typeof p === 'string') {
+            const nm = p.trim();
+            return nm ? { name: nm } : null;
+          }
+          if (p && typeof p === 'object') {
+            const nm = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : 'TBD';
+            return { name: nm, avatar_url: p.avatar_url ?? null };
+          }
+          return null;
+        })
+        .filter((x): x is SplitPlayerItem => x !== null)
+    : [];
+
+  if (safePlayers.length >= 2) {
+    return safePlayers;
   }
   const splitNames = splitDoublesTeamName(teamName);
   if (splitNames.length >= 2) {
-    return splitNames.map((name, idx) => {
-      const existing = players?.[idx];
-      return {
-        name,
-        avatar_url: typeof existing === 'object' && existing ? existing.avatar_url : null,
-      };
-    });
+    return splitNames.map((name, idx) => ({
+      name,
+      avatar_url: safePlayers[idx]?.avatar_url ?? null,
+    }));
   }
-  if (players && players.length === 1) {
-    const p = players[0];
-    return [typeof p === 'string' ? { name: p } : p];
+  if (safePlayers.length === 1) {
+    return safePlayers;
   }
-  return [{ name: teamName || 'TBD' }];
+  const fallback = typeof teamName === 'string' && teamName.trim() ? teamName.trim() : 'TBD';
+  return [{ name: fallback }];
 }
 
-function getSingleInitial(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+function getSingleInitial(name: string | null | undefined): string {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return '?';
   // Use last word's first letter (Vietnamese given name initial) or first letter
   const target = words[words.length - 1] ?? words[0];
