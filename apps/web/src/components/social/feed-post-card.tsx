@@ -1,10 +1,16 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { UserProfileLink } from '@/components/UserProfileLink';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 import { SmartImage } from '@/components/ui/smart-image';
+import {
+  detectMediaOrientation,
+  getFeedMediaFrameClasses,
+  type MediaOrientation,
+} from '@/lib/media/feed-media-layout';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import {
   ThumbsUp,
   MessageCircle,
@@ -24,6 +30,8 @@ import {
   X,
   Check,
   Loader2,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -33,7 +41,7 @@ import { PollCard } from '@/components/social/poll-card';
 import { WaterFeedCard } from '@/components/water/water-feed-card';
 import type { WaterMatchCardSharePayload } from '@/lib/water/types';
 import { renderMentionText, type MentionMember } from '@/components/social/mention-textarea';
-import { STATUS_LABELS } from '@/lib/utils';
+import { cn, STATUS_LABELS } from '@/lib/utils';
 
 const FEED_REACTIONS: Array<{ key: string; icon: string; label: string }> = [
   { key: 'like', icon: '👍', label: 'Thích' },
@@ -120,7 +128,11 @@ export function FeedPostCard({
 }) {
   const supabase = createClient();
   const [activeSlide, setActiveSlide] = useState(0);
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [mediaOrientations, setMediaOrientations] = useState<
+    Record<string, MediaOrientation>
+  >({});
+  const lightboxTouchStartXRef = useRef<number | null>(null);
   const [showTags, setShowTags] = useState(false);
   const [heartBurst, setHeartBurst] = useState(false);
   const lastTapRef = useRef(0);
@@ -138,6 +150,41 @@ export function FeedPostCard({
   const [selectedInvitees, setSelectedInvitees] = useState<string[]>([]);
   const [inviteMessage, setInviteMessage] = useState('Đánh giải này chung cặp không?');
   const [sendingInvites, setSendingInvites] = useState(false);
+
+  const imageMedia = useMemo(
+    () =>
+      post.media.filter(
+        (m) => m.media_type !== 'video' && Boolean(m.signedUrl),
+      ),
+    [post.media],
+  );
+  const activeLightboxMedia =
+    lightboxIndex !== null ? imageMedia[lightboxIndex] ?? null : null;
+
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxIndex(null);
+      } else if (e.key === 'ArrowLeft') {
+        setLightboxIndex((cur) =>
+          cur !== null && cur > 0 ? cur - 1 : cur,
+        );
+      } else if (e.key === 'ArrowRight') {
+        setLightboxIndex((cur) =>
+          cur !== null && cur < imageMedia.length - 1 ? cur + 1 : cur,
+        );
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [lightboxIndex, imageMedia.length]);
   const [inviteResult, setInviteResult] = useState('');
   const [shareCopied, setShareCopied] = useState(false);
 
@@ -515,7 +562,14 @@ export function FeedPostCard({
 
       {/* Instagram Carousel Media + Double-Tap Heart + Coordinate Tags */}
       {post.media.length > 0 && (
-        <div className="relative bg-black">
+        <div
+          className={cn(
+            'relative',
+            post.media[activeSlide]?.media_type === 'video'
+              ? 'bg-black'
+              : 'bg-[#F1F5F9] border-y border-slate-100',
+          )}
+        >
           <div
             className="flex overflow-x-auto snap-x snap-mandatory scroll-smooth"
             onScroll={(e) => {
@@ -524,59 +578,90 @@ export function FeedPostCard({
             }}
             onClick={handleDoubleTapMedia}
           >
-            {post.media.map((m) => (
-              <div
-                key={m.id}
-                className={`w-full shrink-0 snap-center relative flex items-center justify-center ${
-                  post.media.length === 1 ? 'max-h-[520px]' : 'max-h-[440px]'
-                }`}
-              >
-                {m.media_type === 'video' ? (
-                  <video
-                    src={m.signedUrl}
-                    poster={m.thumbnailSignedUrl}
-                    controls
-                    playsInline
-                    preload="metadata"
-                    className={`w-full object-contain ${
-                      post.media.length === 1 ? 'max-h-[520px]' : 'max-h-[440px]'
-                    }`}
-                  />
-                ) : (
-                  <SmartImage
-                    thumbnailSrc={m.thumbnailSignedUrl}
-                    fullSrc={m.signedUrl}
-                    useFull
-                    priority={priority}
-                    alt=""
-                    onClick={() => m.signedUrl && setLightboxUrl(m.signedUrl)}
-                    className={`w-full cursor-zoom-in ${
-                      post.media.length === 1 ? 'max-h-[520px]' : 'max-h-[440px]'
-                    }`}
-                    imgClassName={`${
-                      post.media.length === 1 ? 'max-h-[520px]' : 'max-h-[440px]'
-                    } object-cover`}
-                  />
-                )}
+            {post.media.map((m) => {
+              const isMulti = post.media.length > 1;
+              const orientation = mediaOrientations[m.id] ?? 'unknown';
+              const frame = getFeedMediaFrameClasses(orientation, isMulti);
+              const imgIdx =
+                m.media_type !== 'video'
+                  ? imageMedia.findIndex((item) => item.id === m.id)
+                  : -1;
 
-                {showTags &&
-                  m.tags.map((tg) => (
-                    <UserProfileLink
-                      key={tg.id}
-                      userId={tg.tagged_user_id}
-                      stopPropagation
-                      className="inline-block"
-                    >
-                      <span
-                        style={{ left: `${tg.pos_x}%`, top: `${tg.pos_y}%` }}
-                        className="absolute -translate-x-1/2 -translate-y-1/2 bg-black/80 text-white text-xs px-2.5 py-1 rounded-full font-semibold shadow-lg hover:bg-[#0F3D2E]"
+              return (
+                <div
+                  key={m.id}
+                  data-testid="feed-post-media-slide"
+                  data-orientation={orientation}
+                  className={cn(
+                    'w-full shrink-0 snap-center relative flex items-center justify-center',
+                    m.media_type === 'video' ? 'bg-black' : frame.slideBgClass,
+                    m.media_type === 'video'
+                      ? isMulti
+                        ? 'max-h-[480px]'
+                        : 'max-h-[520px]'
+                      : frame.maxHeightClass,
+                  )}
+                >
+                  {m.media_type === 'video' ? (
+                    <video
+                      src={m.signedUrl}
+                      poster={m.thumbnailSignedUrl}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className={cn(
+                        'w-full object-contain',
+                        isMulti ? 'max-h-[480px]' : 'max-h-[520px]',
+                      )}
+                    />
+                  ) : (
+                    <SmartImage
+                      thumbnailSrc={m.thumbnailSignedUrl}
+                      fullSrc={m.signedUrl}
+                      useFull
+                      priority={priority}
+                      alt=""
+                      onImageLoad={({ naturalWidth, naturalHeight }) => {
+                        const detected = detectMediaOrientation(
+                          naturalWidth,
+                          naturalHeight,
+                        );
+                        setMediaOrientations((prev) =>
+                          prev[m.id] === detected
+                            ? prev
+                            : { ...prev, [m.id]: detected },
+                        );
+                      }}
+                      onClick={() => {
+                        if (imgIdx >= 0) setLightboxIndex(imgIdx);
+                      }}
+                      className={cn(
+                        'w-full bg-transparent flex items-center justify-center cursor-zoom-in',
+                        frame.maxHeightClass,
+                      )}
+                      imgClassName={frame.imgClassName}
+                    />
+                  )}
+
+                  {showTags &&
+                    m.tags.map((tg) => (
+                      <UserProfileLink
+                        key={tg.id}
+                        userId={tg.tagged_user_id}
+                        stopPropagation
+                        className="inline-block"
                       >
-                        {tg.display_name}
-                      </span>
-                    </UserProfileLink>
-                  ))}
-              </div>
-            ))}
+                        <span
+                          style={{ left: `${tg.pos_x}%`, top: `${tg.pos_y}%` }}
+                          className="absolute -translate-x-1/2 -translate-y-1/2 bg-black/80 text-white text-xs px-2.5 py-1 rounded-full font-semibold shadow-lg hover:bg-[#0F3D2E]"
+                        >
+                          {tg.display_name}
+                        </span>
+                      </UserProfileLink>
+                    ))}
+                </div>
+              );
+            })}
           </div>
 
           {post.media.length > 1 && (
@@ -604,27 +689,102 @@ export function FeedPostCard({
         </div>
       )}
 
-      {lightboxUrl && (
+      {activeLightboxMedia?.signedUrl && (
         <div
-          className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-3"
-          onClick={() => setLightboxUrl(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xem ảnh phóng to"
+          data-testid="feed-image-lightbox"
+          className="fixed inset-0 z-[90] bg-black/95 flex flex-col pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] text-white"
+          onClick={() => setLightboxIndex(null)}
+          onTouchStart={(e) => {
+            lightboxTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+          }}
+          onTouchEnd={(e) => {
+            if (lightboxTouchStartXRef.current === null || lightboxIndex === null) {
+              return;
+            }
+            const endX =
+              e.changedTouches[0]?.clientX ?? lightboxTouchStartXRef.current;
+            const dx = endX - lightboxTouchStartXRef.current;
+            lightboxTouchStartXRef.current = null;
+            if (dx > 50 && lightboxIndex > 0) {
+              setLightboxIndex(lightboxIndex - 1);
+            }
+            if (dx < -50 && lightboxIndex < imageMedia.length - 1) {
+              setLightboxIndex(lightboxIndex + 1);
+            }
+          }}
         >
-          <button
-            type="button"
-            onClick={() => setLightboxUrl(null)}
-            aria-label="Đóng ảnh phóng to"
-            className="absolute top-4 right-4 min-w-[44px] min-h-[44px] rounded-full bg-white/15 text-white flex items-center justify-center"
+          <div
+            className="shrink-0 flex items-center justify-between px-4 py-2 gap-3"
+            onClick={(e) => e.stopPropagation()}
           >
-            <X className="w-5 h-5" />
-          </button>
-          <SmartImage
-            fullSrc={lightboxUrl}
-            useFull
-            priority
-            alt=""
-            className="max-w-full max-h-[90vh] bg-transparent"
-            imgClassName="max-h-[90vh] w-auto object-contain"
-          />
+            <span className="text-xs sm:text-sm font-semibold text-white/85">
+              {imageMedia.length > 1
+                ? `${(lightboxIndex ?? 0) + 1} / ${imageMedia.length}`
+                : 'Xem toàn bộ ảnh'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setLightboxIndex(null)}
+              aria-label="Đóng ảnh phóng to"
+              data-testid="feed-lightbox-close"
+              className="min-w-[44px] min-h-[44px] rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="flex-1 min-h-0 w-full flex items-center justify-center gap-2 px-3 py-2 overflow-hidden">
+            {imageMedia.length > 1 && (
+              <button
+                type="button"
+                disabled={lightboxIndex === 0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIndex((cur) =>
+                    cur !== null && cur > 0 ? cur - 1 : cur,
+                  );
+                }}
+                aria-label="Ảnh trước"
+                className="hidden sm:flex min-w-[44px] min-h-[44px] shrink-0 rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-30 items-center justify-center"
+              >
+                <ChevronLeft className="w-6 h-6" />
+              </button>
+            )}
+
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={
+                resolveMediaUrl(activeLightboxMedia.signedUrl) ??
+                activeLightboxMedia.signedUrl
+              }
+              alt=""
+              data-testid="feed-lightbox-img"
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-full max-w-full w-auto h-auto object-contain rounded-lg select-none"
+            />
+
+            {imageMedia.length > 1 && (
+              <button
+                type="button"
+                disabled={lightboxIndex === imageMedia.length - 1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxIndex((cur) =>
+                    cur !== null && cur < imageMedia.length - 1
+                      ? cur + 1
+                      : cur,
+                  );
+                }}
+                aria-label="Ảnh tiếp theo"
+                className="hidden sm:flex min-w-[44px] min-h-[44px] shrink-0 rounded-full bg-white/15 hover:bg-white/25 disabled:opacity-30 items-center justify-center"
+              >
+                <ChevronRight className="w-6 h-6" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 

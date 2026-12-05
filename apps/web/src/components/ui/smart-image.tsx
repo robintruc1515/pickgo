@@ -20,6 +20,7 @@ export interface SmartImageProps {
   imgClassName?: string;
   fallbackText?: string;
   onClick?: () => void;
+  onImageLoad?: (dims: { naturalWidth: number; naturalHeight: number }) => void;
 }
 
 export function SmartImage({
@@ -34,6 +35,7 @@ export function SmartImage({
   imgClassName,
   fallbackText,
   onClick,
+  onImageLoad,
 }: SmartImageProps) {
   const resolvedSrc = resolveMediaUrl(src);
   const resolvedThumb = resolveMediaUrl(thumbnailSrc);
@@ -49,6 +51,8 @@ export function SmartImage({
       : null;
 
   const imgRef = useRef<HTMLImageElement>(null);
+  const onImageLoadRef = useRef(onImageLoad);
+  onImageLoadRef.current = onImageLoad;
   const [loaded, setLoaded] = useState(false);
   const [failedPrimary, setFailedPrimary] = useState(false);
   const [failedAll, setFailedAll] = useState(false);
@@ -65,6 +69,10 @@ export function SmartImage({
     const img = imgRef.current;
     if (img && img.complete && img.naturalWidth > 0) {
       setLoaded(true);
+      onImageLoadRef.current?.({
+        naturalWidth: img.naturalWidth,
+        naturalHeight: img.naturalHeight,
+      });
     }
   }, [activeSrc]);
 
@@ -107,7 +115,16 @@ export function SmartImage({
         loading={priority ? 'eager' : 'lazy'}
         fetchPriority={priority ? 'high' : 'auto'}
         decoding="async"
-        onLoad={() => setLoaded(true)}
+        onLoad={(e) => {
+          setLoaded(true);
+          const el = e.currentTarget;
+          if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+            onImageLoadRef.current?.({
+              naturalWidth: el.naturalWidth,
+              naturalHeight: el.naturalHeight,
+            });
+          }
+        }}
         onError={() => {
           if (!failedPrimary && secondarySrc) {
             setFailedPrimary(true);
