@@ -8,6 +8,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { parseLivestreamEmbed } from '@/lib/livestream-embed';
+import {
+  createDefaultClubLiveScoreboard,
+  type ClubLiveRules,
+} from '@/lib/club-live';
+import { ClubLiveRulesFields } from '@/components/club-live/club-live-rules-fields';
 
 export interface ClubLiveMemberOption {
   userId: string;
@@ -40,6 +45,7 @@ export function CreateClubLiveSheet({
   const [scoreboardEnabled, setScoreboardEnabled] = useState(true);
   const [teamAName, setTeamAName] = useState('Đội nhà');
   const [teamBName, setTeamBName] = useState('Đối thủ');
+  const [rules, setRules] = useState<ClubLiveRules>(() => createDefaultClubLiveScoreboard().rules);
   const [coScorerUserId, setCoScorerUserId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -71,6 +77,12 @@ export function CreateClubLiveSheet({
     setSubmitting(true);
     setErrorMsg(null);
     try {
+      const initialScoreboard = createDefaultClubLiveScoreboard({
+        team_a_name: teamAName,
+        team_b_name: teamBName,
+        rules,
+      });
+
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data, error } = await (supabase as any).rpc('create_club_live_room', {
         p_club_id: clubId,
@@ -79,14 +91,7 @@ export function CreateClubLiveSheet({
         p_stream_url: cleanUrl,
         p_stream_source_type: parsedEmbed.platform,
         p_scoreboard_enabled: scoreboardEnabled,
-        p_scoreboard_state: {
-          team_a_name: teamAName.trim() || 'Đội nhà',
-          team_b_name: teamBName.trim() || 'Đối thủ',
-          score_a: 0,
-          score_b: 0,
-          set_label: 'Set 1',
-          note: '',
-        },
+        p_scoreboard_state: initialScoreboard,
         p_co_scorer_user_id: coScorerUserId || null,
       });
 
@@ -106,7 +111,6 @@ export function CreateClubLiveSheet({
         return;
       }
 
-      // Trigger non-blocking Web Push + In-App Notifications to club members
       void fetch(`/api/clubs/${clubId}/live/notify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -226,15 +230,15 @@ export function CreateClubLiveSheet({
             />
           </div>
 
-          {/* Mini Scoreboard Switch + Setup */}
+          {/* Mini Scoreboard Switch + Pickleball Rules Setup */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-extrabold text-[#0F3D2E]">
-                  Bảng tỷ số mini trực tiếp
+                  Bảng tỷ số mini &amp; Luật Pickleball
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Hiển thị điểm ngay dưới video &amp; đồng bộ mọi máy CLB
+                  Side-out / Rally, chạm 11/15/21, cách 2, Bo3 — đồng bộ mọi máy
                 </p>
               </div>
               <button
@@ -255,7 +259,7 @@ export function CreateClubLiveSheet({
             </div>
 
             {scoreboardEnabled && (
-              <div className="space-y-3 pt-1 border-t border-slate-200">
+              <div className="space-y-3 pt-2 border-t border-slate-200">
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
                     <Label className="text-[11px] font-semibold text-slate-600">Đội nhà</Label>
@@ -280,6 +284,8 @@ export function CreateClubLiveSheet({
                     />
                   </div>
                 </div>
+
+                <ClubLiveRulesFields rules={rules} onChange={setRules} />
 
                 {otherMembers.length > 0 && (
                   <div className="space-y-1">

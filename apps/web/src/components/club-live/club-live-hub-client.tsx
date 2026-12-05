@@ -13,6 +13,8 @@ import {
   type ClubLiveMemberOption,
 } from '@/components/club-live/create-club-live-sheet';
 import {
+  formatClubLiveScoreSummary,
+  formatWaterScoringRuleBadge,
   normalizeClubLiveScoreboard,
   type ClubLiveRoomItem,
 } from '@/lib/club-live';
@@ -91,7 +93,6 @@ export function ClubLiveHubClient({
 
   return (
     <div className="max-w-3xl mx-auto space-y-5 overflow-x-clip">
-      {/* Header */}
       <div className="rounded-2xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] text-white p-4 sm:p-5 shadow-md">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -106,7 +107,7 @@ export function ClubLiveHubClient({
               🔴 Phòng Livestream Cổ Vũ CLB
             </h1>
             <p className="text-xs text-emerald-100/85 mt-0.5">
-              Phát giải ngoài về nội bộ CLB — bảng điểm mini &amp; chat cổ vũ thời gian thực.
+              Phát giải ngoài về nội bộ CLB — bảng điểm Pickleball &amp; chat cổ vũ thời gian thực.
             </p>
           </div>
 
@@ -176,6 +177,11 @@ export function ClubLiveHubClient({
                           <span className="truncate">{room.external_tournament_name}</span>
                         </p>
                       )}
+                      {room.scoreboard_enabled && (
+                        <p className="text-[11px] font-semibold text-emerald-700">
+                          {formatWaterScoringRuleBadge(room.scoreboard_state.rules)}
+                        </p>
+                      )}
                     </div>
 
                     <Link
@@ -191,13 +197,13 @@ export function ClubLiveHubClient({
                   {room.scoreboard_enabled && (
                     <div className="rounded-xl bg-[#0F3D2E] text-white px-3.5 py-2.5 flex items-center justify-between gap-3 tabular-nums">
                       <span className="text-xs font-bold truncate flex-1">
-                        {room.scoreboard_state.team_a_name}
+                        {room.scoreboard_state.live.team_a_name}
                       </span>
                       <span className="rounded-lg bg-[#071D15] border border-[#C9A227]/60 px-2.5 py-1 text-sm font-black text-[#FDE68A] shrink-0">
-                        {room.scoreboard_state.score_a} - {room.scoreboard_state.score_b}
+                        {formatClubLiveScoreSummary(room.scoreboard_state)}
                       </span>
                       <span className="text-xs font-bold truncate flex-1 text-right">
-                        {room.scoreboard_state.team_b_name}
+                        {room.scoreboard_state.live.team_b_name}
                       </span>
                     </div>
                   )}
@@ -244,8 +250,9 @@ export function ClubLiveHubClient({
                     <p className="text-sm font-bold text-[#0F172A] truncate">{room.title}</p>
                     {room.scoreboard_enabled && (
                       <p className="text-xs font-semibold text-[#0F3D2E] tabular-nums">
-                        {room.scoreboard_state.team_a_name} {room.scoreboard_state.score_a} -{' '}
-                        {room.scoreboard_state.score_b} {room.scoreboard_state.team_b_name}
+                        {room.scoreboard_state.live.team_a_name} (
+                        {formatClubLiveScoreSummary(room.scoreboard_state)}){' '}
+                        {room.scoreboard_state.live.team_b_name}
                       </p>
                     )}
                   </div>

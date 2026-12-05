@@ -5,7 +5,11 @@ import Link from 'next/link';
 import { ArrowRight, Radio, Tv } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
-import { normalizeClubLiveScoreboard, type ClubLiveScoreboardState } from '@/lib/club-live';
+import {
+  formatClubLiveScoreSummary,
+  normalizeClubLiveScoreboard,
+  type ClubLiveScoreboardState,
+} from '@/lib/club-live';
 
 interface BannerLiveRoom {
   id: string;
@@ -122,11 +126,11 @@ export function ClubLiveBanner({
                 data-testid="club-live-banner-score"
                 className="inline-flex items-center gap-1 rounded-md bg-black/30 border border-[#C9A227]/45 px-2 py-0.5 font-mono font-bold text-[#FDE68A] tabular-nums"
               >
-                <span>{primary.scoreboard_state.team_a_name}</span>
+                <span>{primary.scoreboard_state.live.team_a_name}</span>
                 <span className="text-white">
-                  {primary.scoreboard_state.score_a} - {primary.scoreboard_state.score_b}
+                  {formatClubLiveScoreSummary(primary.scoreboard_state)}
                 </span>
-                <span>{primary.scoreboard_state.team_b_name}</span>
+                <span>{primary.scoreboard_state.live.team_b_name}</span>
               </span>
             )}
           </div>

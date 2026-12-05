@@ -4,16 +4,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Check,
-  Edit3,
   ExternalLink,
   Eye,
   Loader2,
   Minus,
   Plus,
+  RotateCcw,
   SendHorizontal,
+  Settings2,
   Share2,
   StopCircle,
+  Trophy,
   Tv,
   X,
 } from 'lucide-react';
@@ -21,17 +24,25 @@ import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { parseLivestreamEmbed } from '@/lib/livestream-embed';
 import {
+  applyClubLiveScoreAction,
   CHEER_REACTIONS,
-  CLUB_LIVE_SET_LABELS,
   formatClubLiveReplayPost,
+  formatClubLiveScoreSummary,
+  formatWaterScoringRuleBadge,
+  getClubLiveCallout,
+  getClubLiveSetStatus,
   normalizeClubLiveScoreboard,
   type CheerReactionEmoji,
   type ClubLiveMessageItem,
   type ClubLiveRoomItem,
+  type ClubLiveRules,
+  type ClubLiveScoreAction,
   type ClubLiveScoreboardState,
 } from '@/lib/club-live';
+import { ClubLiveRulesFields } from '@/components/club-live/club-live-rules-fields';
 
 interface FloatingReaction {
   id: string;
@@ -66,9 +77,12 @@ export function ClubLiveRoomClient({
   );
 
   const [room, setRoom] = useState<ClubLiveRoomItem>(initialRoom);
-  const [scoreboard, setScoreboard] = useState<ClubLiveScoreboardState>(
+  const [scoreboard, setScoreboard] = useState<ClubLiveScoreboardState>(() =>
     normalizeClubLiveScoreboard(initialRoom.scoreboard_state),
   );
+  const scoreboardRef = useRef<ClubLiveScoreboardState>(scoreboard);
+  scoreboardRef.current = scoreboard;
+
   const [messages, setMessages] = useState<ClubLiveMessageItem[]>(initialMessages);
   const [viewerCount, setViewerCount] = useState<number>(1);
   const peakViewerRef = useRef<number>(Math.max(1, initialRoom.viewer_peak_count || 1));
@@ -78,9 +92,11 @@ export function ClubLiveRoomClient({
   const [sendingChat, setSendingChat] = useState(false);
 
   const [savingScore, setSavingScore] = useState(false);
-  const [editingMeta, setEditingMeta] = useState(false);
-  const [draftTeamA, setDraftTeamA] = useState(initialRoom.scoreboard_state.team_a_name);
-  const [draftTeamB, setDraftTeamB] = useState(initialRoom.scoreboard_state.team_b_name);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [draftRules, setDraftRules] = useState<ClubLiveRules>(scoreboard.rules);
+  const [draftTeamA, setDraftTeamA] = useState(scoreboard.live.team_a_name);
+  const [draftTeamB, setDraftTeamB] = useState(scoreboard.live.team_b_name);
+  const [draftNote, setDraftNote] = useState(scoreboard.live.note);
   const [draftStreamUrl, setDraftStreamUrl] = useState(initialRoom.stream_url);
   const [scoreErr, setScoreErr] = useState<string | null>(null);
 
@@ -92,10 +108,15 @@ export function ClubLiveRoomClient({
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const roomRealtimeRef = useRef<any>(null);
+  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pendingSeqRef = useRef(0);
+  const flushedSeqRef = useRef(0);
 
   useEffect(() => {
     setRoom(initialRoom);
-    setScoreboard(normalizeClubLiveScoreboard(initialRoom.scoreboard_state));
+    const norm = normalizeClubLiveScoreboard(initialRoom.scoreboard_state);
+    scoreboardRef.current = norm;
+    setScoreboard(norm);
   }, [initialRoom]);
 
   useEffect(() => {
@@ -130,6 +151,7 @@ export function ClubLiveRoomClient({
 
     if (roomRow) {
       const nextSb = normalizeClubLiveScoreboard(roomRow.scoreboard_state);
+      scoreboardRef.current = nextSb;
       setRoom((prev) => ({
         ...prev,
         ...roomRow,
@@ -159,7 +181,6 @@ export function ClubLiveRoomClient({
     ],
   );
 
-  // Shared Presence + Broadcast channel (`club-live-room:${room.id}`)
   useEffect(() => {
     const sharedTopic = `club-live-room:${room.id}`;
     const presenceKey = `${currentUserId}:${instanceIdRef.current}`;
@@ -202,6 +223,7 @@ export function ClubLiveRoomClient({
           const next = payload.new as Record<string, unknown> | undefined;
           if (!next) return;
           const nextSb = normalizeClubLiveScoreboard(next.scoreboard_state);
+          const hasPendingLocalWrites = pendingSeqRef.current > flushedSeqRef.current;
           setRoom((prev) => ({
             ...prev,
             status: (next.status as ClubLiveRoomItem['status']) ?? prev.status,
@@ -210,10 +232,13 @@ export function ClubLiveRoomClient({
               typeof next.scoreboard_enabled === 'boolean'
                 ? next.scoreboard_enabled
                 : prev.scoreboard_enabled,
-            scoreboard_state: nextSb,
+            scoreboard_state: hasPendingLocalWrites ? prev.scoreboard_state : nextSb,
             ended_at: (next.ended_at as string | null) ?? prev.ended_at,
           }));
-          setScoreboard(nextSb);
+          if (!hasPendingLocalWrites) {
+            scoreboardRef.current = nextSb;
+            setScoreboard(nextSb);
+          }
         },
       )
       .on(
@@ -261,70 +286,90 @@ export function ClubLiveRoomClient({
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length]);
 
-  const persistScoreboard = async (
+  const persistScoreboard = (
     nextState: ClubLiveScoreboardState,
     nextUrl?: string | null,
-  ) => {
+  ): Promise<void> => {
+    scoreboardRef.current = nextState;
     setScoreboard(nextState);
+    const seq = ++pendingSeqRef.current;
     setSavingScore(true);
     setScoreErr(null);
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data, error } = await (supabase as any).rpc('update_club_live_scoreboard', {
-        p_room_id: room.id,
-        p_scoreboard_state: nextState,
-        p_stream_url: nextUrl ?? null,
-      });
 
-      if (error) {
-        setScoreErr('Không thể cập nhật tỷ số. Kiểm tra quyền hoặc kết nối.');
-        return;
-      }
-      if (data && typeof data === 'object') {
-        const res = data as {
-          scoreboard_state?: unknown;
-          stream_url?: string;
-        };
-        if (res.scoreboard_state) {
-          setScoreboard(normalizeClubLiveScoreboard(res.scoreboard_state));
+    const job = persistQueueRef.current.then(async () => {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { data, error } = await (supabase as any).rpc('update_club_live_scoreboard', {
+          p_room_id: room.id,
+          p_scoreboard_state: nextState,
+          p_stream_url: nextUrl ?? null,
+        });
+
+        if (error) {
+          setScoreErr('Không thể cập nhật tỷ số. Kiểm tra quyền hoặc kết nối.');
+          return;
         }
-        if (res.stream_url) {
-          setRoom((prev) => ({ ...prev, stream_url: res.stream_url! }));
+        if (data && typeof data === 'object' && seq === pendingSeqRef.current) {
+          const res = data as {
+            scoreboard_state?: unknown;
+            stream_url?: string;
+          };
+          if (res.scoreboard_state) {
+            const normalized = normalizeClubLiveScoreboard(res.scoreboard_state);
+            scoreboardRef.current = normalized;
+            setScoreboard(normalized);
+          }
+          if (res.stream_url) {
+            setRoom((prev) => ({ ...prev, stream_url: res.stream_url! }));
+          }
+        }
+      } finally {
+        flushedSeqRef.current = Math.max(flushedSeqRef.current, seq);
+        if (seq === pendingSeqRef.current) {
+          setSavingScore(false);
         }
       }
-    } finally {
-      setSavingScore(false);
-    }
+    });
+
+    persistQueueRef.current = job;
+    return job;
   };
 
-  const handleAdjustScore = (side: 'a' | 'b', delta: number) => {
-    if (!canScore || savingScore) return;
-    const next: ClubLiveScoreboardState = {
-      ...scoreboard,
-      score_a: side === 'a' ? Math.max(0, scoreboard.score_a + delta) : scoreboard.score_a,
-      score_b: side === 'b' ? Math.max(0, scoreboard.score_b + delta) : scoreboard.score_b,
-    };
+  const dispatchScoreAction = (action: ClubLiveScoreAction) => {
+    if (!canScore) return;
+    const next = applyClubLiveScoreAction(scoreboardRef.current, action);
     void persistScoreboard(next);
   };
 
-  const handleChangeSet = (label: string) => {
-    if (!canScore || savingScore) return;
-    void persistScoreboard({ ...scoreboard, set_label: label });
+  const openSettingsSheet = () => {
+    const cur = scoreboardRef.current;
+    setDraftRules(cur.rules);
+    setDraftTeamA(cur.live.team_a_name);
+    setDraftTeamB(cur.live.team_b_name);
+    setDraftNote(cur.live.note);
+    setDraftStreamUrl(room.stream_url);
+    setScoreErr(null);
+    setSettingsOpen(true);
   };
 
-  const handleSaveMeta = async (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    const nextState: ClubLiveScoreboardState = {
-      ...scoreboard,
-      team_a_name: draftTeamA.trim() || 'Đội nhà',
-      team_b_name: draftTeamB.trim() || 'Đối thủ',
-    };
+    let next = applyClubLiveScoreAction(scoreboardRef.current, {
+      type: 'UPDATE_RULES',
+      rules: draftRules,
+    });
+    next = applyClubLiveScoreAction(next, {
+      type: 'UPDATE_META',
+      team_a_name: draftTeamA,
+      team_b_name: draftTeamB,
+      note: draftNote,
+    });
     const trimmedUrl = draftStreamUrl.trim();
     await persistScoreboard(
-      nextState,
+      next,
       trimmedUrl && trimmedUrl !== room.stream_url ? trimmedUrl : null,
     );
-    setEditingMeta(false);
+    setSettingsOpen(false);
   };
 
   const handleCheerReaction = (emoji: CheerReactionEmoji) => {
@@ -429,10 +474,17 @@ export function ClubLiveRoomClient({
   const embed = parseLivestreamEmbed(room.stream_url);
   const externalLabel =
     embed.platform === 'youtube'
-      ? 'Mở trên YouTube ↗'
+      ? 'Mở trên YouTube'
       : embed.platform === 'facebook'
-        ? 'Mở trên Facebook ↗'
-        : 'Mở nguồn phát ↗';
+        ? 'Mở trên Facebook'
+        : 'Mở nguồn phát';
+
+  const { rules, live, undo_stack } = scoreboard;
+  const setStatus = getClubLiveSetStatus(scoreboard);
+  const callout = getClubLiveCallout(scoreboard);
+  const ruleBadge = formatWaterScoringRuleBadge(rules);
+  const servingTeamName =
+    live.serving_side === 'a' ? live.team_a_name : live.team_b_name;
 
   return (
     <div
@@ -501,7 +553,7 @@ export function ClubLiveRoomClient({
             </div>
           )}
 
-          {/* Top Overlay Badges: LIVE/REPLAY + Viewer Presence Count */}
+          {/* Top Overlay Badges */}
           <div className="pointer-events-none absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2 z-10">
             {room.status === 'live' ? (
               <span
@@ -563,155 +615,319 @@ export function ClubLiveRoomClient({
         </div>
       </div>
 
-      {/* 3. Mini Scoreboard Bar */}
+      {/* 3. Pickleball Mini Scoreboard Bar */}
       {room.scoreboard_enabled && (
         <div
           data-testid="club-live-mini-scoreboard"
-          className="bg-[#0F3D2E] text-white border-y-2 border-[#C9A227] px-3 py-2.5 space-y-2"
+          className="bg-[#0F3D2E] text-white border-y-2 border-[#C9A227] px-3 py-2.5 space-y-2.5"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0 flex-1 text-left">
-              <p className="text-xs sm:text-sm font-extrabold truncate text-white">
-                {scoreboard.team_a_name}
-              </p>
+          {/* Rule Summary + Callout + Settings Button */}
+          <div className="flex items-center justify-between gap-2 text-[10px]">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span
+                data-testid="club-live-rule-badge"
+                className="rounded-full bg-[#071D15] border border-[#C9A227]/50 px-2 py-0.5 font-bold text-emerald-100 truncate max-w-[230px]"
+              >
+                {rules.format === 'singles' ? 'Đơn' : 'Đôi'} · {ruleBadge}
+              </span>
+              <span
+                data-testid="club-live-callout-badge"
+                className="rounded-full bg-[#C9A227] text-[#071D15] px-2 py-0.5 font-black tabular-nums"
+              >
+                🏓 {callout}
+              </span>
             </div>
 
+            {canScore && room.status === 'live' && (
+              <button
+                type="button"
+                onClick={openSettingsSheet}
+                data-testid="club-live-open-settings-btn"
+                className="shrink-0 min-h-[32px] px-2.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-[#FDE68A] text-[11px] font-bold inline-flex items-center gap-1"
+              >
+                <Settings2 className="w-3.5 h-3.5" />
+                <span>Luật</span>
+              </button>
+            )}
+          </div>
+
+          {/* Scoreboard Main Row */}
+          <div className="flex items-center justify-between gap-2">
+            {/* Team A */}
+            <div
+              data-testid="club-live-team-a-col"
+              className="min-w-0 flex-1 flex items-center gap-1.5"
+            >
+              <span
+                data-serving={live.serving_side === 'a' ? 'true' : 'false'}
+                className={`w-2.5 h-2.5 rounded-full shrink-0 transition-all ${
+                  live.serving_side === 'a'
+                    ? 'bg-[#C9A227] shadow-[0_0_8px_#C9A227]'
+                    : 'bg-white/20'
+                }`}
+              />
+              <span className="text-xs sm:text-sm font-extrabold truncate text-white">
+                {live.team_a_name}
+              </span>
+              {live.serving_side === 'a' &&
+                rules.format === 'doubles' &&
+                rules.scoring_mode === 'side_out' && (
+                  <span
+                    data-testid="club-live-server-badge-a"
+                    className="shrink-0 rounded bg-[#C9A227] px-1.5 py-0.5 text-[10px] font-black text-[#071D15] tabular-nums leading-none"
+                  >
+                    {live.server_number}
+                  </span>
+                )}
+            </div>
+
+            {/* Center Score */}
             <div className="shrink-0 flex flex-col items-center">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#FDE68A]">
-                {scoreboard.set_label}
+                Set {live.current_set}
+                {rules.best_of_sets === 3 ? ' / 3' : ''}
               </span>
-              <div className="flex items-center gap-1.5 font-mono text-2xl font-black tabular-nums">
+              <div className="flex items-center gap-1.5 font-mono text-2xl font-black tabular-nums leading-tight">
                 <span data-testid="club-live-score-a" className="text-white">
-                  {scoreboard.score_a}
+                  {live.score_a}
                 </span>
                 <span className="text-[#C9A227]">-</span>
                 <span data-testid="club-live-score-b" className="text-[#FACC15]">
-                  {scoreboard.score_b}
+                  {live.score_b}
                 </span>
               </div>
             </div>
 
-            <div className="min-w-0 flex-1 text-right">
-              <p className="text-xs sm:text-sm font-extrabold truncate text-amber-100">
-                {scoreboard.team_b_name}
-              </p>
+            {/* Team B */}
+            <div
+              data-testid="club-live-team-b-col"
+              className="min-w-0 flex-1 flex items-center justify-end gap-1.5"
+            >
+              {live.serving_side === 'b' &&
+                rules.format === 'doubles' &&
+                rules.scoring_mode === 'side_out' && (
+                  <span
+                    data-testid="club-live-server-badge-b"
+                    className="shrink-0 rounded bg-[#C9A227] px-1.5 py-0.5 text-[10px] font-black text-[#071D15] tabular-nums leading-none"
+                  >
+                    {live.server_number}
+                  </span>
+                )}
+              <span className="text-xs sm:text-sm font-extrabold truncate text-amber-100 text-right">
+                {live.team_b_name}
+              </span>
+              <span
+                data-serving={live.serving_side === 'b' ? 'true' : 'false'}
+                className={`w-2.5 h-2.5 rounded-full shrink-0 transition-all ${
+                  live.serving_side === 'b'
+                    ? 'bg-[#C9A227] shadow-[0_0_8px_#C9A227]'
+                    : 'bg-white/20'
+                }`}
+              />
             </div>
           </div>
+
+          {/* Completed Set Chips */}
+          {live.sets_history.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {live.sets_history.map((s) => (
+                <span
+                  key={s.set_number}
+                  className="rounded-md bg-black/30 border border-white/15 px-2 py-0.5 text-[10px] font-bold text-emerald-100 tabular-nums"
+                >
+                  Set {s.set_number}: {s.score_a}-{s.score_b}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Set Completion / Deuce / Winner Status Strip */}
+          {(live.winner_side ||
+            (setStatus.canFinish && canScore && room.status === 'live') ||
+            setStatus.winByTwoWarning ||
+            live.note) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#071D15]/80 border border-[#C9A227]/40 px-2.5 py-1.5 text-[11px]">
+              {live.winner_side ? (
+                <span
+                  data-testid="club-live-match-winner-banner"
+                  className="font-black text-[#FDE68A] flex items-center gap-1"
+                >
+                  <Trophy className="w-3.5 h-3.5 text-[#C9A227]" />
+                  <span>
+                    Thắng chung cuộc:{' '}
+                    {live.winner_side === 'a' ? live.team_a_name : live.team_b_name} (
+                    {formatClubLiveScoreSummary(scoreboard)})
+                  </span>
+                </span>
+              ) : setStatus.winByTwoWarning ? (
+                <span className="font-bold text-amber-300">
+                  ⚖️ Deuce — Cần hơn 2 điểm
+                  {rules.cap_score ? ` (Trần ${rules.cap_score})` : ''}
+                </span>
+              ) : live.note ? (
+                <span className="text-emerald-100/90 truncate">📝 {live.note}</span>
+              ) : (
+                <span className="font-bold text-emerald-200">
+                  ✓ {setStatus.leadingSide === 'a' ? live.team_a_name : live.team_b_name} chạm mốc{' '}
+                  {setStatus.cappedFinish ? `trần ${rules.cap_score}` : rules.target_score}!
+                </span>
+              )}
+
+              {!live.winner_side && setStatus.canFinish && canScore && room.status === 'live' && (
+                <button
+                  type="button"
+                  onClick={() => dispatchScoreAction({ type: 'COMPLETE_SET' })}
+                  data-testid="club-live-complete-set-btn"
+                  className="shrink-0 min-h-[34px] px-3 rounded-lg bg-[#C9A227] hover:bg-[#D4AF37] text-[#071D15] text-[11px] font-black inline-flex items-center gap-1"
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                  <span>Chốt Set {live.current_set}</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Host / Co-scorer Controls */}
           {canScore && room.status === 'live' && (
             <div className="pt-2 border-t border-white/15 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+              {!live.winner_side && rules.scoring_mode === 'side_out' && (
+                <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5">
                   <button
                     type="button"
-                    onClick={() => handleAdjustScore('a', -1)}
-                    data-testid="club-live-team-a-minus"
-                    className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-white font-bold active:scale-95"
-                    aria-label="Trừ 1 điểm Đội nhà"
+                    onClick={() => dispatchScoreAction({ type: 'SERVING_POINT' })}
+                    data-testid="club-live-serving-plus"
+                    className="min-h-[44px] px-2.5 rounded-xl bg-[#165B43] border border-[#C9A227] hover:bg-emerald-700 text-white text-xs font-black truncate active:scale-95"
                   >
-                    <Minus className="w-4 h-4" />
+                    +1 Giao bóng ({servingTeamName})
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleAdjustScore('a', 1)}
-                    data-testid="club-live-team-a-plus"
-                    className="w-12 h-11 rounded-xl bg-[#165B43] border border-[#C9A227] hover:bg-emerald-700 flex items-center justify-center text-white font-black text-sm active:scale-95"
+                    onClick={() => dispatchScoreAction({ type: 'SERVING_FAULT' })}
+                    data-testid="club-live-serving-fault"
+                    className="min-h-[44px] px-2.5 rounded-xl bg-[#C9A227] hover:bg-[#D4AF37] text-[#071D15] text-xs font-black inline-flex items-center justify-center gap-1 active:scale-95"
                   >
-                    +1
+                    <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                    <span>Đổi giao / Lỗi</span>
                   </button>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <select
-                    aria-label="Chọn Set"
-                    value={scoreboard.set_label}
-                    onChange={(e) => handleChangeSet(e.target.value)}
-                    className="h-9 rounded-lg bg-[#071D15] border border-[#C9A227]/60 px-2 text-xs font-bold text-[#FDE68A]"
-                  >
-                    {CLUB_LIVE_SET_LABELS.map((lbl) => (
-                      <option key={lbl} value={lbl}>
-                        {lbl}
-                      </option>
-                    ))}
-                  </select>
                   <button
                     type="button"
-                    onClick={() => {
-                      setDraftTeamA(scoreboard.team_a_name);
-                      setDraftTeamB(scoreboard.team_b_name);
-                      setDraftStreamUrl(room.stream_url);
-                      setEditingMeta((v) => !v);
-                    }}
-                    aria-label="Sửa tên đội hoặc link stream"
-                    className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-emerald-100"
+                    disabled={undo_stack.length === 0}
+                    onClick={() => dispatchScoreAction({ type: 'UNDO' })}
+                    data-testid="club-live-undo-btn"
+                    aria-label="Hoàn tác"
+                    className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 text-white text-xs font-bold inline-flex items-center justify-center gap-1"
                   >
-                    <Edit3 className="w-3.5 h-3.5" />
+                    <RotateCcw className="w-3.5 h-3.5" />
                   </button>
                 </div>
+              )}
 
-                <div className="flex items-center gap-1.5">
+              {!live.winner_side && rules.scoring_mode === 'rally' && (
+                <div className="grid grid-cols-[1fr_auto_1fr] gap-1.5">
                   <button
                     type="button"
-                    onClick={() => handleAdjustScore('b', -1)}
-                    data-testid="club-live-team-b-minus"
-                    className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-white font-bold active:scale-95"
-                    aria-label="Trừ 1 điểm Đối thủ"
+                    onClick={() => dispatchScoreAction({ type: 'RALLY_POINT', side: 'a' })}
+                    data-testid="club-live-rally-a-plus"
+                    className="min-h-[44px] px-2.5 rounded-xl bg-[#165B43] border border-[#C9A227] hover:bg-emerald-700 text-white text-xs font-black truncate active:scale-95"
                   >
-                    <Minus className="w-4 h-4" />
+                    +1 {live.team_a_name}
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleAdjustScore('b', 1)}
-                    data-testid="club-live-team-b-plus"
-                    className="w-12 h-11 rounded-xl bg-[#C9A227] hover:bg-[#D4AF37] flex items-center justify-center text-[#071D15] font-black text-sm active:scale-95"
+                    disabled={undo_stack.length === 0}
+                    onClick={() => dispatchScoreAction({ type: 'UNDO' })}
+                    data-testid="club-live-undo-btn"
+                    aria-label="Hoàn tác"
+                    className="min-h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-35 text-white text-xs font-bold inline-flex items-center justify-center"
                   >
-                    +1
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => dispatchScoreAction({ type: 'RALLY_POINT', side: 'b' })}
+                    data-testid="club-live-rally-b-plus"
+                    className="min-h-[44px] px-2.5 rounded-xl bg-[#C9A227] hover:bg-[#D4AF37] text-[#071D15] text-xs font-black truncate active:scale-95"
+                  >
+                    +1 {live.team_b_name}
                   </button>
                 </div>
-              </div>
+              )}
 
-              {editingMeta && (
-                <form
-                  onSubmit={(e) => void handleSaveMeta(e)}
-                  className="rounded-xl bg-[#071D15] p-2.5 space-y-2 border border-[#C9A227]/40"
-                >
-                  <div className="grid grid-cols-2 gap-2">
-                    <Input
-                      value={draftTeamA}
-                      onChange={(e) => setDraftTeamA(e.target.value)}
-                      placeholder="Đội nhà"
-                      className="h-9 bg-white text-slate-900 text-xs rounded-lg"
-                    />
-                    <Input
-                      value={draftTeamB}
-                      onChange={(e) => setDraftTeamB(e.target.value)}
-                      placeholder="Đối thủ"
-                      className="h-9 bg-white text-slate-900 text-xs rounded-lg"
-                    />
-                  </div>
-                  <Input
-                    value={draftStreamUrl}
-                    onChange={(e) => setDraftStreamUrl(e.target.value)}
-                    placeholder="Cập nhật link stream (tùy chọn)"
-                    className="h-9 bg-white text-slate-900 text-xs rounded-lg"
-                  />
-                  <div className="flex justify-end gap-2">
+              {/* Compact Manual Adjust + Undo Fallback */}
+              {!live.winner_side ? (
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => setEditingMeta(false)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-300"
+                      onClick={() =>
+                        dispatchScoreAction({ type: 'MANUAL_ADJUST', side: 'a', delta: -1 })
+                      }
+                      data-testid="club-live-team-a-minus"
+                      className="min-h-[34px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold inline-flex items-center gap-0.5"
                     >
-                      Đóng
+                      <Minus className="w-3 h-3" />
+                      <span>1</span>
                     </button>
                     <button
-                      type="submit"
-                      className="px-3 py-1.5 rounded-lg bg-[#C9A227] text-[#071D15] text-xs font-black"
+                      type="button"
+                      onClick={() =>
+                        dispatchScoreAction({ type: 'MANUAL_ADJUST', side: 'a', delta: 1 })
+                      }
+                      data-testid="club-live-team-a-plus"
+                      className="min-h-[34px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-emerald-200 font-bold inline-flex items-center gap-0.5"
                     >
-                      Lưu thay đổi
+                      <Plus className="w-3 h-3" />
+                      <span>1</span>
                     </button>
                   </div>
-                </form>
+
+                  <button
+                    type="button"
+                    onClick={() => dispatchScoreAction({ type: 'SWITCH_SERVE' })}
+                    className="text-[10px] font-semibold text-emerald-200/80 underline decoration-dotted"
+                  >
+                    Đảo đội giao
+                  </button>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatchScoreAction({ type: 'MANUAL_ADJUST', side: 'b', delta: -1 })
+                      }
+                      data-testid="club-live-team-b-minus"
+                      className="min-h-[34px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold inline-flex items-center gap-0.5"
+                    >
+                      <Minus className="w-3 h-3" />
+                      <span>1</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatchScoreAction({ type: 'MANUAL_ADJUST', side: 'b', delta: 1 })
+                      }
+                      data-testid="club-live-team-b-plus"
+                      className="min-h-[34px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-amber-200 font-bold inline-flex items-center gap-0.5"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>1</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                undo_stack.length > 0 && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => dispatchScoreAction({ type: 'UNDO' })}
+                      data-testid="club-live-undo-btn"
+                      className="min-h-[36px] px-4 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white inline-flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>↩ Hoàn tác điểm cuối</span>
+                    </button>
+                  </div>
+                )
               )}
 
               {scoreErr && <p className="text-[11px] text-red-300 font-semibold">{scoreErr}</p>}
@@ -720,7 +936,7 @@ export function ClubLiveRoomClient({
         </div>
       )}
 
-      {/* 4. Replay Banner & 1-Tap Wall Share (when ended) */}
+      {/* 4. Replay Banner & 1-Tap Wall Share */}
       {room.status === 'ended' && (
         <div
           data-testid="club-live-ended-banner"
@@ -732,7 +948,7 @@ export function ClubLiveRoomClient({
             </p>
             <p className="text-[11px] text-slate-600">
               {room.scoreboard_enabled
-                ? `Tỷ số cuối (${scoreboard.set_label}): ${scoreboard.team_a_name} ${scoreboard.score_a} - ${scoreboard.score_b} ${scoreboard.team_b_name}`
+                ? `Tỷ số cuối: ${live.team_a_name} (${formatClubLiveScoreSummary(scoreboard)}) ${live.team_b_name}`
                 : 'Cảm ơn anh em CLB đã cổ vũ hết mình!'}
             </p>
           </div>
@@ -847,6 +1063,112 @@ export function ClubLiveRoomClient({
           )}
         </Button>
       </form>
+
+      {/* Pickleball Rules & Scoreboard Settings Bottom Sheet */}
+      {settingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-[2px] p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          data-testid="club-live-settings-sheet"
+        >
+          <div
+            className="absolute inset-0"
+            onClick={() => setSettingsOpen(false)}
+            aria-hidden="true"
+          />
+          <form
+            onSubmit={(e) => void handleSaveSettings(e)}
+            className="relative z-10 w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#0F172A]">
+                  ⚙️ Cài đặt Bảng điểm &amp; Luật Pickleball
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Áp dụng ngay lập tức cho cả Host &amp; thành viên đang xem Live
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <ClubLiveRulesFields rules={draftRules} onChange={setDraftRules} />
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-[11px] font-semibold text-slate-600">Tên đội nhà</Label>
+                <Input
+                  value={draftTeamA}
+                  onChange={(e) => setDraftTeamA(e.target.value)}
+                  className="min-h-[40px] rounded-xl text-sm"
+                  maxLength={80}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px] font-semibold text-slate-600">Tên đối thủ</Label>
+                <Input
+                  value={draftTeamB}
+                  onChange={(e) => setDraftTeamB(e.target.value)}
+                  className="min-h-[40px] rounded-xl text-sm"
+                  maxLength={80}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-[11px] font-semibold text-slate-600">
+                Ghi chú trận đấu (hiển thị dưới bảng điểm)
+              </Label>
+              <Input
+                value={draftNote}
+                onChange={(e) => setDraftNote(e.target.value)}
+                placeholder="VD: Đang hòa 1-1, chuẩn bị set quyết định"
+                className="min-h-[40px] rounded-xl text-sm"
+                maxLength={160}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-[11px] font-semibold text-slate-600">
+                Đổi link YouTube / Facebook Live (tùy chọn)
+              </Label>
+              <Input
+                type="url"
+                value={draftStreamUrl}
+                onChange={(e) => setDraftStreamUrl(e.target.value)}
+                className="min-h-[40px] rounded-xl text-sm"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setSettingsOpen(false)}
+                className="min-h-[44px] rounded-xl text-xs font-bold"
+              >
+                Hủy
+              </Button>
+              <Button
+                type="submit"
+                disabled={savingScore}
+                data-testid="save-club-live-settings-btn"
+                className="min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-black"
+              >
+                {savingScore && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
+                <span>✓ Áp dụng cài đặt</span>
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* End Live Confirm Modal */}
       {endConfirmOpen && (
