@@ -36,6 +36,10 @@ import { cn } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { formatAuditActionVN, formatEntityTypeVN } from '@/lib/audit-log-labels';
 import { SuperAdminClubBypassToggle } from '@/components/clubs/super-admin-club-bypass-toggle';
+import {
+  DuplicatePhoneMergePanel,
+  type DuplicatePhoneGroupsPayload,
+} from '@/components/admin/duplicate-phone-merge-panel';
 
 export interface PlatformOverviewTotals {
   total_users: number;
@@ -164,12 +168,14 @@ interface PlatformAdminConsoleProps {
   initialMembers: AdminMembersPage;
   initialClubs: AdminClubsPage;
   initialGhosts: AdminGhostsPage;
+  initialDuplicatePhones?: DuplicatePhoneGroupsPayload;
+  initialTab?: AdminTab;
   currentUserId: string;
   initialClubBypassEnabled?: boolean;
 }
 
 type AdminTab = 'overview' | 'members' | 'clubs' | 'ghosts';
-type MemberStatusFilter = 'all' | 'active' | 'suspended' | 'admin';
+type MemberStatusFilter = 'all' | 'active' | 'suspended' | 'admin' | 'duplicates';
 type ClubPlanFilter = 'all' | 'club_pro' | 'free';
 type GrowthMetric = 'new_users' | 'completed_matches' | 'new_tournaments';
 
@@ -201,6 +207,8 @@ export function PlatformAdminConsole({
   initialMembers,
   initialClubs,
   initialGhosts,
+  initialDuplicatePhones = { groups: [], total_groups: 0 },
+  initialTab = 'overview',
   currentUserId,
   initialClubBypassEnabled = true,
 }: PlatformAdminConsoleProps) {
@@ -218,9 +226,12 @@ export function PlatformAdminConsole({
     [supabase],
   );
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [overview, setOverview] = useState<PlatformOverviewData>(initialOverview);
   const [membersPage, setMembersPage] = useState<AdminMembersPage>(initialMembers);
+  const [duplicatePhones, setDuplicatePhones] =
+    useState<DuplicatePhoneGroupsPayload>(initialDuplicatePhones);
+  const [duplicatesLoading, setDuplicatesLoading] = useState(false);
   const [clubsPage, setClubsPage] = useState<AdminClubsPage>(initialClubs);
   const [ghostsPage, setGhostsPage] = useState<AdminGhostsPage>(initialGhosts);
 
@@ -279,8 +290,23 @@ export function PlatformAdminConsole({
     if (data) setOverview(data as PlatformOverviewData);
   }, [callRpc, showToast]);
 
+  const fetchDuplicatePhones = useCallback(async () => {
+    setDuplicatesLoading(true);
+    const { data, error } = await callRpc('admin_list_duplicate_phone_profiles');
+    setDuplicatesLoading(false);
+    if (error) {
+      showToast('error', `Không tải được danh sách trùng SĐT: ${error.message}`);
+      return;
+    }
+    if (data) setDuplicatePhones(data as DuplicatePhoneGroupsPayload);
+  }, [callRpc, showToast]);
+
   const fetchMembers = useCallback(
     async (search: string, status: MemberStatusFilter, offset: number) => {
+      if (status === 'duplicates') {
+        await fetchDuplicatePhones();
+        return;
+      }
       setMembersLoading(true);
       const { data, error } = await callRpc('admin_list_members', {
         p_search: search.trim() || null,
@@ -295,7 +321,7 @@ export function PlatformAdminConsole({
       }
       if (data) setMembersPage(data as AdminMembersPage);
     },
-    [callRpc, showToast],
+    [callRpc, fetchDuplicatePhones, showToast],
   );
 
   const fetchClubs = useCallback(
@@ -399,11 +425,42 @@ export function PlatformAdminConsole({
     await Promise.all([
       fetchOverview(),
       fetchMembers(memberSearch, memberStatus, memberOffset),
+      fetchDuplicatePhones(),
       fetchClubs(clubSearch, clubPlan, clubOffset),
       fetchGhosts(ghostSearch, ghostClubId, ghostOffset),
     ]);
     setRefreshing(false);
     showToast('success', 'Đã đồng bộ số liệu toàn hệ thống');
+  };
+
+  const handleMergeDuplicatePhone = async ({
+    primaryUserId,
+    secondaryUserId,
+    reason,
+  }: {
+    primaryUserId: string;
+    secondaryUserId: string;
+    reason: string;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    const { data, error } = await callRpc('admin_merge_duplicate_phone_profiles', {
+      p_primary_user_id: primaryUserId,
+      p_secondary_user_id: secondaryUserId,
+      p_reason: reason,
+    });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    const res = data as { merged_matches_count?: number; merged_clubs_count?: number } | null;
+    showToast(
+      'success',
+      `Đã gộp hồ sơ trùng SĐT thành công (+${res?.merged_matches_count ?? 0} trận, +${res?.merged_clubs_count ?? 0} CLB).`,
+    );
+    await Promise.all([
+      fetchDuplicatePhones(),
+      fetchMembers(memberSearch, 'all', 0),
+      fetchOverview(),
+    ]);
+    return { ok: true };
   };
 
   const handleOpenMergeModal = (ghost: AdminGhostItem) => {
@@ -895,6 +952,13 @@ export function PlatformAdminConsole({
                   { id: 'active', label: 'Hoạt động' },
                   { id: 'admin', label: 'Super Admin' },
                   { id: 'suspended', label: 'Đang khóa' },
+                  {
+                    id: 'duplicates',
+                    label:
+                      duplicatePhones.total_groups > 0
+                        ? `⚠️ Trùng SĐT (${duplicatePhones.total_groups})`
+                        : '⚠️ Trùng SĐT',
+                  },
                 ] as const
               ).map((f) => (
                 <button
@@ -907,21 +971,34 @@ export function PlatformAdminConsole({
                   className={cn(
                     'min-h-[34px] px-3 rounded-full text-xs font-bold whitespace-nowrap transition border',
                     memberStatus === f.id
-                      ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                      ? f.id === 'duplicates'
+                        ? 'bg-[#C81E3A] text-white border-[#C81E3A]'
+                        : 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                      : f.id === 'duplicates' && duplicatePhones.total_groups > 0
+                        ? 'bg-amber-50 text-[#B45309] border-amber-300 hover:bg-amber-100'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
                   )}
                 >
                   {f.label}
                 </button>
               ))}
               <span className="ml-auto text-xs font-semibold text-slate-400 whitespace-nowrap tabular-nums">
-                {membersPage.total} kết quả
+                {memberStatus === 'duplicates'
+                  ? `${duplicatePhones.total_groups} nhóm trùng`
+                  : `${membersPage.total} kết quả`}
               </span>
             </div>
           </div>
 
-          {/* Member Cards List */}
-          {membersLoading ? (
+          {/* Duplicate Phone Profiles Panel OR Member Cards List */}
+          {memberStatus === 'duplicates' ? (
+            <DuplicatePhoneMergePanel
+              groups={duplicatePhones.groups}
+              loading={duplicatesLoading}
+              onRefresh={fetchDuplicatePhones}
+              onMergeConfirm={handleMergeDuplicatePhone}
+            />
+          ) : membersLoading ? (
             <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-sm text-slate-500">
               Đang tải danh sách thành viên...
             </div>
@@ -1085,7 +1162,7 @@ export function PlatformAdminConsole({
           )}
 
           {/* Pagination */}
-          {membersPage.total > PAGE_SIZE && (
+          {memberStatus !== 'duplicates' && membersPage.total > PAGE_SIZE && (
             <div className="flex items-center justify-between rounded-2xl bg-white border border-slate-200/80 px-4 py-2.5 text-xs font-bold text-slate-600">
               <button
                 type="button"

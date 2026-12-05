@@ -77,6 +77,7 @@ export default function OnboardingProfilePage() {
   const [claimedIds, setClaimedIds] = useState<string[]>([]);
   const [uploading, setUploading] = useState<'avatar' | 'cover' | null>(null);
   const [saving, setSaving] = useState(false);
+  const [phoneDuplicateWarning, setPhoneDuplicateWarning] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
@@ -218,6 +219,29 @@ export default function OnboardingProfilePage() {
 
     return () => clearTimeout(timer);
   }, [displayName, phoneNumber, userId, supabase]);
+
+  // Check gently if entered phone matches another active account (never allows user self-merge)
+  useEffect(() => {
+    const trimmed = phoneNumber.trim();
+    if (!userId || trimmed.length < 9) {
+      setPhoneDuplicateWarning(false);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      void (supabase as any)
+        .rpc('check_my_phone_duplicate', { p_phone: trimmed })
+        .then(({ data }: { data: boolean | null }) => {
+          if (active) setPhoneDuplicateWarning(Boolean(data));
+        })
+        .catch(() => {});
+    }, 350);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [phoneNumber, supabase, userId]);
 
   const handleImageSelect = async (mode: 'avatar' | 'cover', file: File) => {
     if (!userId) return;
@@ -570,6 +594,14 @@ export default function OnboardingProfilePage() {
           <p className="text-[11px] leading-relaxed text-[#64748B]">
             Bảo mật tuyệt đối: Thành viên khác không thể thấy SĐT này. Chỉ Chủ CLB, Phó nhóm &amp; BTC giải nơi bạn tham gia/đăng ký mới được xem để liên hệ xếp lịch.
           </p>
+          {phoneDuplicateWarning && (
+            <p
+              role="note"
+              className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-[11px] font-medium leading-relaxed text-amber-900"
+            >
+              Số điện thoại này đang trùng với một hồ sơ khác trên hệ thống. Nếu bạn bị tạo nhầm 2 tài khoản, vui lòng liên hệ Quản trị viên PickGo để hỗ trợ gộp hồ sơ.
+            </p>
+          )}
         </div>
 
         {/* Step 4: Skill Tier (4 Metallic Rackets in 2x2 grid) */}

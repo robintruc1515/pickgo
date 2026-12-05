@@ -9,11 +9,20 @@ import {
   type AdminMembersPage,
   type PlatformOverviewData,
 } from '@/components/admin/platform-admin-console';
+import type { DuplicatePhoneGroupsPayload } from '@/components/admin/duplicate-phone-merge-panel';
 
 export const dynamic = 'force-dynamic';
 
-export default async function PlatformSuperAdminPage() {
-  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
+export default async function PlatformSuperAdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const [supabase, ctx, sp] = await Promise.all([
+    createClient(),
+    getCachedUserContext(),
+    searchParams,
+  ]);
 
   if (!ctx) {
     return null;
@@ -58,7 +67,7 @@ export default async function PlatformSuperAdminPage() {
     );
   }
 
-  const [overviewRes, membersRes, clubsRes, ghostsRes] = await Promise.all([
+  const [overviewRes, membersRes, clubsRes, ghostsRes, dupPhonesRes] = await Promise.all([
     callRpc('admin_get_platform_overview'),
     callRpc('admin_list_members', {
       p_search: null,
@@ -78,6 +87,7 @@ export default async function PlatformSuperAdminPage() {
       p_limit: 25,
       p_offset: 0,
     }),
+    callRpc('admin_list_duplicate_phone_profiles'),
   ]);
 
   const fallbackOverview: PlatformOverviewData = {
@@ -122,6 +132,15 @@ export default async function PlatformSuperAdminPage() {
     limit: 25,
     offset: 0,
   };
+  const initialDuplicatePhones = (dupPhonesRes.data as DuplicatePhoneGroupsPayload | null) ?? {
+    groups: [],
+    total_groups: 0,
+  };
+  const rawTab = sp.tab;
+  const initialTab =
+    rawTab === 'members' || rawTab === 'clubs' || rawTab === 'ghosts' || rawTab === 'overview'
+      ? rawTab
+      : 'overview';
 
   return (
     <PlatformAdminConsole
@@ -129,6 +148,8 @@ export default async function PlatformSuperAdminPage() {
       initialMembers={initialMembers}
       initialClubs={initialClubs}
       initialGhosts={initialGhosts}
+      initialDuplicatePhones={initialDuplicatePhones}
+      initialTab={initialTab}
       currentUserId={ctx.user.id}
       initialClubBypassEnabled={ctx.superAdminClubBypassEnabled}
     />

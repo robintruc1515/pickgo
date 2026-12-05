@@ -92,6 +92,7 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   platform_grant_admin: 'Cấp quyền quản trị hệ thống',
   platform_revoke_admin: 'Thu hồi quyền quản trị hệ thống',
   merge_ghost_player: 'Gộp hồ sơ VĐV chưa liên kết',
+  super_admin_merge_duplicate_phone_profile: 'Gộp hồ sơ trùng SĐT (Super Admin)',
 };
 
 const ENTITY_TYPE_LABELS_VI: Record<string, string> = {
