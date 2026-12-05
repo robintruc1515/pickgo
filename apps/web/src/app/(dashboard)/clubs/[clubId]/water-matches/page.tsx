@@ -1,6 +1,9 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
+import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { WaterMatchesHub } from '@/components/water/water-matches-hub';
+import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 import type {
   ClubWaterPlayerOption,
   WaterActivityOption,
@@ -18,24 +21,28 @@ export default async function ClubWaterMatchesPage({
     params,
     searchParams,
   ]);
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
+  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
+  if (!ctx) redirect('/login');
+  const { user, isPlatformAdmin } = ctx;
 
   const [{ data: club }, { data: membership }] = await Promise.all([
     supabase.from('clubs').select('id, name').eq('id', clubId).single(),
     supabase
       .from('club_members')
-      .select('role')
+      .select('role, status')
       .eq('club_id', clubId)
       .eq('user_id', user.id)
       .maybeSingle(),
   ]);
 
-  if (!club || !membership) redirect('/dashboard');
-  const isStaff = ['owner', 'admin', 'staff'].includes(membership.role);
+  const access = evaluateClubEntryAccess({
+    membershipRole: membership?.role,
+    membershipStatus: membership?.status,
+    isPlatformAdmin,
+  });
+
+  if (!club || !access.canEnterClub) redirect('/dashboard');
+  const isStaff = access.isActualClubStaff;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any;
@@ -142,18 +149,23 @@ export default async function ClubWaterMatchesPage({
   );
 
   return (
-    <WaterMatchesHub
-      clubId={club.id}
-      clubName={club.name}
-      currentUserId={user.id}
-      currentUserPlayerIds={currentUserPlayerIds}
-      isStaff={isStaff}
-      initialPlayers={initialPlayers}
-      initialActivities={activities}
-      initialMatches={initialMatches}
-      initialActivityId={activityId ?? null}
-      initialOpenCreate={create === '1' || create === 'true'}
-      initialHighlightMatchId={matchId ?? null}
-    />
+    <>
+      {access.isSystemSuperAdminMode && (
+        <SuperAdminSystemBanner clubId={club.id} clubName={club.name} />
+      )}
+      <WaterMatchesHub
+        clubId={club.id}
+        clubName={club.name}
+        currentUserId={user.id}
+        currentUserPlayerIds={currentUserPlayerIds}
+        isStaff={isStaff}
+        initialPlayers={initialPlayers}
+        initialActivities={activities}
+        initialMatches={initialMatches}
+        initialActivityId={activityId ?? null}
+        initialOpenCreate={create === '1' || create === 'true'}
+        initialHighlightMatchId={matchId ?? null}
+      />
+    </>
   );
 }

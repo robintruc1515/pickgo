@@ -1,7 +1,10 @@
 import { redirect } from 'next/navigation';
-import { createClient, getServerUser } from '@/lib/supabase/server';
+import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
+import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { ClubMemoriesTab } from '@/components/clubs/club-memories-tab';
 import { ClubHeroWall } from '@/components/social/club-hero-wall';
+import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 import { loadClubHeroData } from '@/components/social/load-club-hero-data';
 
 export default async function ClubMemoriesPage({
@@ -10,26 +13,35 @@ export default async function ClubMemoriesPage({
   params: Promise<{ clubId: string }>;
 }) {
   const { clubId } = await params;
-  const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
-  if (!user) redirect('/login');
+  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
+  if (!ctx) redirect('/login');
+  const { user, isPlatformAdmin } = ctx;
 
   const [{ data: membership }, hero] = await Promise.all([
     supabase
       .from('club_members')
-      .select('role, functional_role')
+      .select('role, functional_role, status')
       .eq('club_id', clubId)
       .eq('user_id', user.id)
       .maybeSingle(),
     loadClubHeroData(clubId),
   ]);
 
-  if (!hero.club || !membership) redirect('/dashboard');
-  const isStaff =
-    ['owner', 'admin', 'staff'].includes(membership.role) ||
-    ['owner', 'admin', 'organizer', 'moderator'].includes(membership.functional_role);
+  const access = evaluateClubEntryAccess({
+    membershipRole: membership?.role,
+    membershipStatus: membership?.status,
+    functionalRole: membership?.functional_role,
+    isPlatformAdmin,
+  });
+
+  if (!hero.club || !access.canEnterClub) redirect('/dashboard');
+  const isStaff = access.isActualSocialStaff;
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
+      {access.isSystemSuperAdminMode && (
+        <SuperAdminSystemBanner clubId={clubId} clubName={hero.club.name} />
+      )}
       <ClubHeroWall
         clubId={clubId}
         clubName={hero.club.name}

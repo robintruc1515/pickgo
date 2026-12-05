@@ -14,12 +14,23 @@ export default async function JoinClubPage({
     supabase.rpc('get_club_invite_preview', { p_invite_code: inviteCode }),
   ]);
 
+  let isPlatformAdmin = false;
+  if (userData?.user) {
+    const { data: adminFlag } = await (
+      supabase as unknown as {
+        rpc: (name: string) => Promise<{ data: unknown; error: unknown }>;
+      }
+    ).rpc('is_platform_admin');
+    isPlatformAdmin = adminFlag === true;
+  }
+
   const preview = (previewRaw as unknown as InvitePreviewData | null) ?? { found: false };
 
   return (
     <JoinClubClient
       inviteCode={inviteCode}
       isLoggedIn={Boolean(userData?.user)}
+      isPlatformAdmin={isPlatformAdmin}
       preview={preview}
     />
   );

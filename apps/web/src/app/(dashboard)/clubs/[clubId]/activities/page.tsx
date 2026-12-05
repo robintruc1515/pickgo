@@ -1,6 +1,9 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
+import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { ClubActivitiesTab } from '@/components/clubs/club-activities-tab';
+import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 
 export default async function ClubActivitiesPage({
   params,
@@ -8,31 +11,40 @@ export default async function ClubActivitiesPage({
   params: Promise<{ clubId: string }>;
 }) {
   const { clubId } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
+  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
+  if (!ctx) redirect('/login');
+  const { user, isPlatformAdmin } = ctx;
 
   const [{ data: club }, { data: membership }] = await Promise.all([
     supabase.from('clubs').select('id, name').eq('id', clubId).single(),
     supabase
       .from('club_members')
-      .select('role')
+      .select('role, status')
       .eq('club_id', clubId)
       .eq('user_id', user.id)
       .maybeSingle(),
   ]);
 
-  if (!club || !membership) redirect('/dashboard');
-  const isStaff = ['owner', 'admin', 'staff'].includes(membership.role);
+  const access = evaluateClubEntryAccess({
+    membershipRole: membership?.role,
+    membershipStatus: membership?.status,
+    isPlatformAdmin,
+  });
+
+  if (!club || !access.canEnterClub) redirect('/dashboard');
+  const isStaff = access.isActualClubStaff;
 
   return (
-    <ClubActivitiesTab
-      clubId={clubId}
-      clubName={club.name}
-      isStaff={isStaff}
-      currentUserId={user.id}
-    />
+    <>
+      {access.isSystemSuperAdminMode && (
+        <SuperAdminSystemBanner clubId={clubId} clubName={club.name} />
+      )}
+      <ClubActivitiesTab
+        clubId={clubId}
+        clubName={club.name}
+        isStaff={isStaff}
+        currentUserId={user.id}
+      />
+    </>
   );
 }

@@ -1,0 +1,68 @@
+const CLUB_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type ClubEffectiveRole = 'owner' | 'admin' | 'member';
+
+export interface ClubEntryAccessInput {
+  membershipRole?: string | null;
+  membershipStatus?: string | null;
+  functionalRole?: string | null;
+  isPlatformAdmin?: boolean | null;
+}
+
+export interface ClubEntryAccessResult {
+  isActualActiveMember: boolean;
+  canEnterClub: boolean;
+  isSystemSuperAdminMode: boolean;
+  effectiveRole: ClubEffectiveRole;
+  isActualClubStaff: boolean;
+  isActualSocialStaff: boolean;
+}
+
+/**
+ * Determine whether a string is a valid UUID (vs. a club slug).
+ */
+export function isClubUuid(value: string | null | undefined): boolean {
+  return typeof value === 'string' && CLUB_UUID_REGEX.test(value.trim());
+}
+
+/**
+ * Evaluate club access cleanly without ever granting fake `club_members` membership
+ * to a Super Admin inspecting a club in System Mode.
+ */
+export function evaluateClubEntryAccess(
+  input: ClubEntryAccessInput,
+): ClubEntryAccessResult {
+  const isActualActiveMember = input.membershipStatus === 'active';
+  const isPlatformAdmin = Boolean(input.isPlatformAdmin);
+  const canEnterClub = isActualActiveMember || isPlatformAdmin;
+  const isSystemSuperAdminMode = isPlatformAdmin && !isActualActiveMember;
+
+  const rawRole = input.membershipRole ?? null;
+  const rawFunc = input.functionalRole ?? null;
+
+  const effectiveRole: ClubEffectiveRole =
+    isActualActiveMember && (rawRole === 'owner' || rawRole === 'admin')
+      ? rawRole
+      : 'member';
+
+  const isActualClubStaff =
+    isActualActiveMember &&
+    (rawRole === 'owner' || rawRole === 'admin' || rawRole === 'staff');
+
+  const isActualSocialStaff =
+    isActualClubStaff ||
+    (isActualActiveMember &&
+      Boolean(
+        rawFunc && ['owner', 'admin', 'organizer', 'moderator'].includes(rawFunc),
+      ));
+
+  return {
+    isActualActiveMember,
+    canEnterClub,
+    isSystemSuperAdminMode,
+    effectiveRole,
+    isActualClubStaff,
+    isActualSocialStaff,
+  };
+}

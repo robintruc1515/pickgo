@@ -131,12 +131,14 @@ export function ClubDetailClient({
   club,
   myUserId,
   myRole,
+  isSystemSuperAdminMode = false,
   tournaments,
   initialMembers,
 }: {
   club: ClubDetailInfo;
   myUserId: string;
   myRole: 'owner' | 'admin' | 'member';
+  isSystemSuperAdminMode?: boolean;
   tournaments: ClubTournamentItem[];
   initialMembers: ClubMemberRow[];
 }) {
@@ -659,9 +661,18 @@ export function ClubDetailClient({
                   <h1 className="truncate text-lg font-extrabold tracking-tight text-white sm:text-xl">
                     {club.name}
                   </h1>
-                  <span className="inline-flex shrink-0 items-center rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D2E]">
-                    {ROLE_LABELS[myRole] ?? myRole}
-                  </span>
+                  {isSystemSuperAdminMode ? (
+                    <span
+                      data-testid="super-admin-system-mode-badge"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-extrabold text-[#0F3D2E]"
+                    >
+                      🛡️ Super Admin • Chế độ hệ thống
+                    </span>
+                  ) : (
+                    <span className="inline-flex shrink-0 items-center rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D2E]">
+                      {ROLE_LABELS[myRole] ?? myRole}
+                    </span>
+                  )}
                 </div>
                 <p className="mt-1 text-xs font-medium text-emerald-100/85">
                   {activeMembers.length} thành viên • {tournaments.length} giải đấu
@@ -677,16 +688,24 @@ export function ClubDetailClient({
               >
                 <BarChart3 className="h-5 w-5" />
               </Link>
-              <button
-                type="button"
-                onClick={handleLeaveClub}
-                title="Rời CLB"
-                className="flex h-11 items-center justify-center rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white hover:bg-red-500/80"
-              >
-                Rời CLB
-              </button>
+              {!isSystemSuperAdminMode && (
+                <button
+                  type="button"
+                  onClick={handleLeaveClub}
+                  title="Rời CLB"
+                  className="flex h-11 items-center justify-center rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white hover:bg-red-500/80"
+                >
+                  Rời CLB
+                </button>
+              )}
             </div>
           </div>
+
+          {isSystemSuperAdminMode && (
+            <div className="rounded-xl border border-[#C9A227]/45 bg-black/20 px-3 py-2 text-[11.5px] font-medium text-amber-100">
+              Bạn đang xem CLB ở chế độ Super Admin hệ thống — vào thẳng không cần duyệt và không cộng vào sĩ số thành viên CLB.
+            </div>
+          )}
 
           {/* 2 Compact Action Buttons (min-h-[48px]) */}
           {(canInvite || isStaff) && (

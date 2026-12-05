@@ -112,6 +112,7 @@ export default async function ClubsHubPage() {
     <DashboardClient
       currentUserId={user.id}
       userName={userName}
+      isPlatformAdmin={ctx.isPlatformAdmin}
       myClubs={myClubs}
       recruitingClubs={recruitingClubs}
       pendingJoinRequests={pendingJoinRequests}

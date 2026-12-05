@@ -27,10 +27,12 @@ export interface InvitePreviewData {
 export function JoinClubClient({
   inviteCode,
   isLoggedIn,
+  isPlatformAdmin = false,
   preview,
 }: {
   inviteCode: string;
   isLoggedIn: boolean;
+  isPlatformAdmin?: boolean;
   preview: InvitePreviewData;
 }) {
   const supabase = createClient();
@@ -144,6 +146,14 @@ export function JoinClubClient({
             <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-700 font-medium">
               {errorMsg}
             </div>
+          )}
+
+          {isLoggedIn && isPlatformAdmin && status !== 'active' && (
+            <Link href={`/clubs/${club.id}`} className="block">
+              <Button className="w-full min-h-[50px] bg-[#0F3D2E] hover:bg-[#165B43] text-sm font-bold text-white">
+                🛡️ Vào thẳng CLB (Super Admin)
+              </Button>
+            </Link>
           )}
 
           {!club.invite_link_enabled ? (

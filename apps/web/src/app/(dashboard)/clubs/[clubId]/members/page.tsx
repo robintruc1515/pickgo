@@ -1,6 +1,9 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
+import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { ClubMembersManager, type ManagedMember } from '@/components/clubs/club-members-manager';
+import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 
 export default async function ClubMembersPage({
   params,
@@ -8,11 +11,9 @@ export default async function ClubMembersPage({
   params: Promise<{ clubId: string }>;
 }) {
   const { clubId } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
+  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
+  if (!ctx) redirect('/login');
+  const { user, isPlatformAdmin } = ctx;
 
   const [{ data: club }, { data: membership }, { data: rows }] = await Promise.all([
     supabase.from('clubs').select('id, name').eq('id', clubId).single(),
@@ -30,11 +31,17 @@ export default async function ClubMembersPage({
       .order('joined_at', { ascending: true }),
   ]);
 
-  if (!club || !membership || membership.status !== 'active') {
+  const access = evaluateClubEntryAccess({
+    membershipRole: membership?.role,
+    membershipStatus: membership?.status,
+    isPlatformAdmin,
+  });
+
+  if (!club || !access.canEnterClub) {
     redirect('/dashboard');
   }
 
-  const isStaff = membership.role === 'owner' || membership.role === 'admin';
+  const isStaff = access.isActualClubStaff;
   const privatePhoneMap = new Map<string, string>();
   if (isStaff) {
     const { data: contacts } = await supabase.rpc('get_club_member_private_contacts', {
@@ -66,12 +73,17 @@ export default async function ClubMembersPage({
   });
 
   return (
-    <ClubMembersManager
-      clubId={clubId}
-      clubName={club.name}
-      myUserId={user.id}
-      myRole={membership.role}
-      initialMembers={initialMembers}
-    />
+    <>
+      {access.isSystemSuperAdminMode && (
+        <SuperAdminSystemBanner clubId={clubId} clubName={club.name} />
+      )}
+      <ClubMembersManager
+        clubId={clubId}
+        clubName={club.name}
+        myUserId={user.id}
+        myRole={access.effectiveRole}
+        initialMembers={initialMembers}
+      />
+    </>
   );
 }

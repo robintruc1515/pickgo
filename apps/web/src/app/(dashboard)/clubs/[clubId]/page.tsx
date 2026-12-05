@@ -1,5 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
+import { evaluateClubEntryAccess, isClubUuid } from '@/lib/clubs/club-access';
 import { ClubDetailClient } from '@/components/clubs/club-detail-client';
 import {
   ClubSkillShowcase,
@@ -24,65 +26,73 @@ export default async function ClubDetailPage({
 }: {
   params: Promise<{ clubId: string }>;
 }) {
-  const { clubId } = await params;
-  const supabase = await createClient();
+  const { clubId: clubParam } = await params;
+  const [supabase, ctx] = await Promise.all([
+    createClient(),
+    getCachedUserContext(),
+  ]);
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
+  if (!ctx) redirect('/login');
+  const { user, isPlatformAdmin } = ctx;
+
+  const baseClubQuery = supabase
+    .from('clubs')
+    .select(
+      'id, name, slug, logo_url, description, invite_code, invite_link_enabled, require_member_approval, chat_wallpaper_url, permissions, is_recruiting, location_label, recruiting_note',
+    )
+    .is('deleted_at', null);
+
+  const { data: club } = await (
+    isClubUuid(clubParam)
+      ? baseClubQuery.eq('id', clubParam.trim())
+      : baseClubQuery.eq('slug', clubParam.trim())
+  ).maybeSingle();
+
+  if (!club) notFound();
+
+  const resolvedClubId = club.id;
 
   const [
-    { data: club },
-    { data: recruitingMeta },
     { data: myMembership },
     { data: tournaments },
     { data: members },
   ] = await Promise.all([
     supabase
-      .from('clubs')
-      .select(
-        'id, name, slug, logo_url, description, invite_code, invite_link_enabled, require_member_approval, chat_wallpaper_url, permissions',
-      )
-      .eq('id', clubId)
-      .maybeSingle(),
-    supabase
-      .from('clubs')
-      .select('is_recruiting, location_label, recruiting_note')
-      .eq('id', clubId)
-      .maybeSingle(),
-    supabase
       .from('club_members')
       .select('role, status')
-      .eq('club_id', clubId)
+      .eq('club_id', resolvedClubId)
       .eq('user_id', user.id)
       .maybeSingle(),
     supabase
       .from('tournaments')
       .select('id, name, slug, status, start_date, end_date, location, court_count')
-      .eq('club_id', clubId)
+      .eq('club_id', resolvedClubId)
       .order('start_date', { ascending: false }),
     supabase
       .from('club_members')
       .select(
         'id, user_id, role, status, blocked_reason, joined_at, profiles!club_members_user_id_fkey(display_name, name, avatar_url, gender)',
       )
-      .eq('club_id', clubId)
+      .eq('club_id', resolvedClubId)
       .in('status', ['active', 'pending', 'blocked'])
       .order('joined_at', { ascending: true }),
   ]);
 
-  if (!club) notFound();
+  const access = evaluateClubEntryAccess({
+    membershipRole: myMembership?.role,
+    membershipStatus: myMembership?.status,
+    isPlatformAdmin,
+  });
 
-  if (!myMembership || myMembership.status !== 'active') {
+  if (!access.canEnterClub) {
     redirect('/dashboard');
   }
 
-  const isStaff = myMembership.role === 'owner' || myMembership.role === 'admin';
+  const isStaff = access.isActualClubStaff;
   const privatePhoneMap = new Map<string, string>();
   if (isStaff) {
     const { data: contacts } = await supabase.rpc('get_club_member_private_contacts', {
-      p_club_id: clubId,
+      p_club_id: resolvedClubId,
     });
     for (const c of contacts ?? []) {
       if (c.phone_number) privatePhoneMap.set(c.user_id, c.phone_number);
@@ -114,12 +124,12 @@ export default async function ClubDetailPage({
     supabase
       .from('club_top_tier_honors')
       .select('top_rank, title_label, tier_code, tier_name, player_id, profile_id, players(name)')
-      .eq('club_id', clubId)
+      .eq('club_id', resolvedClubId)
       .order('top_rank', { ascending: true }),
     supabase
       .from('player_skill_badges')
       .select('player_id, profile_id, tier_code, tier_name, tier_order, players(name)')
-      .eq('club_id', clubId)
+      .eq('club_id', resolvedClubId)
       .not('player_id', 'is', null),
   ]);
 
@@ -158,14 +168,15 @@ export default async function ClubDetailPage({
           invite_code: club.invite_code ?? null,
           invite_link_enabled: club.invite_link_enabled ?? true,
           require_member_approval: club.require_member_approval ?? true,
-          is_recruiting: recruitingMeta?.is_recruiting ?? true,
-          location_label: recruitingMeta?.location_label ?? null,
-          recruiting_note: recruitingMeta?.recruiting_note ?? null,
+          is_recruiting: club.is_recruiting ?? true,
+          location_label: club.location_label ?? null,
+          recruiting_note: club.recruiting_note ?? null,
           chat_wallpaper_url: club.chat_wallpaper_url ?? null,
           permissions: (club.permissions as ClubPermissions | null) ?? DEFAULT_PERMS,
         }}
         myUserId={user.id}
-        myRole={myMembership.role as 'owner' | 'admin' | 'member'}
+        myRole={access.effectiveRole}
+        isSystemSuperAdminMode={access.isSystemSuperAdminMode}
         tournaments={tournaments ?? []}
         initialMembers={formattedMembers}
       />

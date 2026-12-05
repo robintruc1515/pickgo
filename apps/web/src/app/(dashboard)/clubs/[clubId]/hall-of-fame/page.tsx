@@ -1,11 +1,14 @@
 import { redirect } from 'next/navigation';
-import { createClient, getServerUser } from '@/lib/supabase/server';
+import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
+import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { isDirectMediaPath, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import type { RankBranch } from '@tournament-os/engine';
 import { ClubHeroWall } from '@/components/social/club-hero-wall';
 import { loadClubHeroData } from '@/components/social/load-club-hero-data';
 import { ClubAwardsManager } from '@/components/social/club-awards-manager';
 import { ClubTitlesPanel } from '@/components/social/club-titles-panel';
+import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 import {
   HallOfFamePanel,
   type ClubBadgeCatalogItem,
@@ -26,8 +29,9 @@ export default async function ClubHallOfFamePage({
 }) {
   const { clubId } = await params;
   const { wall } = await searchParams;
-  const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
-  if (!user) redirect('/login');
+  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
+  if (!ctx) redirect('/login');
+  const { user, isPlatformAdmin } = ctx;
 
   const [
     { data: membership },
@@ -46,7 +50,7 @@ export default async function ClubHallOfFamePage({
   ] = await Promise.all([
     supabase
       .from('club_members')
-      .select('role, functional_role')
+      .select('role, functional_role, status')
       .eq('club_id', clubId)
       .eq('user_id', user.id)
       .maybeSingle(),
@@ -107,10 +111,17 @@ export default async function ClubHallOfFamePage({
       .limit(6),
   ]);
 
-  if (!hero.club || !membership) redirect('/dashboard');
+  const access = evaluateClubEntryAccess({
+    membershipRole: membership?.role,
+    membershipStatus: membership?.status,
+    functionalRole: membership?.functional_role,
+    isPlatformAdmin,
+  });
+
+  if (!hero.club || !access.canEnterClub) redirect('/dashboard');
 
   let finalCatalog = catalogRows ?? [];
-  if (finalCatalog.length < 12) {
+  if (finalCatalog.length < 12 && access.isActualActiveMember) {
     await supabase.rpc('seed_default_club_badges', { p_club_id: clubId });
     const { data: reseeded } = await supabase
       .from('club_badges')
@@ -120,9 +131,7 @@ export default async function ClubHallOfFamePage({
     finalCatalog = reseeded ?? finalCatalog;
   }
 
-  const isStaff =
-    ['owner', 'admin', 'staff'].includes(membership.role) ||
-    ['owner', 'admin', 'organizer', 'moderator'].includes(membership.functional_role);
+  const isStaff = access.isActualSocialStaff;
 
   const trophies: TrophyItem[] = (trophyRows ?? []).map((t) => {
     const tour = t.tournaments as unknown as { name: string } | null;
@@ -276,6 +285,9 @@ export default async function ClubHallOfFamePage({
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
+      {access.isSystemSuperAdminMode && (
+        <SuperAdminSystemBanner clubId={clubId} clubName={hero.club.name} />
+      )}
       <ClubHeroWall
         clubId={clubId}
         clubName={hero.club.name}

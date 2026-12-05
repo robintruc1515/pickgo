@@ -1,7 +1,10 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
+import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { ClubOptionsPanel, type ClubPermissions } from '@/components/clubs/club-options-panel';
 import { ClubHonorsAdminPanel } from '@/components/clubs/club-honors-admin-panel';
+import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 
 const DEFAULT_PERMS: ClubPermissions = {
   edit_club_info: 'staff_only',
@@ -19,11 +22,9 @@ export default async function ClubSettingsPage({
   params: Promise<{ clubId: string }>;
 }) {
   const { clubId } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
+  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
+  if (!ctx) redirect('/login');
+  const { user, isPlatformAdmin } = ctx;
 
   const [
     { data: club },
@@ -78,7 +79,13 @@ export default async function ClubSettingsPage({
       .order('start_date', { ascending: false }),
   ]);
 
-  if (!club || !membership || membership.status !== 'active') {
+  const access = evaluateClubEntryAccess({
+    membershipRole: membership?.role,
+    membershipStatus: membership?.status,
+    isPlatformAdmin,
+  });
+
+  if (!club || !access.canEnterClub) {
     redirect('/dashboard');
   }
 
@@ -116,19 +123,22 @@ export default async function ClubSettingsPage({
 
   return (
     <div className="space-y-6 pb-8">
+      {access.isSystemSuperAdminMode && (
+        <SuperAdminSystemBanner clubId={clubId} clubName={club.name} />
+      )}
       <ClubOptionsPanel
         club={{
           ...club,
           permissions: mergedPerms,
         }}
-        myRole={membership.role}
+        myRole={access.effectiveRole}
         activeCount={activeCount}
         pendingCount={pendingCount}
       />
       <ClubHonorsAdminPanel
         clubId={clubId}
         initialMotto={club.motto}
-        myRole={membership.role}
+        myRole={access.effectiveRole}
         members={activeMembers}
         players={playerRows ?? []}
         badges={badgeRows ?? []}

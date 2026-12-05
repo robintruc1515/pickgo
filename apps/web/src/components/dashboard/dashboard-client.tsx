@@ -11,6 +11,7 @@ import {
   Loader2,
   MapPin,
   Plus,
+  Shield,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -54,6 +55,7 @@ export interface RecruitingClubItem {
 interface DashboardClientProps {
   currentUserId: string;
   userName: string;
+  isPlatformAdmin?: boolean;
   myClubs: MyClubItem[];
   recruitingClubs: RecruitingClubItem[];
   pendingJoinRequests: PendingJoinRequestItem[];
@@ -75,6 +77,7 @@ type UnifiedClubCard = RecruitingClubItem & {
 export function DashboardClient({
   currentUserId,
   userName: _userName,
+  isPlatformAdmin = false,
   myClubs: initialMyClubs,
   recruitingClubs: initialRecruiting,
   pendingJoinRequests,
@@ -432,6 +435,16 @@ export function DashboardClient({
                         className="inline-flex h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-[14px] font-semibold text-white transition-colors hover:bg-[#165B43]"
                       >
                         <span>Vào CLB</span>
+                        <ArrowRight className="h-4 w-4 shrink-0" />
+                      </Link>
+                    ) : isPlatformAdmin ? (
+                      <Link
+                        href={`/clubs/${club.id}`}
+                        data-testid={`super-admin-enter-club-${club.id}`}
+                        className="inline-flex h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-[14px] font-semibold text-white transition-colors hover:bg-[#165B43]"
+                      >
+                        <Shield className="h-4 w-4 shrink-0 text-[#C9A227]" />
+                        <span>Vào CLB (Super Admin)</span>
                         <ArrowRight className="h-4 w-4 shrink-0" />
                       </Link>
                     ) : isPending ? (

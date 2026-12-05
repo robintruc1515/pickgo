@@ -12,6 +12,9 @@ import {
   Users,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
+import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
+import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge, statusVariant } from '@/components/ui/badge';
@@ -31,17 +34,15 @@ export default async function ClubTournamentsPage({
   params: Promise<{ clubId: string }>;
 }) {
   const { clubId } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
+  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
+  if (!ctx) redirect('/login');
+  const { user, isPlatformAdmin } = ctx;
 
   const [{ data: club }, { data: membership }, { data: tournaments }] = await Promise.all([
     supabase.from('clubs').select('id, name, slug').eq('id', clubId).single(),
     supabase
       .from('club_members')
-      .select('role')
+      .select('role, status')
       .eq('club_id', clubId)
       .eq('user_id', user.id)
       .maybeSingle(),
@@ -54,11 +55,20 @@ export default async function ClubTournamentsPage({
       .order('created_at', { ascending: false }),
   ]);
 
-  if (!club || !membership) redirect('/dashboard');
-  const isStaff = ['owner', 'admin', 'staff'].includes(membership.role);
+  const access = evaluateClubEntryAccess({
+    membershipRole: membership?.role,
+    membershipStatus: membership?.status,
+    isPlatformAdmin,
+  });
+
+  if (!club || !access.canEnterClub) redirect('/dashboard');
+  const isStaff = access.isActualClubStaff;
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
+      {access.isSystemSuperAdminMode && (
+        <SuperAdminSystemBanner clubId={clubId} clubName={club.name} />
+      )}
       <UnifiedPageHeader
         title="Giải đấu CLB"
         subtitle={club.name}

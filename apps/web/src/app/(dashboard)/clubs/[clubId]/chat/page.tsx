@@ -1,7 +1,10 @@
 import { redirect } from 'next/navigation';
-import { createClient, getServerUser } from '@/lib/supabase/server';
+import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
+import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { ZaloChatList } from '@/components/social/zalo-chat-list';
 import { ZaloChatRoom } from '@/components/social/zalo-chat-room';
+import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 import { loadActiveClubsForUser } from '@/lib/clubs/load-active-clubs';
 
 export default async function ClubChatPage({
@@ -13,8 +16,9 @@ export default async function ClubChatPage({
 }) {
   const { clubId } = await params;
   const { channel } = await searchParams;
-  const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
-  if (!user) redirect('/login');
+  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
+  if (!ctx) redirect('/login');
+  const { user, isPlatformAdmin } = ctx;
 
   const [
     { data: club },
@@ -30,7 +34,7 @@ export default async function ClubChatPage({
     supabase.from('clubs').select('id, name, invite_code').eq('id', clubId).single(),
     supabase
       .from('club_members')
-      .select('role')
+      .select('role, status')
       .eq('club_id', clubId)
       .eq('user_id', user.id)
       .maybeSingle(),
@@ -85,7 +89,13 @@ export default async function ClubChatPage({
       .maybeSingle(),
   ]);
 
-  if (!club || !membership) redirect('/dashboard');
+  const access = evaluateClubEntryAccess({
+    membershipRole: membership?.role,
+    membershipStatus: membership?.status,
+    isPlatformAdmin,
+  });
+
+  if (!club || !access.canEnterClub) redirect('/dashboard');
 
   let activeTournamentWithCount: {
     id: string;
@@ -108,7 +118,7 @@ export default async function ClubChatPage({
       registered_count: regCount ?? 0,
     };
   }
-  const isStaff = ['owner', 'admin', 'staff'].includes(membership.role);
+  const isStaff = access.isActualClubStaff;
   const channelList = channels ?? [];
   const selectedChannelId = channel || channelList[0]?.id || '';
 
@@ -122,14 +132,18 @@ export default async function ClubChatPage({
   const activeClubs = await loadActiveClubsForUser(user.id);
 
   return (
-    <div className="max-w-5xl mx-auto lg:grid lg:grid-cols-[340px_1fr] lg:gap-4 lg:items-start">
+    <div className="max-w-5xl mx-auto space-y-2">
+      {access.isSystemSuperAdminMode && (
+        <SuperAdminSystemBanner clubId={clubId} clubName={club.name} />
+      )}
+      <div className="lg:grid lg:grid-cols-[340px_1fr] lg:gap-4 lg:items-start">
       {/* Mobile full-bleed edge-to-edge (-mx-3 -mt-3) when viewing list */}
       <div className={channel ? 'hidden lg:block' : '-mx-3 -mt-3 sm:mx-0 sm:mt-0 block'}>
         <ZaloChatList
           clubId={clubId}
           clubName={club.name}
           inviteCode={club.invite_code}
-          memberCount={memberCount ?? 1}
+          memberCount={memberCount ?? 0}
           myClubs={myClubs}
           activeClubs={activeClubs}
           isStaff={isStaff}
@@ -152,6 +166,7 @@ export default async function ClubChatPage({
           initialChannelId={selectedChannelId}
           backHref={`/clubs/${clubId}/chat`}
         />
+      </div>
       </div>
     </div>
   );

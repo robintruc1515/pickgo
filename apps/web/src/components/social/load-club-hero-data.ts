@@ -42,7 +42,7 @@ export const loadClubHeroData = cache(async (clubId: string) => {
 
   return {
     club,
-    memberCount: memberCount ?? 1,
+    memberCount: memberCount ?? 0,
     coverSignedUrl,
     banners,
   };
