@@ -23,7 +23,10 @@ import {
 
 export const preferredRegion = 'sin1';
 
+const APP_URL = (process.env.NEXT_PUBLIC_APP_URL || 'https://pickgo.live').replace(/\/+$/, '');
+
 export const metadata: Metadata = {
+  metadataBase: new URL(APP_URL),
   title: {
     default: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
     template: `%s | ${BRAND_NAME}`,
@@ -47,6 +50,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     locale: 'vi_VN',
+    url: APP_URL,
     siteName: BRAND_NAME,
     title: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
     description: BRAND_DESCRIPTION,

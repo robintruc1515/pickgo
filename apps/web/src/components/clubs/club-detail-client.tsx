@@ -215,11 +215,12 @@ export function ClubDetailClient({
   const adminList = useMemo(() => activeMembers.filter((m) => m.role === 'admin'), [activeMembers]);
   const regularList = useMemo(() => activeMembers.filter((m) => m.role === 'member'), [activeMembers]);
 
+  const appOrigin = (process.env.NEXT_PUBLIC_APP_URL || 'https://pickgo.live').replace(/\/+$/, '');
   const joinUrl =
     typeof window !== 'undefined' && inviteCode
       ? `${window.location.origin}/join/${inviteCode}`
       : inviteCode
-        ? `https://pickgo-eight.vercel.app/join/${inviteCode}`
+        ? `${appOrigin}/join/${inviteCode}`
         : '';
 
   const qrUrl = joinUrl

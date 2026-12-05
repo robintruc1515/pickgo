@@ -943,7 +943,8 @@ export async function renderPlayerCard9x16Blob(
   ctx.stroke();
   ctx.globalAlpha = 1;
 
-  const qrSeed = `https://pickgo-eight.vercel.app/clubs/${data.clubSlug || ''}`;
+  const appOrigin = (process.env.NEXT_PUBLIC_APP_URL || 'https://pickgo.live').replace(/\/+$/, '');
+  const qrSeed = `${appOrigin}/clubs/${data.clubSlug || ''}`;
   drawQrMatrix(ctx, 92, footerY, 148, qrSeed, '#0F3D2E');
 
   ctx.textAlign = 'left';
