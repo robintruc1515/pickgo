@@ -38,6 +38,7 @@ import {
   type StandingsTeamMember,
 } from '@/components/tournaments/standings-table-card';
 import { ShareToClubFeedModal } from '@/components/social/share-to-club-feed-modal';
+import { LivestreamPlayerModal } from '@/components/live/livestream-player-modal';
 import { formatStandingsClubPost } from '@/lib/social/club-post-share';
 import { TournamentPlayerClaimSheet } from '@/components/live/tournament-player-claim-sheet';
 import {
@@ -88,6 +89,8 @@ interface LiveCategory {
 interface LiveCourt {
   id: string;
   name: string;
+  livestream_url?: string | null;
+  livestream_platform?: string | null;
 }
 
 interface LiveTeam {
@@ -179,6 +182,8 @@ export function LivePortalClient({
 }) {
   const supabase = createClient();
   const [matches, setMatches] = useState<LiveMatch[]>(initialMatches);
+  const [courtsState, setCourtsState] = useState<LiveCourt[]>(courts);
+  const [watchingCourtId, setWatchingCourtId] = useState<string | null>(null);
   const [tournamentStatusState, setTournamentStatusState] = useState<string>(tournament.status);
   const [logoUrl, setLogoUrl] = useState<string | null>(tournament.logoUrl ?? null);
   const [playerScoreMode, setPlayerScoreMode] = useState<'director_only' | 'player_submit_confirm'>(
@@ -226,6 +231,10 @@ export function LivePortalClient({
   useEffect(() => {
     setRosterState(roster);
   }, [roster]);
+
+  useEffect(() => {
+    setCourtsState(courts);
+  }, [courts]);
 
   const refetchRoster = useCallback(async () => {
     const teamIdsList = teams.map((t) => t.id);
@@ -495,12 +504,28 @@ export function LivePortalClient({
     }
   }, [supabase, tournament.id]);
 
+  const refetchCourts = useCallback(async () => {
+    const { data } = await supabase
+      .from('courts')
+      .select('id, name, livestream_url, livestream_platform')
+      .eq('tournament_id', tournament.id)
+      .order('display_order', { ascending: true });
+    if (Array.isArray(data)) {
+      setCourtsState(data as LiveCourt[]);
+    }
+  }, [supabase, tournament.id]);
+
+  const refetchLiveData = useCallback(async () => {
+    await Promise.all([refetchMatches(), refetchCourts()]);
+  }, [refetchMatches, refetchCourts]);
+
   useRealtimeResync(
     `live-portal-${tournament.id}`,
-    refetchMatches,
+    refetchLiveData,
     [
       { event: '*', table: 'matches', filter: `tournament_id=eq.${tournament.id}` },
       { event: '*', table: 'game_scores' },
+      { event: '*', table: 'courts', filter: `tournament_id=eq.${tournament.id}` },
     ],
   );
 
@@ -530,15 +555,28 @@ export function LivePortalClient({
           void refetchMatches();
         },
       )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'courts',
+          filter: `tournament_id=eq.${tournament.id}`,
+        },
+        () => {
+          void refetchCourts();
+        },
+      )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [supabase, tournament.id, refetchMatches]);
+  }, [supabase, tournament.id, refetchMatches, refetchCourts]);
 
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const courtById = useMemo(() => new Map(courtsState.map((c) => [c.id, c])), [courtsState]);
   const rosterByTeam = useMemo(() => {
     const map = new Map<string, LiveRosterMember[]>();
     for (const r of rosterState) {
@@ -599,9 +637,10 @@ export function LivePortalClient({
         </header>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 flex-1">
-          {courts.map((court) => {
+          {courtsState.map((court) => {
             const courtMatch =
               liveMatches.find((m) => m.court_id === court.id) ??
+              matches.find((m) => m.court_id === court.id && m.status === 'calling') ??
               matches.find((m) => m.court_id === court.id && m.status === 'scheduled');
 
             return (
@@ -613,15 +652,26 @@ export function LivePortalClient({
                     : 'bg-gray-900/60 border-gray-800'
                 }`}
               >
-                <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center justify-between gap-2 mb-4">
                   <span className="text-xl font-bold text-emerald-400">{court.name}</span>
-                  {courtMatch ? (
-                    <Badge variant={courtMatch.status === 'in_progress' ? 'success' : 'info'}>
-                      {courtMatch.status === 'in_progress' ? 'ĐANG ĐẤU' : 'SẮP ĐẤU'}
-                    </Badge>
-                  ) : (
-                    <Badge variant="default">TRỐNG SÂN</Badge>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {court.livestream_url && (
+                      <button
+                        type="button"
+                        onClick={() => setWatchingCourtId(court.id)}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#C81E3A] px-2.5 py-1 text-[11px] font-black text-white animate-pulse"
+                      >
+                        <span>🔴 XEM LIVE</span>
+                      </button>
+                    )}
+                    {courtMatch ? (
+                      <Badge variant={courtMatch.status === 'in_progress' ? 'success' : 'info'}>
+                        {courtMatch.status === 'in_progress' ? 'ĐANG ĐẤU' : 'SẮP ĐẤU'}
+                      </Badge>
+                    ) : (
+                      <Badge variant="default">TRỐNG SÂN</Badge>
+                    )}
+                  </div>
                 </div>
 
                 {courtMatch ? (
@@ -991,6 +1041,102 @@ export function LivePortalClient({
         <LiveBlacklistReveal categoryId={categories[0]?.id} />
         {tab === 'live' && (
           <div className="space-y-4">
+            {/* Live Court Board (shows every physical court + 🔴 XEM LIVE badge if configured) */}
+            {courtsState.length > 0 && (
+              <div
+                data-testid="live-court-board"
+                className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+              >
+                {courtsState.map((court) => {
+                  const courtMatch =
+                    liveMatches.find((m) => m.court_id === court.id) ??
+                    matches.find((m) => m.court_id === court.id && m.status === 'calling') ??
+                    matches.find((m) => m.court_id === court.id && m.status === 'scheduled');
+                  const hasLive = Boolean(court.livestream_url);
+
+                  return (
+                    <Card
+                      key={court.id}
+                      data-testid={`live-court-card-${court.id}`}
+                      className={`border transition ${
+                        hasLive
+                          ? 'border-[#C81E3A]/45 bg-white shadow-sm'
+                          : courtMatch?.status === 'in_progress'
+                            ? 'border-emerald-300 bg-white shadow-sm'
+                            : 'border-slate-200 bg-white/85'
+                      }`}
+                    >
+                      <CardContent className="p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-sm font-extrabold text-[#0F3D2E] truncate">
+                              {court.name}
+                            </span>
+                            <Badge
+                              variant={
+                                courtMatch?.status === 'in_progress'
+                                  ? 'success'
+                                  : courtMatch
+                                    ? 'info'
+                                    : 'default'
+                              }
+                            >
+                              {courtMatch?.status === 'in_progress'
+                                ? 'ĐANG ĐẤU'
+                                : courtMatch?.status === 'calling'
+                                  ? 'GỌI SÂN'
+                                  : courtMatch
+                                    ? 'SẮP ĐẤU'
+                                    : 'TRỐNG SÂN'}
+                            </Badge>
+                          </div>
+
+                          {hasLive && (
+                            <button
+                              type="button"
+                              onClick={() => setWatchingCourtId(court.id)}
+                              data-testid={`watch-live-court-${court.id}`}
+                              className="shrink-0 min-h-[34px] px-2.5 py-1 rounded-full bg-[#C81E3A] hover:bg-[#a91830] text-white text-[11px] font-black tracking-wide inline-flex items-center gap-1.5 shadow-sm"
+                            >
+                              <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                              <span>XEM LIVE</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {courtMatch ? (
+                          <div className="space-y-1.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-[#0F172A] truncate">
+                                {teamMap.get(courtMatch.team1_id ?? '') ?? 'TBD'}
+                              </span>
+                              <span className="font-mono font-extrabold text-[#0F3D2E] tabular-nums shrink-0">
+                                {courtMatch.scores.map((s) => s.team1_score).join(' | ') || '0'}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                              <span className="font-bold text-[#0F172A] truncate">
+                                {teamMap.get(courtMatch.team2_id ?? '') ?? 'TBD'}
+                              </span>
+                              <span className="font-mono font-extrabold text-amber-700 tabular-nums shrink-0">
+                                {courtMatch.scores.map((s) => s.team2_score).join(' | ') || '0'}
+                              </span>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-500">
+                            {hasLive
+                              ? 'Sân đang phát trực tiếp — bấm 🔴 XEM LIVE để theo dõi.'
+                              : 'Đang chờ trọng tài bắt đầu trận tiếp theo.'}
+                          </p>
+                        )}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+
             {liveMatches.length === 0 ? (
               <Card>
                 <CardContent className="py-12 text-center text-sm text-gray-500">
@@ -998,19 +1144,31 @@ export function LivePortalClient({
                 </CardContent>
               </Card>
             ) : (
-              liveMatches.map((m) => (
+              liveMatches.map((m) => {
+                const matchCourt = m.court_id ? courtById.get(m.court_id) : null;
+                return (
                 <Card key={m.id} className="border-emerald-300 shadow-sm">
                   <CardContent className="p-4 space-y-3">
-                    <div className="flex items-center justify-between text-xs text-gray-500">
-                      <span>{catMap.get(m.category_id)?.name}</span>
-                      <div className="flex items-center gap-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
+                      <span className="truncate">{catMap.get(m.category_id)?.name}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {matchCourt?.livestream_url && (
+                          <button
+                            type="button"
+                            onClick={() => setWatchingCourtId(matchCourt.id)}
+                            className="inline-flex items-center gap-1 rounded-full bg-[#C81E3A] px-2.5 py-0.5 text-[11px] font-black text-white"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                            <span>XEM LIVE</span>
+                          </button>
+                        )}
                         {(m.live_court_state?.callout_text || m.live_court_state?.call_text) && (
                           <span className="rounded-md bg-[#0F3D2E] text-[#FACC15] px-2 py-0.5 text-[11px] font-extrabold tabular-nums">
                             {m.live_court_state.callout_text || m.live_court_state.call_text}
                           </span>
                         )}
                         <Badge variant="success">
-                          {courts.find((c) => c.id === m.court_id)?.name ?? 'Đang đấu'}
+                          {matchCourt?.name ?? 'Đang đấu'}
                         </Badge>
                       </div>
                     </div>
@@ -1078,7 +1236,8 @@ export function LivePortalClient({
                     </div>
                   </CardContent>
                 </Card>
-              ))
+                );
+              })
             )}
           </div>
         )}
@@ -1530,6 +1689,42 @@ export function LivePortalClient({
         title={shareStandingsPayload?.title ?? null}
         metadata={shareStandingsPayload?.metadata}
       />
+
+      {(() => {
+        const watchingCourt = watchingCourtId
+          ? courtsState.find((c) => c.id === watchingCourtId) ?? null
+          : null;
+        const watchingMatch = watchingCourt
+          ? liveMatches.find((m) => m.court_id === watchingCourt.id) ??
+            matches.find((m) => m.court_id === watchingCourt.id && m.status === 'calling') ??
+            matches.find((m) => m.court_id === watchingCourt.id && m.status === 'scheduled') ??
+            null
+          : null;
+        return (
+          <LivestreamPlayerModal
+            open={Boolean(watchingCourt?.livestream_url)}
+            courtName={watchingCourt?.name ?? 'Sân trực tiếp'}
+            livestreamUrl={watchingCourt?.livestream_url ?? null}
+            match={
+              watchingMatch
+                ? {
+                    team1Name: teamMap.get(watchingMatch.team1_id ?? '') ?? 'TBD',
+                    team2Name: teamMap.get(watchingMatch.team2_id ?? '') ?? 'TBD',
+                    status: watchingMatch.status,
+                    servingSide:
+                      watchingMatch.live_court_state?.serving_team ??
+                      watchingMatch.live_court_state?.serving_side ??
+                      null,
+                    scores: watchingMatch.scores,
+                    categoryName: catMap.get(watchingMatch.category_id)?.name ?? null,
+                    round: watchingMatch.round,
+                  }
+                : null
+            }
+            onClose={() => setWatchingCourtId(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

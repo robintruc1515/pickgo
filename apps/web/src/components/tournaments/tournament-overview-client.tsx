@@ -222,6 +222,7 @@ export function TournamentOverviewClient({
     () => router.refresh(),
     [
       { event: 'UPDATE', table: 'tournaments', filter: `id=eq.${tournament.id}` },
+      { event: '*', table: 'courts', filter: `tournament_id=eq.${tournament.id}` },
       { event: '*', table: 'matches', filter: `tournament_id=eq.${tournament.id}` },
       { event: '*', table: 'game_scores' },
       { event: '*', table: 'standings_snapshots', filter: `tournament_id=eq.${tournament.id}` },

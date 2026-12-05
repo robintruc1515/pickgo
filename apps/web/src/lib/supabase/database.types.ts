@@ -1633,17 +1633,25 @@ export type Database = {
           tournament_id: string;
           name: string;
           display_order: number;
+          livestream_url: string | null;
+          livestream_platform: string | null;
           created_at: string;
+          updated_at: string;
         };
         Insert: {
           id?: string;
           tournament_id: string;
           name: string;
           display_order?: number;
+          livestream_url?: string | null;
+          livestream_platform?: string | null;
         };
         Update: {
           name?: string;
           display_order?: number;
+          livestream_url?: string | null;
+          livestream_platform?: string | null;
+          updated_at?: string;
         };
         Relationships: [];
       };
@@ -1751,6 +1759,8 @@ export type Database = {
           submitted_by_side: string | null;
           submitted_at: string | null;
           rejection_reason: string | null;
+          livestream_url: string | null;
+          livestream_platform: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -1792,6 +1802,8 @@ export type Database = {
           completed_at?: string | null;
           walkover?: boolean;
           walkover_winner_id?: string | null;
+          livestream_url?: string | null;
+          livestream_platform?: string | null;
         };
         Relationships: [];
       };

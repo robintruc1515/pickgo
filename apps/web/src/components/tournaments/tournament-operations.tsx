@@ -22,6 +22,7 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  Video,
 } from 'lucide-react';
 import {
   randomDraw,
@@ -56,6 +57,8 @@ import { TournamentOrganizerManager } from '@/components/tournaments/tournament-
 import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import { MatchListSection, type MatchTeamMember } from '@/components/tournaments/match-list-section';
+import { CourtLivestreamSheet } from '@/components/tournaments/court-livestream-sheet';
+import type { LivestreamPlatform } from '@/lib/livestream-embed';
 import { splitDoublesTeamName } from '@/components/tournaments/team-players-stack';
 import {
   TournamentPlayerProfileSheet,
@@ -89,6 +92,8 @@ export interface OpCourt {
   id: string;
   name: string;
   display_order: number;
+  livestream_url?: string | null;
+  livestream_platform?: string | null;
 }
 
 export interface OpTeamMember {
@@ -311,8 +316,17 @@ export function DrawAndStandingsPanel({
   const catTeams = teams.filter((t) => t.category_id === catId && !t.withdrawn);
   const catGroups = groups.filter((g) => g.category_id === catId);
   const catMatches = matches.filter((m) => m.category_id === catId);
+  const [courtsState, setCourtsState] = useState<OpCourt[]>(courts);
+  const [livestreamCourtId, setLivestreamCourtId] = useState<string | null>(null);
+  useEffect(() => {
+    setCourtsState(courts);
+  }, [courts]);
+
+  const activeLivestreamCourt =
+    courtsState.find((c) => c.id === livestreamCourtId) ?? null;
+
   const teamMap = new Map(teams.map((t) => [t.id, t.name]));
-  const courtMap = new Map(courts.map((c) => [c.id, c.name]));
+  const courtMap = new Map(courtsState.map((c) => [c.id, c.name]));
 
   const isGroupOrKoFormat =
     category?.format === 'rr_to_ko' ||
@@ -1323,8 +1337,17 @@ export function SchedulerPanel({
     text: string;
   } | null>(null);
 
+  const [courtsState, setCourtsState] = useState<OpCourt[]>(courts);
+  const [livestreamCourtId, setLivestreamCourtId] = useState<string | null>(null);
+  useEffect(() => {
+    setCourtsState(courts);
+  }, [courts]);
+
+  const activeLivestreamCourt =
+    courtsState.find((c) => c.id === livestreamCourtId) ?? null;
+
   const teamMap = new Map(teams.map((t) => [t.id, t.name]));
-  const courtMap = new Map(courts.map((c) => [c.id, c.name]));
+  const courtMap = new Map(courtsState.map((c) => [c.id, c.name]));
   const catMap = new Map(categories.map((c) => [c.id, c]));
 
   const unpairedPlayersCount = teams.filter((t) => {
@@ -1785,12 +1808,91 @@ export function SchedulerPanel({
         </Card>
       )}
 
+      {courtsState.length > 0 && (
+        <Card data-testid="scheduler-courts-livestream-card">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Video className="w-4 h-4 text-[#0F3D2E]" />
+              <span>Sân thi đấu &amp; Livestream ({courtsState.length} sân)</span>
+            </CardTitle>
+            <CardDescription>
+              Lấy link Overlay tự đổi tỷ số cho Prism Live / OBS hoặc dán link YouTube / Facebook Live cho khán giả.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {courtsState.map((court) => {
+                const courtMatch =
+                  matches.find((m) => m.court_id === court.id && m.status === 'in_progress') ??
+                  matches.find((m) => m.court_id === court.id && m.status === 'calling') ??
+                  matches.find((m) => m.court_id === court.id && m.status === 'scheduled');
+                const hasLiveUrl = Boolean(court.livestream_url);
+
+                return (
+                  <div
+                    key={court.id}
+                    data-testid={`scheduler-court-card-${court.id}`}
+                    className={`rounded-xl border p-3 flex items-center justify-between gap-2.5 transition ${
+                      hasLiveUrl
+                        ? 'border-red-200 bg-red-50/40'
+                        : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-extrabold text-[#0F172A] truncate">
+                          {court.name}
+                        </span>
+                        {courtMatch?.status === 'in_progress' && (
+                          <span className="rounded-full bg-emerald-100 text-[#0F3D2E] px-2 py-0.5 text-[10px] font-bold shrink-0">
+                            Đang đấu
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                        {courtMatch
+                          ? `${teamMap.get(courtMatch.team1_id ?? '') ?? 'TBD'} vs ${teamMap.get(courtMatch.team2_id ?? '') ?? 'TBD'}`
+                          : 'Chưa có trận đang gán'}
+                      </p>
+                    </div>
+
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setLivestreamCourtId(court.id)}
+                        data-testid={`court-livestream-btn-${court.id}`}
+                        className={`shrink-0 min-h-[36px] px-2.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                          hasLiveUrl
+                            ? 'border-[#C81E3A]/35 bg-[#C81E3A]/10 text-[#C81E3A] hover:bg-[#C81E3A]/15'
+                            : 'border-slate-200 bg-slate-50 text-[#0F3D2E] hover:bg-emerald-50 hover:border-[#0F3D2E]/30'
+                        }`}
+                      >
+                        <span className="relative inline-flex items-center">
+                          <span>🎥</span>
+                          {hasLiveUrl && (
+                            <span
+                              data-testid={`court-livestream-dot-${court.id}`}
+                              className="w-2 h-2 rounded-full bg-[#C81E3A] animate-pulse ml-1"
+                            />
+                          )}
+                        </span>
+                        <span>Livestream</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <MatchListSection
         title={`Lịch thi đấu (${matches.length} trận)`}
         matches={matches}
         teamMap={teamMap}
         courtMap={courtMap}
-        courts={courts}
+        courts={courtsState}
         categoryMap={new Map(categories.map((c) => [c.id, c.name]))}
         rosterByTeam={
           new Map(
@@ -1822,6 +1924,34 @@ export function SchedulerPanel({
         onRulesUpdated={onCategoryRulesUpdated}
         isAdmin={isAdmin}
         emptyText="Chưa có trận nào được tạo."
+      />
+
+      <CourtLivestreamSheet
+        court={
+          activeLivestreamCourt
+            ? {
+                id: activeLivestreamCourt.id,
+                name: activeLivestreamCourt.name,
+                livestream_url: activeLivestreamCourt.livestream_url ?? null,
+                livestream_platform: (activeLivestreamCourt.livestream_platform as LivestreamPlatform | null | undefined) ?? null,
+              }
+            : null
+        }
+        onClose={() => setLivestreamCourtId(null)}
+        onSaved={(updated) => {
+          setCourtsState((prev) =>
+            prev.map((c) =>
+              c.id === updated.court_id
+                ? {
+                    ...c,
+                    livestream_url: updated.livestream_url,
+                    livestream_platform: updated.livestream_platform,
+                  }
+                : c,
+            ),
+          );
+          router.refresh();
+        }}
       />
     </div>
   );

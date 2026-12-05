@@ -19,6 +19,7 @@ export async function updateSession(request: NextRequest) {
     '/login',
     '/register',
     '/live',
+    '/overlay',
     '/referee',
     '/auth',
     '/join',
