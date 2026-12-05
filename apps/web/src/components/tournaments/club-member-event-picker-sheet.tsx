@@ -12,11 +12,11 @@ import {
 } from 'lucide-react';
 import {
   checkSinglePairBlacklist,
-  normalizeVietnameseForMatch,
   parseDrawRules,
   type BlacklistPairEntry,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { matchesSearchQuery } from '@/lib/tournaments/tournament-filter';
 import { AvatarWithFrame } from '@/components/ui/avatar-with-frame';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -144,9 +144,8 @@ export function ClubMemberEventPickerSheet({
   );
 
   const filteredMembers = useMemo(() => {
-    const q = normalizeVietnameseForMatch(search.trim());
     return members.filter((m) => {
-      if (q && !normalizeVietnameseForMatch(m.display_name).includes(q)) return false;
+      if (!matchesSearchQuery(search, [m?.display_name])) return false;
       const g = effectiveGender(m);
       if (genderFilter === 'male' && g !== 'male') return false;
       if (genderFilter === 'female' && g !== 'female') return false;

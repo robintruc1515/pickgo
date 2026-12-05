@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Shuffle,
@@ -19,6 +19,8 @@ import {
   Clock,
   Minus,
   Plus,
+  RotateCcw,
+  Search,
   Trash2,
 } from 'lucide-react';
 import {
@@ -66,6 +68,11 @@ import {
 } from '@/components/tournaments/standings-table-card';
 import { ShareToClubFeedModal } from '@/components/social/share-to-club-feed-modal';
 import { formatStandingsClubPost } from '@/lib/social/club-post-share';
+import { SectionListErrorBoundary } from '@/components/ui/section-list-error-boundary';
+import {
+  filterTournamentRegistrations,
+  type RegistrationStatusFilter,
+} from '@/lib/tournaments/tournament-filter';
 
 export interface OpCategory {
   id: string;
@@ -1841,8 +1848,13 @@ export function RegistrationsPanel({
   const [statusOverrides, setStatusOverrides] = useState<Record<string, 'approved' | 'rejected'>>({});
   const [notice, setNotice] = useState<{ type: 'error' | 'info' | 'success'; text: string } | null>(null);
   const [regTab, setRegTab] = useState<'pairs' | 'review'>('pairs');
+  const [regSearch, setRegSearch] = useState('');
+  const [regStatusFilter, setRegStatusFilter] = useState<RegistrationStatusFilter>('all');
 
-  const catMap = new Map(categories.map((c) => [c.id, c.name]));
+  const catMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.name])),
+    [categories],
+  );
 
   const mergedRegistrations = registrations.map((r) => ({
     ...r,
@@ -1855,6 +1867,22 @@ export function RegistrationsPanel({
   );
   const pairRegs = activeNonMerged.filter((r) => !r.partner_disputed_at);
   const visibleRegs = regTab === 'review' ? reviewRegs : pairRegs;
+  const filteredRegs = useMemo(
+    () =>
+      filterTournamentRegistrations(visibleRegs, {
+        search: regSearch,
+        statusFilter: regStatusFilter,
+        categoryMap: catMap,
+        includePhone: isAdmin,
+      }),
+    [visibleRegs, regSearch, regStatusFilter, catMap, isAdmin],
+  );
+
+  const hasRegFilterActive = Boolean(regSearch.trim()) || regStatusFilter !== 'all';
+  const clearRegFilters = () => {
+    setRegSearch('');
+    setRegStatusFilter('all');
+  };
 
   const setItemProcessing = (id: string, busy: boolean) => {
     setProcessingIds((prev) => {
@@ -1946,6 +1974,65 @@ export function RegistrationsPanel({
             </button>
           ))}
         </div>
+
+        {visibleRegs.length > 0 && (
+          <div className="space-y-2 pt-1">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                value={regSearch}
+                onChange={(e) => setRegSearch(e.target.value)}
+                placeholder={
+                  isAdmin
+                    ? 'Tìm tên VĐV, đồng đội, nội dung hoặc SĐT...'
+                    : 'Tìm tên VĐV, đồng đội hoặc nội dung...'
+                }
+                data-testid="registration-search-input"
+                className="w-full min-h-[42px] pl-9 pr-10 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
+              />
+              {regSearch.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setRegSearch('')}
+                  aria-label="Xóa từ khóa tìm kiếm đăng ký"
+                  data-testid="clear-registration-search-btn"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap -mx-1 px-1 pb-0.5">
+              {(
+                [
+                  { key: 'all', label: 'Tất cả' },
+                  { key: 'pending', label: 'Chờ duyệt' },
+                  { key: 'approved', label: 'Đã duyệt' },
+                  { key: 'rejected', label: 'Từ chối' },
+                ] as const
+              ).map((st) => (
+                <button
+                  key={st.key}
+                  type="button"
+                  onClick={() => setRegStatusFilter(st.key)}
+                  data-testid={`registration-status-filter-${st.key}`}
+                  className={`min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors shrink-0 ${
+                    regStatusFilter === st.key
+                      ? 'bg-[#0F3D2E] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </CardHeader>
       <CardContent className="space-y-3">
         {notice && (
@@ -1962,13 +2049,36 @@ export function RegistrationsPanel({
             {notice.text}
           </div>
         )}
-        {visibleRegs.length === 0 ? (
-          <p className="py-6 text-center text-sm text-gray-500">
-            Không có đơn đăng ký nào trong mục này.
-          </p>
+        <SectionListErrorBoundary
+          resetKey={`${regTab}|${regSearch}|${regStatusFilter}`}
+          message="Không thể hiển thị danh sách đăng ký với bộ lọc hiện tại."
+          onResetFilters={clearRegFilters}
+        >
+        {filteredRegs.length === 0 ? (
+          <div
+            data-testid="registration-filter-empty-state"
+            className="py-8 px-4 text-center space-y-3 rounded-2xl border border-dashed border-slate-200 bg-slate-50/50"
+          >
+            <p className="text-sm font-medium text-slate-600">
+              {visibleRegs.length === 0
+                ? 'Không có đơn đăng ký nào trong mục này.'
+                : 'Không tìm thấy đơn đăng ký nào khớp bộ lọc'}
+            </p>
+            {visibleRegs.length > 0 && hasRegFilterActive && (
+              <button
+                type="button"
+                onClick={clearRegFilters}
+                data-testid="clear-registration-filters-btn"
+                className="inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-[#0F3D2E] shadow-2xs transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Xóa bộ lọc</span>
+              </button>
+            )}
+          </div>
         ) : (
           <div className="divide-y divide-gray-100">
-            {visibleRegs.map((r) => (
+            {filteredRegs.map((r) => (
               <div
                 key={r.id}
                 className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
@@ -1976,7 +2086,7 @@ export function RegistrationsPanel({
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-gray-900">
-                      {r.player_name}
+                      {r.player_name ?? 'VĐV'}
                       {r.partner_name ? ` & ${r.partner_name}` : ''}
                     </span>
                     <Badge
@@ -1988,7 +2098,11 @@ export function RegistrationsPanel({
                             : 'warning'
                       }
                     >
-                      {r.status}
+                      {r.status === 'approved'
+                        ? 'Đã duyệt'
+                        : r.status === 'rejected'
+                          ? 'Từ chối'
+                          : 'Chờ duyệt'}
                     </Badge>
                     {r.blacklist_review_flag === 'waived' && (
                       <Badge variant="success">✓ Đã miễn trừ</Badge>
@@ -2047,6 +2161,7 @@ export function RegistrationsPanel({
             ))}
           </div>
         )}
+        </SectionListErrorBoundary>
       </CardContent>
     </Card>
   );

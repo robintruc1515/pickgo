@@ -1,4 +1,7 @@
-import { normalizeVietnameseForMatch } from '@tournament-os/engine';
+import {
+  matchesSearchQuery,
+  normalizeVietnameseText,
+} from './tournament-filter';
 
 export type MatchStatusFilter = 'all' | 'pending' | 'in_progress' | 'completed';
 
@@ -20,7 +23,7 @@ export interface MatchFilterOptions {
   myTeamIds?: Set<string> | null;
   teamMap?: Map<string, string> | null;
   rosterByTeam?: Map<string, string[]> | null;
-  teamMembersByTeam?: Map<string, Array<{ name?: string | null }>> | null;
+  teamMembersByTeam?: Map<string, Array<{ name?: string | null; nickname?: string | null }>> | null;
   courtMap?: Map<string, string> | null;
   categoryMap?: Map<string, string> | null;
 }
@@ -29,10 +32,7 @@ export interface MatchFilterOptions {
  * Normalize Vietnamese text safely for case- and diacritic-insensitive matching.
  */
 export function safeNormalizeVi(input: unknown): string {
-  if (typeof input !== 'string') return '';
-  const trimmed = input.trim();
-  if (!trimmed) return '';
-  return normalizeVietnameseForMatch(trimmed);
+  return normalizeVietnameseText(input);
 }
 
 /**
@@ -66,35 +66,28 @@ export function matchesStatusFilter(
   );
 }
 
-function collectTeamSearchTokens(
+function collectTeamSearchFields(
   teamId: string | null | undefined,
   teamMap?: Map<string, string> | null,
   rosterByTeam?: Map<string, string[]> | null,
-  teamMembersByTeam?: Map<string, Array<{ name?: string | null }>> | null,
-): string[] {
+  teamMembersByTeam?: Map<string, Array<{ name?: string | null; nickname?: string | null }>> | null,
+): unknown[] {
   if (!teamId) return [];
-  const parts: string[] = [];
-
-  const teamName = teamMap?.get(teamId);
-  if (teamName) parts.push(safeNormalizeVi(teamName));
+  const fields: unknown[] = [teamMap?.get(teamId) ?? ''];
 
   const rosterNames = rosterByTeam?.get(teamId);
   if (Array.isArray(rosterNames)) {
-    for (const playerName of rosterNames) {
-      const norm = safeNormalizeVi(playerName);
-      if (norm) parts.push(norm);
-    }
+    fields.push(rosterNames);
   }
 
   const members = teamMembersByTeam?.get(teamId);
   if (Array.isArray(members)) {
     for (const member of members) {
-      const norm = safeNormalizeVi(member?.name);
-      if (norm) parts.push(norm);
+      fields.push(member?.name ?? '', member?.nickname ?? '');
     }
   }
 
-  return parts;
+  return fields;
 }
 
 /**
@@ -121,8 +114,6 @@ export function filterMatchesSafely<T extends MatchFilterableItem>(
     categoryMap,
   } = options;
 
-  const q = safeNormalizeVi(search);
-
   return safeMatches.filter((m) => {
     if (!m) return false;
 
@@ -141,28 +132,17 @@ export function filterMatchesSafely<T extends MatchFilterableItem>(
       return false;
     }
 
-    if (q) {
-      const searchableChunks: string[] = [
-        ...collectTeamSearchTokens(m.team1_id, teamMap, rosterByTeam, teamMembersByTeam),
-        ...collectTeamSearchTokens(m.team2_id, teamMap, rosterByTeam, teamMembersByTeam),
+    if (normalizeVietnameseText(search)) {
+      const searchFields: unknown[] = [
+        ...collectTeamSearchFields(m.team1_id, teamMap, rosterByTeam, teamMembersByTeam),
+        ...collectTeamSearchFields(m.team2_id, teamMap, rosterByTeam, teamMembersByTeam),
+        m.court_id ? (courtMap?.get(m.court_id) ?? '') : '',
+        m.category_id ? (categoryMap?.get(m.category_id) ?? '') : '',
+        Number.isFinite(m.round) ? [`v${m.round}`, `vong ${m.round}`] : '',
       ];
-
-      if (m.court_id) {
-        const courtName = safeNormalizeVi(courtMap?.get(m.court_id));
-        if (courtName) searchableChunks.push(courtName);
+      if (!matchesSearchQuery(search, searchFields)) {
+        return false;
       }
-
-      if (m.category_id) {
-        const categoryName = safeNormalizeVi(categoryMap?.get(m.category_id));
-        if (categoryName) searchableChunks.push(categoryName);
-      }
-
-      if (Number.isFinite(m.round)) {
-        searchableChunks.push(`v${m.round}`, `vong ${m.round}`);
-      }
-
-      const haystack = searchableChunks.join(' ');
-      if (!haystack.includes(q)) return false;
     }
 
     return true;

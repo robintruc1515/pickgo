@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -18,6 +18,8 @@ import {
   ClipboardCheck,
   KeyRound,
   Printer,
+  RotateCcw,
+  Search,
   Trophy,
   Zap,
   Wallet,
@@ -56,6 +58,12 @@ import {
   formatDateVN,
 } from '@/lib/utils';
 import { splitDoublesTeamName } from '@/components/tournaments/team-players-stack';
+import { SectionListErrorBoundary } from '@/components/ui/section-list-error-boundary';
+import {
+  filterTournamentTeams,
+  type TeamGenderFilter,
+  type TeamLinkFilter,
+} from '@/lib/tournaments/tournament-filter';
 import type {
   PlayerMatchSummary,
   TappedPlayerTarget,
@@ -276,11 +284,39 @@ export function TournamentOverviewClient({
   const [removingTeamId, setRemovingTeamId] = useState<string | null>(null);
   const [removedTeamIds, setRemovedTeamIds] = useState<Set<string>>(() => new Set());
   const [teamActionError, setTeamActionError] = useState('');
+  const [teamSearch, setTeamSearch] = useState('');
+  const [teamLinkFilter, setTeamLinkFilter] = useState<TeamLinkFilter>('all');
+  const [teamGenderFilter, setTeamGenderFilter] = useState<TeamGenderFilter>('all');
 
   const selectedCat = categoriesState.find((c) => c.id === selectedCatId) ?? null;
-  const visibleCategoryTeams = teams.filter(
-    (t) => t.category_id === selectedCatId && !removedTeamIds.has(t.id),
+  const visibleCategoryTeams = useMemo(
+    () =>
+      teams.filter(
+        (t) => t.category_id === selectedCatId && !removedTeamIds.has(t.id),
+      ),
+    [teams, selectedCatId, removedTeamIds],
   );
+
+  const filteredCategoryTeams = useMemo(
+    () =>
+      filterTournamentTeams(visibleCategoryTeams, {
+        search: teamSearch,
+        linkFilter: teamLinkFilter,
+        genderFilter: teamGenderFilter,
+      }),
+    [visibleCategoryTeams, teamSearch, teamLinkFilter, teamGenderFilter],
+  );
+
+  const hasTeamFilterActive =
+    Boolean(teamSearch.trim()) ||
+    teamLinkFilter !== 'all' ||
+    teamGenderFilter !== 'all';
+
+  const clearTeamFilters = () => {
+    setTeamSearch('');
+    setTeamLinkFilter('all');
+    setTeamGenderFilter('all');
+  };
 
   const genderCounts = (() => {
     let male = 0;
@@ -809,22 +845,168 @@ export function TournamentOverviewClient({
                 </div>
               )}
 
+              {/* Search & Filter Bar for Teams / Players */}
+              {visibleCategoryTeams.length > 0 && (
+                <div className="space-y-2 pt-0.5">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      inputMode="search"
+                      enterKeyHint="search"
+                      autoComplete="off"
+                      value={teamSearch}
+                      onChange={(e) => setTeamSearch(e.target.value)}
+                      placeholder="Tìm theo tên VĐV, cặp đấu hoặc số đội..."
+                      data-testid="team-search-input"
+                      className="w-full min-h-[42px] pl-9 pr-10 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
+                    />
+                    {teamSearch.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setTeamSearch('')}
+                        aria-label="Xóa từ khóa tìm kiếm đội"
+                        data-testid="clear-team-search-btn"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap -mx-1 px-1 pb-0.5">
+                    {(
+                      [
+                        { key: 'all', label: 'Tất cả' },
+                        { key: 'linked', label: 'Đã liên kết TK' },
+                        { key: 'unlinked', label: 'Chưa liên kết' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setTeamLinkFilter(opt.key)}
+                        data-testid={`team-link-filter-${opt.key}`}
+                        className={cn(
+                          'min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors shrink-0',
+                          teamLinkFilter === opt.key
+                            ? 'bg-[#0F3D2E] text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    {(genderCounts.male > 0 || genderCounts.female > 0) && (
+                      <>
+                        {genderCounts.male > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTeamGenderFilter((prev) =>
+                                prev === 'male' ? 'all' : 'male',
+                              )
+                            }
+                            data-testid="team-gender-filter-male"
+                            className={cn(
+                              'min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors shrink-0 border',
+                              teamGenderFilter === 'male'
+                                ? 'bg-sky-700 text-white border-sky-700'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                            )}
+                          >
+                            ♂ Nam
+                          </button>
+                        )}
+                        {genderCounts.female > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTeamGenderFilter((prev) =>
+                                prev === 'female' ? 'all' : 'female',
+                              )
+                            }
+                            data-testid="team-gender-filter-female"
+                            className={cn(
+                              'min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors shrink-0 border',
+                              teamGenderFilter === 'female'
+                                ? 'bg-rose-600 text-white border-rose-600'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                            )}
+                          >
+                            ♀ Nữ
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  {hasTeamFilterActive && filteredCategoryTeams.length > 0 && (
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                      <span className="tabular-nums">
+                        Hiển thị{' '}
+                        <strong className="text-[#0F3D2E]">
+                          {filteredCategoryTeams.length}
+                        </strong>{' '}
+                        / {visibleCategoryTeams.length} đội
+                      </span>
+                      <button
+                        type="button"
+                        onClick={clearTeamFilters}
+                        data-testid="clear-team-filters-inline-btn"
+                        className="inline-flex items-center gap-1 font-semibold text-[#0F3D2E] hover:underline"
+                      >
+                        <X className="w-3 h-3" />
+                        Xóa bộ lọc
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* 2-Line Team/Pair Cards */}
-              {visibleCategoryTeams.length === 0 ? (
-                <p className="py-8 text-center text-sm text-slate-500">
-                  Chưa có đội nào trong nội dung này.
-                </p>
+              <SectionListErrorBoundary
+                resetKey={`${selectedCatId}|${teamSearch}|${teamLinkFilter}|${teamGenderFilter}`}
+                message="Không thể hiển thị danh sách đội với bộ lọc hiện tại."
+                onResetFilters={clearTeamFilters}
+              >
+              {filteredCategoryTeams.length === 0 ? (
+                <div
+                  data-testid="team-filter-empty-state"
+                  className="py-8 px-4 text-center space-y-3 rounded-2xl border border-dashed border-slate-200 bg-slate-50/50"
+                >
+                  <p className="text-sm font-medium text-slate-600">
+                    {visibleCategoryTeams.length === 0
+                      ? 'Chưa có đội nào trong nội dung này.'
+                      : 'Không tìm thấy đội / VĐV nào khớp bộ lọc'}
+                  </p>
+                  {visibleCategoryTeams.length > 0 && hasTeamFilterActive && (
+                    <button
+                      type="button"
+                      onClick={clearTeamFilters}
+                      data-testid="clear-team-filters-btn"
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-[#0F3D2E] shadow-2xs transition"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Xóa bộ lọc</span>
+                    </button>
+                  )}
+                </div>
               ) : (
                 <div className="space-y-2">
-                  {visibleCategoryTeams.map((t, idx) => {
-                    const members = t.members ?? [];
+                  {filteredCategoryTeams.map(({ team: t, originalIndex }) => {
+                    const members = Array.isArray(t.members) ? t.members : [];
+                    const safeTeamName = (t.name ?? '').trim() || 'Đội chưa đặt tên';
                     const isConfirming = confirmRemoveTeamId === t.id;
                     const isRemoving = removingTeamId === t.id;
 
                     const displayPlayers =
                       members.length > 0
-                        ? members
-                        : splitDoublesTeamName(t.name).map((nm, sIdx) => ({
+                        ? members.map((mb, mIdx) => ({
+                            ...mb,
+                            name: (mb?.name ?? '').trim() || `VĐV ${mIdx + 1}`,
+                          }))
+                        : splitDoublesTeamName(safeTeamName).map((nm, sIdx) => ({
                             id: `${t.id}-split-${sIdx}`,
                             name: nm,
                             avatar_url: null,
@@ -842,12 +1024,12 @@ export function TournamentOverviewClient({
                           {/* Left: Index + Overlapping 2-Avatar Stack */}
                           <div className="flex items-center gap-2 shrink-0">
                             <span className="text-xs font-bold text-slate-400 w-5 tabular-nums">
-                              #{idx + 1}
+                              #{originalIndex}
                             </span>
 
                             {members.length >= 2 ? (
                               <div className="flex items-center -space-x-2">
-                                {members.slice(0, 2).map((mb, mIdx) => (
+                                {displayPlayers.slice(0, 2).map((mb, mIdx) => (
                                   <div
                                     key={`${t.id}-av-${mIdx}`}
                                     className="rounded-full ring-2 ring-white"
@@ -863,8 +1045,8 @@ export function TournamentOverviewClient({
                               </div>
                             ) : (
                               <AvatarWithFrame
-                                src={members[0]?.avatar_url ?? null}
-                                name={members[0]?.name ?? t.name}
+                                src={displayPlayers[0]?.avatar_url ?? null}
+                                name={displayPlayers[0]?.name ?? safeTeamName}
                                 size="sm"
                                 className="!w-[34px] !h-[34px]"
                               />
@@ -884,7 +1066,7 @@ export function TournamentOverviewClient({
                                       setTappedPlayer({
                                         tournamentId: tournament.id,
                                         teamId: t.id,
-                                        teamName: t.name,
+                                        teamName: safeTeamName,
                                         name: mb.name,
                                         avatarUrl: mb.avatar_url,
                                         gender: mb.gender,
@@ -938,7 +1120,7 @@ export function TournamentOverviewClient({
                                 setConfirmRemoveTeamId(isConfirming ? null : t.id)
                               }
                               disabled={isRemoving}
-                              aria-label={`Gỡ ${t.name}`}
+                              aria-label={`Gỡ ${safeTeamName}`}
                               data-testid={`remove-team-${t.id}`}
                               className="min-w-[36px] min-h-[36px] rounded-lg flex items-center justify-center text-slate-400 hover:text-[#C81E3A] hover:bg-red-50 transition-colors shrink-0"
                             >
@@ -950,7 +1132,7 @@ export function TournamentOverviewClient({
                         {isConfirming && (
                           <div className="ml-6 px-3 py-2 rounded-xl bg-[#C81E3A]/[0.06] border border-[#C81E3A]/20 flex items-center justify-between gap-2">
                             <span className="text-xs font-medium text-slate-800 truncate">
-                              Gỡ <strong>{t.name}</strong> khỏi giải đấu này?
+                              Gỡ <strong>{safeTeamName}</strong> khỏi giải đấu này?
                             </span>
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
@@ -979,6 +1161,7 @@ export function TournamentOverviewClient({
                   })}
                 </div>
               )}
+              </SectionListErrorBoundary>
             </CardContent>
           </Card>
         </div>

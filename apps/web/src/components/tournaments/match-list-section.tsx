@@ -1,9 +1,8 @@
 'use client';
 
-import { Component, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  AlertTriangle,
   BellRing,
   CalendarClock,
   Check,
@@ -23,6 +22,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { SectionListErrorBoundary } from '@/components/ui/section-list-error-boundary';
 import { cn } from '@/lib/utils';
 import { PlayerSelfScoreModal } from '@/components/tournaments/player-self-score-modal';
 import { BtcMatchScoreSheet } from '@/components/tournaments/btc-match-score-sheet';
@@ -99,60 +99,6 @@ interface MatchListSectionProps {
 }
 
 type StatusFilter = MatchStatusFilter;
-
-interface MatchListBoundaryProps {
-  resetKey: string;
-  onResetFilters: () => void;
-  children: ReactNode;
-}
-
-interface MatchListBoundaryState {
-  hasError: boolean;
-}
-
-class MatchListErrorBoundary extends Component<
-  MatchListBoundaryProps,
-  MatchListBoundaryState
-> {
-  state: MatchListBoundaryState = { hasError: false };
-
-  static getDerivedStateFromError(): MatchListBoundaryState {
-    return { hasError: true };
-  }
-
-  componentDidUpdate(prevProps: MatchListBoundaryProps) {
-    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false });
-    }
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-center space-y-2.5">
-          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900">
-            <AlertTriangle className="w-4 h-4 text-amber-600" />
-            <span>Không thể hiển thị danh sách trận với bộ lọc hiện tại.</span>
-          </div>
-          <div className="flex justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                this.setState({ hasError: false });
-                this.props.onResetFilters();
-              }}
-              className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-xl bg-[#0F3D2E] text-white text-xs font-bold"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Xóa bộ lọc &amp; thử lại</span>
-            </button>
-          </div>
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
 
 export function getMatchStatusMetaVi(status: string): {
   label: string;
@@ -666,8 +612,9 @@ export function MatchListSection({
         </CardHeader>
 
         <CardContent className="pt-0 pb-6 sm:pb-4">
-          <MatchListErrorBoundary
+          <SectionListErrorBoundary
             resetKey={`${search}|${statusFilter}|${String(roundFilter)}|${String(onlyMine)}`}
+            message="Không thể hiển thị danh sách trận với bộ lọc hiện tại."
             onResetFilters={clearAllFilters}
           >
             {filteredMatches.length === 0 ? (
@@ -891,7 +838,7 @@ export function MatchListSection({
                 })}
               </div>
             )}
-          </MatchListErrorBoundary>
+          </SectionListErrorBoundary>
         </CardContent>
       </Card>
 

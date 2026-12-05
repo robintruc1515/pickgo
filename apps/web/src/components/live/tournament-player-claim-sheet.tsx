@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, Clock, Loader2, Search, UserCheck, X } from 'lucide-react';
-import { normalizeVietnameseForMatch } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { matchesSearchQuery } from '@/lib/tournaments/tournament-filter';
 import { Button } from '@/components/ui/button';
 
 export interface ClaimCandidateRow {
@@ -65,16 +65,13 @@ export function TournamentPlayerClaimSheet({
     void loadCandidates();
   }, [open, loadCandidates]);
 
-  const filtered = useMemo(() => {
-    const q = normalizeVietnameseForMatch(search.trim());
-    return candidates.filter((c) => {
-      if (!q) return true;
-      return (
-        normalizeVietnameseForMatch(c.player_name).includes(q) ||
-        normalizeVietnameseForMatch(c.team_name).includes(q)
-      );
-    });
-  }, [candidates, search]);
+  const filtered = useMemo(
+    () =>
+      candidates.filter((c) =>
+        matchesSearchQuery(search, [c?.player_name, c?.team_name, c?.category_name]),
+      ),
+    [candidates, search],
+  );
 
   const handleRequestClaim = async (row: ClaimCandidateRow) => {
     if (busyId) return;

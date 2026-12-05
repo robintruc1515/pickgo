@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Link2, Loader2, Search, Trash2, X } from 'lucide-react';
-import { normalizeVietnameseForMatch } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { matchesSearchQuery } from '@/lib/tournaments/tournament-filter';
 import { Button } from '@/components/ui/button';
 import type { ClaimCandidateRow } from '@/components/live/tournament-player-claim-sheet';
 
@@ -74,16 +74,13 @@ export function TournamentPlayerClaimLinksSheet({
     return map;
   }, [activeLinks]);
 
-  const filtered = useMemo(() => {
-    const q = normalizeVietnameseForMatch(search.trim());
-    return candidates.filter((c) => {
-      if (!q) return true;
-      return (
-        normalizeVietnameseForMatch(c.player_name).includes(q) ||
-        normalizeVietnameseForMatch(c.team_name).includes(q)
-      );
-    });
-  }, [candidates, search]);
+  const filtered = useMemo(
+    () =>
+      candidates.filter((c) =>
+        matchesSearchQuery(search, [c?.player_name, c?.team_name, c?.category_name]),
+      ),
+    [candidates, search],
+  );
 
   const handleCopyOrCreateLink = async (row: ClaimCandidateRow, withZaloText: boolean) => {
     if (busyKey) return;
