@@ -154,7 +154,10 @@ export function HallOfFamePanel({
   const [activeWall, setActiveWall] = useState<HallWallKey>(initialWall);
   const [selectedSeason, setSelectedSeason] = useState<string>('all');
   const [selectedGroup, setSelectedGroup] = useState<string>('all');
-  const [selectedBranch, setSelectedBranch] = useState<RankBranch>('activity');
+  const [selectedBranch, setSelectedBranch] = useState<RankBranch>(() => {
+    if (rankLeaders.some((r) => r.branch === 'competitive')) return 'competitive';
+    return rankLeaders[0]?.branch ?? 'competitive';
+  });
 
   const seasons = useMemo(() => {
     const set = new Set<string>();

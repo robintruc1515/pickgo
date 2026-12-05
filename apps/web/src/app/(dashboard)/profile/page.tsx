@@ -17,6 +17,8 @@ import { pickAuthoritativeSkillBadge } from '@/lib/skill-tier';
 import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { HubPageFrame } from '@/components/layout/hub-template';
 
+export const dynamic = 'force-dynamic';
+
 export default async function MyProfilePage({
   searchParams,
 }: {
