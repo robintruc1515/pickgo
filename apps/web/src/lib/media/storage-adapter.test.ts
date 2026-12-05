@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { resolveMediaUrl } from './storage-adapter';
+import { getR2S3Client } from '../r2/client';
 
 describe('resolveMediaUrl', () => {
   const originalR2Url = process.env.NEXT_PUBLIC_R2_PUBLIC_URL;
@@ -46,5 +49,44 @@ describe('resolveMediaUrl', () => {
     expect(resolveMediaUrl(null)).toBeNull();
     expect(resolveMediaUrl(undefined)).toBeNull();
     expect(resolveMediaUrl('   ')).toBeNull();
+  });
+});
+
+describe('getR2S3Client presigned PUT compatibility', () => {
+  const envBackup = {
+    R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY,
+    R2_ENDPOINT: process.env.R2_ENDPOINT,
+    R2_BUCKET_NAME: process.env.R2_BUCKET_NAME,
+    NEXT_PUBLIC_R2_PUBLIC_URL: process.env.NEXT_PUBLIC_R2_PUBLIC_URL,
+  };
+
+  afterEach(() => {
+    for (const [k, v] of Object.entries(envBackup)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  it('omits empty CRC32 checksum and content-length from signed headers for browser PUT', async () => {
+    process.env.R2_ACCESS_KEY_ID = 'test-access-key';
+    process.env.R2_SECRET_ACCESS_KEY = 'test-secret-key';
+    process.env.R2_ENDPOINT = 'https://example-account.r2.cloudflarestorage.com';
+    process.env.R2_BUCKET_NAME = 'pickgo-media';
+    process.env.NEXT_PUBLIC_R2_PUBLIC_URL = 'https://pub-test-pickgo.r2.dev';
+
+    const s3 = getR2S3Client();
+    const cmd = new PutObjectCommand({
+      Bucket: 'pickgo-media',
+      Key: 'club-media/club-1/feed/sample.webp',
+      ContentType: 'image/webp',
+    });
+
+    const signed = await getSignedUrl(s3, cmd, { expiresIn: 120 });
+    const parsed = new URL(signed);
+    expect(parsed.searchParams.has('x-amz-checksum-crc32')).toBe(false);
+    expect(parsed.searchParams.has('x-amz-sdk-checksum-algorithm')).toBe(false);
+    const signedHeaders = parsed.searchParams.get('X-Amz-SignedHeaders') ?? '';
+    expect(signedHeaders).not.toContain('content-length');
   });
 });

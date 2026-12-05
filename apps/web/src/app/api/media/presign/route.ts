@@ -199,8 +199,6 @@ export async function POST(request: Request) {
       Bucket: cfg.bucketName,
       Key: objectKey,
       ContentType: contentType,
-      ContentLength: Math.trunc(fileSize),
-      CacheControl: 'public, max-age=31536000, immutable',
     });
 
     const uploadUrl = await getSignedUrl(s3, command, { expiresIn: 120 });
@@ -213,7 +211,8 @@ export async function POST(request: Request) {
       publicUrl,
       objectKey,
     });
-  } catch {
+  } catch (err) {
+    console.error('[api/media/presign] failed:', err instanceof Error ? err.message : err);
     return NextResponse.json({ error: 'PRESIGN_FAILED', message: 'Không thể khởi tạo URL tải ảnh.' }, { status: 500 });
   }
 }

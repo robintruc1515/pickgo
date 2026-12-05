@@ -22,6 +22,7 @@ import {
   formatWaterScoringRuleBadge,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { resolveClubMediaDisplayUrl } from '@/lib/media/storage-adapter';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { Button } from '@/components/ui/button';
@@ -183,10 +184,8 @@ export function WaterMatchesHub({
     if (proofPaths.length > 0) {
       await Promise.all(
         proofPaths.slice(0, 20).map(async (path) => {
-          const { data: signed } = await supabase.storage
-            .from('club-media')
-            .createSignedUrl(path, 3600);
-          if (signed?.signedUrl) signedProofMap.set(path, signed.signedUrl);
+          const url = await resolveClubMediaDisplayUrl(supabase, path, 3600);
+          if (url) signedProofMap.set(path, url);
         }),
       );
     }

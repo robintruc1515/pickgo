@@ -14,7 +14,8 @@ import {
 import { formatWaterZaloText } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { publishClubPost } from '@/lib/social/club-post-share';
-import { compressImageToWebP, LONG_TERM_CACHE_CONTROL } from '@/lib/image-compress';
+import { compressImageToWebP } from '@/lib/image-compress';
+import { uploadMediaToR2 } from '@/lib/media/storage-adapter';
 import {
   buildWaterCardPayload,
   toWaterEngineInput,
@@ -66,19 +67,13 @@ export function WaterSettleModal({
     setErrorMsg(null);
     try {
       const webpBlob = await compressImageToWebP(file, 1440, 0.8, 220 * 1024);
-      const path = `clubs/${match.club_id}/water-proofs/${match.id}-${Date.now()}.webp`;
-      const { error: uploadErr } = await supabase.storage
-        .from('club-media')
-        .upload(path, webpBlob, {
-          contentType: 'image/webp',
-          cacheControl: LONG_TERM_CACHE_CONTROL,
-          upsert: true,
-        });
-      if (uploadErr) {
-        setErrorMsg(`Không thể tải ảnh: ${uploadErr.message}`);
-        return;
-      }
-      setProofPath(path);
+      const uploaded = await uploadMediaToR2(webpBlob, {
+        scope: 'club-media',
+        folder: `${match.club_id}/water-proofs`,
+        clubId: match.club_id,
+        fallbackPath: `clubs/${match.club_id}/water-proofs/${match.id}-${Date.now()}.webp`,
+      });
+      setProofPath(uploaded.path);
       setProofPreview(URL.createObjectURL(webpBlob));
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Lỗi xử lý ảnh WebP.');

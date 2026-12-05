@@ -21,6 +21,8 @@ export function getR2S3Client(): S3Client {
   cachedClient = new S3Client({
     region: 'auto',
     endpoint: cfg.endpoint,
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
     credentials: {
       accessKeyId: cfg.accessKeyId,
       secretAccessKey: cfg.secretAccessKey,
