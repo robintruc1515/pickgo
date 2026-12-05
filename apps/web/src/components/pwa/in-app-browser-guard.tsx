@@ -171,7 +171,7 @@ export function InAppOAuthModal({
               className="w-full min-h-[48px] text-sm font-semibold"
             >
               <Mail className="w-4 h-4" />
-              Hoặc đăng nhập bằng Magic Link Email
+              Hoặc dùng mã OTP 6 số qua Email
             </Button>
           )}
         </div>
