@@ -26,6 +26,7 @@ import {
   type WaterSetScore,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { LandscapeRefereeCourt } from '@/components/court/landscape-referee-court';
@@ -282,10 +283,7 @@ export function ScarSessionDetailClient({
     [matches],
   );
 
-  const inviteUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/scar-sessions/join/${session.invite_code}`
-      : `https://pickgo.live/scar-sessions/join/${session.invite_code}`;
+  const inviteUrl = buildPublicAppUrl(`/scar-sessions/join/${session.invite_code}`);
 
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(inviteUrl)}`;
 

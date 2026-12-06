@@ -9,6 +9,7 @@ import {
   type GalaTierPercent,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { getCanonicalCurrentPageUrl } from '@/lib/app-url';
 import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -427,7 +428,7 @@ export function FinanceGalaPanel({
                       unpaidMembers: splits
                         .filter((s) => s.status !== 'paid' && s.amount_due > 0)
                         .map((s) => ({ name: s.member_name, amountDue: s.amount_due })),
-                      paymentUrl: typeof window !== 'undefined' ? window.location.href : '',
+                      paymentUrl: getCanonicalCurrentPageUrl(),
                     })
                   }
                 />

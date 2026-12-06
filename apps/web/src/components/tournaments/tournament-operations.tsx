@@ -24,6 +24,7 @@ import {
   Trash2,
   Video,
 } from 'lucide-react';
+import { buildPublicAppUrl, getPublicAppUrl } from '@/lib/app-url';
 import {
   randomDraw,
   serpentineDraw,
@@ -1107,8 +1108,7 @@ export function DrawAndStandingsPanel({
                   onSelectPlayer={(target) => setTappedPlayer(target)}
                   onWalkover={isAdmin ? (tid, tname) => void handleWalkover(tid, tname) : undefined}
                   onShareToClub={() => {
-                    const origin =
-                      typeof window !== 'undefined' ? window.location.origin : '';
+                    const origin = getPublicAppUrl();
                     setShareStandingsPayload(
                       formatStandingsClubPost({
                         tournamentName: tournamentName || 'Giải đấu PickGo',
@@ -2332,7 +2332,7 @@ export function RefereeTokensPanel({
   };
 
   const copyLink = (tok: OpRefereeToken) => {
-    const url = `${window.location.origin}/referee/${tok.token}`;
+    const url = buildPublicAppUrl(`/referee/${tok.token}`);
     navigator.clipboard.writeText(`${url}\nMã PIN: ${tok.pin}`);
     setCopiedId(tok.id);
     setTimeout(() => setCopiedId(null), 2000);

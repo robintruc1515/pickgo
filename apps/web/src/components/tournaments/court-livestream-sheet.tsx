@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -57,7 +58,7 @@ export function CourtLivestreamSheet({
 
   if (!court) return null;
 
-  const productionOverlayUrl = `https://pickgo.live/overlay/court/${court.id}`;
+  const productionOverlayUrl = buildPublicAppUrl(`/overlay/court/${court.id}`);
   const previewOverlayPath = `/overlay/court/${court.id}`;
   const parsedPreview = parseLivestreamEmbed(urlInput);
 

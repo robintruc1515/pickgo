@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Download, Award, Plus, Trash2, Loader2 } from 'lucide-react';
 import { formatZaloDrawResultPost } from '@tournament-os/engine';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import { createClient } from '@/lib/supabase/client';
 import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { Button } from '@/components/ui/button';
@@ -195,10 +196,7 @@ export function SponsorsAndSharePanel({
                     teams: topTeams.map((name) => ({ name })),
                   },
                 ],
-                liveUrl:
-                  typeof window !== 'undefined'
-                    ? `${window.location.origin}/live/${tournamentSlug}`
-                    : `/live/${tournamentSlug}`,
+                liveUrl: buildPublicAppUrl(`/live/${tournamentSlug}`),
               })
             }
           />

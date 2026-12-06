@@ -93,4 +93,21 @@ describe('Zalo Post Formatters (Zero PII)', () => {
     expect(text).not.toContain('undefined');
     expect(text).not.toContain('null');
   });
+
+  it('normalizes legacy .vercel.app and relative share links to https://pickgo.live', () => {
+    const regText = formatZaloRegistrationPost({
+      eventName: 'Pick Thách Đấu',
+      dateText: '07/12/2026',
+      registerUrl: 'https://pickgo-eight.vercel.app/register/pick-thach-dau',
+    });
+    expect(regText).toContain('https://pickgo.live/register/pick-thach-dau');
+    expect(regText).not.toContain('vercel.app');
+
+    const liveText = formatZaloDrawResultPost({
+      tournamentName: 'Pick Thách Đấu',
+      groups: [],
+      liveUrl: '/live/pick-thach-dau',
+    });
+    expect(liveText).toContain('https://pickgo.live/live/pick-thach-dau');
+  });
 });

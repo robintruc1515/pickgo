@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { computeTeamBattleScore, formatZaloLiveCallPost, type TeamBattleLegInput } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { getCanonicalCurrentPageUrl } from '@/lib/app-url';
 import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -191,7 +192,7 @@ export function QuickOperatorPanel({
                 team1: m.team1_id ? teamMap.get(m.team1_id)?.name ?? 'Đội 1' : 'TBD',
                 team2: m.team2_id ? teamMap.get(m.team2_id)?.name ?? 'Đội 2' : 'TBD',
               })),
-              liveUrl: typeof window !== 'undefined' ? window.location.href : '',
+              liveUrl: getCanonicalCurrentPageUrl(),
             })
           }
         />

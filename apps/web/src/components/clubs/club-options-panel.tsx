@@ -16,6 +16,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -93,10 +94,7 @@ export function ClubOptionsPanel({
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState('');
 
-  const inviteUrl =
-    typeof window !== 'undefined' && inviteCode
-      ? `${window.location.origin}/join/${inviteCode}`
-      : `/join/${inviteCode}`;
+  const inviteUrl = inviteCode ? buildPublicAppUrl(`/join/${inviteCode}`) : '';
 
   const handleCopyInvite = async () => {
     if (!inviteCode || typeof navigator === 'undefined') return;

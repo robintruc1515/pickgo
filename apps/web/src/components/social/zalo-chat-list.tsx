@@ -28,6 +28,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import {
   formatRelativeTimeVi,
@@ -314,12 +315,7 @@ export function ZaloChatList({
     router.push(`/live/${val}`);
   };
 
-  const inviteUrl =
-    typeof window !== 'undefined' && inviteCode
-      ? `${window.location.origin}/join/${inviteCode}`
-      : inviteCode
-        ? `/join/${inviteCode}`
-        : '';
+  const inviteUrl = inviteCode ? buildPublicAppUrl(`/join/${inviteCode}`) : '';
 
   const handleCopyInvite = async () => {
     if (!inviteUrl || typeof navigator === 'undefined') return;
@@ -762,13 +758,13 @@ export function ZaloChatList({
               Sao chép bản tin chuẩn Zalo để gửi nhanh vào nhóm hoặc cho bạn đánh cặp:
             </p>
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-800 whitespace-pre-line">
-              {`🏆 Mời tham gia giải ${quickFeed.activeTournament.name}!\n📅 Ngày: ${new Date(quickFeed.activeTournament.start_date).toLocaleDateString('vi-VN')}\n👉 Đăng ký tại: ${typeof window !== 'undefined' ? `${window.location.origin}/register/${quickFeed.activeTournament.slug}` : `/register/${quickFeed.activeTournament.slug}`}`}
+              {`🏆 Mời tham gia giải ${quickFeed.activeTournament.name}!\n📅 Ngày: ${new Date(quickFeed.activeTournament.start_date).toLocaleDateString('vi-VN')}\n👉 Đăng ký tại: ${buildPublicAppUrl(`/register/${quickFeed.activeTournament.slug}`)}`}
             </div>
             <Button
               type="button"
               onClick={async () => {
                 const t = quickFeed.activeTournament!;
-                const url = `${window.location.origin}/register/${t.slug}`;
+                const url = buildPublicAppUrl(`/register/${t.slug}`);
                 const text = `🏆 Mời tham gia giải ${t.name}!\n📅 Ngày: ${new Date(t.start_date).toLocaleDateString('vi-VN')}\n👉 Đăng ký tại: ${url}`;
                 await navigator.clipboard.writeText(text);
                 setCopiedTourInvite(true);

@@ -21,6 +21,7 @@ import {
   type UUID,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { getPublicAppUrl } from '@/lib/app-url';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Badge, statusVariant } from '@/components/ui/badge';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
@@ -1397,8 +1398,7 @@ export function LivePortalClient({
                       onShareToClub={
                         currentUserId
                           ? () => {
-                              const origin =
-                                typeof window !== 'undefined' ? window.location.origin : '';
+                              const origin = getPublicAppUrl();
                               setShareStandingsPayload(
                                 formatStandingsClubPost({
                                   tournamentName: tournament.name,

@@ -11,6 +11,7 @@ import {
   type MediaOrientation,
 } from '@/lib/media/feed-media-layout';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import {
   ThumbsUp,
   MessageCircle,
@@ -294,10 +295,7 @@ export function FeedPostCard({
   };
 
   const handleShare = async () => {
-    const url =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}/clubs/${post.club_id}/feed`
-        : '';
+    const url = buildPublicAppUrl(`/clubs/${post.club_id}/feed`);
     const text = `🏓 ${post.author_name}: ${post.content}\n👉 Xem trên PickGo: ${url}`;
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       await navigator.clipboard.writeText(text);

@@ -8,6 +8,7 @@ import {
   type BrowserEnvironment,
 } from '@/lib/in-app-browser';
 import { Button } from '@/components/ui/button';
+import { getCanonicalCurrentPageUrl } from '@/lib/app-url';
 
 const DISMISS_KEY = 'tournamentos_webview_banner_dismissed';
 
@@ -38,7 +39,7 @@ export function InAppBrowserGuard() {
   const targetBrowser = env.os === 'ios' ? 'Mở bằng Safari' : 'Mở bằng Chrome';
 
   const handleCopy = async () => {
-    const ok = await copyTextWithFallback(window.location.href);
+    const ok = await copyTextWithFallback(getCanonicalCurrentPageUrl());
     if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
@@ -104,7 +105,7 @@ export function InAppOAuthModal({
   const browserName = os === 'ios' ? 'Safari' : 'Chrome';
 
   const handleCopyUrl = async () => {
-    const ok = await copyTextWithFallback(window.location.href);
+    const ok = await copyTextWithFallback(getCanonicalCurrentPageUrl());
     if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 3000);

@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { getPublicAppUrl } from '@/lib/app-url';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -440,8 +441,7 @@ export function ClubLiveRoomClient({
     if (postingWall || postedWallSuccess) return;
     setPostingWall(true);
     try {
-      const origin =
-        typeof window !== 'undefined' ? window.location.origin : 'https://pickgo.live';
+      const origin = getPublicAppUrl();
       const replayUrl = `${origin}/clubs/${clubPathSegment}/live/${room.id}`;
       const formatted = formatClubLiveReplayPost({
         title: room.title,

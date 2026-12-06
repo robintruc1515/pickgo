@@ -20,6 +20,7 @@ import {
   type ScoringRules,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { getPublicAppUrl } from '@/lib/app-url';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { SectionListErrorBoundary } from '@/components/ui/section-list-error-boundary';
@@ -940,8 +941,7 @@ export function MatchListSection({
                     type="button"
                     data-testid="share-match-club-feed-btn"
                     onClick={() => {
-                      const origin =
-                        typeof window !== 'undefined' ? window.location.origin : '';
+                      const origin = getPublicAppUrl();
                       const winnerSide =
                         activeMatch.winner_id && activeMatch.winner_id === activeMatch.team1_id
                           ? 'team1'

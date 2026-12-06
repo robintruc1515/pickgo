@@ -1,7 +1,21 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { getLegacyHostRedirectUrl } from '@/lib/app-url';
 import { updateSession } from '@/lib/supabase/middleware';
-import type { NextRequest } from 'next/server';
 
 export async function middleware(request: NextRequest) {
+  const requestHost =
+    request.headers.get('x-forwarded-host') ||
+    request.headers.get('host') ||
+    request.nextUrl.hostname;
+  const legacyRedirectUrl = getLegacyHostRedirectUrl(
+    requestHost,
+    request.nextUrl.pathname,
+    request.nextUrl.search,
+  );
+  if (legacyRedirectUrl) {
+    return NextResponse.redirect(legacyRedirectUrl, 308);
+  }
+
   return await updateSession(request);
 }
 

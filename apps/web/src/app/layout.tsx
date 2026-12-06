@@ -20,10 +20,11 @@ import {
   BRAND_PRIMARY_COLOR,
   BRAND_TAGLINE,
 } from '@/lib/brand';
+import { getPublicAppUrl } from '@/lib/app-url';
 
 export const preferredRegion = 'sin1';
 
-const APP_URL = (process.env.NEXT_PUBLIC_APP_URL || 'https://pickgo.live').replace(/\/+$/, '');
+const APP_URL = getPublicAppUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),

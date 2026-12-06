@@ -53,6 +53,26 @@ function safe(val: string | null | undefined, fallback = ''): string {
   return typeof val === 'string' && val.trim() ? val.trim() : fallback;
 }
 
+const CANONICAL_SHARE_ORIGIN = 'https://pickgo.live';
+
+export function normalizeShareUrl(rawUrl: string | null | undefined): string {
+  const trimmed = safe(rawUrl);
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/')) {
+    return `${CANONICAL_SHARE_ORIGIN}${trimmed}`;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'vercel.app' || host.endsWith('.vercel.app')) {
+      return `${CANONICAL_SHARE_ORIGIN}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    }
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
 function formatVnd(amount: number): string {
   return `${Math.round(amount).toLocaleString('vi-VN')}đ`;
 }
@@ -80,7 +100,10 @@ export function formatZaloRegistrationPost(data: ZaloRegistrationPostInput): str
     lines.push(`👥 Đã đăng ký: ${data.registeredCount}${cap} suất`);
   }
 
-  lines.push('', `👉 Đăng ký ngay tại đây:`, safe(data.registerUrl));
+  const normalizedUrl = normalizeShareUrl(data.registerUrl);
+  if (normalizedUrl) {
+    lines.push('', `👉 Đăng ký ngay tại đây:`, normalizedUrl);
+  }
   return lines.join('\n');
 }
 
@@ -104,7 +127,10 @@ export function formatZaloDrawResultPost(data: ZaloDrawResultPostInput): string 
     });
   }
 
-  lines.push('', `📺 Xem lịch thi đấu & BXH trực tiếp:`, safe(data.liveUrl));
+  const normalizedLiveUrl = normalizeShareUrl(data.liveUrl);
+  if (normalizedLiveUrl) {
+    lines.push('', `📺 Xem lịch thi đấu & BXH trực tiếp:`, normalizedLiveUrl);
+  }
   return lines.join('\n');
 }
 
@@ -132,7 +158,10 @@ export function formatZaloLiveCallPost(data: ZaloLiveCallPostInput): string {
     }
   }
 
-  lines.push('', `📺 Theo dõi tỷ số Real-time:`, safe(data.liveUrl));
+  const normalizedLiveUrl = normalizeShareUrl(data.liveUrl);
+  if (normalizedLiveUrl) {
+    lines.push('', `📺 Theo dõi tỷ số Real-time:`, normalizedLiveUrl);
+  }
   return lines.join('\n');
 }
 
@@ -170,8 +199,9 @@ export function formatZaloRecapAndFeePost(data: ZaloRecapAndFeePostInput): strin
     }
   }
 
-  if (safe(data.paymentUrl)) {
-    lines.push('', `💳 Mở QR chuyển khoản / Quỹ CLB:`, safe(data.paymentUrl));
+  const normalizedPaymentUrl = normalizeShareUrl(data.paymentUrl);
+  if (normalizedPaymentUrl) {
+    lines.push('', `💳 Mở QR chuyển khoản / Quỹ CLB:`, normalizedPaymentUrl);
   }
 
   lines.push('', `— ${BRAND_NAME}`);

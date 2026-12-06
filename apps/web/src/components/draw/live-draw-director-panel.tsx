@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import {
   preDrawFeasibilityCheck,
   getSkillTierLabelVi,
@@ -366,7 +367,7 @@ export function LiveDrawDirectorPanel({
 
   const handleCopyRoomLink = async () => {
     if (!liveRoomPath || typeof window === 'undefined') return;
-    const fullUrl = `${window.location.origin}${liveRoomPath}`;
+    const fullUrl = buildPublicAppUrl(liveRoomPath);
     try {
       await navigator.clipboard.writeText(fullUrl);
       setCopiedKey('link');
@@ -392,8 +393,8 @@ export function LiveDrawDirectorPanel({
         `⏳ Dự bị: ${activeDraw.reserve_players.map((r) => r.displayName).join(', ')}`,
       );
     }
-    if (typeof window !== 'undefined' && liveRoomPath) {
-      lines.push(`📲 Xem thẻ cặp & tải ảnh 9:16: ${window.location.origin}${liveRoomPath}`);
+    if (liveRoomPath) {
+      lines.push(`📲 Xem thẻ cặp & tải ảnh 9:16: ${buildPublicAppUrl(liveRoomPath)}`);
     }
     return lines.join('\n');
   };

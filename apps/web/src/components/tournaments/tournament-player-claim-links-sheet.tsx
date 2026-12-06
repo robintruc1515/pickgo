@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Link2, Loader2, Search, Trash2, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import { matchesSearchQuery } from '@/lib/tournaments/tournament-filter';
 import { Button } from '@/components/ui/button';
 import type { ClaimCandidateRow } from '@/components/live/tournament-player-claim-sheet';
@@ -103,7 +104,7 @@ export function TournamentPlayerClaimLinksSheet({
         await loadData();
       }
       if (!token) return;
-      const url = `${window.location.origin}/claim-player/${token}`;
+      const url = buildPublicAppUrl(`/claim-player/${token}`);
       const text = withZaloText
         ? `Chào ${row.player_name}, bấm link này để xác nhận tên trong giải "${tournamentName}" & xem lịch thi đấu của bạn: ${url}`
         : url;

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Calendar, ExternalLink, MapPin, Share2, ShieldCheck, Users, X } from 'lucide-react';
 import { TrophyMetallicSvg } from '@/components/prestige/PickleballTitleIcon';
 import { formatMonthYearVi, getPlacementMeta, getTierViLabel } from '@/lib/prestige-vi';
+import { getCanonicalCurrentPageUrl } from '@/lib/app-url';
 
 export interface TournamentTrophyData {
   id: string;
@@ -125,7 +126,7 @@ export function TrophyCertificateSheet({
         await navigator.share({
           title: `${placementMeta.label} · ${trophy.tournament_name}`,
           text,
-          url: typeof window !== 'undefined' ? window.location.href : undefined,
+          url: getCanonicalCurrentPageUrl(),
         });
         return;
       }

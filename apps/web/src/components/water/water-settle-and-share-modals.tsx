@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { formatWaterZaloText } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import { publishClubPost } from '@/lib/social/club-post-share';
 import { compressImageToWebP } from '@/lib/image-compress';
 import { uploadMediaToR2 } from '@/lib/media/storage-adapter';
@@ -302,10 +303,9 @@ export function WaterShareModal({
 
   if (!open || !match) return null;
 
-  const detailUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/clubs/${match.club_id}/water-matches?matchId=${match.id}`
-      : undefined;
+  const detailUrl = buildPublicAppUrl(
+    `/clubs/${match.club_id}/water-matches?matchId=${match.id}`,
+  );
 
   const zaloText = formatWaterZaloText(toWaterEngineInput(match), clubName, detailUrl);
   const cardPayload = buildWaterCardPayload(match, clubName);

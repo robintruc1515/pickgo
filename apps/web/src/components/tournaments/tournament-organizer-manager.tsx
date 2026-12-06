@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { buildPublicAppUrl } from '@/lib/app-url';
 
 type OrganizerRole = 'director' | 'coordinator' | 'scorer';
 
@@ -170,7 +171,7 @@ export function TournamentOrganizerManager({
   }
 
   function handleCopyInviteLink(inv: PendingInviteRow) {
-    const url = `${window.location.origin}/invite-btc/${inv.invite_token}`;
+    const url = buildPublicAppUrl(`/invite-btc/${inv.invite_token}`);
     navigator.clipboard.writeText(url);
     setCopiedInviteId(inv.id);
     setTimeout(() => setCopiedInviteId(null), 2000);

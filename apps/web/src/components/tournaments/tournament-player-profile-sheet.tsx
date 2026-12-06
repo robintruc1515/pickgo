@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import { Button } from '@/components/ui/button';
 import { AvatarWithFrame } from '@/components/ui/avatar-with-frame';
 import { cn } from '@/lib/utils';
@@ -138,7 +139,7 @@ export function TournamentPlayerProfileSheet({
       }
       const token = (data as unknown as { token?: string })?.token;
       if (token) {
-        const url = `${window.location.origin}/claim-player/${token}`;
+        const url = buildPublicAppUrl(`/claim-player/${token}`);
         await navigator.clipboard.writeText(url).catch(() => {});
         setCopiedLink(true);
         setFeedback({ type: 'ok', text: 'Đã tạo & sao chép link nhận tên VĐV!' });

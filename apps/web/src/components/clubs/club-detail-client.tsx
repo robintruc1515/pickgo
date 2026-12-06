@@ -38,6 +38,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import { createClient } from '@/lib/supabase/client';
 import { ClubLeaderboardPanel } from './club-leaderboard-panel';
 import { ClubLogoUploadSheet } from './club-logo-upload-sheet';
@@ -215,13 +216,7 @@ export function ClubDetailClient({
   const adminList = useMemo(() => activeMembers.filter((m) => m.role === 'admin'), [activeMembers]);
   const regularList = useMemo(() => activeMembers.filter((m) => m.role === 'member'), [activeMembers]);
 
-  const appOrigin = (process.env.NEXT_PUBLIC_APP_URL || 'https://pickgo.live').replace(/\/+$/, '');
-  const joinUrl =
-    typeof window !== 'undefined' && inviteCode
-      ? `${window.location.origin}/join/${inviteCode}`
-      : inviteCode
-        ? `${appOrigin}/join/${inviteCode}`
-        : '';
+  const joinUrl = inviteCode ? buildPublicAppUrl(`/join/${inviteCode}`) : '';
 
   const qrUrl = joinUrl
     ? `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(joinUrl)}`

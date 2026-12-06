@@ -22,6 +22,7 @@ import {
   type ScarRoundingMode,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import { renderScarSettlementCardPng } from '@/lib/scar/export-card';
 import {
   BANK_BIN_PRESETS,
@@ -244,10 +245,7 @@ export function ScarSettlementSheet({
       expenseItems: itemizedMode ? effectiveExpenses : undefined,
       split: splitResult,
       bankHint: bankLabel,
-      sessionUrl:
-        typeof window !== 'undefined'
-          ? `${window.location.origin}/scar-sessions/${session.id}`
-          : null,
+      sessionUrl: buildPublicAppUrl(`/scar-sessions/${session.id}`),
     });
 
     await navigator.clipboard.writeText(text);

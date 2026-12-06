@@ -38,6 +38,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { buildPublicAppUrl } from '@/lib/app-url';
 import { formatZaloRegistrationPost } from '@tournament-os/engine';
 import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
@@ -338,10 +339,7 @@ export function TournamentOverviewClient({
   })();
 
   const handleCopyRegisterLink = async () => {
-    const url =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}/register/${tournament.slug}`
-        : `/register/${tournament.slug}`;
+    const url = buildPublicAppUrl(`/register/${tournament.slug}`);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);
@@ -1387,10 +1385,7 @@ export function TournamentOverviewClient({
                       location: tournament.location,
                       registeredCount: teams.length,
                       maxSlots: effectiveEntitlement.maxTeamsPerTournament,
-                      registerUrl:
-                        typeof window !== 'undefined'
-                          ? `${window.location.origin}/register/${tournament.slug}`
-                          : `/register/${tournament.slug}`,
+                      registerUrl: buildPublicAppUrl(`/register/${tournament.slug}`),
                     })
                   }
                 />
