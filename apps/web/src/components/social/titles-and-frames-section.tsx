@@ -1,13 +1,29 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Crown, Eye, Globe, Lock, Shield, Sparkles, Star, Users } from 'lucide-react';
+import {
+  CheckCircle2,
+  Crown,
+  Eye,
+  Globe,
+  Lock,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Users,
+} from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { Badge } from '@/components/ui/badge';
 import { AvatarWithFrame } from '@/components/ui/avatar-with-frame';
 import { getRarityMeta } from '@/lib/prestige-labels';
 import { dispatchHonorReplay } from '@/lib/honor-reveal-logic';
+import {
+  computeFrameProgress,
+  getFrameCatalogMeta,
+  getFrameRarityLabelVi,
+  PRESTIGE_FRAME_CATALOG,
+  type PrestigeFrameKey,
+} from '@/lib/prestige-frames';
 import { PickleballTitleIcon } from '@/components/prestige/PickleballTitleIcon';
 import { GroupedTitleDetailSheet } from '@/components/prestige/GroupedTitleDetailSheet';
 import {
@@ -18,12 +34,18 @@ import {
   type GroupedEarnedTitle,
 } from '@/lib/prestige-vi';
 
-interface UnlockedFrameItem {
-  assetKey: string;
+interface FrameShowcaseItem {
+  assetKey: PrestigeFrameKey;
   name: string;
   rarity: string;
+  rarityLabel: string;
+  description: string;
+  unlockRequirement: string;
+  shortHint: string;
   assetUrl: string | null;
   cssFallbackRing: string | null;
+  isOwned: boolean;
+  clubSharePct: number | null;
 }
 
 interface EarnedTitleItem {
@@ -39,6 +61,15 @@ interface EarnedTitleItem {
   reason: string | null;
 }
 
+const DARK_RARITY_PILL_STYLES: Record<string, string> = {
+  common: 'border-slate-400/40 bg-slate-800/70 text-slate-200',
+  uncommon: 'border-emerald-400/50 bg-emerald-950/75 text-emerald-200',
+  rare: 'border-sky-400/55 bg-sky-950/75 text-sky-200',
+  epic: 'border-purple-400/60 bg-purple-950/75 text-purple-200',
+  legendary: 'border-[#C9A227]/75 bg-[#C9A227]/20 text-[#FDE68A]',
+  mythic: 'border-rose-400/70 bg-rose-950/80 text-rose-200',
+};
+
 export function TitlesAndFramesSection({
   currentUserId,
   playerIds,
@@ -49,8 +80,20 @@ export function TitlesAndFramesSection({
   const supabase = createClient();
   const router = useRouter();
   const [titles, setTitles] = useState<EarnedTitleItem[]>([]);
-  const [frames, setFrames] = useState<UnlockedFrameItem[]>([]);
+  const [dbFrameMeta, setDbFrameMeta] = useState<
+    Record<string, { name: string; rarity: string; description: string | null; assetUrl: string | null; cssFallbackRing: string | null }>
+  >({});
+  const [ownedKeys, setOwnedKeys] = useState<Set<string>>(() => new Set(['frame_default']));
+  const [clubRarityMap, setClubRarityMap] = useState<Record<string, number>>({});
+  const [careerStats, setCareerStats] = useState({
+    matchesPlayed: 0,
+    matchesWon: 0,
+    championCount: 0,
+    clubLegendCount: 0,
+  });
+
   const [activeAssetKey, setActiveAssetKey] = useState<string | null>(null);
+  const [previewFrameKey, setPreviewFrameKey] = useState<PrestigeFrameKey>('frame_default');
   const [userAvatarUrl, setUserAvatarUrl] = useState<string | null>(null);
   const [userDisplayName, setUserDisplayName] = useState<string>('VĐV');
   const [featuredTitleId, setFeaturedTitleId] = useState<string | null>(null);
@@ -61,18 +104,30 @@ export function TitlesAndFramesSection({
   const [msg, setMsg] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
-    const [{ data: prof }, { data: activeFrameRow }] = await Promise.all([
-      supabase
-        .from('profiles')
-        .select('avatar_url, display_name, full_name, name, featured_title_award_id, trophy_cabinet_visibility')
-        .eq('id', currentUserId)
-        .single(),
-      supabase
-        .from('player_active_frame')
-        .select('asset_key')
-        .eq('user_id', currentUserId)
-        .maybeSingle(),
-    ]);
+    const [{ data: prof }, { data: activeFrameRow }, { data: frameDefs }, { data: myClubs }] =
+      await Promise.all([
+        supabase
+          .from('profiles')
+          .select('avatar_url, display_name, full_name, name, featured_title_award_id, trophy_cabinet_visibility')
+          .eq('id', currentUserId)
+          .single(),
+        supabase
+          .from('player_active_frame')
+          .select('asset_key')
+          .eq('user_id', currentUserId)
+          .maybeSingle(),
+        supabase
+          .from('prestige_asset_definitions')
+          .select('asset_key, name, rarity, description, asset_url, css_fallback_ring')
+          .eq('asset_kind', 'avatar_frame')
+          .eq('active', true),
+        supabase
+          .from('club_members')
+          .select('club_id')
+          .eq('user_id', currentUserId)
+          .eq('status', 'active')
+          .limit(1),
+      ]);
 
     if (prof) {
       setUserAvatarUrl(prof.avatar_url ?? null);
@@ -80,89 +135,187 @@ export function TitlesAndFramesSection({
       setFeaturedTitleId(prof.featured_title_award_id);
       setCabinetVisibility(prof.trophy_cabinet_visibility);
     }
-    setActiveAssetKey(activeFrameRow?.asset_key ?? null);
 
-    const defaultFrameItem: UnlockedFrameItem = {
-      assetKey: 'frame_default',
-      name: 'Khung Mặc Định',
-      rarity: 'common',
-      assetUrl: null,
-      cssFallbackRing: 'ring-2 ring-slate-200',
-    };
+    const equipped = activeFrameRow?.asset_key ?? null;
+    setActiveAssetKey(equipped);
+    setPreviewFrameKey(
+      equipped
+        ? getFrameCatalogMeta(equipped).assetKey
+        : 'frame_default',
+    );
+
+    const defMap: Record<
+      string,
+      { name: string; rarity: string; description: string | null; assetUrl: string | null; cssFallbackRing: string | null }
+    > = {};
+    for (const d of frameDefs ?? []) {
+      defMap[d.asset_key] = {
+        name: d.name,
+        rarity: d.rarity,
+        description: d.description,
+        assetUrl: d.asset_url,
+        cssFallbackRing: d.css_fallback_ring,
+      };
+    }
+    setDbFrameMeta(defMap);
+
+    // Optional club frame rarity %
+    const primaryClubId = myClubs?.[0]?.club_id ?? null;
+    if (primaryClubId) {
+      const { data: clubMembers } = await supabase
+        .from('club_members')
+        .select('user_id')
+        .eq('club_id', primaryClubId)
+        .eq('status', 'active')
+        .limit(300);
+      const memberIds = (clubMembers ?? []).map((m) => m.user_id).filter(Boolean);
+      if (memberIds.length > 0) {
+        const { data: activeRows } = await supabase
+          .from('player_active_frame')
+          .select('asset_key')
+          .in('user_id', memberIds);
+        const counts = new Map<string, number>();
+        for (const r of activeRows ?? []) {
+          counts.set(r.asset_key, (counts.get(r.asset_key) ?? 0) + 1);
+        }
+        const pctMap: Record<string, number> = {};
+        for (const [k, c] of counts.entries()) {
+          pctMap[k] = Math.max(1, Math.round((c / memberIds.length) * 100));
+        }
+        setClubRarityMap(pctMap);
+      }
+    }
 
     if (playerIds.length === 0) {
       setTitles([]);
-      setFrames([defaultFrameItem]);
+      setOwnedKeys(new Set(['frame_default']));
+      setCareerStats({ matchesPlayed: 0, matchesWon: 0, championCount: 0, clubLegendCount: 0 });
       return;
     }
 
-    const [{ data: awardRows }, { data: ownershipRows }] = await Promise.all([
-      supabase
-        .from('title_awards')
-        .select('id, scope_type, awarded_at, reason, clubs(name), title_definitions(key, name, category, rarity, icon_asset)')
-        .in('player_id', playerIds)
-        .eq('status', 'approved')
-        .order('awarded_at', { ascending: false }),
-      supabase
-        .from('player_asset_ownership')
-        .select('asset_key, prestige_asset_definitions(asset_key, asset_kind, name, rarity, asset_url, css_fallback_ring)')
-        .in('player_id', playerIds)
-        .eq('status', 'active'),
-    ]);
+    const [{ data: awardRows }, { data: ownershipRows }, { data: statsRows }, { data: trophyRows }] =
+      await Promise.all([
+        supabase
+          .from('title_awards')
+          .select('id, scope_type, awarded_at, reason, clubs(name), title_definitions(key, name, category, rarity, icon_asset)')
+          .in('player_id', playerIds)
+          .eq('status', 'approved')
+          .order('awarded_at', { ascending: false }),
+        supabase
+          .from('player_asset_ownership')
+          .select('asset_key, prestige_asset_definitions(asset_key, asset_kind)')
+          .in('player_id', playerIds)
+          .eq('status', 'active'),
+        supabase
+          .from('v_player_career_stats')
+          .select('matches_played, matches_won')
+          .in('player_id', playerIds),
+        supabase
+          .from('trophy_awards')
+          .select('id, placement')
+          .in('player_id', playerIds)
+          .eq('status', 'granted')
+          .eq('placement', 1),
+      ]);
 
-    setTitles(
-      (awardRows ?? []).map((a) => {
-        const def = a.title_definitions as unknown as {
-          key?: string | null;
-          name: string;
-          category?: string | null;
-          rarity: string;
-          icon_asset: string | null;
-        } | null;
-        const club = a.clubs as unknown as { name: string } | null;
-        const row = a as unknown as { award_note?: string | null };
-        return {
-          id: a.id,
-          scopeType: a.scope_type,
-          clubName: club?.name ?? null,
-          titleKey: def?.key ?? '',
-          titleName: localizeTitleName(def?.key, def?.name),
-          category: def?.category ?? null,
-          rarity: def?.rarity ?? 'common',
-          iconAsset: def?.icon_asset ?? null,
-          awardedAt: a.awarded_at,
-          reason: row.award_note || a.reason,
-        };
-      }),
-    );
+    const mappedTitles: EarnedTitleItem[] = (awardRows ?? []).map((a) => {
+      const def = a.title_definitions as unknown as {
+        key?: string | null;
+        name: string;
+        category?: string | null;
+        rarity: string;
+        icon_asset: string | null;
+      } | null;
+      const club = a.clubs as unknown as { name: string } | null;
+      const row = a as unknown as { award_note?: string | null };
+      return {
+        id: a.id,
+        scopeType: a.scope_type,
+        clubName: club?.name ?? null,
+        titleKey: def?.key ?? '',
+        titleName: localizeTitleName(def?.key, def?.name),
+        category: def?.category ?? null,
+        rarity: def?.rarity ?? 'common',
+        iconAsset: def?.icon_asset ?? null,
+        awardedAt: a.awarded_at,
+        reason: row.award_note || a.reason,
+      };
+    });
+    setTitles(mappedTitles);
 
-    const seen = new Set<string>(['frame_default']);
-    const uniqueFrames: UnlockedFrameItem[] = [defaultFrameItem];
+    const owned = new Set<string>(['frame_default']);
     for (const r of ownershipRows ?? []) {
       const def = r.prestige_asset_definitions as unknown as {
         asset_key: string;
         asset_kind: string;
-        name: string;
-        rarity: string;
-        asset_url: string | null;
-        css_fallback_ring: string | null;
       } | null;
-      if (!def || def.asset_kind !== 'avatar_frame' || seen.has(def.asset_key)) continue;
-      seen.add(def.asset_key);
-      uniqueFrames.push({
-        assetKey: def.asset_key,
-        name: def.name,
-        rarity: def.rarity,
-        assetUrl: def.asset_url,
-        cssFallbackRing: def.css_fallback_ring,
-      });
+      if (def?.asset_kind === 'avatar_frame') {
+        owned.add(def.asset_key);
+      } else if (r.asset_key) {
+        owned.add(r.asset_key);
+      }
     }
-    setFrames(uniqueFrames);
+    setOwnedKeys(owned);
+
+    const totalPlayed = (statsRows ?? []).reduce(
+      (sum, row) => sum + Number(row.matches_played ?? 0),
+      0,
+    );
+    const totalWon = (statsRows ?? []).reduce(
+      (sum, row) => sum + Number(row.matches_won ?? 0),
+      0,
+    );
+    const champTitleCount = mappedTitles.filter(
+      (t) => t.titleKey === 'champion' || t.titleKey === 'back_to_back',
+    ).length;
+    const clubLegendCount = mappedTitles.filter((t) => t.titleKey === 'club_legend').length;
+    setCareerStats({
+      matchesPlayed: totalPlayed,
+      matchesWon: totalWon,
+      championCount: Math.max((trophyRows ?? []).length, champTitleCount),
+      clubLegendCount,
+    });
   }, [currentUserId, playerIds, supabase]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const catalogItems: FrameShowcaseItem[] = useMemo(() => {
+    return PRESTIGE_FRAME_CATALOG.map((base) => {
+      const db = dbFrameMeta[base.assetKey];
+      const rarity = db?.rarity || base.rarity;
+      return {
+        assetKey: base.assetKey,
+        name: base.name,
+        rarity,
+        rarityLabel: getFrameRarityLabelVi(rarity),
+        description: base.description,
+        unlockRequirement: base.unlockRequirement,
+        shortHint: base.shortHint,
+        assetUrl: db?.assetUrl ?? null,
+        cssFallbackRing: db?.cssFallbackRing ?? null,
+        isOwned: base.assetKey === 'frame_default' || ownedKeys.has(base.assetKey),
+        clubSharePct: clubRarityMap[base.assetKey] ?? null,
+      };
+    });
+  }, [clubRarityMap, dbFrameMeta, ownedKeys]);
+
+  const previewItem = useMemo(
+    () =>
+      catalogItems.find((item) => item.assetKey === previewFrameKey) ?? catalogItems[0]!,
+    [catalogItems, previewFrameKey],
+  );
+
+  const equippedKeyNormalized: PrestigeFrameKey = activeAssetKey
+    ? getFrameCatalogMeta(activeAssetKey).assetKey
+    : 'frame_default';
+
+  const isPreviewEquipped = equippedKeyNormalized === previewItem.assetKey;
+  const previewProgress = computeFrameProgress(previewItem.assetKey, {
+    ...careerStats,
+    isOwned: previewItem.isOwned,
+  });
 
   const filteredTitles = useMemo(() => {
     if (scopeFilter === 'all') return titles;
@@ -171,7 +324,8 @@ export function TitlesAndFramesSection({
     );
   }, [scopeFilter, titles]);
 
-  const handleEquipFrame = async (assetKey: string | null) => {
+  const handleEquipFrame = async (assetKey: PrestigeFrameKey) => {
+    if (!ownedKeys.has(assetKey) && assetKey !== 'frame_default') return;
     const targetKey = assetKey === 'frame_default' ? null : assetKey;
     setBusy(true);
     setMsg(null);
@@ -183,7 +337,11 @@ export function TitlesAndFramesSection({
       setMsg(`Lỗi đổi khung: ${error.message}`);
     } else {
       setActiveAssetKey(targetKey);
-      setMsg(targetKey ? 'Đã đeo khung Avatar Prestige mới!' : 'Đã chuyển về Khung Mặc Định.');
+      setMsg(
+        targetKey
+          ? `Đã đeo khung ${getFrameCatalogMeta(targetKey).name} thành công!`
+          : 'Đã chuyển về Nhôm Phay Tối Giản.',
+      );
       router.refresh();
     }
   };
@@ -212,12 +370,14 @@ export function TitlesAndFramesSection({
     }
   };
 
+  const ownedCount = catalogItems.filter((f) => f.isOwned).length;
+
   return (
     <div className="space-y-4 rounded-2xl border border-[#C9A227]/30 bg-white p-3.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-sm font-bold text-[#0F3D2E]">
           <Crown className="h-4 w-4 text-[#C9A227]" />
-          Danh hiệu &amp; Khung đại diện
+          Danh hiệu &amp; Phòng Thử Khung
         </div>
         <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
           {([
@@ -246,109 +406,291 @@ export function TitlesAndFramesSection({
       </div>
 
       {msg && (
-        <p className="rounded-xl bg-[#ECFDF5] px-3 py-1.5 text-xs font-semibold text-[#0F3D2E]">{msg}</p>
+        <p className="rounded-xl bg-[#ECFDF5] px-3 py-1.5 text-xs font-semibold text-[#0F3D2E]">
+          {msg}
+        </p>
       )}
 
-      {/* Khung Avatar đã mở khóa */}
-      <div className="space-y-2">
-        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-          Khung Avatar đã mở khóa ({frames.length})
-        </p>
-        {frames.length === 0 ? (
-          <p className="text-xs text-slate-500">Đạt danh hiệu hoặc nhận vinh danh CLB để mở khóa khung Avatar.</p>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {frames.map((f) => {
-              const equipped =
-                f.assetKey === 'frame_default'
-                  ? !activeAssetKey || activeAssetKey === 'frame_default'
-                  : activeAssetKey === f.assetKey;
-              const rarityMeta = getRarityMeta(f.rarity);
-              return (
-                <div
-                  key={f.assetKey}
-                  className={`flex flex-col justify-between gap-2 rounded-2xl border p-3 text-left text-xs transition-all overflow-visible ${
-                    equipped
-                      ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E] shadow-sm'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-[#C9A227]'
-                  }`}
+      {/* 1. Sân khấu Xem trước Trực tiếp (Live Preview-to-Unlock Stage) */}
+      <div
+        data-testid="frame-preview-stage"
+        className="relative overflow-hidden rounded-2xl border border-[#C9A227]/45 p-4 text-white shadow-[0_14px_34px_rgba(7,29,21,0.32)]"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 26%, #165B43 0%, #0F3D2E 54%, #071D15 100%)',
+        }}
+      >
+        {/* Subtle Champagne Backdrop Glow */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-24 h-44 w-44 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-55 blur-2xl"
+          style={{
+            background:
+              previewItem.rarity === 'mythic'
+                ? 'radial-gradient(circle, rgba(200,30,58,0.45) 0%, rgba(201,162,39,0.35) 55%, transparent 100%)'
+                : 'radial-gradient(circle, rgba(253,224,71,0.38) 0%, rgba(201,162,39,0.18) 60%, transparent 100%)',
+          }}
+        />
+
+        {/* Top Badges */}
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+          <span
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
+              DARK_RARITY_PILL_STYLES[previewItem.rarity] ?? DARK_RARITY_PILL_STYLES.common
+            }`}
+          >
+            <ShieldCheck className="h-3 w-3" />
+            {previewItem.rarityLabel}
+          </span>
+
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+              isPreviewEquipped
+                ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                : previewItem.isOwned
+                  ? 'border border-[#C9A227]/50 bg-[#C9A227]/20 text-[#FDE68A]'
+                  : 'border border-amber-300/45 bg-black/40 text-amber-200'
+            }`}
+          >
+            {isPreviewEquipped ? (
+              <>
+                <CheckCircle2 className="h-3 w-3" />
+                Đang đeo
+              </>
+            ) : previewItem.isOwned ? (
+              <>
+                <Sparkles className="h-3 w-3" />
+                Đã mở khóa
+              </>
+            ) : (
+              <>
+                <Lock className="h-3 w-3" />
+                Đang mặc thử
+              </>
+            )}
+          </span>
+        </div>
+
+        {/* Live Large User Avatar Wearing Selected Frame (96-112px, unclipped) */}
+        <div className="relative z-10 mt-5 flex flex-col items-center overflow-visible text-center">
+          <div className="p-2 overflow-visible">
+            <AvatarWithFrame
+              src={userAvatarUrl}
+              name={userDisplayName}
+              size="showcase"
+              frame={{
+                key: previewItem.assetKey,
+                name: previewItem.name,
+                rarity: previewItem.rarity,
+                asset_url: previewItem.assetUrl,
+                css_ring_class: previewItem.cssFallbackRing,
+              }}
+              className="drop-shadow-[0_12px_24px_rgba(0,0,0,0.45)]"
+            />
+          </div>
+
+          <h4 className="mt-3 text-[18px] font-extrabold tracking-tight text-white">
+            {previewItem.name}
+          </h4>
+
+          {previewItem.clubSharePct !== null && (
+            <p className="mt-0.5 text-[11px] font-bold text-[#FDE68A]">
+              Chỉ {previewItem.clubSharePct}% thành viên CLB đang đeo khung này
+            </p>
+          )}
+
+          <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-emerald-100/85">
+            {previewItem.description}
+          </p>
+        </div>
+
+        {/* Stage Action Area (min-h-[48px]) */}
+        <div data-testid="frame-stage-action" className="relative z-10 mt-4 space-y-2">
+          {previewItem.isOwned ? (
+            <>
+              {isPreviewEquipped ? (
+                <div className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-emerald-400/45 bg-emerald-950/65 px-4 text-sm font-extrabold text-emerald-200">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-300" />
+                  <span>Đang đeo khung này</span>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleEquipFrame(previewItem.assetKey)}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FDE68A] via-[#C9A227] to-[#B48811] px-4 text-sm font-extrabold text-[#0F3D2E] shadow-[0_8px_20px_rgba(201,162,39,0.35)] transition hover:brightness-105 active:scale-[0.98] disabled:opacity-60"
                 >
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      void handleEquipFrame(
-                        f.assetKey === 'frame_default'
-                          ? null
-                          : equipped
-                            ? null
-                            : f.assetKey,
-                      )
-                    }
-                    className="flex min-h-[60px] w-full items-center gap-3 text-left overflow-visible"
-                  >
-                    <div className="p-1.5 shrink-0 overflow-visible">
-                      <AvatarWithFrame
-                        src={userAvatarUrl}
-                        name={userDisplayName}
-                        size="preview"
-                        frame={{
-                          key: f.assetKey,
-                          name: f.name,
-                          rarity: f.rarity,
-                          asset_url: f.assetUrl,
-                          css_ring_class: f.cssFallbackRing,
-                        }}
+                  <Sparkles className="h-4 w-4" />
+                  <span>{busy ? 'Đang lưu...' : 'Đeo khung này'}</span>
+                </button>
+              )}
+
+              {previewItem.assetKey !== 'frame_default' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    dispatchHonorReplay({
+                      notificationId: null,
+                      kind: 'title_award',
+                      awardId: previewItem.assetKey,
+                      titleName: previewItem.name,
+                      rarity: previewItem.rarity,
+                      clubName: 'PickGo Prestige',
+                      reason: previewItem.description,
+                      unlockedFrame: {
+                        assetKey: previewItem.assetKey,
+                        name: previewItem.name,
+                        rarity: previewItem.rarity,
+                        assetUrl: previewItem.assetUrl,
+                      },
+                      isReplay: true,
+                    })
+                  }
+                  className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#C9A227]/45 bg-black/25 px-3 text-xs font-bold text-[#FDE68A] transition hover:bg-black/40"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Xem lại khoảnh khắc vinh danh</span>
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="space-y-2 rounded-2xl border border-[#C9A227]/45 bg-black/35 p-3 text-left">
+              <div className="flex items-start gap-2">
+                <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#FDE68A]" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#FDE68A]">
+                    Điều kiện mở khóa vĩnh viễn
+                  </p>
+                  <p className="text-xs font-medium leading-snug text-white">
+                    {previewItem.unlockRequirement}
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-100">
+                  <span>{previewProgress.label}</span>
+                  <span className="tabular-nums text-[#FDE68A]">{previewProgress.pct}%</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#C9A227] to-[#FDE047] transition-all"
+                    style={{ width: `${previewProgress.pct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 2. Lưới Chọn Đầy Đủ 7 Khung (Cả Đã mở & Chưa mở) */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Bộ sưu tập Khung Avatar ({ownedCount}/{catalogItems.length} đã mở)
+          </p>
+          <span className="text-[11px] font-medium text-slate-500">
+            Chạm để mặc thử
+          </span>
+        </div>
+
+        <div
+          data-testid="frame-catalog-grid"
+          className="grid grid-cols-2 gap-2.5 sm:grid-cols-3"
+        >
+          {catalogItems.map((item) => {
+            const isSelected = item.assetKey === previewItem.assetKey;
+            const isEquipped = item.assetKey === equippedKeyNormalized;
+            const tileProgress = computeFrameProgress(item.assetKey, {
+              ...careerStats,
+              isOwned: item.isOwned,
+            });
+            const rarityMeta = getRarityMeta(item.rarity);
+
+            return (
+              <button
+                key={item.assetKey}
+                type="button"
+                data-testid={`frame-tile-${item.assetKey}`}
+                onClick={() => setPreviewFrameKey(item.assetKey)}
+                className={`relative flex flex-col items-center justify-between gap-2 overflow-visible rounded-2xl border px-2.5 pb-2.5 pt-2.5 text-center transition-all ${
+                  isSelected
+                    ? 'border-[#C9A227] bg-[#FFFDF5] ring-2 ring-[#C9A227]/40 shadow-sm'
+                    : item.isOwned
+                      ? 'border-slate-200 bg-white hover:border-[#0F3D2E]/45'
+                      : 'border-slate-200/80 bg-slate-50/70 hover:border-[#C9A227]/60'
+                }`}
+              >
+                {/* Dedicated top status row so badge never touches frame crown */}
+                <div className="flex h-5 w-full items-center justify-end">
+                  {isEquipped ? (
+                    <span className="rounded-full bg-[#0F3D2E] px-2 py-0.5 text-[9px] font-extrabold text-white">
+                      Đang đeo
+                    </span>
+                  ) : !item.isOwned ? (
+                    <span
+                      aria-label="Chưa mở khóa"
+                      className="flex h-5 w-5 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-xs"
+                    >
+                      <Lock className="h-3 w-3" />
+                    </span>
+                  ) : null}
+                </div>
+
+                {/* Mini 52px Avatar wearing real metallic frame */}
+                <div className="p-1.5 overflow-visible">
+                  <AvatarWithFrame
+                    src={userAvatarUrl}
+                    name={userDisplayName}
+                    size="tile"
+                    frame={{
+                      key: item.assetKey,
+                      name: item.name,
+                      rarity: item.rarity,
+                      asset_url: item.assetUrl,
+                      css_ring_class: item.cssFallbackRing,
+                    }}
+                  />
+                </div>
+
+                <div className="w-full min-w-0 space-y-1">
+                  <p className="line-clamp-2 text-[12px] font-bold leading-tight text-[#0F172A]">
+                    {item.name}
+                  </p>
+                  <div className="flex items-center justify-center">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[9.5px] font-semibold ${rarityMeta.badgeClass}`}
+                    >
+                      {item.rarityLabel}
+                    </span>
+                  </div>
+                </div>
+
+                {!item.isOwned ? (
+                  <div className="w-full space-y-1 pt-0.5">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                      <div
+                        className="h-full rounded-full bg-[#C9A227]"
+                        style={{ width: `${tileProgress.pct}%` }}
                       />
                     </div>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <p className="font-bold text-[#0F172A] truncate">{f.name}</p>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${rarityMeta.badgeClass}`}
-                        >
-                          {rarityMeta.label}
-                        </span>
-                        {equipped && <Badge variant="success">Đang đeo</Badge>}
-                      </div>
-                    </div>
-                  </button>
-                  {f.assetKey !== 'frame_default' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        dispatchHonorReplay({
-                          notificationId: null,
-                          kind: 'title_award',
-                          awardId: f.assetKey,
-                          titleName: f.name,
-                          rarity: f.rarity,
-                          clubName: 'PickGo Prestige v1.0',
-                          reason: 'Khung Avatar Prestige đã mở khóa vĩnh viễn.',
-                          unlockedFrame: {
-                            assetKey: f.assetKey,
-                            name: f.name,
-                            rarity: f.rarity,
-                            assetUrl: f.assetUrl,
-                          },
-                          isReplay: true,
-                        })
-                      }
-                      className="inline-flex min-h-[36px] w-full items-center justify-center gap-1 rounded-xl border border-[#C9A227]/50 bg-[#FEF3C7]/40 px-2.5 text-[11px] font-bold text-[#0F3D2E] hover:bg-[#FEF3C7]"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-[#C9A227]" />
-                      Xem lại khoảnh khắc vinh danh
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
+                    <p className="truncate text-[10px] font-medium text-slate-500">
+                      {item.shortHint}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-[10px] font-semibold text-[#0F3D2E]">
+                    {isEquipped ? 'Khung hiện tại' : 'Sẵn sàng đeo'}
+                  </p>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Bộ sưu tập Danh hiệu vĩnh viễn */}
-      <div className="space-y-2.5">
+      <div className="space-y-2.5 border-t border-slate-100 pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
             Danh hiệu sở hữu vĩnh viễn ({groupEarnedTitles(filteredTitles, (t) => ({

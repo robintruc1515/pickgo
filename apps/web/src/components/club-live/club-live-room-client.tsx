@@ -489,7 +489,7 @@ export function ClubLiveRoomClient({
   return (
     <div
       data-testid="club-live-room-container"
-      className="-mx-3 -mt-3 sm:mx-auto sm:mt-0 max-w-3xl min-h-[calc(100dvh-56px)] flex flex-col bg-[#F8F9FA] overflow-x-clip"
+      className="w-full md:mx-auto max-w-3xl min-h-[calc(100dvh-56px)] flex flex-col bg-[#F8F9FA] overflow-x-clip"
     >
       {/* 1. Compact Header Bar */}
       <div className="bg-[#0F3D2E] text-white px-3 py-2.5 flex items-center justify-between gap-2 border-b border-[#C9A227]/40">

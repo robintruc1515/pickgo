@@ -8,6 +8,7 @@ import { ClubHeroWall } from '@/components/social/club-hero-wall';
 import { ClubLiveBanner } from '@/components/club-live/club-live-banner';
 import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 import { loadClubHeroData } from '@/components/social/load-club-hero-data';
+import { FestiveGreetingStrip } from '@/components/festive/christmas-decorations';
 
 export default async function ClubFeedPage({
   params,
@@ -43,9 +44,10 @@ export default async function ClubFeedPage({
   const isStaff = access.isActualSocialStaff;
 
   return (
-    <div className="max-w-3xl -mx-3 sm:mx-auto space-y-0">
+    <div className="w-full md:max-w-3xl md:mx-auto space-y-0">
+      <FestiveGreetingStrip />
       {access.isSystemSuperAdminMode && (
-        <div className="px-3 sm:px-0">
+        <div className="px-3 md:px-0">
           <SuperAdminSystemBanner
             clubId={clubId}
             clubName={hero.club.name}
@@ -64,9 +66,7 @@ export default async function ClubFeedPage({
         isStaff={isStaff}
       />
 
-      <div className="px-3 pb-2.5 sm:px-0">
-        <ClubLiveBanner clubId={clubId} />
-      </div>
+      <ClubLiveBanner clubId={clubId} />
 
       <ZaloFeedPanel
         clubId={clubId}

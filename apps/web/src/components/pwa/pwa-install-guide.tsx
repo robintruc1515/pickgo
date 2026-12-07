@@ -81,36 +81,36 @@ export function PwaInstallGuide({
     <>
       {showBanner && !showSheet && !hideFloatingBanner && (
         <div
-          className={`fixed inset-x-3 max-w-lg mx-auto rounded-2xl border border-green-200 bg-white p-3.5 shadow-xl ${
+          className={`fixed inset-x-3 max-w-lg mx-auto rounded-2xl border border-[#0F3D2E]/20 bg-white p-3.5 shadow-xl ${
             offsetForBottomNav
               ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] lg:bottom-3 z-30'
-              : 'bottom-3 z-40'
+              : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40'
           }`}
         >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-xl bg-green-600 text-white flex items-center justify-center shrink-0">
-                <Smartphone className="w-6 h-6" />
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#0F3D2E] text-white flex items-center justify-center shrink-0">
+                <Smartphone className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-bold text-gray-900 truncate">Cài App PickGo</p>
-                <p className="text-xs text-gray-500">Mở 1 chạm ngoài sân, nhận lịch gọi sân</p>
+                <p className="text-sm font-bold text-[#0F172A] truncate">Cài App PickGo</p>
+                <p className="text-xs text-slate-500 truncate">Mở 1 chạm, nhận lịch gọi sân</p>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
               <Button
                 type="button"
                 onClick={() => (env.os === 'ios' ? setShowSheet(true) : void handleAndroidInstall())}
-                className="min-h-[48px] px-3.5 text-xs font-bold"
+                className="min-h-[44px] px-3 text-xs font-bold whitespace-nowrap"
               >
-                <Download className="w-4 h-4" />
-                {env.os === 'ios' ? 'Thêm ra MH chính' : 'Cài App ngay'}
+                <Download className="w-4 h-4 shrink-0" />
+                {env.os === 'ios' ? 'Cài ra MH chính' : 'Cài App'}
               </Button>
               <button
                 type="button"
                 onClick={handleSnooze}
                 aria-label="Để sau 7 ngày"
-                className="min-w-[40px] min-h-[48px] flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -121,14 +121,20 @@ export function PwaInstallGuide({
 
       {/* Visual Bottom Sheet for iOS 3-step or Android manual 2-step */}
       {showSheet && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 sm:p-4"
+          onClick={() => setShowSheet(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h3 className="text-lg font-bold text-gray-900">
+                <h3 className="text-lg font-bold text-[#0F172A]">
                   Cài App ra Màn hình chính
                 </h3>
-                <p className="text-sm text-gray-600">
+                <p className="text-sm text-slate-600">
                   {env.os === 'ios'
                     ? 'Làm theo 3 bước đơn giản trên Safari:'
                     : 'Làm theo 2 bước trên Chrome / Edge:'}
@@ -137,7 +143,8 @@ export function PwaInstallGuide({
               <button
                 type="button"
                 onClick={() => setShowSheet(false)}
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100"
+                aria-label="Đóng"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -155,7 +162,7 @@ export function PwaInstallGuide({
                   </div>
                 </div>
                 <div className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border">
-                  <div className="w-10 h-10 rounded-xl bg-green-100 text-green-700 flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#0F3D2E] flex items-center justify-center shrink-0">
                     <PlusSquare className="w-5 h-5" />
                   </div>
                   <div>
@@ -187,7 +194,7 @@ export function PwaInstallGuide({
                   </div>
                 </div>
                 <div className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 border">
-                  <div className="w-10 h-10 rounded-xl bg-green-100 text-green-700 flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#0F3D2E] flex items-center justify-center shrink-0">
                     <Download className="w-5 h-5" />
                   </div>
                   <div>
@@ -245,7 +252,7 @@ export function PwaInstallTriggerButton({
     <button
       type="button"
       onClick={onClick}
-      className={`min-h-[48px] flex items-center gap-2 text-sm font-medium text-green-700 hover:bg-green-50 rounded-lg px-3 py-2 transition ${className}`}
+      className={`min-h-[44px] flex items-center gap-2 text-sm font-medium text-[#0F3D2E] hover:bg-[#ECFDF5] rounded-xl px-3 py-2 transition ${className}`}
     >
       <Smartphone className="w-4 h-4 shrink-0" />
       Cài App ra Màn hình chính

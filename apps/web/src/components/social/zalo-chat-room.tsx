@@ -56,6 +56,8 @@ import {
   type ReactionDetailEntry,
 } from './messenger-chat-primitives';
 import { cn, ROLE_LABELS } from '@/lib/utils';
+import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
+import { fetchActiveFramesByUserIds } from '@/lib/prestige-frame-loader';
 import { WaterFeedCard } from '@/components/water/water-feed-card';
 import type { WaterMatchCardSharePayload } from '@/lib/water/types';
 
@@ -144,6 +146,7 @@ export function ZaloChatRoom({
     initialChannelId || initialChannels?.[0]?.id || '',
   );
   const [members, setMembers] = useState<MentionMember[]>([]);
+  const [memberFrames, setMemberFrames] = useState<Map<string, AvatarFrameInfo>>(() => new Map());
   const [readStates, setReadStates] = useState<ReadStateRow[]>([]);
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -246,7 +249,15 @@ export function ZaloChatRoom({
       const chList = chData ?? [];
       setChannels(chList);
       if (!activeChannelId && chList[0]) setActiveChannelId(chList[0].id);
-      setMembers((mData as MentionMember[]) ?? []);
+      const memberList = (mData as MentionMember[]) ?? [];
+      setMembers(memberList);
+      if (memberList.length > 0) {
+        const frameMap = await fetchActiveFramesByUserIds(
+          supabase,
+          memberList.map((m) => m.user_id),
+        );
+        setMemberFrames(frameMap);
+      }
     };
     void initUserAndChannels();
   }, [clubId, supabase, activeChannelId]);
@@ -1056,7 +1067,7 @@ export function ZaloChatRoom({
             onClick={() => setSearchOpen((v) => !v)}
             aria-label="Tìm tin nhắn"
             className={cn(
-              'w-10 h-10 rounded-full flex items-center justify-center text-[#0F3D2E] transition',
+              'w-11 h-11 rounded-full flex items-center justify-center text-[#0F3D2E] transition',
               searchOpen ? 'bg-[#ECFDF5]' : 'hover:bg-slate-100 active:bg-slate-200',
             )}
           >
@@ -1066,7 +1077,7 @@ export function ZaloChatRoom({
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label="Thông tin phòng chat"
-            className="w-10 h-10 rounded-full hover:bg-slate-100 active:bg-slate-200 flex items-center justify-center text-[#0F3D2E] transition"
+            className="w-11 h-11 rounded-full hover:bg-slate-100 active:bg-slate-200 flex items-center justify-center text-[#0F3D2E] transition"
           >
             <Info className="w-5 h-5" />
           </button>
@@ -1258,23 +1269,20 @@ export function ZaloChatRoom({
                 >
                   {/* Other sender 28px avatar at last message of group */}
                   {!isMine && (
-                    <div className="w-7 shrink-0">
+                    <div className="w-8 shrink-0 overflow-visible flex justify-center">
                       {meta.isLastInGroup ? (
                         <Link
                           href={`/members/${m.sender_user_id}`}
-                          className="relative block w-7 h-7 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold text-[11px] overflow-hidden flex items-center justify-center hover:opacity-85"
+                          className="relative inline-flex items-center justify-center overflow-visible hover:opacity-90"
                         >
-                          {sender?.avatar_url ? (
-                            <img
-                              src={resolveMediaUrl(sender.avatar_url) ?? sender.avatar_url}
-                              alt={sender.display_name}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            (sender?.display_name ?? 'T').charAt(0).toUpperCase()
-                          )}
+                          <AvatarWithFrame
+                            src={sender?.avatar_url}
+                            name={sender?.display_name ?? 'T'}
+                            size="xs"
+                            frame={memberFrames.get(m.sender_user_id) ?? null}
+                          />
                           {isOnline && (
-                            <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-[#22C55E] ring-1 ring-white" />
+                            <span className="absolute -bottom-0.5 -right-0.5 z-30 h-2.5 w-2.5 rounded-full bg-[#22C55E] ring-2 ring-white" />
                           )}
                         </Link>
                       ) : null}
@@ -1365,7 +1373,7 @@ export function ZaloChatRoom({
 
                     {/* Poll Card */}
                     {m.poll_id ? (
-                      <div className="w-full min-w-[260px] sm:min-w-[320px]">
+                      <div className="w-full max-w-full sm:min-w-[320px]">
                         <PollCard
                           pollId={m.poll_id}
                           currentUserId={currentUserId}
@@ -1663,7 +1671,7 @@ export function ZaloChatRoom({
             setUnseenNewCount(0);
           }}
           aria-label="Cuộn xuống tin nhắn mới nhất"
-          className="absolute bottom-20 right-4 z-20 flex h-10 min-w-[40px] px-2.5 items-center justify-center gap-1 rounded-full bg-white text-[#0F3D2E] shadow-lg border border-slate-200 hover:bg-[#ECFDF5] transition"
+          className="absolute bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 z-20 flex min-h-[44px] min-w-[44px] px-2.5 items-center justify-center gap-1 rounded-full bg-white text-[#0F3D2E] shadow-lg border border-slate-200 hover:bg-[#ECFDF5] transition"
         >
           <ArrowDown className="w-4 h-4" />
           {unseenNewCount > 0 && (
@@ -1820,7 +1828,7 @@ export function ZaloChatRoom({
             }}
             aria-label="Mở tiện ích"
             className={cn(
-              'w-10 h-10 rounded-full flex items-center justify-center text-[#0F3D2E] shrink-0 transition',
+              'w-11 h-11 rounded-full flex items-center justify-center text-[#0F3D2E] shrink-0 transition',
               utilityOpen ? 'bg-[#ECFDF5] rotate-45' : 'hover:bg-slate-100',
             )}
           >
@@ -1831,7 +1839,7 @@ export function ZaloChatRoom({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             aria-label="Chọn ảnh"
-            className="w-10 h-10 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#0F3D2E] shrink-0 transition"
+            className="w-11 h-11 rounded-full hover:bg-slate-100 flex items-center justify-center text-[#0F3D2E] shrink-0 transition"
           >
             <ImageIcon className="w-5 h-5" />
           </button>
@@ -1870,7 +1878,7 @@ export function ZaloChatRoom({
               }}
               aria-label="Chọn biểu tượng cảm xúc"
               className={cn(
-                'w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition',
+                'min-w-[44px] min-h-[44px] -my-1.5 -mr-1.5 rounded-full flex items-center justify-center shrink-0 transition',
                 emojiOpen ? 'text-[#0F3D2E] bg-white' : 'text-slate-500 hover:text-[#0F3D2E]',
               )}
             >
@@ -1884,7 +1892,7 @@ export function ZaloChatRoom({
               type="submit"
               disabled={sending}
               aria-label="Gửi tin nhắn"
-              className="w-10 h-10 rounded-full bg-[#0F3D2E] hover:bg-[#165B43] text-white flex items-center justify-center shrink-0 transition disabled:opacity-50"
+              className="w-11 h-11 rounded-full bg-[#0F3D2E] hover:bg-[#165B43] text-white flex items-center justify-center shrink-0 transition disabled:opacity-50"
             >
               {sending ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
@@ -1898,7 +1906,7 @@ export function ZaloChatRoom({
               disabled={sending}
               onClick={() => void sendQuickPaddle()}
               aria-label="Gửi nhanh biểu tượng Pickleball"
-              className="w-10 h-10 rounded-full hover:bg-[#ECFDF5] flex items-center justify-center text-2xl shrink-0 active:scale-125 transition"
+              className="w-11 h-11 rounded-full hover:bg-[#ECFDF5] flex items-center justify-center text-2xl shrink-0 active:scale-125 transition"
             >
               🏓
             </button>
@@ -2131,13 +2139,14 @@ export function ZaloChatRoom({
                       href={`/members/${m.user_id}`}
                       className="py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50 px-1.5 rounded-xl"
                     >
-                      <span className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-9 h-9 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold text-xs flex items-center justify-center overflow-hidden shrink-0">
-                          {m.avatar_url ? (
-                            <img src={resolveMediaUrl(m.avatar_url) ?? m.avatar_url} alt="" className="w-full h-full object-cover" />
-                          ) : (
-                            m.display_name.charAt(0).toUpperCase()
-                          )}
+                      <span className="flex items-center gap-3 min-w-0">
+                        <span className="p-0.5 overflow-visible shrink-0">
+                          <AvatarWithFrame
+                            src={m.avatar_url}
+                            name={m.display_name}
+                            size="sm"
+                            frame={memberFrames.get(m.user_id) ?? null}
+                          />
                         </span>
                         <span className="text-sm font-semibold text-[#0F172A] truncate">
                           {m.display_name}

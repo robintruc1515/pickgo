@@ -8,6 +8,11 @@ import { createClient } from '@/lib/supabase/client';
 import { cropAndCompressProfileImage } from '@/lib/image-compress';
 import { uploadMediaToR2 } from '@/lib/media/storage-adapter';
 import { HeaderSnowfall } from '@/components/layout/header-snowfall';
+import {
+  ChristmasFairyLights,
+  ChristmasHollyCorner,
+  FestiveWarmGlow,
+} from '@/components/festive/christmas-decorations';
 import { SmartImage } from '@/components/ui/smart-image';
 import { cn } from '@/lib/utils';
 
@@ -75,10 +80,13 @@ export function ClubHeroWall({
 
   return (
     <>
-      <div className="-mx-3 -mt-3 sm:mx-0 sm:mt-0 overflow-hidden sm:rounded-t-2xl bg-white border-b border-slate-100 sm:border sm:border-slate-200/80">
+      <div className="w-full mx-0 mt-0 overflow-hidden rounded-none md:rounded-t-2xl bg-white border-b border-slate-100 md:border md:border-slate-200/80">
         {/* Compact Hero Cover */}
-        <div className="relative overflow-hidden zalo-header-gradient text-white px-4 py-3.5">
+        <div className="relative overflow-hidden zalo-header-gradient text-white px-4 pt-5 pb-3.5">
           <HeaderSnowfall />
+          <ChristmasFairyLights compact />
+          <FestiveWarmGlow />
+          <ChristmasHollyCorner position="bottom-right" className="w-16 h-12 opacity-80" />
           {coverSignedUrl && (
             <>
               <SmartImage
@@ -124,7 +132,7 @@ export function ClubHeroWall({
         </div>
 
         {/* Single Horizontal Scrollable Pill Navigation (no duplicate tabs/strips) */}
-        <div className="bg-white border-b border-slate-100 px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
+        <div className="bg-white border-b border-slate-100 px-3 md:px-4 py-2.5 flex items-center gap-2 overflow-x-auto no-scrollbar">
           {navPills.map((pill) => {
             const isActive = activeTab === pill.key;
             return (

@@ -138,7 +138,7 @@ export function TournamentPlayerClaimSheet({
         role="dialog"
         aria-modal="true"
         aria-label="Xác nhận tên VĐV trong giải"
-        className="w-full max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 max-h-[88vh] flex flex-col"
+        className="w-full max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-xl border border-slate-200 max-h-[88dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
@@ -187,7 +187,7 @@ export function TournamentPlayerClaimSheet({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Tìm tên của bạn hoặc tên cặp..."
-                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-base"
                 />
               </div>
 
@@ -243,7 +243,7 @@ export function TournamentPlayerClaimSheet({
                           variant="outline"
                           disabled={busyId === row.my_pending_claim_id}
                           onClick={() => void handleCancelClaim(row.my_pending_claim_id!)}
-                          className="min-h-[38px] rounded-xl border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 text-xs font-semibold shrink-0"
+                          className="min-h-[44px] rounded-xl border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 text-xs font-semibold shrink-0"
                         >
                           <Clock className="w-3.5 h-3.5 mr-1" />
                           Chờ duyệt (Hủy)
@@ -257,7 +257,7 @@ export function TournamentPlayerClaimSheet({
                           type="button"
                           disabled={busyId === row.roster_id}
                           onClick={() => void handleRequestClaim(row)}
-                          className="min-h-[38px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold shrink-0"
+                          className="min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold shrink-0"
                         >
                           {busyId === row.roster_id && (
                             <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />

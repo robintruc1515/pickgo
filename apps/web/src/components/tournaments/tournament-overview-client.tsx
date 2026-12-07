@@ -481,9 +481,9 @@ export function TournamentOverviewClient({
   ];
 
   return (
-    <div className="space-y-3">
-      {/* 1. Compact 1-Row Top Bar (44px) */}
-      <div className="h-[44px] flex items-center justify-between gap-2">
+    <div className="space-y-0 md:space-y-3">
+      {/* 1. Compact 1-Row Top Bar (48px mobile full-bleed) */}
+      <div className="w-full bg-white border-b border-slate-100 px-3 h-[48px] flex items-center justify-between gap-2 md:bg-transparent md:border-0 md:px-0 md:h-[44px]">
         <Link
           href={tournament.clubId ? `/clubs/${tournament.clubId}` : '/tournaments'}
           className="inline-flex items-center gap-1 text-sm font-semibold text-slate-700 hover:text-slate-900 whitespace-nowrap shrink-0"
@@ -501,7 +501,7 @@ export function TournamentOverviewClient({
                 setBtcSettingsOpen(true);
               }}
               data-testid="btc-settings-btn"
-              className="inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap transition-colors"
+              className="inline-flex items-center gap-1 min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap transition-colors"
             >
               <Settings className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
               <span>BTC</span>
@@ -510,7 +510,7 @@ export function TournamentOverviewClient({
           <Link
             href={`/live/${tournament.slug}`}
             target="_blank"
-            className="inline-flex items-center gap-1 h-9 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0F3D2E] whitespace-nowrap transition-colors"
+            className="inline-flex items-center gap-1 min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0F3D2E] whitespace-nowrap transition-colors"
           >
             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             <span>Live</span>
@@ -520,7 +520,7 @@ export function TournamentOverviewClient({
             onClick={() => setUtilitiesOpen(true)}
             aria-label="Tiện ích giải đấu"
             data-testid="tournament-utilities-btn"
-            className="w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 transition-colors"
+            className="w-11 h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 transition-colors"
           >
             <MoreHorizontal className="w-4 h-4" />
           </button>
@@ -528,7 +528,7 @@ export function TournamentOverviewClient({
       </div>
 
       {/* 2. Unified Tournament Header Card */}
-      <div className="rounded-2xl bg-white p-3.5 border border-slate-200/80 shadow-xs">
+      <div className="w-full rounded-none border-x-0 border-b border-slate-200/80 bg-white px-3.5 py-3.5 md:rounded-2xl md:border md:shadow-xs">
         <div className="flex items-start gap-3">
           <div className="relative shrink-0">
             <div className="w-14 h-14 rounded-2xl border border-slate-200/80 bg-white overflow-hidden flex items-center justify-center shadow-xs">
@@ -601,7 +601,7 @@ export function TournamentOverviewClient({
               disabled={updatingStatus}
               aria-label="Trạng thái giải đấu"
               data-testid="tournament-status-select"
-              className="h-10 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-[13px] font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20"
+              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-2.5 text-base font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20"
             >
               {STATUS_SELECT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -610,7 +610,7 @@ export function TournamentOverviewClient({
               ))}
             </select>
           ) : (
-            <div className="h-10 rounded-xl border border-slate-200 bg-white px-2.5 flex items-center text-[13px] font-semibold text-slate-700 truncate">
+            <div className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 flex items-center text-[13px] font-semibold text-slate-700 truncate">
               {STATUS_SELECT_OPTIONS.find((o) => o.value === tournamentStatus)?.label ??
                 tournamentStatus}
             </div>
@@ -620,7 +620,7 @@ export function TournamentOverviewClient({
             type="button"
             onClick={() => setInviteSheetOpen(true)}
             data-testid="open-invite-links-sheet-btn"
-            className="h-10 w-full rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-[13px] flex items-center justify-center gap-1.5 px-2.5 transition-colors"
+            className="min-h-[44px] w-full rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-[13px] flex items-center justify-center gap-1.5 px-2.5 transition-colors"
           >
             <Link2 className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">Mời &amp; Link ĐK</span>
@@ -643,7 +643,7 @@ export function TournamentOverviewClient({
       {/* 3. Uniform 3x3 Navigation Grid (9 fixed-height h-[58px] tiles) */}
       <div
         data-testid="tournament-command-grid"
-        className="grid grid-cols-3 gap-2"
+        className="w-full bg-white border-b-[6px] border-slate-100 px-3 py-3 grid grid-cols-3 gap-2 md:bg-transparent md:border-0 md:p-0"
       >
         {commandGridTabs.map((item) => {
           const isActive = tab === item.id;
@@ -677,16 +677,16 @@ export function TournamentOverviewClient({
 
       {/* 4. Tab 1: Overview & Teams */}
       {tab === 'overview' && (
-        <div className="space-y-3">
+        <div className="space-y-0 md:space-y-3">
           {teamLimitError && (
-            <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+            <p className="mx-3 mt-2.5 md:mx-0 md:mt-0 text-xs text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
               {teamLimitError}
             </p>
           )}
 
           {/* Category Pill Switcher ONLY when >= 2 categories */}
           {categories.length >= 2 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <div className="bg-white border-b border-slate-100 px-3 py-2.5 md:bg-transparent md:border-0 md:p-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {categories.map((cat) => {
                 const catTeamCount = teams.filter((t) => t.category_id === cat.id).length;
                 const active = selectedCatId === cat.id;
@@ -710,7 +710,7 @@ export function TournamentOverviewClient({
           )}
 
           {/* Đội / VĐV tham gia Card */}
-          <Card className="rounded-2xl border-slate-200/80 shadow-xs">
+          <Card className="w-full rounded-none border-x-0 border-t-0 border-b border-slate-200/80 shadow-none md:rounded-2xl md:border md:shadow-xs">
             <CardHeader className="p-3.5 pb-2.5 flex flex-row items-center justify-between gap-2 space-y-0">
               <CardTitle className="text-[15px] font-bold text-[#0F172A] flex items-center gap-1.5 whitespace-nowrap">
                 <Users className="w-4 h-4 text-[#0F3D2E] shrink-0" />
@@ -746,7 +746,7 @@ export function TournamentOverviewClient({
                         ? 'open-club-member-picker-btn'
                         : 'open-add-team-btn'
                     }
-                    className="flex-1 h-10 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-[13px] flex items-center justify-center gap-1 px-2 whitespace-nowrap transition-colors"
+                    className="flex-1 min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-[13px] flex items-center justify-center gap-1 px-2 whitespace-nowrap transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5 shrink-0" />
                     <span>Thêm đội</span>
@@ -756,7 +756,7 @@ export function TournamentOverviewClient({
                     type="button"
                     onClick={() => setPasteDrawerOpen((v) => !v)}
                     data-testid="toggle-paste-manual-btn"
-                    className="flex-1 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#0F172A] font-semibold text-[13px] flex items-center justify-center gap-1 px-2 whitespace-nowrap transition-colors"
+                    className="flex-1 min-h-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[#0F172A] font-semibold text-[13px] flex items-center justify-center gap-1 px-2 whitespace-nowrap transition-colors"
                   >
                     <ClipboardList className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                     <span>Dán Zalo</span>
@@ -767,7 +767,7 @@ export function TournamentOverviewClient({
                       type="button"
                       onClick={() => setClaimLinksSheetOpen(true)}
                       data-testid="open-claim-links-sheet-btn"
-                      className="h-10 px-3 rounded-xl border border-amber-300 bg-amber-50/70 hover:bg-amber-100/70 text-amber-900 font-semibold text-[13px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                      className="min-h-[44px] px-3 rounded-xl border border-amber-300 bg-amber-50/70 hover:bg-amber-100/70 text-amber-900 font-semibold text-[13px] flex items-center justify-center gap-1 whitespace-nowrap shrink-0 transition-colors"
                     >
                       <Link2 className="w-3.5 h-3.5 shrink-0" />
                       <span>Link VĐV</span>
@@ -789,7 +789,7 @@ export function TournamentOverviewClient({
                         variant="outline"
                         size="sm"
                         onClick={() => setGhostSheetOpen(true)}
-                        className="h-8 text-xs border-emerald-300 text-[#0F3D2E] bg-white hover:bg-emerald-50"
+                        className="min-h-[44px] text-xs border-emerald-300 text-[#0F3D2E] bg-white hover:bg-emerald-50"
                       >
                         <Plus className="w-3.5 h-3.5 mr-1" />
                         Tạo Ghost Player
@@ -858,7 +858,7 @@ export function TournamentOverviewClient({
                       onChange={(e) => setTeamSearch(e.target.value)}
                       placeholder="Tìm theo tên VĐV, cặp đấu hoặc số đội..."
                       data-testid="team-search-input"
-                      className="w-full min-h-[42px] pl-9 pr-10 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
+                      className="w-full min-h-[44px] pl-9 pr-11 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
                     />
                     {teamSearch.length > 0 && (
                       <button
@@ -866,7 +866,7 @@ export function TournamentOverviewClient({
                         onClick={() => setTeamSearch('')}
                         aria-label="Xóa từ khóa tìm kiếm đội"
                         data-testid="clear-team-search-btn"
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition"
+                        className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 transition"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -887,7 +887,7 @@ export function TournamentOverviewClient({
                         onClick={() => setTeamLinkFilter(opt.key)}
                         data-testid={`team-link-filter-${opt.key}`}
                         className={cn(
-                          'min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors shrink-0',
+                          'min-h-[44px] px-3.5 rounded-full text-xs font-semibold transition-colors shrink-0',
                           teamLinkFilter === opt.key
                             ? 'bg-[#0F3D2E] text-white'
                             : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
@@ -908,9 +908,9 @@ export function TournamentOverviewClient({
                             }
                             data-testid="team-gender-filter-male"
                             className={cn(
-                              'min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors shrink-0 border',
+                              'min-h-[44px] px-3.5 rounded-full text-xs font-semibold transition-colors shrink-0 border',
                               teamGenderFilter === 'male'
-                                ? 'bg-sky-700 text-white border-sky-700'
+                                ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
                                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
                             )}
                           >
@@ -927,9 +927,9 @@ export function TournamentOverviewClient({
                             }
                             data-testid="team-gender-filter-female"
                             className={cn(
-                              'min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors shrink-0 border',
+                              'min-h-[44px] px-3.5 rounded-full text-xs font-semibold transition-colors shrink-0 border',
                               teamGenderFilter === 'female'
-                                ? 'bg-rose-600 text-white border-rose-600'
+                                ? 'bg-[#C81E3A] text-white border-[#C81E3A]'
                                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
                             )}
                           >
@@ -1166,155 +1166,160 @@ export function TournamentOverviewClient({
         </div>
       )}
 
-      {/* Tab 2: Registrations */}
-      {tab === 'registrations' && (
-        <RegistrationsPanel
-          tournamentId={tournament.id}
-          isAdmin={isAdmin}
-          categories={categories}
-          registrations={registrations}
-        />
-      )}
+      {/* Tabs 2–9 Wrapper: padded cleanly on mobile */}
+      {tab !== 'overview' && (
+        <div className="px-3 pt-3 md:p-0">
+          {/* Tab 2: Registrations */}
+          {tab === 'registrations' && (
+            <RegistrationsPanel
+              tournamentId={tournament.id}
+              isAdmin={isAdmin}
+              categories={categories}
+              registrations={registrations}
+            />
+          )}
 
-      {/* Tab 3: Draw */}
-      {tab === 'draw' && (
-        <DrawAndStandingsPanel
-          tournamentId={tournament.id}
-          tournamentName={tournament.name}
-          tournamentSlug={tournament.slug}
-          tournamentClubId={tournament.clubId}
-          tournamentStatus={tournamentStatus}
-          isAdmin={isAdmin}
-          categories={categoriesState}
-          courts={courts}
-          teams={teams}
-          groups={groups}
-          matches={matches}
-          registrations={registrations}
-          standingsSnapshots={standingsSnapshots}
-          viewMode="draw"
-          onCategoryRulesUpdated={handleCategoryRulesUpdated}
-        />
-      )}
+          {/* Tab 3: Draw */}
+          {tab === 'draw' && (
+            <DrawAndStandingsPanel
+              tournamentId={tournament.id}
+              tournamentName={tournament.name}
+              tournamentSlug={tournament.slug}
+              tournamentClubId={tournament.clubId}
+              tournamentStatus={tournamentStatus}
+              isAdmin={isAdmin}
+              categories={categoriesState}
+              courts={courts}
+              teams={teams}
+              groups={groups}
+              matches={matches}
+              registrations={registrations}
+              standingsSnapshots={standingsSnapshots}
+              viewMode="draw"
+              onCategoryRulesUpdated={handleCategoryRulesUpdated}
+            />
+          )}
 
-      {/* Tab 4: Schedule */}
-      {tab === 'schedule' && (
-        <SchedulerPanel
-          tournamentId={tournament.id}
-          tournamentName={tournament.name}
-          tournamentSlug={tournament.slug}
-          tournamentClubId={tournament.clubId}
-          startDate={tournament.startDate}
-          isAdmin={isAdmin}
-          categories={categoriesState}
-          courts={courts}
-          matches={matches}
-          teams={teams}
-          onGoToDraw={() => setTab('draw')}
-          onCategoryRulesUpdated={handleCategoryRulesUpdated}
-        />
-      )}
+          {/* Tab 4: Schedule */}
+          {tab === 'schedule' && (
+            <SchedulerPanel
+              tournamentId={tournament.id}
+              tournamentName={tournament.name}
+              tournamentSlug={tournament.slug}
+              tournamentClubId={tournament.clubId}
+              startDate={tournament.startDate}
+              isAdmin={isAdmin}
+              categories={categoriesState}
+              courts={courts}
+              matches={matches}
+              teams={teams}
+              onGoToDraw={() => setTab('draw')}
+              onCategoryRulesUpdated={handleCategoryRulesUpdated}
+            />
+          )}
 
-      {/* Tab 5: Quick Score Operator */}
-      {tab === 'operator' && (
-        <QuickOperatorPanel
-          tournamentId={tournament.id}
-          isAdmin={isAdmin}
-          matches={matches}
-          teams={teams}
-          categories={categoriesState}
-          hasTeamBattle={hasTeamBattleFormat(null, categoriesState)}
-          onOpenRulesSettings={() => {
-            setBtcSettingsSection('rules');
-            setBtcSettingsOpen(true);
-          }}
-        />
-      )}
+          {/* Tab 5: Quick Score Operator */}
+          {tab === 'operator' && (
+            <QuickOperatorPanel
+              tournamentId={tournament.id}
+              isAdmin={isAdmin}
+              matches={matches}
+              teams={teams}
+              categories={categoriesState}
+              hasTeamBattle={hasTeamBattleFormat(null, categoriesState)}
+              onOpenRulesSettings={() => {
+                setBtcSettingsSection('rules');
+                setBtcSettingsOpen(true);
+              }}
+            />
+          )}
 
-      {/* Tab 6: Standings */}
-      {tab === 'standings' && (
-        <DrawAndStandingsPanel
-          tournamentId={tournament.id}
-          tournamentName={tournament.name}
-          tournamentSlug={tournament.slug}
-          tournamentClubId={tournament.clubId}
-          tournamentLogoUrl={logoUrl}
-          clubLogoUrl={tournament.clubLogoUrl}
-          tournamentStatus={tournamentStatus}
-          isAdmin={isAdmin}
-          categories={categoriesState}
-          courts={courts}
-          teams={teams}
-          groups={groups}
-          matches={matches}
-          registrations={registrations}
-          standingsSnapshots={standingsSnapshots}
-          viewMode="standings"
-          onCategoryRulesUpdated={handleCategoryRulesUpdated}
-          onGoToOperator={() => setTab('operator')}
-          onTournamentStatusChanged={(nextStatus) => {
-            setTournamentStatus(nextStatus);
-            if (nextStatus === 'completed') {
-              setHonorNotice('🏆 Đã chốt tổng kết BXH — Giải đấu đã tự động chuyển sang trạng thái Hoàn thành.');
-            }
-          }}
-        />
-      )}
+          {/* Tab 6: Standings */}
+          {tab === 'standings' && (
+            <DrawAndStandingsPanel
+              tournamentId={tournament.id}
+              tournamentName={tournament.name}
+              tournamentSlug={tournament.slug}
+              tournamentClubId={tournament.clubId}
+              tournamentLogoUrl={logoUrl}
+              clubLogoUrl={tournament.clubLogoUrl}
+              tournamentStatus={tournamentStatus}
+              isAdmin={isAdmin}
+              categories={categoriesState}
+              courts={courts}
+              teams={teams}
+              groups={groups}
+              matches={matches}
+              registrations={registrations}
+              standingsSnapshots={standingsSnapshots}
+              viewMode="standings"
+              onCategoryRulesUpdated={handleCategoryRulesUpdated}
+              onGoToOperator={() => setTab('operator')}
+              onTournamentStatusChanged={(nextStatus) => {
+                setTournamentStatus(nextStatus);
+                if (nextStatus === 'completed') {
+                  setHonorNotice('🏆 Đã chốt tổng kết BXH — Giải đấu đã tự động chuyển sang trạng thái Hoàn thành.');
+                }
+              }}
+            />
+          )}
 
-      {/* Tab 7: Finance & Gala */}
-      {tab === 'finance' && isAdmin && (
-        <FinanceGalaPanel
-          tournamentId={tournament.id}
-          clubId={tournament.clubId}
-          isAdmin={isAdmin}
-        />
-      )}
+          {/* Tab 7: Finance & Gala */}
+          {tab === 'finance' && isAdmin && (
+            <FinanceGalaPanel
+              tournamentId={tournament.id}
+              clubId={tournament.clubId}
+              isAdmin={isAdmin}
+            />
+          )}
 
-      {/* Tab 8: Sponsors & 9:16 PNG */}
-      {tab === 'sponsors' && (
-        <SponsorsAndSharePanel
-          tournamentId={tournament.id}
-          tournamentName={tournament.name}
-          tournamentSlug={tournament.slug}
-          clubName={tournament.clubName}
-          isAdmin={isAdmin}
-          topTeams={teams.map((t) => t.name)}
-        />
-      )}
+          {/* Tab 8: Sponsors & 9:16 PNG */}
+          {tab === 'sponsors' && (
+            <SponsorsAndSharePanel
+              tournamentId={tournament.id}
+              tournamentName={tournament.name}
+              tournamentSlug={tournament.slug}
+              clubName={tournament.clubName}
+              isAdmin={isAdmin}
+              topTeams={teams.map((t) => t.name)}
+            />
+          )}
 
-      {/* Tab 9: BTC & Trọng tài + Cài đặt & Thể lệ giải đấu */}
-      {tab === 'referee' && isAdmin && (
-        <div className="space-y-6">
-          <RefereeTokensPanel tournamentId={tournament.id} tokens={refereeTokens} />
-          <TournamentBtcInlineSettings
-            tournamentId={tournament.id}
-            tournamentName={tournament.name}
-            tournamentSlug={tournament.slug}
-            currentLogoUrl={logoUrl}
-            clubLogoUrl={tournament.clubLogoUrl}
-            currentScoreMode={playerScoreMode}
-            currentStartDate={startDateState}
-            currentStartTime={startTimeState}
-            currentVenueName={venueNameState}
-            currentVenueAddress={venueAddressState}
-            currentCharterText={charterTextState}
-            currentCharterUpdatedAt={charterUpdatedAtState}
-            categories={categoriesState}
-            selectedCategoryId={selectedCatId}
-            onLogoUpdated={(nextUrl) => setLogoUrl(nextUrl)}
-            onScoreModeUpdated={(nextMode) => setPlayerScoreMode(nextMode)}
-            onCategoryRulesUpdated={handleCategoryRulesUpdated}
-            onVenueScheduleUpdated={(next) => {
-              setStartDateState(next.startDate);
-              setStartTimeState(next.startTime);
-              setVenueNameState(next.venueName);
-              setVenueAddressState(next.venueAddress);
-            }}
-            onCharterUpdated={(nextText, updatedAt) => {
-              setCharterTextState(nextText);
-              setCharterUpdatedAtState(updatedAt);
-            }}
-          />
+          {/* Tab 9: BTC & Trọng tài + Cài đặt & Thể lệ giải đấu */}
+          {tab === 'referee' && isAdmin && (
+            <div className="space-y-6">
+              <RefereeTokensPanel tournamentId={tournament.id} tokens={refereeTokens} />
+              <TournamentBtcInlineSettings
+                tournamentId={tournament.id}
+                tournamentName={tournament.name}
+                tournamentSlug={tournament.slug}
+                currentLogoUrl={logoUrl}
+                clubLogoUrl={tournament.clubLogoUrl}
+                currentScoreMode={playerScoreMode}
+                currentStartDate={startDateState}
+                currentStartTime={startTimeState}
+                currentVenueName={venueNameState}
+                currentVenueAddress={venueAddressState}
+                currentCharterText={charterTextState}
+                currentCharterUpdatedAt={charterUpdatedAtState}
+                categories={categoriesState}
+                selectedCategoryId={selectedCatId}
+                onLogoUpdated={(nextUrl) => setLogoUrl(nextUrl)}
+                onScoreModeUpdated={(nextMode) => setPlayerScoreMode(nextMode)}
+                onCategoryRulesUpdated={handleCategoryRulesUpdated}
+                onVenueScheduleUpdated={(next) => {
+                  setStartDateState(next.startDate);
+                  setStartTimeState(next.startTime);
+                  setVenueNameState(next.venueName);
+                  setVenueAddressState(next.venueAddress);
+                }}
+                onCharterUpdated={(nextText, updatedAt) => {
+                  setCharterTextState(nextText);
+                  setCharterUpdatedAtState(updatedAt);
+                }}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -1329,7 +1334,7 @@ export function TournamentOverviewClient({
             aria-label="Tiện ích giải đấu"
             data-testid="tournament-utilities-sheet"
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden"
+            className="w-full sm:max-w-md max-h-[88dvh] overflow-y-auto bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl"
           >
             <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-100">
               <h3 className="text-base font-bold text-[#0F172A]">Tiện ích giải đấu</h3>
@@ -1519,7 +1524,7 @@ export function TournamentOverviewClient({
           onClick={() => setInviteSheetOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-5 shadow-2xl space-y-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+            className="w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white p-5 shadow-2xl space-y-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -1529,7 +1534,7 @@ export function TournamentOverviewClient({
               <button
                 type="button"
                 onClick={() => setInviteSheetOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+                className="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
                 aria-label="Đóng"
               >
                 <X className="w-4 h-4" />
@@ -1609,7 +1614,7 @@ export function TournamentOverviewClient({
                         'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
                         tournamentStatus === 'registration_closed'
                           ? 'bg-[#0F3D2E] text-white'
-                          : 'bg-rose-600 text-white',
+                          : 'bg-[#C81E3A] text-white',
                       )}
                     >
                       {tournamentStatus === 'registration_closed' ? (

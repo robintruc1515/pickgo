@@ -91,6 +91,79 @@ export function getConfettiCountForRarity(
 
 export const HONOR_REPLAY_EVENT = 'pickgo:replay-honor';
 
+export const NORDIC_FIREWORKS_COLORS = [
+  '#C9A227',
+  '#FDE047',
+  '#C81E3A',
+  '#FFFFFF',
+  '#34D399',
+] as const;
+
+export type FireworkTier = 'subtle' | 'vivid' | 'grand';
+
+export interface FireworkSalvoConfig {
+  tier: FireworkTier;
+  salvos: number;
+  enableConfetti: boolean;
+  enableGoldenRain: boolean;
+  showReplayFireworksButton: boolean;
+  allowTapToFire: boolean;
+  sparksPerBurst: number;
+}
+
+export function getFireworkSalvoConfig(
+  rarity: string | null | undefined,
+  kind?: HonorRevealItem['kind'],
+  reducedMotion = false,
+): FireworkSalvoConfig {
+  if (reducedMotion) {
+    return {
+      tier: 'subtle',
+      salvos: 0,
+      enableConfetti: false,
+      enableGoldenRain: false,
+      showReplayFireworksButton: false,
+      allowTapToFire: false,
+      sparksPerBurst: 0,
+    };
+  }
+
+  const normalized = (rarity ?? 'common').toLowerCase();
+  if (kind === 'rare_card_unlock' || normalized === 'legendary' || normalized === 'mythic') {
+    return {
+      tier: 'grand',
+      salvos: 3,
+      enableConfetti: true,
+      enableGoldenRain: true,
+      showReplayFireworksButton: true,
+      allowTapToFire: true,
+      sparksPerBurst: 64,
+    };
+  }
+
+  if (normalized === 'rare' || normalized === 'epic') {
+    return {
+      tier: 'vivid',
+      salvos: 2,
+      enableConfetti: true,
+      enableGoldenRain: false,
+      showReplayFireworksButton: false,
+      allowTapToFire: true,
+      sparksPerBurst: 52,
+    };
+  }
+
+  return {
+    tier: 'subtle',
+    salvos: 1,
+    enableConfetti: false,
+    enableGoldenRain: false,
+    showReplayFireworksButton: false,
+    allowTapToFire: true,
+    sparksPerBurst: 36,
+  };
+}
+
 export function dispatchHonorReplay(item: HonorRevealItem): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(

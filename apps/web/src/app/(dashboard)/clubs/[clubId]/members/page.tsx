@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { ClubMembersManager, type ManagedMember } from '@/components/clubs/club-members-manager';
+import { fetchActiveFramesByUserIds } from '@/lib/prestige-frame-loader';
 import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 
 export default async function ClubMembersPage({
@@ -53,6 +54,9 @@ export default async function ClubMembersPage({
     }
   }
 
+  const memberUserIds = (rows ?? []).map((r) => r.user_id).filter(Boolean);
+  const frameMap = await fetchActiveFramesByUserIds(supabase, memberUserIds);
+
   const initialMembers: ManagedMember[] = (rows ?? []).map((r) => {
     const p = r.profiles as unknown as {
       display_name: string | null;
@@ -68,6 +72,7 @@ export default async function ClubMembersPage({
       joined_at: r.joined_at,
       display_name: p?.display_name || p?.name || 'Thành viên',
       avatar_url: p?.avatar_url ?? null,
+      active_frame: frameMap.get(r.user_id) ?? null,
       gender: p?.gender ?? null,
       phone_number: isStaff ? (privatePhoneMap.get(r.user_id) ?? null) : null,
     };

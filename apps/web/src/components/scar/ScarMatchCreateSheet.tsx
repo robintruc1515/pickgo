@@ -286,7 +286,7 @@ export function ScarMatchCreateSheet({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600"
+            className="w-11 h-11 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600"
           >
             <X className="w-4 h-4" />
           </button>
@@ -295,7 +295,7 @@ export function ScarMatchCreateSheet({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
           {/* Format & Scar value row */}
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex rounded-xl bg-slate-100 p-1">
               {(['doubles', 'singles'] as const).map((fmt) => (
                 <button
@@ -307,7 +307,7 @@ export function ScarMatchCreateSheet({
                     setTeamBIds((prev) => prev.slice(0, fmt === 'doubles' ? 2 : 1));
                     setActiveSlot('a');
                   }}
-                  className={`min-h-[36px] px-3 rounded-lg text-xs font-bold transition ${
+                  className={`min-h-[44px] px-3 rounded-lg text-xs font-bold transition ${
                     format === fmt
                       ? 'bg-[#0F3D2E] text-white shadow-xs'
                       : 'text-slate-600'
@@ -322,7 +322,7 @@ export function ScarMatchCreateSheet({
               <button
                 type="button"
                 onClick={handleShuffle}
-                className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
+                className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1"
               >
                 <Shuffle className="w-3.5 h-3.5 text-[#0F3D2E]" />
                 <span>Xáo cặp</span>
@@ -330,7 +330,7 @@ export function ScarMatchCreateSheet({
               <button
                 type="button"
                 onClick={() => setScarValue((v) => (v === 1 ? 2 : 1))}
-                className={`min-h-[38px] px-2.5 rounded-xl border text-xs font-extrabold transition ${
+                className={`min-h-[44px] px-3 rounded-xl border text-xs font-extrabold transition ${
                   scarValue === 2
                     ? 'bg-red-50 border-[#C81E3A]/40 text-[#C81E3A]'
                     : 'bg-slate-50 border-slate-200 text-slate-700'

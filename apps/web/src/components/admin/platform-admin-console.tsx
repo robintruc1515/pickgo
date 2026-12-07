@@ -580,10 +580,10 @@ export function PlatformAdminConsole({
       {toast && (
         <div
           className={cn(
-            'fixed bottom-20 left-1/2 z-50 -translate-x-1/2 flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold shadow-xl border backdrop-blur-md max-w-[92vw]',
+            'fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 z-50 -translate-x-1/2 flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold shadow-xl border backdrop-blur-md max-w-[92vw]',
             toast.kind === 'success'
               ? 'bg-[#0F3D2E] text-white border-[#C9A227]/40'
-              : 'bg-red-700 text-white border-red-400/40',
+              : 'bg-[#C81E3A] text-white border-[#C81E3A]/40',
           )}
         >
           {toast.kind === 'success' ? (
@@ -619,21 +619,21 @@ export function PlatformAdminConsole({
               type="button"
               onClick={() => void handleRefreshAll()}
               disabled={refreshing}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/15 px-3.5 text-xs font-bold text-white border border-white/20 hover:bg-white/20 active:scale-[0.98] transition disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/15 px-3.5 text-xs font-bold text-white border border-white/20 hover:bg-white/20 active:scale-[0.98] transition disabled:opacity-60"
             >
               <RefreshCw className={cn('w-3.5 h-3.5', refreshing && 'animate-spin')} />
               <span>Làm mới</span>
             </button>
             <Link
               href="/admin/saas"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#C9A227] px-3.5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D9B53E] active:scale-[0.98] transition shadow-sm"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#C9A227] px-3.5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D9B53E] active:scale-[0.98] transition shadow-sm"
             >
               <Crown className="w-3.5 h-3.5" />
               <span>Gói SaaS</span>
             </Link>
             <Link
               href="/admin/celebrations"
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-white/12 px-3.5 text-xs font-bold text-white border border-white/15 hover:bg-white/20 active:scale-[0.98] transition"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/12 px-3.5 text-xs font-bold text-white border border-white/15 hover:bg-white/20 active:scale-[0.98] transition"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#F4D77B]" />
               <span>Celebrations</span>
@@ -642,14 +642,14 @@ export function PlatformAdminConsole({
         </div>
       </section>
 
-      {/* Tab Switcher — 4 crisp tabs, never truncating on 390px */}
-      <div className="sticky top-14 z-20 -mx-1 px-1 py-1 bg-[#F4F6F9]/90 backdrop-blur-md">
-        <div className="grid grid-cols-4 gap-1 rounded-2xl bg-white p-1 border border-slate-200/80 shadow-xs">
+      {/* Tab Switcher — scrollable pills on 390px, 4-col grid on sm+ */}
+      <div className="sticky top-[calc(3.25rem+env(safe-area-inset-top))] z-20 -mx-1 px-1 py-1 bg-[#F4F6F9]/90 backdrop-blur-md">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-4 rounded-2xl bg-white p-1.5 border border-slate-200/80 shadow-xs">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
             className={cn(
-              'min-h-[42px] rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 transition',
+              'min-h-[44px] shrink-0 rounded-xl px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition',
               activeTab === 'overview'
                 ? 'bg-[#0F3D2E] text-white shadow-sm'
                 : 'text-slate-600 hover:bg-slate-50',
@@ -662,7 +662,7 @@ export function PlatformAdminConsole({
             type="button"
             onClick={() => setActiveTab('members')}
             className={cn(
-              'min-h-[42px] rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 transition',
+              'min-h-[44px] shrink-0 rounded-xl px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition',
               activeTab === 'members'
                 ? 'bg-[#0F3D2E] text-white shadow-sm'
                 : 'text-slate-600 hover:bg-slate-50',
@@ -685,7 +685,7 @@ export function PlatformAdminConsole({
             type="button"
             onClick={() => setActiveTab('clubs')}
             className={cn(
-              'min-h-[42px] rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 transition',
+              'min-h-[44px] shrink-0 rounded-xl px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition',
               activeTab === 'clubs'
                 ? 'bg-[#0F3D2E] text-white shadow-sm'
                 : 'text-slate-600 hover:bg-slate-50',
@@ -708,7 +708,7 @@ export function PlatformAdminConsole({
             type="button"
             onClick={() => setActiveTab('ghosts')}
             className={cn(
-              'min-h-[42px] rounded-xl px-1.5 sm:px-3 text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 transition',
+              'min-h-[44px] shrink-0 rounded-xl px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition',
               activeTab === 'ghosts'
                 ? 'bg-[#0F3D2E] text-white shadow-sm'
                 : 'text-slate-600 hover:bg-slate-50',
@@ -768,14 +768,14 @@ export function PlatformAdminConsole({
               accent="emerald"
             />
             <KpiCard
-              icon={<UserCheck className="w-4 h-4 text-sky-700" />}
+              icon={<UserCheck className="w-4 h-4 text-[#0F3D2E]" />}
               label="Hồ sơ VĐV"
               value={totals.total_players}
               sub={`${totals.ghost_players} Ghost chưa liên kết`}
               accent="slate"
             />
             <KpiCard
-              icon={<MessageSquare className="w-4 h-4 text-indigo-600" />}
+              icon={<MessageSquare className="w-4 h-4 text-[#C9A227]" />}
               label="Bài viết & Chat"
               value={totals.total_posts + totals.total_messages}
               sub={`${totals.total_posts} bài viết • ${totals.total_messages} tin nhắn`}
@@ -929,7 +929,7 @@ export function PlatformAdminConsole({
                   setMemberOffset(0);
                 }}
                 placeholder="Tìm theo tên, email hoặc SĐT..."
-                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-11 text-base text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
               />
               {memberSearch && (
                 <button
@@ -938,7 +938,8 @@ export function PlatformAdminConsole({
                     setMemberSearch('');
                     setMemberOffset(0);
                   }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                  aria-label="Xóa tìm kiếm thành viên"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1214,7 +1215,7 @@ export function PlatformAdminConsole({
                   setClubOffset(0);
                 }}
                 placeholder="Tìm tên CLB, slug hoặc chủ nhiệm..."
-                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-11 text-base text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
               />
               {clubSearch && (
                 <button
@@ -1223,7 +1224,8 @@ export function PlatformAdminConsole({
                     setClubSearch('');
                     setClubOffset(0);
                   }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                  aria-label="Xóa tìm kiếm CLB"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1425,7 +1427,7 @@ export function PlatformAdminConsole({
                   setGhostOffset(0);
                 }}
                 placeholder="Tìm tên Ghost VĐV, tên CLB hoặc SĐT..."
-                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-9 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-11 text-base text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
               />
               {ghostSearch && (
                 <button
@@ -1434,7 +1436,8 @@ export function PlatformAdminConsole({
                     setGhostSearch('');
                     setGhostOffset(0);
                   }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                  aria-label="Xóa tìm kiếm Ghost"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1642,7 +1645,7 @@ export function PlatformAdminConsole({
                     value={mergeMemberQuery}
                     onChange={(e) => setMergeMemberQuery(e.target.value)}
                     placeholder="Gõ tên, email hoặc SĐT thành viên..."
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3 text-base focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
                   />
                 </div>
 
@@ -1753,7 +1756,7 @@ export function PlatformAdminConsole({
           onClick={() => setSuspendTarget(null)}
         >
           <div
-            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-5 shadow-2xl space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+            className="w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white p-5 shadow-2xl space-y-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -1763,7 +1766,8 @@ export function PlatformAdminConsole({
               <button
                 type="button"
                 onClick={() => setSuspendTarget(null)}
-                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+                aria-label="Đóng"
+                className="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1783,7 +1787,7 @@ export function PlatformAdminConsole({
                   value={suspendReason}
                   onChange={(e) => setSuspendReason(e.target.value)}
                   placeholder="Ví dụ: Vi phạm quy định cộng đồng, spam giải đấu..."
-                  className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
+                  className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-base focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
                 />
               </div>
             )}
@@ -1804,7 +1808,7 @@ export function PlatformAdminConsole({
                   'flex-1 min-h-[44px] rounded-xl text-white text-sm font-bold transition disabled:opacity-50',
                   suspendTarget.is_suspended
                     ? 'bg-[#0F3D2E] hover:bg-[#165B43]'
-                    : 'bg-rose-600 hover:bg-rose-700',
+                    : 'bg-[#C81E3A] hover:bg-[#9F1239]',
                 )}
               >
                 {actionBusyId === suspendTarget.id

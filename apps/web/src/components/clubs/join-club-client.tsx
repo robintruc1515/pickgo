@@ -44,7 +44,7 @@ export function JoinClubClient({
 
   if (!preview.found || !preview.club) {
     return (
-      <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center p-4">
+      <div className="min-h-[100dvh] bg-[#F8FAFC] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <Card className="max-w-md w-full">
           <CardContent className="py-10 text-center space-y-3">
             <ShieldAlert className="w-12 h-12 text-red-500 mx-auto" />
@@ -100,7 +100,7 @@ export function JoinClubClient({
   };
 
   return (
-    <div className="min-h-screen bg-[#E4EBF1] flex items-center justify-center p-4">
+    <div className="min-h-[100dvh] bg-[#F8FAFC] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <Card className="max-w-md w-full overflow-hidden shadow-lg">
         <div className="zalo-header-gradient p-6 text-white text-center space-y-2">
           <div className="w-16 h-16 rounded-2xl bg-white/20 mx-auto flex items-center justify-center text-2xl font-bold overflow-hidden">
@@ -169,9 +169,9 @@ export function JoinClubClient({
             </Link>
           ) : status === 'active' ? (
             <Link href={`/clubs/${club.id}/chat`}>
-              <Button className="w-full min-h-[52px] bg-green-600 hover:bg-green-700 text-base font-semibold">
-                <CheckCircle2 className="w-5 h-5" />
-                Bạn đã là thành viên • Mở Chat CLB
+              <Button className="w-full min-h-[52px] bg-[#0F3D2E] hover:bg-[#165B43] text-sm sm:text-base font-semibold">
+                <CheckCircle2 className="w-5 h-5 shrink-0" />
+                <span className="truncate">Đã là thành viên • Mở Chat CLB</span>
               </Button>
             </Link>
           ) : status === 'pending' ? (

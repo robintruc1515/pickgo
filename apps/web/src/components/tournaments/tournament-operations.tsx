@@ -677,7 +677,7 @@ export function DrawAndStandingsPanel({
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
-            <Shuffle className="w-4 h-4 text-green-600" />
+            <Shuffle className="w-4 h-4 text-[#0F3D2E]" />
             Bốc thăm chia bảng & Sinh cặp đấu
           </CardTitle>
           <CardDescription>
@@ -711,14 +711,18 @@ export function DrawAndStandingsPanel({
                   type="checkbox"
                   checked={useSerpentine}
                   onChange={(e) => setUseSerpentine(e.target.checked)}
-                  className="rounded border-gray-300 text-green-600"
+                  className="rounded border-slate-300 accent-[#0F3D2E]"
                 />
                 Chia hạt giống Serpentine
               </label>
             )}
 
             {isAdmin && (
-              <Button onClick={handleGenerateDraw} disabled={running || !category}>
+              <Button
+                onClick={handleGenerateDraw}
+                disabled={running || !category}
+                className="w-full sm:w-auto whitespace-normal h-auto min-h-[44px] py-2.5 text-center"
+              >
                 {running ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
@@ -819,10 +823,6 @@ export function DrawAndStandingsPanel({
               rawDrawRules={category.draw_rules}
               isAdmin={isAdmin}
             />
-          )}
-
-          {isAdmin && (
-            <TournamentOrganizerManager tournamentId={tournamentId} />
           )}
 
           {error && (
@@ -1523,7 +1523,7 @@ export function SchedulerPanel({
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">
-              <CalendarClock className="w-4 h-4 text-green-600" />
+              <CalendarClock className="w-4 h-4 text-[#0F3D2E]" />
               Xếp lịch thi đấu chống trùng sân & đội
             </CardTitle>
             <CardDescription>
@@ -1561,7 +1561,7 @@ export function SchedulerPanel({
                     type="button"
                     onClick={() => setStartTimeLocal(`${datePart}T${preset}`)}
                     data-testid={`schedule-time-preset-${preset}`}
-                    className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold tabular-nums transition-colors ${
+                    className={`min-h-[44px] px-3 rounded-xl text-xs font-semibold tabular-nums transition-colors ${
                       timePart === preset
                         ? 'bg-[#0F3D2E] text-white'
                         : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -1574,7 +1574,7 @@ export function SchedulerPanel({
                   type="button"
                   onClick={() => addMinutesToStartTime(15)}
                   data-testid="schedule-time-plus-15"
-                  className="min-h-[36px] px-3 rounded-xl text-xs font-semibold tabular-nums bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+                  className="min-h-[44px] px-3 rounded-xl text-xs font-semibold tabular-nums bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
                 >
                   +15p
                 </button>
@@ -2082,7 +2082,7 @@ export function RegistrationsPanel({
     <Card>
       <CardHeader className="space-y-3">
         <CardTitle className="text-base flex items-center gap-2">
-          <ClipboardCheck className="w-4 h-4 text-green-600" />
+          <ClipboardCheck className="w-4 h-4 text-[#0F3D2E]" />
           Đơn đăng ký công khai ({activeNonMerged.length})
         </CardTitle>
         <div className="flex flex-wrap gap-1.5">
@@ -2344,7 +2344,7 @@ export function RefereeTokensPanel({
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-green-600" />
+            <KeyRound className="w-4 h-4 text-[#0F3D2E]" />
             Cấp mã truy cập Trọng tài (PIN / Link)
           </CardTitle>
           <CardDescription>
@@ -2380,18 +2380,18 @@ export function RefereeTokensPanel({
                 <div>
                   <p className="font-semibold text-gray-900">{t.label}</p>
                   <p className="text-xs text-gray-500 font-mono">
-                    PIN: <strong className="text-green-700 text-sm">{t.pin}</strong> • /referee/{t.token.slice(0, 12)}...
+                    PIN: <strong className="text-[#0F3D2E] text-sm">{t.pin}</strong> • /referee/{t.token.slice(0, 12)}...
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button size="sm" variant="outline" onClick={() => copyLink(t)}>
+                  <Button size="sm" variant="outline" className="min-h-[44px]" onClick={() => copyLink(t)}>
                     <Copy className="w-3.5 h-3.5" />
                     {copiedId === t.id ? 'Đã copy!' : 'Copy Link & PIN'}
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="text-red-600"
+                    className="min-h-[44px] text-[#C81E3A] hover:bg-[#C81E3A]/10"
                     onClick={() => handleDeleteToken(t.id)}
                   >
                     Thu hồi

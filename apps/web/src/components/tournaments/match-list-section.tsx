@@ -122,7 +122,7 @@ export function getMatchStatusMetaVi(status: string): {
     case 'submitted':
       return {
         label: 'Chờ duyệt điểm',
-        badgeClass: 'bg-blue-100 text-blue-800',
+        badgeClass: 'bg-[#C9A227]/20 text-[#92400E]',
         isFinished: false,
       };
     case 'completed':
@@ -459,7 +459,7 @@ export function MatchListSection({
                 type="button"
                 onClick={() => void handleCopyZalo()}
                 data-testid="copy-zalo-schedule-btn"
-                className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0F3D2E] shrink-0 transition-colors"
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-[#0F3D2E] shrink-0 transition-colors"
               >
                 {copiedZalo ? (
                   <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -854,7 +854,7 @@ export function MatchListSection({
             aria-label="Chi tiết trận đấu"
             data-testid="match-detail-sheet"
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md max-h-[90vh] bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+            className="w-full sm:max-w-md max-h-[90dvh] bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
           >
             <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-slate-100">
               <div>
@@ -1033,7 +1033,7 @@ export function MatchListSection({
                       <select
                         value={editCourtId}
                         onChange={(e) => setEditCourtId(e.target.value)}
-                        className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-2.5 text-sm"
+                        className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-base"
                       >
                         <option value="">Chưa xếp sân</option>
                         {courts.map((c) => (
@@ -1046,7 +1046,7 @@ export function MatchListSection({
                         type="time"
                         value={editTimeHm}
                         onChange={(e) => setEditTimeHm(e.target.value)}
-                        className="min-h-[42px] rounded-xl border border-slate-200 bg-white px-2.5 text-base tabular-nums"
+                        className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-base tabular-nums"
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -1055,7 +1055,7 @@ export function MatchListSection({
                         variant="outline"
                         disabled={saving}
                         onClick={() => void handleSaveCourtTime()}
-                        className="min-h-[42px] rounded-xl text-xs font-semibold"
+                        className="min-h-[44px] rounded-xl text-xs font-semibold"
                       >
                         Lưu sân & giờ
                       </Button>
@@ -1064,7 +1064,7 @@ export function MatchListSection({
                         variant="outline"
                         disabled={saving}
                         onClick={() => void handleCallToCourt()}
-                        className="min-h-[42px] rounded-xl border-amber-300 text-amber-800 hover:bg-amber-50 text-xs font-semibold"
+                        className="min-h-[44px] rounded-xl border-amber-300 text-amber-800 hover:bg-amber-50 text-xs font-semibold"
                       >
                         <BellRing className="w-3.5 h-3.5 mr-1" />
                         Gọi trận vào sân

@@ -2,10 +2,13 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getSupabaseAdminClient, sendPushToUsers } from '@/lib/server/web-push';
 import { checkRateLimit, rateLimitExceededResponse } from '@/lib/server/rate-limit';
+import {
+  resolveScarNotifyRecipients,
+  sanitizeSummaryText,
+  type ScarNotifyEventKind,
+} from '@/lib/server/security-validators';
 
 export const runtime = 'nodejs';
-
-type ScarNotifyEventKind = 'invited' | 'pending_confirm' | 'settled';
 
 export async function POST(
   req: Request,
@@ -86,43 +89,60 @@ export async function POST(
     const venueLabel = session.location ? ` tại ${session.location}` : '';
     const targetUrl = `/scar-sessions/${sessionId}`;
 
+    const safeSummary = sanitizeSummaryText(body.summaryText, 240);
     let recipientIds: string[] = [];
 
     if (body.targetUserIds && body.targetUserIds.length > 0) {
-      recipientIds = Array.from(
-        new Set(body.targetUserIds.filter((uid) => uid && uid !== user.id)),
-      );
+      recipientIds = resolveScarNotifyRecipients({
+        actorUserId: user.id,
+        eventKind: body.eventKind,
+        sessionParticipants: (sessionParts ?? []) as Array<{
+          rsvp_status?: string | null;
+          players?: { profile_id?: string | null } | null;
+        }>,
+        targetUserIds: body.targetUserIds,
+      });
     } else if (body.eventKind === 'pending_confirm' && body.matchId) {
       const { data: matchRow } = await admin
         .from('scar_matches')
-        .select('winner_side')
+        .select('id, winner_side')
         .eq('id', body.matchId)
+        .eq('session_id', sessionId)
         .maybeSingle();
-      const loserSide = matchRow?.winner_side === 'a' ? 'b' : matchRow?.winner_side === 'b' ? 'a' : null;
+
+      if (!matchRow) {
+        return NextResponse.json({ error: 'SCAR_MATCH_NOT_FOUND' }, { status: 404 });
+      }
+
       const { data: matchParts } = await admin
         .from('scar_match_participants')
         .select('side, players!inner(profile_id)')
         .eq('scar_match_id', body.matchId);
-      recipientIds = Array.from(
-        new Set(
-          ((matchParts ?? []) as Array<{ side: string; players?: { profile_id?: string | null } | null }>)
-            .filter((row) => !loserSide || row.side === loserSide)
-            .map((row) => row.players?.profile_id)
-            .filter((uid): uid is string => typeof uid === 'string' && uid.length > 0 && uid !== user.id),
-        ),
-      );
+
+      recipientIds = resolveScarNotifyRecipients({
+        actorUserId: user.id,
+        eventKind: body.eventKind,
+        sessionParticipants: (sessionParts ?? []) as Array<{
+          rsvp_status?: string | null;
+          players?: { profile_id?: string | null } | null;
+        }>,
+        hasMatchId: true,
+        matchFound: true,
+        matchWinnerSide: matchRow.winner_side,
+        matchParticipants: (matchParts ?? []) as Array<{
+          side: string;
+          players?: { profile_id?: string | null } | null;
+        }>,
+      });
     } else {
-      recipientIds = Array.from(
-        new Set(
-          ((sessionParts ?? []) as Array<{
-            rsvp_status: string;
-            players?: { profile_id?: string | null } | null;
-          }>)
-            .filter((row) => row.rsvp_status !== 'declined')
-            .map((row) => row.players?.profile_id)
-            .filter((uid): uid is string => typeof uid === 'string' && uid.length > 0 && uid !== user.id),
-        ),
-      );
+      recipientIds = resolveScarNotifyRecipients({
+        actorUserId: user.id,
+        eventKind: body.eventKind,
+        sessionParticipants: (sessionParts ?? []) as Array<{
+          rsvp_status?: string | null;
+          players?: { profile_id?: string | null } | null;
+        }>,
+      });
     }
 
     if (recipientIds.length === 0) {
@@ -131,24 +151,36 @@ export async function POST(
 
     const nowIso = new Date().toISOString();
     const rowsToInsert = recipientIds.map((uid) => {
+      const partRow = ((sessionParts ?? []) as Array<{
+        amount_due_vnd?: number;
+        total_scars?: number;
+        players?: { profile_id?: string | null } | null;
+      }>).find((r) => r.players?.profile_id === uid);
+
+      const rawOverrideAmount = body.perUserAmountVnd?.[uid];
+      const safeOverrideAmount =
+        typeof rawOverrideAmount === 'number' && Number.isFinite(rawOverrideAmount) && rawOverrideAmount >= 0
+          ? rawOverrideAmount
+          : undefined;
+
+      const rawOverrideScars = body.perUserScars?.[uid];
+      const safeOverrideScars =
+        typeof rawOverrideScars === 'number' && Number.isFinite(rawOverrideScars) && rawOverrideScars >= 0
+          ? rawOverrideScars
+          : undefined;
+
       const amountVnd =
-        body.perUserAmountVnd?.[uid] ??
-        ((sessionParts ?? []) as Array<{
-          amount_due_vnd?: number;
-          players?: { profile_id?: string | null } | null;
-        }>).find((r) => r.players?.profile_id === uid)?.amount_due_vnd ??
-        0;
+        typeof partRow?.amount_due_vnd === 'number'
+          ? partRow.amount_due_vnd
+          : (safeOverrideAmount ?? 0);
 
       const scars =
-        body.perUserScars?.[uid] ??
-        ((sessionParts ?? []) as Array<{
-          total_scars?: number;
-          players?: { profile_id?: string | null } | null;
-        }>).find((r) => r.players?.profile_id === uid)?.total_scars ??
-        0;
+        typeof partRow?.total_scars === 'number'
+          ? partRow.total_scars
+          : (safeOverrideScars ?? 0);
 
       let title = `⚔️ Giao lưu Kiếm Sẹo`;
-      let message = body.summaryText || `${actorName} mời bạn Giao lưu Kiếm Sẹo${venueLabel}.`;
+      let message = safeSummary || `${actorName} mời bạn Giao lưu Kiếm Sẹo${venueLabel}.`;
 
       if (body.eventKind === 'invited') {
         title = `⚔️ ${actorName} mời bạn Gạ Kèo Kiếm Sẹo`;
@@ -156,7 +188,7 @@ export async function POST(
       } else if (body.eventKind === 'pending_confirm') {
         title = `⏳ Chờ xác nhận tỷ số Kiếm Sẹo`;
         message =
-          body.summaryText ||
+          safeSummary ||
           `${actorName} vừa gửi tỷ số tại ${session.title}. Chạm để xác nhận ngay!`;
       } else if (body.eventKind === 'settled') {
         title = `💰 Chốt chi phí sân: ${session.title}`;

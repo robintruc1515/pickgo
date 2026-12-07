@@ -28,7 +28,8 @@ import { UserProfileLink } from '@/components/UserProfileLink';
 import { QuickAddGhostPlayerSheet } from '@/components/clubs/quick-add-ghost-player-sheet';
 import { ClubRolesSheet } from '@/components/clubs/club-roles-sheet';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
-import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
+import { fetchActiveFramesByUserIds } from '@/lib/prestige-frame-loader';
 
 export interface ManagedMember {
   user_id: string;
@@ -38,6 +39,7 @@ export interface ManagedMember {
   joined_at: string;
   display_name: string;
   avatar_url: string | null;
+  active_frame?: AvatarFrameInfo | null;
   gender?: 'male' | 'female' | 'other' | null;
   phone_number?: string | null;
 }
@@ -118,6 +120,10 @@ export function ClubMembersManager({
     }
 
     if (rows) {
+      const frameMap = await fetchActiveFramesByUserIds(
+        supabase,
+        rows.map((r) => r.user_id),
+      );
       const mapped: ManagedMember[] = rows.map((r) => {
         const p = r.profiles as unknown as {
           display_name: string | null;
@@ -133,6 +139,7 @@ export function ClubMembersManager({
           joined_at: r.joined_at,
           display_name: p?.display_name || p?.name || 'Thành viên',
           avatar_url: p?.avatar_url ?? null,
+          active_frame: frameMap.get(r.user_id) ?? null,
           gender: p?.gender ?? null,
           phone_number: isStaff ? (privatePhoneMap.get(r.user_id) ?? null) : null,
         };
@@ -325,7 +332,7 @@ export function ClubMembersManager({
                     size="sm"
                     disabled={busyUserId === m.user_id}
                     onClick={() => void handleApproveReject(m.user_id, 'approve')}
-                    className="min-h-[44px] bg-green-600 hover:bg-green-700"
+                    className="min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43]"
                   >
                     <Check className="w-4 h-4" />
                     Duyệt
@@ -336,7 +343,8 @@ export function ClubMembersManager({
                     variant="outline"
                     disabled={busyUserId === m.user_id}
                     onClick={() => void handleApproveReject(m.user_id, 'reject')}
-                    className="min-h-[44px] text-red-600 border-red-200"
+                    aria-label="Từ chối"
+                    className="min-h-[44px] min-w-[44px] text-[#C81E3A] border-[#C81E3A]/30"
                   >
                     <X className="w-4 h-4" />
                   </Button>
@@ -348,7 +356,11 @@ export function ClubMembersManager({
       )}
 
       {/* 3 Tab chuẩn Zalo */}
-      <div className="grid grid-cols-3 gap-1.5 bg-gray-100 p-1 rounded-xl">
+      <div
+        className={`grid gap-1.5 bg-slate-100 p-1 rounded-xl ${
+          isStaff ? 'grid-cols-3' : 'grid-cols-2'
+        }`}
+      >
         {[
           { key: 'all', label: `Tất cả (${activeList.length})` },
           { key: 'admins', label: `Trưởng & Phó (${adminList.length})` },
@@ -398,14 +410,15 @@ export function ClubMembersManager({
                 >
                   <UserProfileLink
                     userId={m.user_id}
-                    className="flex items-start gap-3 flex-1 min-w-0"
+                    className="flex items-start gap-3 flex-1 min-w-0 overflow-visible"
                   >
-                    <div className="w-11 h-11 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0 border border-[#C9A227]/40">
-                      {m.avatar_url ? (
-                        <img src={resolveMediaUrl(m.avatar_url) ?? m.avatar_url} alt="" className="w-11 h-11 object-cover" />
-                      ) : (
-                        m.display_name.charAt(0).toUpperCase()
-                      )}
+                    <div className="p-0.5 overflow-visible shrink-0">
+                      <AvatarWithFrame
+                        src={m.avatar_url}
+                        name={m.display_name}
+                        size="md"
+                        frame={m.active_frame ?? null}
+                      />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -484,7 +497,7 @@ export function ClubMembersManager({
           }}
         >
           <div
-            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden pb-[max(1rem,env(safe-area-inset-bottom))]"
+            className="w-full max-w-md max-h-[85dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
@@ -508,7 +521,7 @@ export function ClubMembersManager({
                   setConfirmTransfer(false);
                 }}
                 aria-label="Đóng"
-                className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0"
+                className="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>

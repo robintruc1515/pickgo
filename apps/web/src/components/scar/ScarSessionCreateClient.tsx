@@ -232,7 +232,7 @@ export function ScarSessionCreateClient({
                   type="datetime-local"
                   value={scheduledAt}
                   onChange={(e) => setScheduledAt(e.target.value)}
-                  className="w-full h-11 pl-9 pr-3 rounded-xl border border-slate-200 text-base text-[#0F172A] focus:outline-none focus:border-[#0F3D2E] focus:ring-2 focus:ring-[#0F3D2E]/20"
+                  className="w-full max-w-full min-w-0 box-border min-h-[44px] pl-9 pr-3 rounded-xl border border-slate-200 text-base text-[#0F172A] focus:outline-none focus:border-[#0F3D2E] focus:ring-2 focus:ring-[#0F3D2E]/20"
                 />
               </div>
             </div>
@@ -246,7 +246,7 @@ export function ScarSessionCreateClient({
               <select
                 value={clubId}
                 onChange={(e) => setClubId(e.target.value)}
-                className="w-full h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[#0F172A] focus:outline-none focus:border-[#0F3D2E]"
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base font-semibold text-[#0F172A] focus:outline-none focus:border-[#0F3D2E]"
               >
                 <option value="">🌐 Giao lưu liên CLB / Bạn bè</option>
                 {clubs.map((c) => (
@@ -333,7 +333,7 @@ export function ScarSessionCreateClient({
             <button
               type="button"
               onClick={() => setInviteTab('friends')}
-              className={`min-h-[40px] rounded-lg text-xs font-bold transition ${
+              className={`min-h-[44px] rounded-lg text-xs font-bold transition ${
                 inviteTab === 'friends'
                   ? 'bg-white text-[#0F3D2E] shadow-xs'
                   : 'text-slate-600'
@@ -344,7 +344,7 @@ export function ScarSessionCreateClient({
             <button
               type="button"
               onClick={() => setInviteTab('club')}
-              className={`min-h-[40px] rounded-lg text-xs font-bold transition ${
+              className={`min-h-[44px] rounded-lg text-xs font-bold transition ${
                 inviteTab === 'club'
                   ? 'bg-white text-[#0F3D2E] shadow-xs'
                   : 'text-slate-600'
@@ -355,7 +355,7 @@ export function ScarSessionCreateClient({
             <button
               type="button"
               onClick={() => setInviteTab('guest')}
-              className={`min-h-[40px] rounded-lg text-xs font-bold transition ${
+              className={`min-h-[44px] rounded-lg text-xs font-bold transition ${
                 inviteTab === 'guest'
                   ? 'bg-white text-[#0F3D2E] shadow-xs'
                   : 'text-slate-600'
@@ -512,7 +512,7 @@ export function ScarSessionCreateClient({
           </div>
         )}
 
-        <div className="sticky bottom-3 z-20 pt-1">
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-3 z-30 pt-1">
           <button
             type="submit"
             disabled={submitting || !title.trim()}

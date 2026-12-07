@@ -6,6 +6,13 @@ import { Mail, Lock, Loader2, ShieldCheck, RotateCcw } from 'lucide-react';
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { InAppBrowserGuard, InAppOAuthModal } from '@/components/pwa/in-app-browser-guard';
 import { GoogleOneTapAuth } from '@/components/auth/GoogleOneTapAuth';
+import { FestiveSnowfall } from '@/components/festive/festive-snowfall';
+import {
+  ChristmasFairyLights,
+  FestiveHeaderRibbon,
+  PickGoSantaWordmark,
+  SantaHatIcon,
+} from '@/components/festive/christmas-decorations';
 import {
   LAST_LOGIN_EMAIL_STORAGE_KEY,
   OTP_LENGTH,
@@ -267,25 +274,33 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-gradient-to-b from-[#ECFDF5] via-[#F8FAFC] to-[#F1F5F9] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+    <div className="relative min-h-[100dvh] flex flex-col bg-gradient-to-b from-[#ECFDF5] via-[#F8FAFC] to-[#FEF3C7]/35 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+      <FestiveSnowfall />
       <InAppBrowserGuard />
 
-      <div className="flex-1 flex items-center justify-center px-4 py-4">
-        <div className="w-full max-w-[366px] sm:max-w-[400px] rounded-3xl border border-slate-200/80 bg-white px-5 py-6 sm:p-7 shadow-[0_14px_34px_-14px_rgba(15,61,46,0.12)] space-y-4">
-          {/* 1. Compact Hero */}
-          <div className="text-center space-y-2">
-            <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl overflow-hidden shadow-sm ring-1 ring-black/5">
-              <img src="/icon.svg" alt="PickGo" className="w-14 h-14 rounded-2xl object-cover" />
+      <div className="relative z-10 flex-1 flex items-center justify-center px-4 py-4">
+        <div className="relative overflow-hidden w-full max-w-[366px] sm:max-w-[400px] rounded-3xl border border-[#C9A227]/35 bg-white shadow-[0_16px_38px_-14px_rgba(15,61,46,0.18)]">
+          <FestiveHeaderRibbon />
+          <ChristmasFairyLights compact wireTone="pine" className="top-[3px]" />
+          <div className="px-5 pt-7 pb-6 sm:p-7 sm:pt-8 space-y-4">
+            {/* 1. Compact Festive Hero */}
+            <div className="text-center space-y-2">
+              <div className="relative inline-flex items-center justify-center">
+                <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl overflow-hidden shadow-sm ring-2 ring-[#C9A227]/45">
+                  <img src="/icon.svg" alt="PickGo" className="w-14 h-14 rounded-2xl object-cover" />
+                </div>
+                <SantaHatIcon className="absolute -top-2.5 -left-2.5 w-7 h-6 -rotate-12 drop-shadow-[0_2px_3px_rgba(15,23,42,0.22)]" />
+              </div>
+              <div className="space-y-1">
+                <h1 className="text-[22px] leading-tight font-extrabold tracking-tight text-[#0F172A] inline-flex items-center justify-center gap-1.5 flex-wrap">
+                  <span>Đăng nhập</span>
+                  <PickGoSantaWordmark textClassName="text-[22px] text-[#0F3D2E]" />
+                </h1>
+                <p className="text-[13.5px] leading-snug text-slate-600">
+                  🎄 Mùa Giáng sinh an lành • Lên sân &amp; Kết nối giải đấu
+                </p>
+              </div>
             </div>
-            <div className="space-y-0.5">
-              <h1 className="text-[22px] leading-tight font-extrabold tracking-tight text-[#0F172A]">
-                Đăng nhập PickGo
-              </h1>
-              <p className="text-[14px] leading-snug text-slate-500">
-                Lên sân, Kết nối &amp; Giải đấu Pickleball
-              </p>
-            </div>
-          </div>
 
           {/* 2. Primary CTA #1 — Google One Tap & Direct GIS Sign-In */}
           <GoogleOneTapAuth
@@ -378,7 +393,7 @@ export default function LoginPage() {
                     type="button"
                     disabled={isBusy || resendCooldown > 0}
                     onClick={() => void sendOtpCode(true)}
-                    className="inline-flex items-center gap-1 font-semibold text-[#0F3D2E] hover:underline disabled:text-slate-400 disabled:no-underline"
+                    className="min-h-[44px] px-1 inline-flex items-center gap-1 font-semibold text-[#0F3D2E] hover:underline disabled:text-slate-400 disabled:no-underline"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>
@@ -389,7 +404,7 @@ export default function LoginPage() {
                     type="button"
                     disabled={isBusy}
                     onClick={handleChangeEmail}
-                    className="font-semibold text-slate-500 hover:text-slate-800 hover:underline disabled:opacity-50"
+                    className="min-h-[44px] px-2 inline-flex items-center font-semibold text-slate-500 hover:text-slate-800 hover:underline disabled:opacity-50"
                   >
                     Đổi email
                   </button>
@@ -468,7 +483,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => switchAuthMode('password')}
-                  className="text-xs font-medium text-slate-400 hover:text-slate-600 transition underline-offset-2 hover:underline"
+                  className="min-h-[44px] px-3 inline-flex items-center justify-center text-xs font-medium text-slate-400 hover:text-slate-600 transition underline-offset-2 hover:underline"
                 >
                   Đăng nhập bằng mật khẩu
                 </button>
@@ -476,12 +491,13 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={() => switchAuthMode('otp')}
-                  className="text-xs font-medium text-[#0F3D2E] hover:underline transition underline-offset-2"
+                  className="min-h-[44px] px-3 inline-flex items-center justify-center text-xs font-medium text-[#0F3D2E] hover:underline transition underline-offset-2"
                 >
                   Quay lại đăng nhập bằng mã OTP 6 số
                 </button>
               )}
             </div>
+          </div>
           </div>
         </div>
       </div>

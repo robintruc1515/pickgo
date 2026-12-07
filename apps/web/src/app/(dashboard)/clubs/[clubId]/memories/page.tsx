@@ -41,13 +41,15 @@ export default async function ClubMemoriesPage({
   const isStaff = access.isActualSocialStaff;
 
   return (
-    <div className="max-w-3xl mx-auto space-y-4">
+    <div className="w-full md:max-w-3xl md:mx-auto space-y-0 md:space-y-4">
       {access.isSystemSuperAdminMode && (
-        <SuperAdminSystemBanner
-          clubId={clubId}
-          clubName={hero.club.name}
-          bypassEnabled={superAdminClubBypassEnabled}
-        />
+        <div className="px-3 pt-2 md:p-0">
+          <SuperAdminSystemBanner
+            clubId={clubId}
+            clubName={hero.club.name}
+            bypassEnabled={superAdminClubBypassEnabled}
+          />
+        </div>
       )}
       <ClubHeroWall
         clubId={clubId}
@@ -60,7 +62,9 @@ export default async function ClubMemoriesPage({
         isStaff={isStaff}
       />
 
-      <ClubMemoriesTab clubId={clubId} isStaff={isStaff} currentUserId={user.id} />
+      <div className="px-3 pt-3 md:p-0">
+        <ClubMemoriesTab clubId={clubId} isStaff={isStaff} currentUserId={user.id} />
+      </div>
     </div>
   );
 }

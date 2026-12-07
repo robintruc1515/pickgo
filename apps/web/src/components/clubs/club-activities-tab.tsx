@@ -465,12 +465,12 @@ export function ClubActivitiesTab({
                     </span>
                     {act.venue_name && (
                       <span className="inline-flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5 text-green-600" />
+                        <MapPin className="w-3.5 h-3.5 text-[#0F3D2E]" />
                         {act.venue_name}
                       </span>
                     )}
-                    <span className="inline-flex items-center gap-1 font-medium text-gray-800">
-                      <Users className="w-3.5 h-3.5 text-purple-600" />
+                    <span className="inline-flex items-center gap-1 font-medium text-[#0F172A]">
+                      <Users className="w-3.5 h-3.5 text-[#C9A227]" />
                       {goingCount}
                       {act.max_participants ? `/${act.max_participants}` : ''} tham gia
                       {waitlistCount > 0 ? ` • ${waitlistCount} dự bị` : ''}
@@ -483,7 +483,7 @@ export function ClubActivitiesTab({
                       variant={myStatus === 'going' ? 'default' : 'outline'}
                       disabled={savingId === act.id || (isFull && myStatus !== 'going')}
                       className={`min-h-[48px] text-xs font-semibold ${
-                        myStatus === 'going' ? 'bg-green-600 hover:bg-green-700 text-white' : ''
+                        myStatus === 'going' ? 'bg-[#0F3D2E] hover:bg-[#165B43] text-white' : ''
                       }`}
                       onClick={() => handleRsvp(act.id, 'going')}
                     >
@@ -538,7 +538,7 @@ export function ClubActivitiesTab({
                             isStaffMode: false,
                           });
                         }}
-                        className="min-h-[40px] rounded-xl border-[#0F3D2E]/30 text-xs font-semibold text-[#0F3D2E] hover:bg-[#ECFDF5]"
+                        className="min-h-[44px] rounded-xl border-[#0F3D2E]/30 text-xs font-semibold text-[#0F3D2E] hover:bg-[#ECFDF5]"
                       >
                         <ScanLine className="w-3.5 h-3.5 mr-1" />
                         Check-in QR
@@ -547,7 +547,7 @@ export function ClubActivitiesTab({
 
                     <Link
                       href={`/clubs/${clubId}/water-matches?activityId=${act.id}&create=1`}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#C9A227]/50 bg-[#FEF3C7]/75 px-3 text-xs font-bold text-[#0F3D2E] hover:bg-[#FEF3C7]"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#C9A227]/50 bg-[#FEF3C7]/75 px-3 text-xs font-bold text-[#0F3D2E] hover:bg-[#FEF3C7]"
                     >
                       <CupSoda className="w-3.5 h-3.5 text-[#B45309]" />
                       <span>
@@ -568,7 +568,7 @@ export function ClubActivitiesTab({
                               variant="outline"
                               disabled={attendanceBusy}
                               onClick={() => void handleGenerateQr(act)}
-                              className="min-h-[40px] rounded-xl text-xs font-semibold"
+                              className="min-h-[44px] rounded-xl text-xs font-semibold"
                             >
                               <QrCode className="w-3.5 h-3.5 mr-1 text-[#0F3D2E]" />
                               Tạo QR điểm danh
@@ -578,7 +578,7 @@ export function ClubActivitiesTab({
                               size="sm"
                               disabled={savingId === act.id}
                               onClick={() => void handleCloseAttendance(act.id)}
-                              className="min-h-[40px] rounded-xl bg-[#0F3D2E] text-xs font-semibold text-white hover:bg-[#165B43]"
+                              className="min-h-[44px] rounded-xl bg-[#0F3D2E] text-xs font-semibold text-white hover:bg-[#165B43]"
                             >
                               <Lock className="w-3.5 h-3.5 mr-1 text-[#C9A227]" />
                               Khóa điểm danh
@@ -598,11 +598,11 @@ export function ClubActivitiesTab({
       {/* Modal QR Điểm danh / Check-in */}
       {checkinModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 sm:p-4"
           onClick={() => setCheckinModal(null)}
         >
           <div
-            className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-5 shadow-xl"
+            className="w-full max-w-sm max-h-[90dvh] overflow-y-auto space-y-4 rounded-t-3xl sm:rounded-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -612,7 +612,8 @@ export function ClubActivitiesTab({
               <button
                 type="button"
                 onClick={() => setCheckinModal(null)}
-                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full hover:bg-slate-100"
+                aria-label="Đóng"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -660,14 +661,21 @@ export function ClubActivitiesTab({
 
       {/* QR Quỹ nhóm Modal */}
       {showQrModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl">
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center sm:p-4"
+          onClick={() => setShowQrModal(false)}
+        >
+          <div
+            className="bg-white rounded-t-3xl sm:rounded-2xl max-w-sm w-full max-h-[90dvh] overflow-y-auto p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-gray-900 text-base">Đóng quỹ CLB</h3>
+              <h3 className="font-bold text-[#0F172A] text-base">Đóng quỹ CLB</h3>
               <button
                 type="button"
                 onClick={() => setShowQrModal(false)}
-                className="min-h-[40px] min-w-[40px] rounded-full hover:bg-gray-100 flex items-center justify-center"
+                aria-label="Đóng"
+                className="min-h-[44px] min-w-[44px] rounded-full hover:bg-slate-100 flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
               </button>

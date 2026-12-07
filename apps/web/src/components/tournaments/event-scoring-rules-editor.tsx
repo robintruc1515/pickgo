@@ -253,7 +253,7 @@ export function EventScoringRulesEditor({
                 type="button"
                 onClick={() => setCapScore(capOpt)}
                 className={cn(
-                  'rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors',
+                  'min-h-[44px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors',
                   capScore === capOpt
                     ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
                     : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100',
@@ -315,7 +315,7 @@ export function EventScoringRulesEditor({
         ) : (
           <Check className="h-4 w-4" />
         )}
-        <span>{saving ? 'Đang lưu luật...' : '✓ Áp dụng luật'}</span>
+        <span>{saving ? 'Đang lưu luật...' : 'Áp dụng luật'}</span>
       </button>
     </div>
   );

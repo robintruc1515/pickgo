@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient, getServerUser } from '@/lib/supabase/server';
+import { isValidWebPushEndpoint } from '@/lib/server/security-validators';
 
 export async function POST(req: Request) {
   try {
@@ -11,13 +12,30 @@ export async function POST(req: Request) {
     const body = await req.json();
     const { endpoint, keys, userAgent } = body;
 
-    if (!endpoint || !keys?.p256dh || !keys?.auth) {
+    if (
+      !endpoint ||
+      typeof keys?.p256dh !== 'string' ||
+      !keys.p256dh.trim() ||
+      keys.p256dh.length > 256 ||
+      typeof keys?.auth !== 'string' ||
+      !keys.auth.trim() ||
+      keys.auth.length > 128
+    ) {
       return NextResponse.json(
         { error: 'Invalid subscription data: endpoint, p256dh, and auth are required' },
         { status: 400 }
       );
     }
 
+    // SEC-10: Enforce HTTPS + trusted browser push provider hostnames (anti-SSRF)
+    if (!isValidWebPushEndpoint(endpoint)) {
+      return NextResponse.json(
+        { error: 'INVALID_PUSH_ENDPOINT' },
+        { status: 400 }
+      );
+    }
+
+    const cleanEndpoint = String(endpoint).trim();
     const supabase = await createClient();
 
     const { data, error } = await supabase
@@ -25,10 +43,10 @@ export async function POST(req: Request) {
       .upsert(
         {
           user_id: user.id,
-          endpoint,
-          p256dh: keys.p256dh,
-          auth: keys.auth,
-          user_agent: userAgent || null,
+          endpoint: cleanEndpoint,
+          p256dh: keys.p256dh.trim(),
+          auth: keys.auth.trim(),
+          user_agent: typeof userAgent === 'string' ? userAgent.slice(0, 512) : null,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'endpoint' }

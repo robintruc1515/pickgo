@@ -37,6 +37,11 @@ import {
   HubPageFrame,
 } from '@/components/layout/hub-template';
 import { AvatarWithFrame } from '@/components/ui/avatar-with-frame';
+import {
+  ChristmasFairyLights,
+  ChristmasHollyCorner,
+  FestiveWarmGlow,
+} from '@/components/festive/christmas-decorations';
 import { cn } from '@/lib/utils';
 
 export interface UserNotificationItem {
@@ -178,12 +183,12 @@ export function NotificationDrawer({
           'w-full flex items-start gap-2.5 transition-colors',
           isPage
             ? cn(
-                'rounded-2xl border p-3.5 shadow-[0_2px_8px_rgba(15,23,42,0.04)]',
+                'w-full rounded-none border-x-0 border-t-0 border-b border-slate-100 px-3.5 py-3.5 md:rounded-2xl md:border md:shadow-[0_2px_8px_rgba(15,23,42,0.04)]',
                 isSelectMode && isSelected
                   ? 'border-[#0F3D2E] bg-[#ECFDF5]/70'
                   : item.is_read
-                    ? 'border-slate-200/80 bg-white hover:bg-slate-50/70'
-                    : 'border-[#0F3D2E]/25 bg-[#ECFDF5]/40 hover:bg-[#ECFDF5]/60',
+                    ? 'md:border-slate-200/80 bg-white hover:bg-slate-50/70'
+                    : 'md:border-[#0F3D2E]/25 bg-[#ECFDF5]/45 hover:bg-[#ECFDF5]/65',
               )
             : cn(
                 'px-3.5 py-3 border-b border-slate-100/80 last:border-b-0',
@@ -201,7 +206,7 @@ export function NotificationDrawer({
             onClick={() => toggleSelectId(item.id)}
             aria-label={isSelected ? 'Bỏ chọn thông báo' : 'Chọn thông báo'}
             aria-pressed={isSelected}
-            className="min-w-[28px] min-h-[36px] flex items-center justify-center shrink-0 mt-0.5"
+            className="min-w-[44px] min-h-[44px] -ml-1.5 flex items-center justify-center shrink-0"
           >
             <span
               className={cn(
@@ -282,7 +287,7 @@ export function NotificationDrawer({
               }}
               aria-label="Xóa thông báo"
               data-testid={`delete-notification-${item.id}`}
-              className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-[#C81E3A] hover:bg-[#C81E3A]/10 transition-colors"
+              className="w-11 h-11 rounded-xl flex items-center justify-center text-slate-400 hover:text-[#C81E3A] hover:bg-[#C81E3A]/10 transition-colors"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -663,12 +668,15 @@ export function NotificationDrawer({
     return (
       <HubPageFrame
         className={cn(
-          'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8',
-          isSelectMode && 'pb-[calc(9.5rem+env(safe-area-inset-bottom))]',
+          'pb-4 lg:pb-8',
+          isSelectMode && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-8',
         )}
       >
         {/* 1. Compact Nordic Sporty Hero Card */}
-        <div className="relative mx-4 mt-3 sm:mx-0 sm:mt-0 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] p-4 text-white shadow-[0_2px_10px_rgba(15,23,42,0.05)]">
+        <div className="relative w-full mx-0 mt-0 overflow-hidden rounded-none md:rounded-3xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] px-4 pt-5 pb-4 md:p-5 md:pt-6 text-white md:shadow-[0_2px_10px_rgba(15,23,42,0.05)]">
+          <ChristmasFairyLights />
+          <FestiveWarmGlow />
+          <ChristmasHollyCorner position="top-right" />
           <svg
             aria-hidden="true"
             viewBox="0 0 160 160"
@@ -699,7 +707,7 @@ export function NotificationDrawer({
                 type="button"
                 onClick={onMarkAllRead}
                 disabled={unreadCount === 0 || isSelectMode}
-                className="inline-flex h-[40px] items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/15 px-3 text-[13px] font-semibold text-white transition-colors hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/15 px-3 text-[13px] font-semibold text-white transition-colors hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <CheckCheck className="h-4 w-4 shrink-0" />
                 <span>Đọc tất cả</span>
@@ -718,7 +726,7 @@ export function NotificationDrawer({
                 }}
                 data-testid="toggle-select-mode-btn"
                 className={cn(
-                  'inline-flex h-[40px] items-center justify-center gap-1.5 rounded-xl px-3 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+                  'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                   isSelectMode
                     ? 'border border-white/30 bg-white/20 font-semibold text-white hover:bg-white/30'
                     : 'bg-[#C9A227] font-bold text-[#0F172A] hover:bg-[#D4AF37]',
@@ -741,7 +749,7 @@ export function NotificationDrawer({
         </div>
 
         {/* 2. Unified Horizontal Filter Pills + Quick Cleanup Bar */}
-        <div className="mt-3.5 px-4 sm:px-0 space-y-2">
+        <div className="w-full bg-white border-b border-slate-100 px-3 py-2.5 md:bg-transparent md:border-b-0 md:px-0 md:mt-3.5 space-y-2">
           <div className={HUB_PILL_STRIP_CLASS}>
             {FILTER_TABS.map((tab) => {
               const label =
@@ -773,7 +781,7 @@ export function NotificationDrawer({
                 onClick={() => setConfirmDeleteRead((v) => !v)}
                 disabled={busyDelete}
                 data-testid="delete-read-notifications-btn"
-                className="inline-flex items-center gap-1 font-semibold text-[#C81E3A] hover:underline disabled:opacity-50"
+                className="inline-flex min-h-[44px] items-center gap-1 font-semibold text-[#C81E3A] hover:underline disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Xóa tất cả đã đọc</span>
@@ -794,7 +802,7 @@ export function NotificationDrawer({
                   type="button"
                   onClick={() => setConfirmDeleteRead(false)}
                   disabled={busyDelete}
-                  className="h-9 px-3 rounded-xl text-[13px] font-semibold text-slate-600 hover:bg-white transition"
+                  className="min-h-[44px] px-3 rounded-xl text-[13px] font-semibold text-slate-600 hover:bg-white transition"
                 >
                   Hủy
                 </button>
@@ -803,7 +811,7 @@ export function NotificationDrawer({
                   onClick={() => void handleConfirmDeleteRead()}
                   disabled={busyDelete}
                   data-testid="confirm-delete-read-submit"
-                  className="h-9 px-3 rounded-xl bg-[#C81E3A] text-white text-[13px] font-semibold hover:bg-[#a91830] transition disabled:opacity-50 inline-flex items-center gap-1"
+                  className="min-h-[44px] px-3 rounded-xl bg-[#C81E3A] text-white text-[13px] font-semibold hover:bg-[#a91830] transition disabled:opacity-50 inline-flex items-center gap-1"
                 >
                   {busyDelete && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Xóa tất cả</span>
@@ -815,7 +823,7 @@ export function NotificationDrawer({
 
         {/* PWA Web Push Shortcut */}
         {(pushStatus === 'unsubscribed' || pushStatus === 'ios_needs_install') && (
-          <div className="mt-3 px-4 sm:px-0">
+          <div className="mt-0 md:mt-3 px-0">
             <div className={cn(HUB_CARD_CLASS, 'p-3.5')}>
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-start gap-2.5 min-w-0">
@@ -830,7 +838,7 @@ export function NotificationDrawer({
                   <button
                     type="button"
                     onClick={() => setShowIosGuide((v) => !v)}
-                    className="h-[40px] px-3.5 rounded-xl bg-[#0F3D2E] text-white text-[13px] font-semibold shrink-0 hover:bg-[#165B43] transition whitespace-nowrap"
+                    className="min-h-[44px] px-3.5 rounded-xl bg-[#0F3D2E] text-white text-[13px] font-semibold shrink-0 hover:bg-[#165B43] transition whitespace-nowrap"
                   >
                     {showIosGuide ? 'Ẩn' : 'Cài PWA'}
                   </button>
@@ -839,7 +847,7 @@ export function NotificationDrawer({
                     type="button"
                     onClick={() => void subscribeWebPush()}
                     disabled={pushLoading}
-                    className="h-[40px] px-3.5 rounded-xl bg-[#0F3D2E] text-white text-[13px] font-semibold shrink-0 hover:bg-[#165B43] transition disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="min-h-[44px] px-3.5 rounded-xl bg-[#0F3D2E] text-white text-[13px] font-semibold shrink-0 hover:bg-[#165B43] transition disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     {pushLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     <span>{pushLoading ? 'Đang bật...' : 'Bật ngay'}</span>
@@ -862,7 +870,7 @@ export function NotificationDrawer({
         )}
 
         {/* 3. Card-Based Notification Feed */}
-        <div className="mt-3 px-4 sm:px-0 space-y-2.5">
+        <div className="mt-0 md:mt-3 px-0 space-y-0 md:space-y-2.5">
           {loading ? (
             <div className={cn(HUB_CARD_CLASS, 'py-12 items-center justify-center flex-row gap-2 text-slate-500 text-[13px]')}>
               <Loader2 className="w-4 h-4 animate-spin text-[#0F3D2E]" />
@@ -876,11 +884,11 @@ export function NotificationDrawer({
               <div className="space-y-1">
                 <p className="text-[15px] font-bold text-[#0F172A]">
                   {activeTab === 'unread'
-                    ? 'Bạn đã đọc hết thông báo'
-                    : 'Chưa có thông báo nào'}
+                    ? '🎄 Mùa Giáng sinh an lành — Bạn đã đọc hết thông báo'
+                    : '🎄 Chưa có thông báo mới mùa lễ hội'}
                 </p>
                 <p className="text-[13px] text-slate-500 max-w-sm mx-auto">
-                  Mọi tương tác bài viết, nhắc tên, lời mời giải đấu và danh hiệu mới sẽ hiện tại đây.
+                  Chúc bạn những trận cầu rực lửa! Mọi tương tác bài viết, nhắc tên, lời mời giải đấu và danh hiệu mới sẽ hiện tại đây.
                 </p>
               </div>
               <Link
@@ -892,10 +900,10 @@ export function NotificationDrawer({
               </Link>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-0 md:space-y-2.5">
               {recent.length > 0 && (
-                <div className="space-y-2">
-                  <p className="px-1 pt-0.5 text-[12px] font-bold uppercase tracking-wider text-slate-500">
+                <div className="space-y-0 md:space-y-2">
+                  <p className="px-3.5 py-2 bg-slate-50/90 border-b border-slate-100 md:bg-transparent md:border-0 md:px-1 md:py-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Mới
                   </p>
                   {recent.map(renderItem)}
@@ -903,8 +911,8 @@ export function NotificationDrawer({
               )}
 
               {earlier.length > 0 && (
-                <div className="space-y-2 pt-1">
-                  <p className="px-1 text-[12px] font-bold uppercase tracking-wider text-slate-500">
+                <div className="space-y-0 md:space-y-2 md:pt-1">
+                  <p className="px-3.5 py-2 bg-slate-50/90 border-b border-slate-100 md:bg-transparent md:border-0 md:px-1 md:py-0.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     Trước đó
                   </p>
                   {earlier.map(renderItem)}
@@ -912,7 +920,7 @@ export function NotificationDrawer({
               )}
 
               {hasMore && (
-                <div className="pt-1 text-center">
+                <div className="py-3 text-center">
                   <button
                     type="button"
                     onClick={onLoadMore}
@@ -929,7 +937,7 @@ export function NotificationDrawer({
 
           {/* Sparse State Gợi ý tiếp theo */}
           {!loading && filtered.length < 3 && (
-            <div className="pt-1">
+            <div className="px-3 py-3 md:px-0 md:py-1">
               <SparseStateActionCard
                 title="Gợi ý tiếp theo"
                 subtitle="Khám phá nhanh các hoạt động đang diễn ra trên PickGo"
@@ -964,7 +972,7 @@ export function NotificationDrawer({
         {isSelectMode && (
           <div
             data-testid="bulk-delete-action-bar"
-            className="fixed left-4 right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 md:sticky md:bottom-4 md:mx-0 mt-3 bg-white/95 backdrop-blur border border-slate-200 shadow-lg rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+            className="fixed left-4 right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 lg:sticky lg:bottom-4 lg:mx-0 mt-3 bg-white/95 backdrop-blur border border-slate-200 shadow-lg rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
           >
             <span className="text-[13px] font-bold text-[#0F3D2E] tabular-nums">
               Đã chọn {selectedIds.size}
@@ -975,7 +983,7 @@ export function NotificationDrawer({
                 <button
                   type="button"
                   onClick={() => setSelectedIds(new Set(filteredReadIds))}
-                  className="h-9 px-3 rounded-xl text-[12px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition"
+                  className="min-h-[44px] px-3 rounded-xl text-[12px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition"
                 >
                   Chọn đã đọc
                 </button>
@@ -989,7 +997,7 @@ export function NotificationDrawer({
                     setSelectedIds(new Set(filtered.map((n) => n.id).slice(0, 200)));
                   }
                 }}
-                className="h-9 px-3 rounded-xl text-[12px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition"
+                className="min-h-[44px] px-3 rounded-xl text-[12px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition"
               >
                 {allFilteredSelected ? 'Bỏ chọn' : 'Chọn tất cả'}
               </button>
@@ -998,7 +1006,7 @@ export function NotificationDrawer({
                 onClick={() => void handleBulkDelete()}
                 disabled={selectedIds.size === 0 || busyDelete}
                 data-testid="bulk-delete-submit-btn"
-                className="h-9 px-3.5 rounded-xl bg-[#C81E3A] text-white text-[13px] font-semibold hover:bg-[#a91830] transition disabled:opacity-40 inline-flex items-center gap-1.5"
+                className="min-h-[44px] px-3.5 rounded-xl bg-[#C81E3A] text-white text-[13px] font-semibold hover:bg-[#a91830] transition disabled:opacity-40 inline-flex items-center gap-1.5"
               >
                 {busyDelete ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />

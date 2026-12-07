@@ -4386,6 +4386,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      get_club_legends_podiums: {
+        Args: {
+          p_club_id: string;
+        };
+        Returns: Array<{
+          player_id: string;
+          user_id: string | null;
+          podium_seasons_count: number;
+          gold_count: number;
+          silver_count: number;
+          bronze_count: number;
+        }>;
+      };
       get_player_water_form_stats: {
         Args: {
           p_player_id: string;
@@ -4731,6 +4744,13 @@ export type Database = {
         Returns: Json;
       };
       claim_ghost_player_profile: {
+        Args: {
+          p_club_id: string;
+          p_player_id: string;
+        };
+        Returns: Json;
+      };
+      request_ghost_player_claim_review: {
         Args: {
           p_club_id: string;
           p_player_id: string;

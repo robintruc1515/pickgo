@@ -400,8 +400,8 @@ export default function RefereeScoringPage() {
         <div className="flex-1 flex items-center justify-center p-4">
         <Card className="w-full max-w-sm bg-gray-900 border-gray-800 text-white">
           <CardHeader className="text-center">
-            <div className="w-12 h-12 rounded-xl bg-green-600 text-white flex items-center justify-center mx-auto mb-2">
-              <KeyRound className="w-6 h-6" />
+            <div className="w-12 h-12 rounded-xl bg-[#0F3D2E] border border-[#C9A227]/50 text-white flex items-center justify-center mx-auto mb-2">
+              <KeyRound className="w-6 h-6 text-[#C9A227]" />
             </div>
             <CardTitle>Xác thực Trọng tài</CardTitle>
             <CardDescription className="text-gray-400">
@@ -451,9 +451,9 @@ export default function RefereeScoringPage() {
     <div className="min-h-screen bg-gray-950 text-white flex flex-col">
       <InAppBrowserGuard />
       {/* Top Status Bar */}
-      <header className="sticky top-0 z-20 bg-gray-900 border-b border-gray-800 px-4 py-3 flex items-center justify-between gap-2">
+      <header className="sticky top-0 z-20 bg-gray-900 border-b border-gray-800 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <Trophy className="w-5 h-5 text-green-500 shrink-0" />
+          <Trophy className="w-5 h-5 text-[#C9A227] shrink-0" />
           <span className="font-semibold text-sm truncate">{session.label}</span>
         </div>
 
@@ -462,7 +462,7 @@ export default function RefereeScoringPage() {
             type="button"
             onClick={() => setCharterModalOpen(true)}
             data-testid="referee-open-charter-btn"
-            className={`h-8 px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition ${
+            className={`min-h-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 transition ${
               tournamentCharter.text?.trim()
                 ? 'border-[#C9A227]/60 bg-[#C9A227]/15 text-[#FDE68A] hover:bg-[#C9A227]/25'
                 : 'border-gray-700 bg-gray-800/80 text-gray-300 hover:bg-gray-800'
@@ -483,7 +483,7 @@ export default function RefereeScoringPage() {
               variant="outline"
               onClick={handleSync}
               disabled={syncing || !isOnline}
-              className="border-amber-500 text-amber-400 bg-amber-950/40 hover:bg-amber-900/50 h-7 text-xs"
+              className="border-amber-500 text-amber-400 bg-amber-950/40 hover:bg-amber-900/50 min-h-[44px] text-xs"
             >
               <RefreshCw className={`w-3 h-3 ${syncing ? 'animate-spin' : ''}`} />
               Đồng bộ ({pendingCount})
@@ -493,13 +493,13 @@ export default function RefereeScoringPage() {
       </header>
 
       {syncMsg && (
-        <div className="bg-green-900/40 border-b border-green-800 px-4 py-2 text-xs text-green-200 text-center">
+        <div className="bg-[#0F3D2E] border-b border-[#C9A227]/40 px-4 py-2 text-xs text-emerald-100 text-center">
           {syncMsg}
         </div>
       )}
 
       {/* Main Content */}
-      <main className="flex-1 p-4 max-w-2xl w-full mx-auto space-y-4">
+      <main className="flex-1 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] max-w-2xl w-full mx-auto space-y-4">
         {finalizedBanner && (
           <div className="rounded-2xl border border-[#C9A227]/60 bg-[#0F3D2E] p-4 space-y-3 text-white shadow-lg">
             <div className="flex items-start justify-between gap-2">
@@ -696,7 +696,7 @@ export default function RefereeScoringPage() {
                     <button
                       type="button"
                       onClick={() => adjustScore(idx, 's1', 1)}
-                      className="w-full h-28 rounded-2xl bg-green-600 active:bg-green-700 text-5xl font-bold flex items-center justify-center shadow-lg select-none"
+                      className="w-full h-28 rounded-2xl bg-[#0F3D2E] active:bg-[#165B43] border border-[#C9A227]/40 text-5xl font-bold flex items-center justify-center shadow-lg select-none"
                     >
                       {g.s1}
                     </button>
@@ -704,14 +704,16 @@ export default function RefereeScoringPage() {
                       <button
                         type="button"
                         onClick={() => adjustScore(idx, 's1', -1)}
-                        className="flex-1 h-10 rounded-lg bg-gray-800 active:bg-gray-700 flex items-center justify-center text-gray-300"
+                        aria-label="Giảm điểm Đội 1"
+                        className="flex-1 min-h-[44px] rounded-xl bg-gray-800 active:bg-gray-700 flex items-center justify-center text-gray-300"
                       >
                         <Minus className="w-5 h-5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => adjustScore(idx, 's1', 1)}
-                        className="flex-1 h-10 rounded-lg bg-gray-800 active:bg-gray-700 flex items-center justify-center text-green-400"
+                        aria-label="Tăng điểm Đội 1"
+                        className="flex-1 min-h-[44px] rounded-xl bg-gray-800 active:bg-gray-700 flex items-center justify-center text-emerald-400"
                       >
                         <Plus className="w-5 h-5" />
                       </button>
@@ -726,7 +728,7 @@ export default function RefereeScoringPage() {
                     <button
                       type="button"
                       onClick={() => adjustScore(idx, 's2', 1)}
-                      className="w-full h-28 rounded-2xl bg-blue-600 active:bg-blue-700 text-5xl font-bold flex items-center justify-center shadow-lg select-none"
+                      className="w-full h-28 rounded-2xl bg-[#C9A227] active:bg-[#b58f1f] text-[#0F172A] text-5xl font-bold flex items-center justify-center shadow-lg select-none"
                     >
                       {g.s2}
                     </button>
@@ -734,14 +736,16 @@ export default function RefereeScoringPage() {
                       <button
                         type="button"
                         onClick={() => adjustScore(idx, 's2', -1)}
-                        className="flex-1 h-10 rounded-lg bg-gray-800 active:bg-gray-700 flex items-center justify-center text-gray-300"
+                        aria-label="Giảm điểm Đội 2"
+                        className="flex-1 min-h-[44px] rounded-xl bg-gray-800 active:bg-gray-700 flex items-center justify-center text-gray-300"
                       >
                         <Minus className="w-5 h-5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => adjustScore(idx, 's2', 1)}
-                        className="flex-1 h-10 rounded-lg bg-gray-800 active:bg-gray-700 flex items-center justify-center text-blue-400"
+                        aria-label="Tăng điểm Đội 2"
+                        className="flex-1 min-h-[44px] rounded-xl bg-gray-800 active:bg-gray-700 flex items-center justify-center text-[#FDE68A]"
                       >
                         <Plus className="w-5 h-5" />
                       </button>
@@ -790,7 +794,7 @@ export default function RefereeScoringPage() {
                 size="lg"
                 disabled={saving}
                 onClick={() => handleSaveMatch(true)}
-                className="bg-green-600 hover:bg-green-700 text-white"
+                className="bg-[#0F3D2E] hover:bg-[#165B43] border border-[#C9A227]/40 text-white"
               >
                 {saving ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
@@ -866,7 +870,7 @@ export default function RefereeScoringPage() {
             aria-label="Thể lệ giải đấu"
             data-testid="referee-charter-modal"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-gray-800 bg-gray-900 text-white shadow-2xl max-h-[85vh] flex flex-col"
+            className="w-full max-w-lg rounded-t-3xl sm:rounded-2xl border border-gray-800 bg-gray-900 text-white shadow-2xl max-h-[85dvh] pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col"
           >
             <div className="flex items-center justify-between gap-2 px-4 py-3.5 border-b border-gray-800 shrink-0">
               <div className="flex items-center gap-2 min-w-0">

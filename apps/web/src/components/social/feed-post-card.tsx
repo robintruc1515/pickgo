@@ -334,7 +334,7 @@ export function FeedPostCard({
 
   return (
     <article
-      className={`bg-white sm:rounded-2xl sm:border sm:border-gray-200 overflow-hidden ${
+      className={`w-full rounded-none border-x-0 bg-white md:rounded-2xl md:border md:border-slate-200/80 overflow-hidden ${
         post.isMentioned ? 'ring-2 ring-amber-400' : ''
       }`}
     >

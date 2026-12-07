@@ -14,6 +14,11 @@ import {
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { AvatarWithFrame } from '@/components/AvatarWithFrame';
+import {
+  FireworksCanvas,
+  type FireworkBurstIntensity,
+  type FireworksCanvasHandle,
+} from '@/components/FireworksCanvas';
 import { HonorShare916Sheet } from '@/components/HonorShare916Sheet';
 import { getRarityMeta } from '@/lib/prestige-labels';
 import {
@@ -27,42 +32,148 @@ import {
 import {
   computeTiltAngles,
   enqueueHonorsDeduplicated,
-  getConfettiCountForRarity,
+  getFireworkSalvoConfig,
   HONOR_REPLAY_EVENT,
   type HonorRevealItem,
 } from '@/lib/honor-reveal-logic';
 
-function playVictoryChime(rarity: string) {
-  if (typeof window === 'undefined') return;
+const CONVERGE_MOTES = [
+  { fromX: '-145px', fromY: '-160px', delay: '0ms', color: '#FDE047' },
+  { fromX: '145px', fromY: '-160px', delay: '40ms', color: '#FFFFFF' },
+  { fromX: '-165px', fromY: '20px', delay: '80ms', color: '#C9A227' },
+  { fromX: '165px', fromY: '20px', delay: '100ms', color: '#34D399' },
+  { fromX: '-120px', fromY: '150px', delay: '60ms', color: '#C81E3A' },
+  { fromX: '120px', fromY: '150px', delay: '120ms', color: '#FDE047' },
+  { fromX: '-55px', fromY: '-190px', delay: '30ms', color: '#FFFFFF' },
+  { fromX: '55px', fromY: '-190px', delay: '90ms', color: '#C9A227' },
+  { fromX: '-85px', fromY: '185px', delay: '70ms', color: '#34D399' },
+  { fromX: '85px', fromY: '185px', delay: '110ms', color: '#FDE047' },
+] as const;
+
+const GOLDEN_EMBERS = [
+  { left: '12%', bottom: '8%', delay: '0s', size: 4 },
+  { left: '24%', bottom: '12%', delay: '0.6s', size: 3 },
+  { left: '38%', bottom: '6%', delay: '1.3s', size: 5 },
+  { left: '52%', bottom: '10%', delay: '0.3s', size: 4 },
+  { left: '66%', bottom: '7%', delay: '1.7s', size: 3 },
+  { left: '78%', bottom: '14%', delay: '0.9s', size: 5 },
+  { left: '88%', bottom: '9%', delay: '2.1s', size: 3 },
+  { left: '18%', bottom: '16%', delay: '2.4s', size: 4 },
+  { left: '72%', bottom: '18%', delay: '1.5s', size: 4 },
+] as const;
+
+function createSafeAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
   const AudioCtx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return;
+  if (!AudioCtx) return null;
   try {
-    const ctx = new AudioCtx();
+    return new AudioCtx();
+  } catch {
+    return null;
+  }
+}
+
+function playVictoryFanfare(
+  ctx: AudioContext | null,
+  rarity: string,
+  isRareCard: boolean,
+) {
+  if (!ctx || ctx.state === 'suspended') return;
+  try {
     const now = ctx.currentTime;
-    const notes =
-      rarity === 'mythic' || rarity === 'legendary'
-        ? [523.25, 659.25, 783.99, 1046.5]
-        : [440, 554.37, 659.25];
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(3200, now);
+    filter.connect(ctx.destination);
+
+    const isGrand = isRareCard || rarity === 'mythic' || rarity === 'legendary';
+    const notes = isGrand
+      ? [523.25, 659.25, 783.99, 1046.5]
+      : [440, 554.37, 659.25];
+
     notes.forEach((freq, idx) => {
+      const startAt = now + idx * 0.085;
       const osc = ctx.createOscillator();
+      const shimmer = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.08);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.08);
-      gain.gain.exponentialRampToValueAtTime(0.11, now + idx * 0.08 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 0.75);
+      osc.frequency.setValueAtTime(freq, startAt);
+      shimmer.type = 'sine';
+      shimmer.frequency.setValueAtTime(freq * 2, startAt);
+
+      const shimmerGain = ctx.createGain();
+      shimmerGain.gain.setValueAtTime(0.025, startAt);
+      shimmerGain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.55);
+
+      gain.gain.setValueAtTime(0.001, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.095, startAt + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.78);
+
       osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.08);
-      osc.stop(now + idx * 0.08 + 0.8);
+      shimmer.connect(shimmerGain);
+      shimmerGain.connect(filter);
+      gain.connect(filter);
+
+      osc.start(startAt);
+      shimmer.start(startAt);
+      osc.stop(startAt + 0.82);
+      shimmer.stop(startAt + 0.6);
     });
-    setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 1400);
   } catch {
-    // Autoplay blocked or AudioContext unavailable
+    // AudioContext playback skipped cleanly
+  }
+}
+
+function playFireworkPop(
+  ctx: AudioContext | null,
+  intensity: FireworkBurstIntensity,
+) {
+  if (!ctx || ctx.state === 'suspended') return;
+  try {
+    const now = ctx.currentTime;
+    const duration = intensity === 'primary' ? 0.22 : 0.15;
+    const sampleCount = Math.floor(ctx.sampleRate * duration);
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      const env = Math.pow(1 - i / sampleCount, 2.2);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+
+    const bandpass = ctx.createBiquadFilter();
+    bandpass.type = 'bandpass';
+    bandpass.frequency.setValueAtTime(intensity === 'tap' ? 780 : 540, now);
+    bandpass.Q.setValueAtTime(1.1, now);
+
+    const noiseGain = ctx.createGain();
+    const peak = intensity === 'primary' ? 0.075 : 0.055;
+    noiseGain.gain.setValueAtTime(peak, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    noise.connect(bandpass);
+    bandpass.connect(noiseGain);
+    noiseGain.connect(ctx.destination);
+    noise.start(now);
+
+    // Subtle warm sub-thump
+    const thump = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(112, now);
+    thump.frequency.exponentialRampToValueAtTime(46, now + 0.14);
+    thumpGain.gain.setValueAtTime(intensity === 'primary' ? 0.08 : 0.05, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+    thump.connect(thumpGain);
+    thumpGain.connect(ctx.destination);
+    thump.start(now);
+    thump.stop(now + 0.16);
+  } catch {
+    // Soft firework pop skipped cleanly
   }
 }
 
@@ -80,8 +191,34 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
   const [shareOpen, setShareOpen] = useState(false);
 
   const [tilt, setTilt] = useState({ rotateX: 0, rotateY: 0, sheenX: 50, sheenY: 50 });
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [revealBeat, setRevealBeat] = useState<1 | 2 | 3>(1);
+  const [showFlash, setShowFlash] = useState(false);
+  const [fireworksTriggerKey, setFireworksTriggerKey] = useState<string | null>(null);
+  const [replaySerial, setReplaySerial] = useState(0);
+
+  const fireworksRef = useRef<FireworksCanvasHandle | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const lastPlayedKeyRef = useRef<string | null>(null);
+
+  const ensureAudioContext = useCallback((allowResume: boolean): AudioContext | null => {
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = createSafeAudioContext();
+    }
+    const ctx = audioCtxRef.current;
+    if (ctx && allowResume && ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    return ctx;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (audioCtxRef.current) {
+        void audioCtxRef.current.close().catch(() => {});
+        audioCtxRef.current = null;
+      }
+    };
+  }, []);
 
   // Detect prefers-reduced-motion
   useEffect(() => {
@@ -230,89 +367,120 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
     const onReplay = (e: Event) => {
       const detail = (e as CustomEvent<HonorRevealItem>).detail;
       if (!detail) return;
+      ensureAudioContext(true);
       setFeedbackMsg(null);
       setShareOpen(false);
       setTilt({ rotateX: 0, rotateY: 0, sheenX: 50, sheenY: 50 });
+      setReplaySerial((s) => s + 1);
       setQueue((prev) => [detail, ...prev]);
     };
     window.addEventListener(HONOR_REPLAY_EVENT, onReplay);
     return () => window.removeEventListener(HONOR_REPLAY_EVENT, onReplay);
-  }, []);
+  }, [ensureAudioContext]);
 
   const current = queue[0] ?? null;
 
-  // Beat 1: Web Audio Chime + Canvas Metallic Confetti
+  // 3-Beat Stage Lighting Timeline (Gather Light -> Shockwave Reveal -> Proud Glow)
   useEffect(() => {
-    if (!current) return;
-    const playKey = `${current.notificationId ?? current.awardId}:${current.isReplay ? 'r' : 'n'}`;
-    if (soundEnabled && lastPlayedKeyRef.current !== playKey) {
-      lastPlayedKeyRef.current = playKey;
-      playVictoryChime(current.rarity);
+    if (!current) {
+      setRevealBeat(1);
+      setShowFlash(false);
+      setFireworksTriggerKey(null);
+      return;
     }
 
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const count = getConfettiCountForRarity(current.rarity, reducedMotion);
-    if (count === 0) return;
+    const playKey = `${current.notificationId ?? current.awardId}:${current.isReplay ? 'r' : 'n'}:${replaySerial}`;
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (reducedMotion) {
+      setRevealBeat(3);
+      setShowFlash(false);
+      setFireworksTriggerKey(null);
+      return;
+    }
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-    ctx.scale(dpr, dpr);
+    // Beat 1: Tụ sáng (0–600ms)
+    setRevealBeat(1);
+    setShowFlash(false);
+    setFireworksTriggerKey(null);
 
-    const palette = ['#C9A227', '#FDE68A', '#22C55E', '#C81E3A', '#FFFFFF'];
-    const particles = Array.from({ length: count }, () => ({
-      x: w * 0.5 + (Math.random() - 0.5) * 140,
-      y: h * 0.34 + (Math.random() - 0.5) * 80,
-      vx: (Math.random() - 0.5) * 9,
-      vy: -3 - Math.random() * 7,
-      size: 4 + Math.random() * 6,
-      rot: Math.random() * Math.PI * 2,
-      vrot: (Math.random() - 0.5) * 0.2,
-      color: palette[Math.floor(Math.random() * palette.length)]!,
-      alpha: 1,
-    }));
+    const beat2Timer = window.setTimeout(() => {
+      // Beat 2: Bùng nổ lật thẻ (600–1200ms)
+      setRevealBeat(2);
+      setShowFlash(true);
+      setFireworksTriggerKey(playKey);
 
-    let rafId = 0;
-    const start = performance.now();
-    const tick = (now: number) => {
-      const elapsed = now - start;
-      ctx.clearRect(0, 0, w, h);
-      for (const p of particles) {
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vy += 0.16;
-        p.vx *= 0.99;
-        p.rot += p.vrot;
-        if (elapsed > 1400) p.alpha = Math.max(0, p.alpha - 0.025);
-        ctx.save();
-        ctx.globalAlpha = p.alpha;
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rot);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.65);
-        ctx.restore();
+      if (soundEnabled && lastPlayedKeyRef.current !== playKey) {
+        lastPlayedKeyRef.current = playKey;
+        const ctx = ensureAudioContext(true);
+        playVictoryFanfare(ctx, current.rarity, current.kind === 'rare_card_unlock');
       }
-      if (elapsed < 2600) {
-        rafId = requestAnimationFrame(tick);
-      } else {
-        ctx.clearRect(0, 0, w, h);
+
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate([30, 40, 60]);
+        } catch {
+          // Vibration unavailable
+        }
       }
+    }, 600);
+
+    const flashOffTimer = window.setTimeout(() => {
+      setShowFlash(false);
+    }, 850);
+
+    const beat3Timer = window.setTimeout(() => {
+      // Beat 3: Tỏa sáng tự hào (sau 1200ms)
+      setRevealBeat(3);
+    }, 1200);
+
+    return () => {
+      window.clearTimeout(beat2Timer);
+      window.clearTimeout(flashOffTimer);
+      window.clearTimeout(beat3Timer);
     };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [current, reducedMotion, soundEnabled]);
+  }, [current, ensureAudioContext, reducedMotion, replaySerial, soundEnabled]);
+
+  const handleFireworkBurstSound = useCallback(
+    (intensity: FireworkBurstIntensity) => {
+      if (!soundEnabled || reducedMotion) return;
+      const ctx = ensureAudioContext(false);
+      playFireworkPop(ctx, intensity);
+    },
+    [ensureAudioContext, reducedMotion, soundEnabled],
+  );
 
   if (!current) return null;
 
   const rarityMeta = getRarityMeta(current.rarity);
+  const salvoConfig = getFireworkSalvoConfig(current.rarity, current.kind, reducedMotion);
   const unlockedKey = current.unlockedFrame?.assetKey ?? null;
   const isAlreadyEquipped = Boolean(unlockedKey && activeFrameKey === unlockedKey);
+
+  const handleReplayFireworks = () => {
+    if (reducedMotion) return;
+    if (soundEnabled) {
+      ensureAudioContext(true);
+    }
+    fireworksRef.current?.triggerSalvoSequence();
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(25);
+      } catch {
+        // Vibration unavailable
+      }
+    }
+  };
+
+  const handleToggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      if (next) {
+        const ctx = ensureAudioContext(true);
+        playVictoryFanfare(ctx, current.rarity, current.kind === 'rare_card_unlock');
+      }
+      return next;
+    });
+  };
 
   const handleCardPointerMove = (clientX: number, clientY: number, rect: DOMRect) => {
     const normX = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -387,37 +555,136 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
         role="dialog"
         aria-modal="true"
         aria-label="Màn hình Vinh danh PickGo"
-        className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+        data-testid="honor-reveal-overlay"
+        data-beat={revealBeat}
+        onClick={(e) => {
+          if (!salvoConfig.allowTapToFire) return;
+          if ((e.target as HTMLElement).closest('[data-no-firework-tap]')) return;
+          if (soundEnabled) ensureAudioContext(true);
+          fireworksRef.current?.launchBurstAt(e.clientX, e.clientY);
+        }}
+        className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.15rem,env(safe-area-inset-bottom))]"
         style={{
           background:
-            'radial-gradient(circle at 50% 32%, #165B43 0%, #0F3D2E 52%, #071D15 100%)',
+            revealBeat === 1 && !reducedMotion
+              ? 'radial-gradient(circle at 50% 42%, #0F3D2E 0%, #071D15 58%, #04110C 100%)'
+              : 'radial-gradient(circle at 50% 34%, #165B43 0%, #0F3D2E 52%, #071D15 100%)',
+          transition: reducedMotion ? undefined : 'background 0.45s ease-out',
         }}
       >
-        {/* Beat 1: Atmospheric Sunburst Rays & Court Watermark */}
+        {/* Layer z-0: Stage Lighting (Beat 1 Spotlights & Motes, Beat 3 Sunburst & Golden Embers) */}
         {!reducedMotion && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 top-[38%] h-[680px] w-[680px] -translate-x-1/2 -translate-y-1/2 animate-[spin_36s_linear_infinite]"
-            style={{
-              background:
-                'repeating-conic-gradient(from 0deg, rgba(201,162,39,0.16) 0deg 10deg, transparent 10deg 24deg)',
-              maskImage:
-                'radial-gradient(circle, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.35) 45%, transparent 72%)',
-              WebkitMaskImage:
-                'radial-gradient(circle, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.35) 45%, transparent 72%)',
-            }}
-          />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
+            {/* Twin Sweeping Spotlights (Beat 1+) */}
+            <div
+              className="pickgo-stage-spotlight-left absolute -top-24 -left-16 h-[560px] w-[220px] origin-top"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(253,230,138,0.34) 0%, rgba(201,162,39,0.14) 55%, transparent 100%)',
+                clipPath: 'polygon(42% 0%, 58% 0%, 100% 100%, 0% 100%)',
+              }}
+            />
+            <div
+              className="pickgo-stage-spotlight-right absolute -top-24 -right-16 h-[560px] w-[220px] origin-top"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(253,230,138,0.34) 0%, rgba(201,162,39,0.14) 55%, transparent 100%)',
+                clipPath: 'polygon(42% 0%, 58% 0%, 100% 100%, 0% 100%)',
+              }}
+            />
+
+            {/* Beat 1: Converging Light Particles */}
+            {revealBeat === 1 && (
+              <div className="absolute left-1/2 top-[44%] -translate-x-1/2 -translate-y-1/2">
+                {CONVERGE_MOTES.map((mote, idx) => (
+                  <span
+                    key={idx}
+                    className="pickgo-stage-converge-mote absolute h-2 w-2 rounded-full"
+                    style={
+                      {
+                        '--from-x': mote.fromX,
+                        '--from-y': mote.fromY,
+                        animationDelay: mote.delay,
+                        backgroundColor: mote.color,
+                        boxShadow: `0 0 10px ${mote.color}`,
+                      } as React.CSSProperties
+                    }
+                  />
+                ))}
+              </div>
+            )}
+
+            {/* Beat 3: Slow-Rotating Sunburst Rays + Golden Embers */}
+            {revealBeat === 3 && (
+              <>
+                <div
+                  className="pickgo-stage-sunburst absolute left-1/2 top-[41%] h-[680px] w-[680px] -translate-x-1/2 -translate-y-1/2"
+                  style={{
+                    background:
+                      'repeating-conic-gradient(from 0deg, rgba(201,162,39,0.18) 0deg 10deg, transparent 10deg 24deg)',
+                    maskImage:
+                      'radial-gradient(circle, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.38) 46%, transparent 72%)',
+                    WebkitMaskImage:
+                      'radial-gradient(circle, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.38) 46%, transparent 72%)',
+                  }}
+                />
+                {GOLDEN_EMBERS.map((ember, idx) => (
+                  <span
+                    key={idx}
+                    className="pickgo-stage-ember absolute rounded-full bg-[#FDE047]"
+                    style={{
+                      left: ember.left,
+                      bottom: ember.bottom,
+                      width: ember.size,
+                      height: ember.size,
+                      animationDelay: ember.delay,
+                      boxShadow: '0 0 8px rgba(253, 224, 71, 0.85)',
+                    }}
+                  />
+                ))}
+              </>
+            )}
+          </div>
         )}
 
-        <canvas
-          ref={canvasRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+        {/* Layer z-10: Beat 2 Shockwave Ring + 250ms White-Gold Flash */}
+        {!reducedMotion && revealBeat >= 2 && (
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+            <div
+              className="pickgo-stage-shockwave absolute left-1/2 top-[43%] h-52 w-52 rounded-full border-2 border-[#FDE047]/80"
+              style={{
+                boxShadow:
+                  '0 0 36px rgba(253, 224, 71, 0.65), inset 0 0 24px rgba(201, 162, 39, 0.35)',
+              }}
+            />
+            {showFlash && (
+              <div
+                className="pickgo-stage-flash absolute inset-0"
+                style={{
+                  background:
+                    'radial-gradient(circle at 50% 43%, rgba(255,255,255,0.72) 0%, rgba(253,224,71,0.32) 38%, transparent 75%)',
+                }}
+              />
+            )}
+          </div>
+        )}
+
+        {/* Layer z-20: Multi-Layer Physics Fireworks Canvas */}
+        <FireworksCanvas
+          ref={fireworksRef}
+          rarity={current.rarity}
+          kind={current.kind}
+          reducedMotion={reducedMotion}
+          triggerKey={fireworksTriggerKey}
+          onBurst={handleFireworkBurstSound}
         />
 
-        {/* Top Bar (Safe-area aware) */}
-        <div className="relative z-20 mx-auto flex w-full max-w-md items-center justify-between">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#C9A227]/40 bg-black/25 px-3 py-1 backdrop-blur-md">
+        {/* Layer z-30: Safe-Area Top Bar */}
+        <div
+          data-no-firework-tap="true"
+          className="relative z-30 mx-auto flex w-full max-w-md items-center justify-between"
+        >
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-[#C9A227]/45 bg-black/30 px-3 py-1 backdrop-blur-md">
             <span className="h-2 w-2 rounded-full bg-[#FDE68A]" />
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#FDE68A]">
               {current.isReplay ? 'Xem lại Vinh danh' : 'PickGo Vinh Danh'}
@@ -427,9 +694,9 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setSoundEnabled((v) => !v)}
+              onClick={handleToggleSound}
               aria-label={soundEnabled ? 'Tắt âm thanh vinh danh' : 'Bật âm thanh vinh danh'}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/10 text-white backdrop-blur-md transition hover:bg-white/20"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white backdrop-blur-md transition hover:bg-white/20"
             >
               {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
             </button>
@@ -437,7 +704,7 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
               type="button"
               onClick={() => void handleDismiss()}
               aria-label="Đóng màn hình vinh danh"
-              className="flex h-10 items-center gap-1 rounded-full border border-white/15 bg-white/10 px-3 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/20"
+              className="flex h-10 items-center gap-1 rounded-full border border-white/20 bg-white/10 px-3 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/20"
             >
               <span>Tiếp tục</span>
               <X className="h-4 w-4" />
@@ -445,10 +712,11 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
           </div>
         </div>
 
-        {/* Beat 2: Interactive 3D Tilt Honor Card */}
-        <div className="relative z-20 mx-auto flex min-h-0 flex-1 w-full max-w-md items-center justify-center py-3">
+        {/* Layer z-30: Beat 2/3 Interactive 3D Tilt Honor Card + Replay Fireworks */}
+        <div className="relative z-30 mx-auto flex min-h-0 flex-1 w-full max-w-md flex-col items-center justify-center gap-2.5 py-2">
           <div
             data-testid="honor-tilt-card"
+            data-no-firework-tap="true"
             onMouseMove={(e) =>
               handleCardPointerMove(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect())
             }
@@ -460,32 +728,49 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
               }
             }}
             onTouchEnd={resetTilt}
-            className="relative w-full max-w-[350px] rounded-[26px] p-[1.5px] shadow-[0_24px_60px_rgba(0,0,0,0.65)]"
+            className={
+              reducedMotion
+                ? 'relative w-full max-w-[350px] rounded-[26px] p-[1.5px] shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
+                : revealBeat === 1
+                  ? 'relative w-full max-w-[350px] scale-90 rounded-[26px] p-[1.5px] opacity-0 shadow-[0_24px_60px_rgba(0,0,0,0.65)] transition-all duration-300'
+                  : 'pickgo-stage-card-reveal relative w-full max-w-[350px] rounded-[26px] p-[1.5px] shadow-[0_24px_60px_rgba(0,0,0,0.65)]'
+            }
             style={{
               background:
                 'linear-gradient(145deg, #FDE68A 0%, #C9A227 45%, #165B43 80%, #C9A227 100%)',
               transform: reducedMotion
                 ? undefined
-                : `perspective(900px) rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg)`,
-              transition: 'transform 0.14s ease-out',
+                : revealBeat >= 2
+                  ? `perspective(900px) rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg)`
+                  : undefined,
+              transition: revealBeat >= 3 ? 'transform 0.14s ease-out' : undefined,
             }}
           >
             <div
-              className="relative overflow-hidden rounded-[24.5px] px-5 py-5 text-center text-white"
+              className="relative overflow-hidden rounded-[24.5px] px-5 py-4 text-center text-white"
               style={{
                 background: rareVisual
                   ? `linear-gradient(155deg, ${rareVisual.bgStops[0]} 0%, ${rareVisual.bgStops[1]} 52%, ${rareVisual.bgStops[2]} 100%)`
                   : 'linear-gradient(180deg, #124937 0%, #0B2E22 50%, #071D15 100%)',
               }}
             >
-              {/* Holographic Diagonal Light Sheen */}
+              {/* Dual-Layer Glare & Holographic Foil Reflection */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 opacity-45"
+                className="pointer-events-none absolute inset-0 opacity-50"
                 style={{
-                  background: `radial-gradient(circle at ${tilt.sheenX}% ${tilt.sheenY}%, rgba(253,230,138,0.34) 0%, rgba(201,162,39,0.12) 32%, transparent 65%)`,
+                  background: `radial-gradient(circle at ${tilt.sheenX}% ${tilt.sheenY}%, rgba(255,255,255,0.28) 0%, rgba(253,230,138,0.22) 26%, rgba(201,162,39,0.10) 46%, transparent 70%)`,
                 }}
               />
+              {!reducedMotion && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 opacity-25 mix-blend-screen"
+                  style={{
+                    background: `linear-gradient(${115 + tilt.rotateY * 2}deg, transparent 20%, rgba(253,230,138,0.45) 48%, rgba(255,255,255,0.35) 52%, transparent 80%)`,
+                  }}
+                />
+              )}
 
               {/* Rarity Pill (Vietnamese) */}
               <div className="relative z-10 flex justify-center">
@@ -588,10 +873,25 @@ export function HonorRevealOverlay({ currentUserId }: { currentUserId: string })
               </div>
             </div>
           </div>
+
+          {salvoConfig.showReplayFireworksButton && revealBeat >= 2 && (
+            <button
+              type="button"
+              data-testid="replay-fireworks-btn"
+              data-no-firework-tap="true"
+              onClick={handleReplayFireworks}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#C9A227]/50 bg-black/35 px-3.5 py-1.5 text-xs font-bold text-[#FDE68A] backdrop-blur-md transition hover:bg-black/50 active:scale-[0.97]"
+            >
+              <span>🎆 Bắn lại pháo hoa</span>
+            </button>
+          )}
         </div>
 
-        {/* Beat 3: One-Tap Bottom Action Buttons (min-h-[48px]) */}
-        <div className="relative z-20 mx-auto w-full max-w-md space-y-2.5">
+        {/* Layer z-30: One-Tap Bottom Action Buttons (min-h-[48px]) */}
+        <div
+          data-no-firework-tap="true"
+          className="relative z-30 mx-auto w-full max-w-md space-y-2.5"
+        >
           {feedbackMsg && (
             <p className="rounded-xl border border-emerald-400/40 bg-emerald-950/80 px-3 py-2 text-center text-xs font-semibold text-emerald-200">
               {feedbackMsg}

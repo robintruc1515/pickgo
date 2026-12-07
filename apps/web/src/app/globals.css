@@ -44,11 +44,21 @@
   --zalo-bubble-self-border: #C6DFFF;
 }
 
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100dvh;
+  background-color: #F8FAFC;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+}
+
 body {
   color: var(--text-primary);
-  background: var(--bg-canvas);
   font-family: var(--font-inter), 'Inter', system-ui, -apple-system, sans-serif;
-  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .zalo-header-gradient {
@@ -63,6 +73,15 @@ body {
   padding-bottom: max(env(safe-area-inset-bottom), 0.25rem);
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Header-Only Ultra-Light Snowfall (100% CSS, zero overlay on content) */
 .header-snow-layer {
   position: absolute;
@@ -72,8 +91,15 @@ body {
   z-index: 1;
 }
 
-html[data-snow='off'] .header-snow-layer {
-  display: none;
+html[data-snow='off'] .header-snow-layer,
+html[data-snow='off'] .festive-snow-layer {
+  display: none !important;
+}
+
+html[data-snow='off'] .fairy-bulb-a,
+html[data-snow='off'] .fairy-bulb-b,
+html[data-snow='off'] .fairy-bulb-c {
+  animation: none !important;
 }
 
 .snow-dot {
@@ -83,6 +109,80 @@ html[data-snow='off'] .header-snow-layer {
   background: rgba(255, 255, 255, 0.8);
   animation: headerSnowFall linear infinite;
   will-change: transform, opacity;
+}
+
+/* Full-Screen Multi-Layer Festive Snowfall (100% GPU CSS @keyframes) */
+.festive-snowflake {
+  position: absolute;
+  top: -14px;
+  pointer-events: none;
+  will-change: transform;
+  filter: drop-shadow(0 1px 2px rgba(15, 61, 46, 0.16));
+}
+
+.festive-snowflake-dot {
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #ffffff 45%, #dbeafe 100%);
+  box-shadow: 0 0 5px rgba(186, 230, 253, 0.65);
+}
+
+.festive-snowflake-right {
+  animation-name: festiveSnowDriftRight;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.festive-snowflake-left {
+  animation-name: festiveSnowDriftLeft;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes festiveSnowDriftRight {
+  0% {
+    transform: translate3d(0, -2vh, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(18px, 52vh, 0) rotate(160deg);
+  }
+  100% {
+    transform: translate3d(32px, 106vh, 0) rotate(320deg);
+  }
+}
+
+@keyframes festiveSnowDriftLeft {
+  0% {
+    transform: translate3d(0, -2vh, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-16px, 52vh, 0) rotate(-150deg);
+  }
+  100% {
+    transform: translate3d(-28px, 106vh, 0) rotate(-300deg);
+  }
+}
+
+/* Twinkling Christmas Fairy Light Bulbs (compositor-friendly opacity pulse) */
+@keyframes fairyBulbTwinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+.fairy-bulb-a {
+  animation: fairyBulbTwinkle 2.6s ease-in-out infinite;
+}
+
+.fairy-bulb-b {
+  animation: fairyBulbTwinkle 3.1s ease-in-out 0.85s infinite;
+}
+
+.fairy-bulb-c {
+  animation: fairyBulbTwinkle 2.8s ease-in-out 1.65s infinite;
 }
 
 @keyframes headerSnowFall {
@@ -104,6 +204,10 @@ html[data-snow='off'] .header-snow-layer {
 
 @media (prefers-reduced-motion: reduce) {
   .snow-dot,
+  .festive-snowflake,
+  .fairy-bulb-a,
+  .fairy-bulb-b,
+  .fairy-bulb-c,
   .draw-shockwave,
   .draw-count-pop,
   .draw-micro-shake,
@@ -112,8 +216,11 @@ html[data-snow='off'] .header-snow-layer {
   .draw-shimmer-sweep {
     animation: none !important;
   }
-  .snow-dot {
+  .snow-dot,
+  .festive-snowflake,
+  .festive-snow-layer {
     opacity: 0 !important;
+    display: none !important;
   }
 }
 
@@ -390,6 +497,180 @@ html[data-snow='off'] .header-snow-layer {
   animation: cheerFloatUp 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes pickgoSpotlightSweepLeft {
+  0% {
+    opacity: 0;
+    transform: rotate(-34deg) scaleY(0.82);
+  }
+  30% {
+    opacity: 0.72;
+  }
+  78% {
+    opacity: 0.56;
+    transform: rotate(-16deg) scaleY(1);
+  }
+  100% {
+    opacity: 0.24;
+    transform: rotate(-18deg) scaleY(1);
+  }
+}
+
+@keyframes pickgoSpotlightSweepRight {
+  0% {
+    opacity: 0;
+    transform: rotate(34deg) scaleY(0.82);
+  }
+  30% {
+    opacity: 0.72;
+  }
+  78% {
+    opacity: 0.56;
+    transform: rotate(16deg) scaleY(1);
+  }
+  100% {
+    opacity: 0.24;
+    transform: rotate(18deg) scaleY(1);
+  }
+}
+
+@keyframes pickgoConvergeMote {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--from-x, 0px), var(--from-y, 0px), 0) scale(0.5);
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0px, 0px, 0) scale(1.25);
+  }
+}
+
+@keyframes pickgoShockwaveRing {
+  0% {
+    opacity: 0.92;
+    transform: translate(-50%, -50%) scale(0.18);
+  }
+  55% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.85);
+  }
+}
+
+@keyframes pickgoStageFlash250 {
+  0% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes pickgoStageCardReveal {
+  0% {
+    opacity: 0;
+    transform: perspective(1100px) scale(0.72) rotateY(-22deg) translateY(16px);
+  }
+  65% {
+    opacity: 1;
+    transform: perspective(1100px) scale(1.03) rotateY(4deg) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1100px) scale(1) rotateY(0deg) translateY(0);
+  }
+}
+
+@keyframes pickgoStageEmberRise {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.75);
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-220px) scale(1.15);
+  }
+}
+
+.pickgo-stage-spotlight-left {
+  animation: pickgoSpotlightSweepLeft 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pickgo-stage-spotlight-right {
+  animation: pickgoSpotlightSweepRight 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pickgo-stage-converge-mote {
+  animation: pickgoConvergeMote 0.58s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.pickgo-stage-shockwave {
+  animation: pickgoShockwaveRing 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.pickgo-stage-flash {
+  animation: pickgoStageFlash250 0.25s ease-out forwards;
+}
+
+.pickgo-stage-card-reveal {
+  animation: pickgoStageCardReveal 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.pickgo-stage-sunburst {
+  animation: pickgoSunburstSpin 34s linear infinite;
+}
+
+.pickgo-stage-ember {
+  animation: pickgoStageEmberRise 3.8s ease-out infinite;
+}
+
+@keyframes pickgoFrameGlintSweep {
+  0%, 48% {
+    opacity: 0;
+    transform: translate(-115%, -115%) rotate(28deg);
+  }
+  58% {
+    opacity: 0.92;
+  }
+  82% {
+    opacity: 0.82;
+    transform: translate(115%, 115%) rotate(28deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(115%, 115%) rotate(28deg);
+  }
+}
+
+@keyframes pickgoFrameHoloBreath {
+  0%, 100% {
+    opacity: 0.18;
+    filter: hue-rotate(0deg);
+  }
+  50% {
+    opacity: 0.42;
+    filter: hue-rotate(36deg);
+  }
+}
+
+.pickgo-frame-glint {
+  animation: pickgoFrameGlintSweep 4.2s ease-in-out infinite;
+}
+
+.pickgo-frame-holo {
+  animation: pickgoFrameHoloBreath 6.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .server-token-glow,
   .finish-btn-glow,
@@ -399,7 +680,22 @@ html[data-snow='off'] .header-snow-layer {
   .pickgo-fx-lightning,
   .pickgo-fx-frost,
   .pickgo-fx-sunburst,
-  .pickgo-fx-holo {
+  .pickgo-fx-holo,
+  .pickgo-stage-spotlight-left,
+  .pickgo-stage-spotlight-right,
+  .pickgo-stage-converge-mote,
+  .pickgo-stage-shockwave,
+  .pickgo-stage-flash,
+  .pickgo-stage-card-reveal,
+  .pickgo-stage-sunburst,
+  .pickgo-stage-ember {
     animation: none !important;
+    transition: none !important;
+  }
+
+  .pickgo-frame-glint,
+  .pickgo-frame-holo {
+    animation: none !important;
+    opacity: 0 !important;
   }
 }

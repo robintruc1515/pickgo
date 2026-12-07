@@ -380,17 +380,17 @@ export function TournamentsHubClient({
       />
 
       {/* Tournament List */}
-      <div className="mt-3 px-4 sm:px-0">
+      <div className="mt-0 md:mt-3.5 px-0">
         {filtered.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+          <div className="w-full rounded-none border-x-0 border-y border-slate-200/80 bg-white px-4 py-8 text-center md:rounded-2xl md:border md:p-8 md:shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#92400E]">
               <Trophy className="h-6 w-6" />
             </div>
             <p className="text-base font-bold text-[#0F172A]">
-              Chưa có giải đấu nào phù hợp
+              🎄 Chưa có giải đấu mùa lễ hội nào phù hợp
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Bạn có thể tự tạo giải đấu độc lập chỉ trong 1 phút mà không cần thuộc câu lạc bộ nào.
+              Khởi tranh giải Giáng sinh hoặc tất niên chỉ trong 1 phút — kết nối đồng đội cháy hết mình trên sân!
             </p>
             <Link
               href="/tournaments/new"
@@ -401,24 +401,24 @@ export function TournamentsHubClient({
             </Link>
           </div>
         ) : filter === 'completed' ? (
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-0 divide-y-[8px] divide-slate-100 md:divide-y-0 md:gap-3.5 md:grid-cols-2">
             {completedTournaments.map(renderTournamentCard)}
           </div>
         ) : (
-          <div className="space-y-3.5">
+          <div className="space-y-2 md:space-y-3.5">
             {priorityTournaments.length > 0 ? (
               <div
                 className={cn(
-                  'grid grid-cols-1 gap-3.5',
+                  'grid grid-cols-1 gap-0 divide-y-[8px] divide-slate-100 md:divide-y-0 md:gap-3.5',
                   priorityTournaments.length > 1 && 'md:grid-cols-2',
                 )}
               >
                 {priorityTournaments.map(renderTournamentCard)}
               </div>
             ) : (
-              <div className="rounded-2xl border border-slate-200/80 bg-white p-6 text-center shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+              <div className="w-full rounded-none border-x-0 border-b border-slate-200/80 bg-white p-6 text-center md:rounded-2xl md:border md:shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
                 <p className="text-sm font-bold text-[#0F172A]">
-                  Hiện chưa có giải nào đang mở đăng ký
+                  🎄 Hiện chưa có giải mùa Giáng sinh nào đang mở đăng ký
                 </p>
                 <Link
                   href="/tournaments/new"
@@ -431,12 +431,12 @@ export function TournamentsHubClient({
             )}
 
             {completedTournaments.length > 0 && (
-              <div className="space-y-3">
+              <div className="space-y-0 md:space-y-3">
                 <button
                   type="button"
                   onClick={() => setIsCompletedExpanded((v) => !v)}
                   aria-expanded={effectiveCompletedExpanded}
-                  className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-2 bg-white border border-slate-200/80 rounded-2xl cursor-pointer hover:bg-slate-50/70 transition text-left shadow-[0_2px_8px_rgba(15,23,42,0.04)]"
+                  className="w-full min-h-[56px] px-3.5 py-3 flex items-center justify-between gap-2 bg-white border-x-0 border-y border-slate-200/80 rounded-none md:rounded-2xl md:border md:px-4 cursor-pointer hover:bg-slate-50/70 transition text-left md:shadow-[0_2px_8px_rgba(15,23,42,0.04)]"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/15 text-[#C9A227]">
@@ -462,7 +462,7 @@ export function TournamentsHubClient({
                 </button>
 
                 {effectiveCompletedExpanded && (
-                  <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-0 divide-y-[8px] divide-slate-100 md:divide-y-0 md:gap-3.5 md:grid-cols-2">
                     {completedTournaments.map(renderTournamentCard)}
                   </div>
                 )}
@@ -470,24 +470,26 @@ export function TournamentsHubClient({
             )}
 
             {priorityTournaments.length + completedTournaments.length < 3 && (
-              <SparseStateActionCard
-                title="Hành động nhanh"
-                actions={[
-                  {
-                    label: 'Tạo giải đấu mới',
-                    description: 'Tổ chức Round Robin, Random Partner hoặc Blacklist Top 3',
-                    href: '/tournaments/new',
-                    icon: <Plus className="w-4 h-4" />,
-                    accent: 'primary',
-                  },
-                  {
-                    label: 'Xem Tường nhà & CLB',
-                    description: 'Kết nối đồng đội và rủ kèo sân tập',
-                    href: '/feed',
-                    icon: <Users className="w-4 h-4" />,
-                  },
-                ]}
-              />
+              <div className="px-3 md:px-0 pt-2">
+                <SparseStateActionCard
+                  title="Hành động nhanh"
+                  actions={[
+                    {
+                      label: 'Tạo giải đấu mới',
+                      description: 'Tổ chức Round Robin, Random Partner hoặc Blacklist Top 3',
+                      href: '/tournaments/new',
+                      icon: <Plus className="w-4 h-4" />,
+                      accent: 'primary',
+                    },
+                    {
+                      label: 'Xem Tường nhà & CLB',
+                      description: 'Kết nối đồng đội và rủ kèo sân tập',
+                      href: '/feed',
+                      icon: <Users className="w-4 h-4" />,
+                    },
+                  ]}
+                />
+              </div>
             )}
           </div>
         )}

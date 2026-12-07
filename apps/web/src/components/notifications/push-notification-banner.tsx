@@ -1,55 +1,82 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Bell, BellOff, Loader2, CheckCircle2 } from 'lucide-react';
 import { usePushNotifications } from '@/hooks/use-push-notifications';
 
+const PUSH_BANNER_DISMISSED_KEY = 'pickgo_push_banner_dismissed_v1';
+
 export function PushNotificationBanner() {
   const pathname = usePathname();
-  const { isSupported, isSubscribed, permission, isLoading, error, subscribe, unsubscribe } =
+  const { isSupported, isSubscribed, permission, isLoading, error, subscribe } =
     usePushNotifications();
   const [dismissed, setDismissed] = useState(false);
 
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(PUSH_BANNER_DISMISSED_KEY) === '1') {
+        setDismissed(true);
+      }
+    } catch {
+      // ignore storage access issues
+    }
+  }, []);
+
+  const handleDismiss = () => {
+    setDismissed(true);
+    try {
+      sessionStorage.setItem(PUSH_BANNER_DISMISSED_KEY, '1');
+    } catch {
+      // ignore storage access issues
+    }
+  };
+
   // /notifications already renders its own in-card push prompt with iOS guide
-  if (!isSupported || dismissed || pathname.startsWith('/notifications')) {
+  if (
+    !isSupported ||
+    dismissed ||
+    pathname.startsWith('/notifications') ||
+    pathname.startsWith('/onboarding') ||
+    pathname.includes('/chat')
+  ) {
     return null;
   }
 
-  // If already granted and subscribed, don't show the prompt banner (or show quiet status)
+  // If already granted and subscribed, don't show the prompt banner
   if (permission === 'granted' && isSubscribed) {
     return null;
   }
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-[#0F3D2E]/15 bg-gradient-to-r from-[#ECFDF5] via-emerald-50/40 to-white p-4 shadow-sm mb-4">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0F3D2E] text-[#C9A227] shadow-sm">
-            <Bell className="h-5 w-5" />
+    <div
+      data-testid="push-notification-banner"
+      className="w-full rounded-none border-x-0 border-t-0 border-b border-[#0F3D2E]/15 bg-[#ECFDF5] px-3 py-2.5 md:mb-4 md:rounded-2xl md:border md:px-4 md:py-3 md:shadow-xs"
+    >
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0F3D2E] text-[#C9A227] shadow-xs">
+            <Bell className="h-4 w-4" />
           </div>
-          <div>
-            <h4 className="font-semibold text-[#0F172A] text-sm">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-bold leading-tight text-[#0F172A] truncate">
               Bật thông báo tức thì PickGo
-            </h4>
-            <p className="text-xs text-slate-600 mt-0.5">
-              Nhận thông báo giải đấu, kết quả trận đấu, xác nhận tham gia CLB và điểm danh theo thời gian thực.
             </p>
-            {permission === 'denied' ? (
-              <p className="text-xs text-slate-600 mt-1">
-                Trình duyệt đang tắt quyền thông báo. Bạn có thể bật lại trong phần Cài đặt trang web của trình duyệt.
-              </p>
-            ) : error ? (
-              <p className="text-xs text-amber-800 mt-1">{error}</p>
-            ) : null}
+            <p className="mt-0.5 text-[11.5px] font-medium leading-snug text-[#334155] line-clamp-2">
+              {permission === 'denied'
+                ? 'Quyền thông báo đang tắt — bật lại trong Cài đặt trình duyệt.'
+                : error
+                  ? error
+                  : 'Nhận ngay lịch gọi sân, tỷ số Live & lời mời giải đấu.'}
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => setDismissed(true)}
-            className="min-h-[44px] px-3 text-xs font-medium text-slate-500 hover:text-slate-700 transition"
+            onClick={handleDismiss}
+            className="min-h-[40px] rounded-xl px-2.5 text-[12px] font-semibold text-[#475569] hover:bg-white/80 hover:text-[#0F172A] transition whitespace-nowrap"
           >
             Để sau
           </button>
@@ -57,17 +84,17 @@ export function PushNotificationBanner() {
             type="button"
             onClick={subscribe}
             disabled={isLoading || permission === 'denied'}
-            className="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-[#0F3D2E] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#165B43] transition disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 min-h-[40px] rounded-xl bg-[#0F3D2E] px-3 text-[12px] font-bold text-white shadow-xs hover:bg-[#165B43] transition disabled:opacity-50 whitespace-nowrap"
           >
             {isLoading ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                Đang xử lý...
+                <span>Đang xử lý...</span>
               </>
             ) : (
               <>
-                <Bell className="h-3.5 w-3.5 text-[#C9A227]" />
-                Bật thông báo
+                <Bell className="h-3.5 w-3.5 text-[#C9A227] shrink-0" />
+                <span>Bật thông báo</span>
               </>
             )}
           </button>

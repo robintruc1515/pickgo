@@ -31,10 +31,6 @@ export default async function ClubSettingsPage({
     { data: membership },
     { data: memberRows },
     { data: memberProfiles },
-    { data: playerRows },
-    { data: badgeRows },
-    { data: awardRows },
-    { data: completedTours },
   ] = await Promise.all([
     supabase
       .from('clubs')
@@ -55,28 +51,6 @@ export default async function ClubSettingsPage({
       .from('v_club_member_profiles')
       .select('user_id, display_name')
       .eq('club_id', clubId),
-    supabase
-      .from('players')
-      .select('id, name')
-      .eq('club_id', clubId)
-      .order('name', { ascending: true }),
-    supabase
-      .from('club_badges')
-      .select('id, name, icon')
-      .eq('club_id', clubId)
-      .order('is_system', { ascending: false }),
-    supabase
-      .from('player_badges')
-      .select('id, note, players(name), club_badges(name, icon)')
-      .eq('club_id', clubId)
-      .order('awarded_at', { ascending: false })
-      .limit(15),
-    supabase
-      .from('tournaments')
-      .select('id, name')
-      .eq('club_id', clubId)
-      .eq('status', 'completed')
-      .order('start_date', { ascending: false }),
   ]);
 
   const access = evaluateClubEntryAccess({
@@ -90,37 +64,76 @@ export default async function ClubSettingsPage({
     redirect(isPlatformAdmin ? `/clubs/${clubId}` : '/dashboard');
   }
 
+  const isStaff = access.effectiveRole === 'owner' || access.effectiveRole === 'admin';
   const activeCount = (memberRows ?? []).filter((m) => m.status === 'active').length;
-  const pendingCount = (memberRows ?? []).filter((m) => m.status === 'pending').length;
+  const pendingCount = isStaff
+    ? (memberRows ?? []).filter((m) => m.status === 'pending').length
+    : 0;
 
   const mergedPerms: ClubPermissions = {
     ...DEFAULT_PERMS,
     ...((club.permissions as Partial<ClubPermissions> | null) ?? {}),
   };
 
+  // SEC-06: Redact invite_code on the server when caller is a regular member
+  // and either invite links are disabled or invite_members is restricted to staff_only.
+  const canViewInviteCode =
+    isStaff || (club.invite_link_enabled && mergedPerms.invite_members === 'all_members');
+
+  const [playerRes, badgeRes, awardRes, tourRes] = isStaff
+    ? await Promise.all([
+        supabase
+          .from('players')
+          .select('id, name')
+          .eq('club_id', clubId)
+          .order('name', { ascending: true }),
+        supabase
+          .from('club_badges')
+          .select('id, name, icon')
+          .eq('club_id', clubId)
+          .order('is_system', { ascending: false }),
+        supabase
+          .from('player_badges')
+          .select('id, note, players(name), club_badges(name, icon)')
+          .eq('club_id', clubId)
+          .order('awarded_at', { ascending: false })
+          .limit(15),
+        supabase
+          .from('tournaments')
+          .select('id, name')
+          .eq('club_id', clubId)
+          .eq('status', 'completed')
+          .order('start_date', { ascending: false }),
+      ])
+    : [{ data: null }, { data: null }, { data: null }, { data: null }];
+
   const nameMap = new Map(
     (memberProfiles ?? []).map((m) => [m.user_id, m.display_name || 'Thành viên']),
   );
-  const activeMembers = (memberRows ?? [])
-    .filter((m) => m.status === 'active')
-    .map((m) => ({
-      user_id: m.user_id,
-      display_name: nameMap.get(m.user_id) || 'Thành viên',
-      role: m.role,
-      functional_role: m.functional_role,
-    }));
+  const activeMembers = isStaff
+    ? (memberRows ?? [])
+        .filter((m) => m.status === 'active')
+        .map((m) => ({
+          user_id: m.user_id,
+          display_name: nameMap.get(m.user_id) || 'Thành viên',
+          role: m.role,
+          functional_role: m.functional_role,
+        }))
+    : [];
 
-  const recentAwards = (awardRows ?? []).map((a) => {
-    const p = a.players as unknown as { name: string } | null;
-    const b = a.club_badges as unknown as { name: string; icon: string } | null;
-    return {
-      id: a.id,
-      player_name: p?.name ?? 'VĐV',
-      badge_name: b?.name ?? 'Huy hiệu',
-      badge_icon: b?.icon ?? '🏅',
-      note: a.note,
-    };
-  });
+  const recentAwards = isStaff
+    ? (awardRes.data ?? []).map((a) => {
+        const p = a.players as unknown as { name: string } | null;
+        const b = a.club_badges as unknown as { name: string; icon: string } | null;
+        return {
+          id: a.id,
+          player_name: p?.name ?? 'VĐV',
+          badge_name: b?.name ?? 'Huy hiệu',
+          badge_icon: b?.icon ?? '🏅',
+          note: a.note,
+        };
+      })
+    : [];
 
   return (
     <div className="space-y-6 pb-8">
@@ -134,22 +147,25 @@ export default async function ClubSettingsPage({
       <ClubOptionsPanel
         club={{
           ...club,
+          invite_code: canViewInviteCode ? club.invite_code : null,
           permissions: mergedPerms,
         }}
         myRole={access.effectiveRole}
         activeCount={activeCount}
         pendingCount={pendingCount}
       />
-      <ClubHonorsAdminPanel
-        clubId={clubId}
-        initialMotto={club.motto}
-        myRole={access.effectiveRole}
-        members={activeMembers}
-        players={playerRows ?? []}
-        badges={badgeRows ?? []}
-        recentAwards={recentAwards}
-        completedTournaments={completedTours ?? []}
-      />
+      {isStaff && (
+        <ClubHonorsAdminPanel
+          clubId={clubId}
+          initialMotto={club.motto}
+          myRole={access.effectiveRole}
+          members={activeMembers}
+          players={playerRes.data ?? []}
+          badges={badgeRes.data ?? []}
+          recentAwards={recentAwards}
+          completedTournaments={tourRes.data ?? []}
+        />
+      )}
     </div>
   );
 }

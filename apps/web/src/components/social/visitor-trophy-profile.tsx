@@ -500,7 +500,7 @@ export function VisitorTrophyProfile({
   return (
     <HubPageFrame className="mx-auto max-w-2xl pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-10">
       {/* 1. Floating Profile Header Card matching /profile */}
-      <section className="mx-4 mt-3 sm:mx-0 sm:mt-0 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.05)]">
+      <section className="w-full mx-0 mt-0 overflow-hidden rounded-none border-x-0 border-t-0 border-b-[6px] border-slate-100 md:rounded-3xl md:border md:border-slate-200/80 bg-white md:shadow-[0_2px_10px_rgba(15,23,42,0.05)]">
         {/* Top Half: Clean 16:9 Cover Photo + Frosted Top-Left Back Button */}
         <div className="relative aspect-[16/9] max-h-52 w-full overflow-hidden bg-gradient-to-br from-[#0F3D2E] to-[#165B43]">
           {profile.cover_url ? (
@@ -547,13 +547,17 @@ export function VisitorTrophyProfile({
         {/* Bottom Half: White Profile Info & Action Cluster */}
         <div className="bg-white px-4 pb-4">
           {/* Overlapping Avatar (80x80 / -mt-10) */}
-          <div className="relative z-10 -mt-10 mb-2.5 flex items-end justify-between gap-2">
+          <div className="relative z-10 -mt-10 mb-2.5 flex items-end justify-between gap-2 overflow-visible">
             <AvatarWithFrame
               src={profile.avatar_url}
               name={profile.display_name}
               size="xl"
               frame={equipped_frame}
-              className="ring-4 ring-white rounded-full shadow-md"
+              className={
+                equipped_frame?.key && equipped_frame.key !== 'frame_default'
+                  ? 'drop-shadow-[0_6px_14px_rgba(15,23,42,0.24)]'
+                  : 'ring-4 ring-white rounded-full shadow-md'
+              }
             />
             {featured_title ? (
               <span className="inline-flex items-center gap-1 rounded-full border border-[#C9A227]/50 bg-[#FFFDF5] px-2.5 py-1 text-[11px] font-bold text-[#0F3D2E] shrink-0">
@@ -757,7 +761,7 @@ export function VisitorTrophyProfile({
       </section>
 
       {/* 2. Unified Horizontal Pill Tabs (3 tabs: Bài viết | Được gắn thẻ | Thành tích) */}
-      <div className="mt-4 px-4 sm:px-0">
+      <div className="w-full bg-white border-b border-slate-100 px-3 py-2.5 md:bg-transparent md:border-b-0 md:px-0 md:mt-4">
         <div className={HUB_PILL_STRIP_CLASS}>
           {([
             { id: 'posts', label: 'Bài viết', icon: Grid3X3 },
@@ -789,7 +793,7 @@ export function VisitorTrophyProfile({
       </div>
 
       {/* 3. Tab Contents using Unified Card Shell */}
-      <div className="mt-3 px-4 sm:px-0 space-y-3">
+      <div className="mt-0 md:mt-3 px-0 space-y-2 md:space-y-3">
         {/* TAB 1: Bài viết */}
         {activeTab === 'posts' && (
           <div className={cn(HUB_CARD_CLASS, 'space-y-2.5')}>
@@ -819,11 +823,11 @@ export function VisitorTrophyProfile({
         {/* TAB 2: Được gắn thẻ */}
         {activeTab === 'tagged' && (
           taggedPhotos.length > 0 ? (
-            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+            <div className="grid grid-cols-3 gap-0.5 md:gap-2">
               {taggedPhotos.map((img) => (
                 <div
                   key={img.id}
-                  className="aspect-square rounded-2xl overflow-hidden bg-slate-100 border border-slate-200/80"
+                  className="aspect-square rounded-none md:rounded-2xl overflow-hidden bg-slate-100 md:border md:border-slate-200/80"
                 >
                   <SmartImage src={img.url} aspectRatio="1/1" alt="" className="w-full h-full" />
                 </div>

@@ -176,7 +176,7 @@ export function QuickOperatorPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <CopyZaloPostButton
           label="Copy tin Gọi sân Zalo"
           generateText={() =>
@@ -200,7 +200,7 @@ export function QuickOperatorPanel({
           <button
             type="button"
             onClick={onOpenRulesSettings}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#0F3D2E]/25 bg-[#ECFDF5] px-3 text-xs font-bold text-[#0F3D2E] hover:bg-[#D1FAE5] transition-colors shrink-0"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#0F3D2E]/25 bg-[#ECFDF5] px-3 text-xs font-bold text-[#0F3D2E] hover:bg-[#D1FAE5] transition-colors shrink-0"
           >
             <Settings className="w-3.5 h-3.5" />
             <span>Cài đặt luật</span>
@@ -216,12 +216,12 @@ export function QuickOperatorPanel({
           categoryMap={categoryNameMap}
         />
       )}
-      <div className="grid grid-cols-3 gap-2 rounded-xl bg-gray-100 p-1.5">
+      <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-100 p-1.5">
         <button
           type="button"
           onClick={() => setOpTab('live')}
-          className={`py-2.5 px-2 rounded-lg text-sm font-semibold transition ${
-            opTab === 'live' ? 'bg-green-600 text-white shadow' : 'text-gray-700'
+          className={`min-h-[44px] py-2 px-2 rounded-lg text-xs sm:text-sm font-semibold transition ${
+            opTab === 'live' ? 'bg-[#0F3D2E] text-white shadow' : 'text-slate-700'
           }`}
         >
           Đang đấu ({liveMatches.length})
@@ -229,8 +229,8 @@ export function QuickOperatorPanel({
         <button
           type="button"
           onClick={() => setOpTab('queue')}
-          className={`py-2.5 px-2 rounded-lg text-sm font-semibold transition ${
-            opTab === 'queue' ? 'bg-green-600 text-white shadow' : 'text-gray-700'
+          className={`min-h-[44px] py-2 px-2 rounded-lg text-xs sm:text-sm font-semibold transition ${
+            opTab === 'queue' ? 'bg-[#0F3D2E] text-white shadow' : 'text-slate-700'
           }`}
         >
           Chờ sân ({queueMatches.length})
@@ -238,8 +238,8 @@ export function QuickOperatorPanel({
         <button
           type="button"
           onClick={() => setOpTab('done')}
-          className={`py-2.5 px-2 rounded-lg text-sm font-semibold transition ${
-            opTab === 'done' ? 'bg-green-600 text-white shadow' : 'text-gray-700'
+          className={`min-h-[44px] py-2 px-2 rounded-lg text-xs sm:text-sm font-semibold transition ${
+            opTab === 'done' ? 'bg-[#0F3D2E] text-white shadow' : 'text-slate-700'
           }`}
         >
           Đã xong ({doneMatches.length})
@@ -370,7 +370,7 @@ export function QuickOperatorPanel({
                         <select
                           value={swapTeamId}
                           onChange={(e) => setSwapTeamId(e.target.value)}
-                          className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-xs"
+                          className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-2.5 text-base"
                         >
                           {activeMatch.team1_id && (
                             <option value={activeMatch.team1_id}>
@@ -391,7 +391,7 @@ export function QuickOperatorPanel({
                           onChange={(e) =>
                             setSwapScope(e.target.value as 'single_match' | 'remaining_tournament')
                           }
-                          className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-xs"
+                          className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-2.5 text-base"
                         >
                           <option value="single_match">Chỉ trận này (Time Out)</option>
                           <option value="remaining_tournament">Phần còn lại của giải</option>
@@ -412,13 +412,13 @@ export function QuickOperatorPanel({
                         required
                       />
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-col sm:flex-row gap-2">
                       <Input
                         placeholder="Lý do (VD: Chấn thương)"
                         value={swapReason}
                         onChange={(e) => setSwapReason(e.target.value)}
                       />
-                      <Button type="submit" size="sm" disabled={swapping}>
+                      <Button type="submit" disabled={swapping} className="shrink-0">
                         {swapping && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                         Thay VĐV
                       </Button>
@@ -435,14 +435,14 @@ export function QuickOperatorPanel({
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <form onSubmit={handleOverride} className="flex gap-2">
+                  <form onSubmit={handleOverride} className="flex flex-col sm:flex-row gap-2">
                     <Input
                       placeholder="Bắt buộc nhập lý do vượt luật cho trận này..."
                       value={overrideNote}
                       onChange={(e) => setOverrideNote(e.target.value)}
                       required
                     />
-                    <Button type="submit" variant="outline" size="sm" disabled={overriding}>
+                    <Button type="submit" variant="outline" disabled={overriding} className="shrink-0">
                       {overriding && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                       Xác nhận
                     </Button>
@@ -455,7 +455,7 @@ export function QuickOperatorPanel({
       )}
 
       {opMsg && (
-        <div className="flex items-center gap-2 text-xs p-3 rounded-lg bg-green-50 border border-green-200 text-green-800">
+        <div className="flex items-center gap-2 text-xs p-3 rounded-xl bg-[#ECFDF5] border border-[#0F3D2E]/25 text-[#0F3D2E]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           {opMsg}
         </div>
@@ -499,9 +499,9 @@ function TeamBattleQuickPanel() {
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base flex items-center justify-between">
+        <CardTitle className="text-base flex flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-amber-500" />
+            <Trophy className="w-4 h-4 text-[#C9A227]" />
             Team Battle Rally cộng dồn 75đ (+5đ thưởng)
           </span>
           <Badge variant="success">
@@ -520,7 +520,7 @@ function TeamBattleQuickPanel() {
                   type="number"
                   value={leg.clubALegScore}
                   onChange={(e) => updateLeg(idx, 'A', Number(e.target.value))}
-                  className="h-8 text-xs"
+                  className="min-h-[44px] h-11 text-base"
                 />
               </div>
               <div className="flex items-center gap-1">
@@ -529,7 +529,7 @@ function TeamBattleQuickPanel() {
                   type="number"
                   value={leg.clubBLegScore}
                   onChange={(e) => updateLeg(idx, 'B', Number(e.target.value))}
-                  className="h-8 text-xs"
+                  className="min-h-[44px] h-11 text-base"
                 />
               </div>
             </div>

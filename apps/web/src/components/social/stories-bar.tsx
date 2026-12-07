@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
+import { fetchActiveFramesByUserIds } from '@/lib/prestige-frame-loader';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import type { ActiveClubSummary } from '@/components/clubs/active-club-context';
 import type { StorySticker } from '@/components/social/story-composer-modal';
@@ -20,6 +22,7 @@ const StoryViewerModal = dynamic(
   { ssr: false },
 );
 import { SmartImage } from '@/components/ui/smart-image';
+import { ChristmasHollyCorner } from '@/components/festive/christmas-decorations';
 
 export function StoriesBar({
   clubId,
@@ -38,6 +41,7 @@ export function StoriesBar({
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [myAvatar, setMyAvatar] = useState<string | null>(null);
   const [stories, setStories] = useState<StoryItem[]>([]);
+  const [authorFrames, setAuthorFrames] = useState<Map<string, AvatarFrameInfo>>(() => new Map());
   const [highlightPhotoUrl, setHighlightPhotoUrl] = useState<string | null>(null);
   const [viewedIds, setViewedIds] = useState<Set<string>>(new Set());
   const [composerOpen, setComposerOpen] = useState(false);
@@ -166,6 +170,10 @@ export function StoriesBar({
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
 
+    const authorIds = (storyRows ?? []).map((s) => s.author_user_id).filter(Boolean);
+    const frameMap = await fetchActiveFramesByUserIds(supabase, authorIds);
+    setAuthorFrames(frameMap);
+
     setStories(hydrated);
   }, [effectiveClubIds, clubNameMap, supabase]);
 
@@ -206,15 +214,16 @@ export function StoriesBar({
 
   return (
     <>
-      <div className="bg-white py-3 px-4 border-b-4 border-slate-100 overflow-x-auto no-scrollbar">
+      <div className="w-full bg-white py-3 px-3 border-b-[6px] border-slate-100 overflow-x-auto no-scrollbar md:rounded-2xl md:border md:border-slate-200/80 md:px-4 md:mb-3">
         <div className="flex items-stretch gap-2.5">
           {/* Thẻ Tạo tin dọc 9:16 kiểu Facebook */}
           <button
             type="button"
             onClick={() => setComposerOpen(true)}
-            className={`relative w-[104px] ${cardHeightClass} rounded-2xl shrink-0 overflow-hidden border border-slate-200 bg-white flex flex-col text-left group active:scale-[0.98] transition`}
+            className={`relative w-[104px] ${cardHeightClass} rounded-2xl shrink-0 overflow-hidden border border-[#C9A227]/40 bg-white flex flex-col text-left group active:scale-[0.98] transition`}
           >
             <div className="relative h-[66%] w-full bg-gradient-to-br from-[#0F3D2E] to-[#165B43] overflow-hidden flex items-center justify-center">
+              <ChristmasHollyCorner position="top-right" className="w-12 h-9 opacity-85" />
               {myAvatar ? (
                 <img
                   src={myAvatar}
@@ -222,13 +231,13 @@ export function StoriesBar({
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                 />
               ) : (
-                <div className="w-10 h-10 rounded-full bg-white/15 border border-white/25 flex items-center justify-center text-xs font-bold text-[#FDE68A]">
+                <div className="w-10 h-10 rounded-full bg-white/15 border border-[#C9A227]/50 flex items-center justify-center text-xs font-bold text-[#FDE68A]">
                   24h
                 </div>
               )}
             </div>
             <div className="relative flex-1 bg-white flex items-end justify-center pb-2.5 px-1.5">
-              <span className="w-8 h-8 rounded-full bg-[#0F3D2E] text-white ring-4 ring-white flex items-center justify-center absolute -top-4 left-1/2 -translate-x-1/2 shadow-sm">
+              <span className="w-8 h-8 rounded-full bg-[#0F3D2E] text-white ring-2 ring-[#C9A227] ring-offset-2 ring-offset-white flex items-center justify-center absolute -top-4 left-1/2 -translate-x-1/2 shadow-sm">
                 <Plus className="w-4 h-4" />
               </span>
               <span className="text-xs font-semibold text-slate-900 truncate">
@@ -245,7 +254,11 @@ export function StoriesBar({
                 key={st.id}
                 type="button"
                 onClick={() => setViewerIndex(idx)}
-                className={`relative w-[104px] ${cardHeightClass} rounded-2xl shrink-0 overflow-hidden bg-slate-900 text-left group active:scale-[0.98] transition`}
+                className={`relative w-[104px] ${cardHeightClass} rounded-2xl shrink-0 overflow-hidden bg-slate-900 text-left group active:scale-[0.98] transition ${
+                  isViewed
+                    ? 'ring-1 ring-slate-200'
+                    : 'ring-2 ring-[#C9A227]/75 shadow-[0_3px_10px_rgba(200,30,58,0.14)]'
+                }`}
               >
                 {st.thumbnailSignedUrl || st.signedUrl ? (
                   st.media_type === 'video' && !st.thumbnailSignedUrl ? (
@@ -271,23 +284,20 @@ export function StoriesBar({
 
                 <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-black/25" />
 
-                {/* Top-left author avatar */}
+                {/* Top-left author avatar with festive Christmas gradient ring when unviewed */}
                 <div
-                  className={`absolute top-2.5 left-2.5 w-8 h-8 rounded-full overflow-hidden flex items-center justify-center bg-slate-200 ring-2 ${
-                    isViewed ? 'ring-white/60' : 'ring-[#C9A227]'
+                  className={`absolute top-2 left-2 overflow-visible rounded-full p-[2px] ${
+                    isViewed
+                      ? 'bg-white/40 opacity-85'
+                      : 'bg-gradient-to-tr from-[#C81E3A] via-[#C9A227] to-[#0F3D2E] shadow-[0_2px_8px_rgba(200,30,58,0.4)]'
                   }`}
                 >
-                  {st.author_avatar ? (
-                    <img
-                      src={st.author_avatar}
-                      alt={st.author_name}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span className="text-xs font-bold text-slate-700">
-                      {st.author_name.charAt(0).toUpperCase()}
-                    </span>
-                  )}
+                  <AvatarWithFrame
+                    src={st.author_avatar}
+                    name={st.author_name}
+                    size="xs"
+                    frame={authorFrames.get(st.author_user_id) ?? null}
+                  />
                 </div>
 
                 {/* Bottom-left white author name */}

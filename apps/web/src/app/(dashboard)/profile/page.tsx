@@ -418,7 +418,7 @@ export default async function MyProfilePage({
     cardRow?.featured_title;
 
   return (
-    <HubPageFrame className="mx-auto max-w-2xl pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-10">
+    <HubPageFrame className="mx-auto max-w-2xl pb-4 lg:pb-10">
       <ProfileHeaderActions
         profileId={user.id}
         displayName={displayName}

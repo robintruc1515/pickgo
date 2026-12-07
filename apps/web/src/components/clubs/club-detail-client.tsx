@@ -46,6 +46,11 @@ import { ClubJoinPolicySwitch } from './club-join-policy-switch';
 import { ClubRolesSheet } from './club-roles-sheet';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import {
+  ChristmasFairyLights,
+  ChristmasHollyCorner,
+  FestiveWarmGlow,
+} from '@/components/festive/christmas-decorations';
+import {
   filterActiveClubMembers,
   SUPER_ADMIN_SYSTEM_MODE_BADGE,
 } from '@/lib/clubs/club-access';
@@ -517,7 +522,7 @@ export function ClubDetailClient({
     return (
       <div
         key={m.membershipId}
-        className="flex items-center justify-between gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-3.5 shadow-sm"
+        className="flex w-full items-center justify-between gap-3 rounded-none border-x-0 border-t-0 border-b border-slate-100 bg-white px-3.5 py-3 md:rounded-2xl md:border md:border-[#E5E7EB] md:p-3.5 md:shadow-sm"
       >
         <UserProfileLink userId={m.userId} className="flex min-w-0 flex-1 items-center gap-3">
           {m.avatarUrl ? (
@@ -606,9 +611,12 @@ export function ClubDetailClient({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] pb-24">
+    <div className="w-full bg-[#F8F9FA] pb-8 md:pb-16">
       {/* 1. Full-Bleed Nordic Sporty Christmas Header */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-[#0F3D2E] to-[#165B43] px-4 py-5 text-white shadow-md">
+      <div className="relative w-full overflow-hidden rounded-none md:rounded-3xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] px-4 pt-6 pb-5 text-white md:shadow-md">
+        <ChristmasFairyLights />
+        <FestiveWarmGlow />
+        <ChristmasHollyCorner position="bottom-right" />
         {/* Subtle Pickleball court watermark */}
         <svg
           aria-hidden
@@ -759,8 +767,8 @@ export function ClubDetailClient({
       </div>
 
       {/* 2. Single-Row Horizontally Scrollable Pill Tabs */}
-      <div className="sticky top-[52px] z-20 border-b border-[#E5E7EB] bg-[#F8F9FA]">
-        <div className="mx-auto flex max-w-4xl gap-2 overflow-x-auto px-4 py-3 no-scrollbar">
+      <div className="sticky top-[calc(3.25rem+env(safe-area-inset-top))] z-20 border-b border-slate-200/80 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-4xl gap-2 overflow-x-auto px-3 md:px-4 py-2.5 no-scrollbar">
           <button
             type="button"
             onClick={() => setTab('members')}
@@ -863,13 +871,13 @@ export function ClubDetailClient({
       )}
 
       {/* Main Content */}
-      <div className="mx-auto max-w-4xl space-y-4 px-4 pt-4">
+      <div className="mx-auto max-w-4xl space-y-2 md:space-y-4 px-0 md:px-4 pt-0 md:pt-4">
         {/* TAB 1: MEMBERS */}
         {tab === 'members' && (
-          <div className="space-y-4">
+          <div className="space-y-2 md:space-y-4">
             {/* Pending Requests */}
             {isStaff && pendingMembers.length > 0 && (
-              <div className="space-y-2 rounded-2xl border border-[#C81E3A]/30 bg-white p-4 shadow-sm">
+              <div className="w-full space-y-2 rounded-none border-x-0 border-b border-[#C81E3A]/30 bg-white px-3.5 py-3.5 md:rounded-2xl md:border md:p-4 md:shadow-sm">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-[#0F172A]">
                     Yêu cầu chờ duyệt ({pendingMembers.length})
@@ -912,7 +920,7 @@ export function ClubDetailClient({
                           type="button"
                           size="sm"
                           onClick={() => void handleApproveReject(pm.userId, true)}
-                          className="h-9 rounded-lg bg-[#0F3D2E] px-3 text-xs font-bold text-white hover:bg-[#165B43]"
+                          className="min-h-[44px] rounded-xl bg-[#0F3D2E] px-3 text-xs font-bold text-white hover:bg-[#165B43]"
                         >
                           Duyệt
                         </Button>
@@ -921,7 +929,7 @@ export function ClubDetailClient({
                           size="sm"
                           variant="outline"
                           onClick={() => void handleApproveReject(pm.userId, false)}
-                          className="h-9 rounded-lg border-slate-300 px-3 text-xs font-semibold text-slate-600"
+                          className="min-h-[44px] rounded-xl border-slate-300 px-3 text-xs font-semibold text-slate-600"
                         >
                           Từ chối
                         </Button>
@@ -934,12 +942,12 @@ export function ClubDetailClient({
 
             {/* Sub-filter: Active vs Blocked */}
             {isStaff && blockedMembers.length > 0 && (
-              <div className="flex gap-2">
+              <div className="flex gap-2 px-3 pt-2 md:p-0">
                 <button
                   type="button"
                   onClick={() => setMemberFilter('active')}
                   className={cn(
-                    'rounded-full px-3.5 py-1.5 text-xs font-semibold',
+                    'min-h-[44px] rounded-full px-3.5 py-1.5 text-xs font-semibold',
                     memberFilter === 'active'
                       ? 'bg-[#0F3D2E] text-white'
                       : 'border border-slate-200 bg-white text-slate-600',
@@ -951,7 +959,7 @@ export function ClubDetailClient({
                   type="button"
                   onClick={() => setMemberFilter('blocked')}
                   className={cn(
-                    'rounded-full px-3.5 py-1.5 text-xs font-semibold',
+                    'min-h-[44px] rounded-full px-3.5 py-1.5 text-xs font-semibold',
                     memberFilter === 'blocked'
                       ? 'bg-[#C81E3A] text-white'
                       : 'border border-slate-200 bg-white text-slate-600',
@@ -963,31 +971,31 @@ export function ClubDetailClient({
             )}
 
             {memberFilter === 'blocked' ? (
-              <div className="space-y-2">{blockedMembers.map(renderMemberRow)}</div>
+              <div className="space-y-0 md:space-y-2">{blockedMembers.map(renderMemberRow)}</div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-2 md:space-y-4">
                 {ownerList.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                  <div className="space-y-0 md:space-y-2">
+                    <p className="px-3.5 py-2 bg-slate-50/90 border-b border-slate-100 md:bg-transparent md:border-0 md:p-0 text-xs font-bold uppercase tracking-wider text-[#64748B]">
                       Chủ CLB ({ownerList.length})
                     </p>
                     {ownerList.map(renderMemberRow)}
                   </div>
                 )}
                 {adminList.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                  <div className="space-y-0 md:space-y-2">
+                    <p className="px-3.5 py-2 bg-slate-50/90 border-b border-slate-100 md:bg-transparent md:border-0 md:p-0 text-xs font-bold uppercase tracking-wider text-[#64748B]">
                       Phó nhóm ({adminList.length})
                     </p>
                     {adminList.map(renderMemberRow)}
                   </div>
                 )}
-                <div className="space-y-2">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                <div className="space-y-0 md:space-y-2">
+                  <p className="px-3.5 py-2 bg-slate-50/90 border-b border-slate-100 md:bg-transparent md:border-0 md:p-0 text-xs font-bold uppercase tracking-wider text-[#64748B]">
                     Thành viên ({regularList.length})
                   </p>
                   {regularList.length === 0 ? (
-                    <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
+                    <p className="w-full rounded-none border-b border-slate-200 bg-white p-6 text-center text-sm text-slate-500 md:rounded-2xl md:border md:border-dashed">
                       Chưa có thành viên khác. Hãy mời bạn bè tham gia CLB!
                     </p>
                   ) : (
@@ -1000,17 +1008,23 @@ export function ClubDetailClient({
         )}
 
         {/* TAB 2: FUND & QR */}
-        {tab === 'fund' && <ClubFundPanel clubId={club.id} isAdmin={isStaff} />}
+        {tab === 'fund' && (
+          <div className="px-3 pt-3 md:p-0">
+            <ClubFundPanel clubId={club.id} isAdmin={isStaff} />
+          </div>
+        )}
 
         {/* TAB 3: TOURNAMENTS */}
         {tab === 'leaderboard' && (
-          <ClubLeaderboardPanel clubId={club.id} isStaff={isStaff} />
+          <div className="px-3 pt-3 md:p-0">
+            <ClubLeaderboardPanel clubId={club.id} isStaff={isStaff} />
+          </div>
         )}
 
         {tab === 'tournaments' && (
-          <div className="space-y-3">
+          <div className="divide-y-[6px] divide-slate-100 md:divide-y-0 md:space-y-3">
             {tournaments.length === 0 ? (
-              <div className="rounded-2xl border border-[#E5E7EB] bg-white p-8 text-center shadow-sm">
+              <div className="w-full rounded-none border-x-0 border-b border-[#E5E7EB] bg-white p-8 text-center md:rounded-2xl md:border md:shadow-sm">
                 <Trophy className="mx-auto mb-3 h-10 w-10 text-slate-300" />
                 <p className="text-sm text-slate-500">Chưa có giải đấu nào trong CLB này.</p>
                 {isStaff && (
@@ -1026,7 +1040,7 @@ export function ClubDetailClient({
                 <Link
                   key={t.id}
                   href={`/tournaments/${t.id}`}
-                  className="block rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm transition hover:border-[#0F3D2E]/40"
+                  className="block w-full rounded-none border-x-0 border-b border-slate-100 bg-white px-3.5 py-3.5 md:rounded-2xl md:border md:border-[#E5E7EB] md:p-4 md:shadow-sm transition md:hover:border-[#0F3D2E]/40"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="text-base font-bold text-[#0F172A]">{t.name}</h3>
@@ -1053,7 +1067,7 @@ export function ClubDetailClient({
 
         {/* TAB 4: SETTINGS & DANGER ZONE */}
         {tab === 'settings' && isStaff && (
-          <div className="space-y-4">
+          <div className="space-y-4 px-3 pt-3 md:p-0">
             <form
               onSubmit={handleSaveSettings}
               className="space-y-4 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm"
@@ -1082,7 +1096,7 @@ export function ClubDetailClient({
                   type="button"
                   variant="outline"
                   onClick={() => setLogoSheetOpen(true)}
-                  className="min-h-[42px] shrink-0 rounded-xl border-[#0F3D2E] text-xs font-bold text-[#0F3D2E] hover:bg-[#ECFDF5]"
+                  className="min-h-[44px] shrink-0 rounded-xl border-[#0F3D2E] text-xs font-bold text-[#0F3D2E] hover:bg-[#ECFDF5]"
                 >
                   <Camera className="mr-1.5 h-3.5 w-3.5" />
                   Đổi logo CLB
@@ -1132,7 +1146,7 @@ export function ClubDetailClient({
                         value={locationLabel}
                         onChange={(e) => setLocationLabel(e.target.value)}
                         disabled={!canEditInfo}
-                        className="h-10 rounded-xl bg-white"
+                        className="min-h-[44px] rounded-xl bg-white"
                         placeholder="VD: Quận 7, TP.HCM"
                       />
                     </div>
@@ -1144,7 +1158,7 @@ export function ClubDetailClient({
                         value={recruitingNote}
                         onChange={(e) => setRecruitingNote(e.target.value)}
                         disabled={!canEditInfo}
-                        className="h-10 rounded-xl bg-white"
+                        className="min-h-[44px] rounded-xl bg-white"
                         placeholder="VD: Trình 2.5 - 3.5, đánh tối T2/T4/T6"
                       />
                     </div>
@@ -1176,15 +1190,15 @@ export function ClubDetailClient({
                 {PERM_LABELS.map((item) => (
                   <div
                     key={item.key}
-                    className="flex items-center justify-between gap-2 py-1 text-xs sm:text-sm"
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 py-1.5 text-xs sm:text-sm"
                   >
-                    <span className="text-slate-700">{item.label}</span>
+                    <span className="text-slate-700 font-medium">{item.label}</span>
                     <select
                       value={clubPerms[item.key]}
                       onChange={(e) =>
                         setClubPerms((p) => ({ ...p, [item.key]: e.target.value as PermValue }))
                       }
-                      className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base font-medium text-[#0F3D2E]"
+                      className="w-full sm:w-auto min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base font-medium text-[#0F3D2E]"
                     >
                       <option value="all_members">Tất cả thành viên</option>
                       <option value="staff_only">Chỉ Chủ CLB &amp; Phó nhóm</option>
@@ -1298,14 +1312,21 @@ export function ClubDetailClient({
 
       {/* BOTTOM SHEET: MỜI VÀO CLB */}
       {inviteOpen && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
-          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
+          onClick={() => setInviteOpen(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-base font-extrabold text-[#0F172A]">Mời vào CLB</h3>
               <button
                 type="button"
                 onClick={() => setInviteOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600"
+                aria-label="Đóng"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-600"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1316,7 +1337,7 @@ export function ClubDetailClient({
                 type="button"
                 onClick={() => setInviteTab('qr')}
                 className={cn(
-                  'min-h-[40px] rounded-lg text-xs font-bold transition',
+                  'min-h-[44px] rounded-lg text-xs font-bold transition',
                   inviteTab === 'qr' ? 'bg-[#0F3D2E] text-white' : 'text-slate-600',
                 )}
               >
@@ -1326,7 +1347,7 @@ export function ClubDetailClient({
                 type="button"
                 onClick={() => setInviteTab('email')}
                 className={cn(
-                  'min-h-[40px] rounded-lg text-xs font-bold transition',
+                  'min-h-[44px] rounded-lg text-xs font-bold transition',
                   inviteTab === 'email' ? 'bg-[#0F3D2E] text-white' : 'text-slate-600',
                 )}
               >
@@ -1442,7 +1463,7 @@ export function ClubDetailClient({
                       type="button"
                       size="sm"
                       onClick={() => void handleShareZalo()}
-                      className="min-h-[40px] w-full rounded-lg bg-[#0F3D2E] text-xs font-bold text-white"
+                      className="min-h-[44px] w-full rounded-lg bg-[#0F3D2E] text-xs font-bold text-white"
                     >
                       <Copy className="mr-1.5 h-3.5 w-3.5" /> Copy lời mời + Link gửi Zalo
                     </Button>
@@ -1456,8 +1477,14 @@ export function ClubDetailClient({
 
       {/* BOTTOM SHEET: QUẢN LÝ THÀNH VIÊN (ĐỔI VAI TRÒ / MỜI RA / CHẶN) */}
       {selectedMember && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4">
-          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
+          onClick={() => setSelectedMember(null)}
+        >
+          <div
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="mb-3 flex items-center justify-between">
               <div>
                 <h3 className="text-base font-extrabold text-[#0F172A]">{selectedMember.name}</h3>
@@ -1468,7 +1495,8 @@ export function ClubDetailClient({
               <button
                 type="button"
                 onClick={() => setSelectedMember(null)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600"
+                aria-label="Đóng"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-600"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1579,8 +1607,14 @@ export function ClubDetailClient({
 
       {/* MODAL XÁC NHẬN: LƯU TRỮ CLB */}
       {archiveModalOpen && isOwner && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
-          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
+          onClick={() => setArchiveModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="mb-3 flex items-center gap-2 text-amber-800">
               <Archive className="h-5 w-5 shrink-0" />
               <h3 className="text-base font-extrabold">Lưu trữ CLB an toàn</h3>
@@ -1621,8 +1655,14 @@ export function ClubDetailClient({
 
       {/* MODAL XÁC NHẬN 2 LỚP: XÓA CLB */}
       {deleteModalOpen && isOwner && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4">
-          <div className="w-full max-w-md rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl">
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4"
+          onClick={() => setDeleteModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="mb-3 flex items-center gap-2 text-[#C81E3A]">
               <AlertTriangle className="h-5 w-5 shrink-0" />
               <h3 className="text-base font-extrabold">Xác nhận xóa CLB</h3>

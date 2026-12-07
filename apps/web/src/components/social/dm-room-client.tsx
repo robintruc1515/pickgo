@@ -31,6 +31,7 @@ import {
   reactionIconForKey,
 } from './messenger-chat-primitives';
 import { cn } from '@/lib/utils';
+import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 
 interface DmMsg {
@@ -50,7 +51,12 @@ export function DmRoomClient({
 }: {
   threadId: string;
   currentUserId: string;
-  otherUser: { id: string; name: string; avatar_url: string | null };
+  otherUser: {
+    id: string;
+    name: string;
+    avatar_url: string | null;
+    active_frame?: AvatarFrameInfo | null;
+  };
   initialStatus: 'active' | 'request' | 'declined' | 'blocked';
   initiatedBy: string;
 }) {
@@ -393,18 +399,19 @@ export function DmRoomClient({
 
           <Link
             href={`/members/${otherUser.id}`}
-            className="flex items-center gap-2.5 min-w-0 rounded-xl py-0.5 pr-2 hover:bg-slate-50 transition"
+            className="flex items-center gap-2.5 min-w-0 rounded-xl py-0.5 pr-2 hover:bg-slate-50 transition overflow-visible"
           >
-            <div className="relative h-[38px] w-[38px] rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold text-sm flex items-center justify-center overflow-hidden shrink-0">
-              {otherUser.avatar_url ? (
-                <img src={resolveMediaUrl(otherUser.avatar_url) ?? otherUser.avatar_url} alt="" className="h-full w-full object-cover" />
-              ) : (
-                otherUser.name.charAt(0).toUpperCase()
-              )}
+            <div className="relative p-0.5 overflow-visible shrink-0">
+              <AvatarWithFrame
+                src={otherUser.avatar_url}
+                name={otherUser.name}
+                size="sm"
+                frame={otherUser.active_frame ?? null}
+              />
               {otherOnline && (
                 <span
                   aria-label="Đang hoạt động"
-                  className="absolute bottom-0 right-0 h-3 w-3 rounded-full bg-[#22C55E] ring-2 ring-white"
+                  className="absolute bottom-0 right-0 z-30 h-3 w-3 rounded-full bg-[#22C55E] ring-2 ring-white"
                 />
               )}
             </div>

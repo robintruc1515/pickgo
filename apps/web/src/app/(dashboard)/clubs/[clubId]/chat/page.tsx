@@ -136,18 +136,20 @@ export default async function ClubChatPage({
   const activeClubs = await loadActiveClubsForUser(user.id);
 
   return (
-    <div className="max-w-5xl mx-auto space-y-2">
+    <div className="w-full md:max-w-5xl md:mx-auto space-y-0 md:space-y-2">
       {access.isSystemSuperAdminMode && (
-        <SuperAdminSystemBanner
-          clubId={clubId}
-          clubName={club.name}
-          bypassEnabled={superAdminClubBypassEnabled}
-        />
+        <div className="px-3 pt-2 md:p-0">
+          <SuperAdminSystemBanner
+            clubId={clubId}
+            clubName={club.name}
+            bypassEnabled={superAdminClubBypassEnabled}
+          />
+        </div>
       )}
       <ClubLiveBanner clubId={club.id} />
       <div className="lg:grid lg:grid-cols-[340px_1fr] lg:gap-4 lg:items-start">
-      {/* Mobile full-bleed edge-to-edge (-mx-3 -mt-3) when viewing list */}
-      <div className={channel ? 'hidden lg:block' : '-mx-3 -mt-3 sm:mx-0 sm:mt-0 block'}>
+      {/* Mobile full-bleed edge-to-edge when viewing list */}
+      <div className={channel ? 'hidden lg:block' : 'w-full block'}>
         <ZaloChatList
           clubId={clubId}
           clubName={club.name}
@@ -167,7 +169,7 @@ export default async function ClubChatPage({
       </div>
 
       {/* Single ZaloChatRoom instance */}
-      <div className={channel ? '-mx-3 -mt-3 sm:mx-0 sm:mt-0 block' : 'hidden lg:block'}>
+      <div className={channel ? 'w-full block' : 'hidden lg:block'}>
         <ZaloChatRoom
           clubId={clubId}
           isStaff={isStaff}

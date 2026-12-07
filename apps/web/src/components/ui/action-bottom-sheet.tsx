@@ -50,7 +50,7 @@ export function ActionBottomSheet({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 shrink-0 transition"
+            className="w-11 h-11 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 shrink-0 transition"
           >
             <X className="w-5 h-5" />
           </button>

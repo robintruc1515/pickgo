@@ -16,6 +16,7 @@ import { ClubHeroWall, type HeroTrophyBanner } from '@/components/social/club-he
 import { StoriesBar } from '@/components/social/stories-bar';
 import { ZaloFeedPanel } from '@/components/social/zalo-feed-panel';
 import { HeaderSnowfall } from '@/components/layout/header-snowfall';
+import { FestiveGreetingStrip } from '@/components/festive/christmas-decorations';
 import { cn } from '@/lib/utils';
 
 function UnifiedFeedInner({
@@ -149,10 +150,12 @@ function UnifiedFeedInner({
   );
 
   return (
-    <div className="max-w-2xl -mx-3 sm:mx-auto space-y-0 pb-10">
+    <div className="w-full md:max-w-2xl md:mx-auto space-y-0 pb-6 md:pb-10">
+      <FestiveGreetingStrip />
+
       {/* 1-Tap Quick Filter Chip Strip (>= 2 clubs) */}
       {clubs.length >= 2 && (
-        <div className="bg-white border-b border-slate-100 flex items-center justify-start gap-2 overflow-x-auto no-scrollbar whitespace-nowrap px-3 py-2">
+        <div className="w-full bg-white border-b border-slate-100 flex items-center justify-start gap-2 overflow-x-auto no-scrollbar whitespace-nowrap px-3 py-2 md:rounded-t-2xl md:border md:border-b-0">
           <button
             type="button"
             onClick={() => setFeedScope('all')}
@@ -198,10 +201,10 @@ function UnifiedFeedInner({
 
       {/* 0 Clubs Empty Banner */}
       {clubs.length === 0 && (
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-6 text-center shadow-sm">
-          <h2 className="text-lg font-bold text-[#0F172A]">Bạn chưa tham gia CLB nào</h2>
+        <div className="w-full rounded-none border-x-0 border-b border-[#E5E7EB] bg-white p-6 text-center md:rounded-2xl md:border md:shadow-sm">
+          <h2 className="text-lg font-bold text-[#0F172A]">🎄 Mùa Giáng sinh này lên sân cùng đồng đội!</h2>
           <p className="mt-1.5 text-sm text-slate-600">
-            Khám phá và gia nhập CLB để kết nối cùng đồng đội, xem Stories 24h và đặt lịch lên sân.
+            Bạn chưa tham gia CLB nào. Khám phá và gia nhập CLB ngay để chia sẻ khoảnh khắc lễ hội, xem Stories 24h và rủ kèo cuối năm.
           </p>
           <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
             <Link

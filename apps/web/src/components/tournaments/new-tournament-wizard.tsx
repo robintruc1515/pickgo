@@ -31,6 +31,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
+import {
+  ChristmasFairyLights,
+  ChristmasHollyCorner,
+  FestiveSnowflakeBadge,
+} from '@/components/festive/christmas-decorations';
 
 interface DraftCategory {
   id: string;
@@ -554,24 +559,31 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
   };
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-3xl mx-auto space-y-5">
       <Link
         href={initialClubId ? `/clubs/${initialClubId}` : '/tournaments'}
-        className="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-gray-900"
+        className="inline-flex min-h-[40px] items-center gap-2 text-sm font-medium text-slate-600 hover:text-[#0F3D2E]"
       >
         <ArrowLeft className="w-4 h-4" />
         {initialClubId ? 'Quay lại câu lạc bộ' : 'Quay lại Trung tâm Giải đấu'}
       </Link>
 
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-lg bg-green-600 text-white flex items-center justify-center">
-          <Trophy className="w-5 h-5" />
-        </div>
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Tạo giải đấu mới</h1>
-          <p className="text-sm text-gray-500">
-            Bước {step}/3: {step === 1 ? 'Thông tin giải' : step === 2 ? 'Nội dung & Luật điểm' : 'Sân thi đấu & Xác nhận'}
-          </p>
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] px-4 pt-5 pb-4 text-white shadow-sm">
+        <ChristmasFairyLights compact />
+        <ChristmasHollyCorner position="top-right" className="w-18 h-13 opacity-85" />
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-white/15 border border-[#C9A227]/45 text-white flex items-center justify-center shrink-0">
+            <Trophy className="w-5 h-5 text-[#FDE68A]" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2">
+              <span>Tạo giải đấu mới</span>
+              <FestiveSnowflakeBadge tone="onDark" className="w-5 h-5" />
+            </h1>
+            <p className="text-xs sm:text-sm text-emerald-100/90 mt-0.5">
+              Bước {step}/3: {step === 1 ? 'Thông tin giải' : step === 2 ? 'Nội dung & Luật điểm' : 'Sân thi đấu & Xác nhận'}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -584,12 +596,12 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         ].map((s) => (
           <div
             key={s.num}
-            className={`px-3 py-2 rounded-lg text-xs font-medium text-center border ${
+            className={`px-3 py-2.5 rounded-xl text-xs font-semibold text-center border ${
               step === s.num
-                ? 'bg-green-50 border-green-500 text-green-700'
+                ? 'bg-[#ECFDF5] border-[#0F3D2E] text-[#0F3D2E]'
                 : step > s.num
-                  ? 'bg-green-600 border-green-600 text-white'
-                  : 'bg-white border-gray-200 text-gray-500'
+                  ? 'bg-[#0F3D2E] border-[#0F3D2E] text-white'
+                  : 'bg-white border-slate-200 text-slate-500'
             }`}
           >
             {s.label}
@@ -616,15 +628,15 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                       key={tpl.id}
                       type="button"
                       onClick={() => applyTemplate(tpl.id)}
-                      className={`text-left p-3.5 rounded-xl border transition ${
+                      className={`min-h-[44px] text-left p-3.5 rounded-xl border transition ${
                         active
-                          ? 'border-green-600 bg-green-50 ring-1 ring-green-600'
-                          : 'border-gray-200 bg-white hover:border-green-300'
+                          ? 'border-[#0F3D2E] bg-[#ECFDF5] ring-1 ring-[#0F3D2E]'
+                          : 'border-slate-200 bg-white hover:border-[#0F3D2E]/40'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="font-semibold text-sm text-gray-900">{tpl.title}</span>
-                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-green-100 text-green-800">
+                        <span className="font-semibold text-sm text-[#0F172A]">{tpl.title}</span>
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#0F3D2E]">
                           {tpl.badge}
                         </span>
                       </div>
@@ -898,7 +910,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                       onChange={(e) =>
                         updateCategory(cat.id, { pointsToWin: Number(e.target.value) })
                       }
-                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                      className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
                     >
                       <option value={11}>11 điểm</option>
                       <option value={15}>15 điểm</option>
@@ -915,7 +927,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                           gamesPerMatch: Number(e.target.value) as 1 | 3 | 5,
                         })
                       }
-                      className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-sm"
+                      className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
                     >
                       <option value={1}>1 set (BO1)</option>
                       <option value={3}>3 set (BO3)</option>
@@ -1178,7 +1190,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                               updateCategory(cat.id, { blacklistSeriesKey: e.target.value })
                             }
                             placeholder="vd: gay-som-round-robin"
-                            className="h-9 text-xs bg-white"
+                            className="min-h-[44px] text-base bg-white"
                           />
                         </div>
 
@@ -1195,7 +1207,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                                     | 'allow_open_pair',
                                 })
                               }
-                              className="h-9 w-full rounded-lg border border-gray-300 bg-white px-2 text-xs"
+                              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
                             >
                               <option value="block_and_ask">Chặn và hỏi BTC (Mặc định)</option>
                               <option value="relax_oldest_season">Tự động nới từ mùa cũ nhất</option>

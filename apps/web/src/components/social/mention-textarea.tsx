@@ -104,14 +104,14 @@ export function MentionTextarea({
             <button
               type="button"
               onClick={() => insertMention('All', 'ALL')}
-              className="w-full px-3 py-2.5 text-left flex items-center gap-2.5 hover:bg-green-50 min-h-[44px]"
+              className="w-full px-3 py-2.5 text-left flex items-center gap-2.5 hover:bg-[#ECFDF5] min-h-[44px]"
             >
-              <div className="w-7 h-7 rounded-full bg-green-600 text-white flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-full bg-[#0F3D2E] text-white flex items-center justify-center shrink-0">
                 <Users className="w-4 h-4" />
               </div>
               <div>
-                <div className="text-sm font-bold text-green-700">@All</div>
-                <div className="text-[11px] text-gray-500">Thông báo cả CLB</div>
+                <div className="text-sm font-bold text-[#0F3D2E]">@All</div>
+                <div className="text-[11px] text-slate-500">Thông báo cả CLB</div>
               </div>
             </button>
           )}
@@ -122,7 +122,7 @@ export function MentionTextarea({
               onClick={() => insertMention(m.display_name, m.user_id)}
               className="w-full px-3 py-2 text-left flex items-center gap-2.5 hover:bg-gray-50 min-h-[44px]"
             >
-              <div className="w-7 h-7 rounded-full bg-green-100 text-green-800 font-bold text-xs flex items-center justify-center overflow-hidden shrink-0">
+              <div className="w-7 h-7 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold text-xs flex items-center justify-center overflow-hidden shrink-0">
                 {m.avatar_url ? (
                   <img src={resolveMediaUrl(m.avatar_url) ?? m.avatar_url} alt="" className="w-full h-full object-cover" />
                 ) : (

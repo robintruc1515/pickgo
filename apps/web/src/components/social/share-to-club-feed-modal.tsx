@@ -148,7 +148,7 @@ export function ShareToClubFeedModal({
         aria-label={modalTitle}
         data-testid="share-to-club-feed-modal"
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+        className="w-full sm:max-w-lg bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-100 bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white shrink-0">
@@ -162,7 +162,7 @@ export function ShareToClubFeedModal({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="min-w-[40px] min-h-[40px] rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white shrink-0"
+            className="min-w-[44px] min-h-[44px] rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -170,8 +170,9 @@ export function ShareToClubFeedModal({
 
         <form
           onSubmit={handleSubmit}
-          className="p-4 space-y-3.5 overflow-y-auto pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+          className="flex-1 min-h-0 flex flex-col"
         >
+          <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
           {loadingClubs ? (
             <div className="py-8 flex items-center justify-center gap-2 text-sm text-slate-500">
               <Loader2 className="w-4 h-4 animate-spin text-[#0F3D2E]" />
@@ -213,7 +214,7 @@ export function ShareToClubFeedModal({
                     id="share-target-club-select"
                     value={targetClubId}
                     onChange={(e) => setTargetClubId(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
                   >
                     {clubs.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -229,7 +230,7 @@ export function ShareToClubFeedModal({
                 <button
                   type="button"
                   onClick={() => setVisibility('club_only')}
-                  className={`flex-1 min-h-[40px] rounded-xl border px-3 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                  className={`flex-1 min-h-[44px] rounded-xl border px-3 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                     visibility === 'club_only'
                       ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -241,7 +242,7 @@ export function ShareToClubFeedModal({
                 <button
                   type="button"
                   onClick={() => setVisibility('public_community')}
-                  className={`flex-1 min-h-[40px] rounded-xl border px-3 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                  className={`flex-1 min-h-[44px] rounded-xl border px-3 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
                     visibility === 'public_community'
                       ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -265,7 +266,7 @@ export function ShareToClubFeedModal({
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
                   rows={7}
-                  className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
+                  className="w-full rounded-xl border border-slate-300 bg-white p-3 text-base leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
                 />
               </div>
             </>
@@ -297,8 +298,10 @@ export function ShareToClubFeedModal({
             </div>
           )}
 
+          </div>
+
           {/* Footer Actions */}
-          <div className="flex items-center gap-2 pt-1">
+          <div className="shrink-0 flex items-center gap-2 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-slate-100 bg-white">
             <Button
               type="button"
               variant="outline"

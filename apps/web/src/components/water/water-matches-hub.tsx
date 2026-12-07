@@ -470,15 +470,17 @@ export function WaterMatchesHub({
                 <span className="font-medium text-amber-700">Không trọng tài</span>
               )}
             </p>
-            <p className="mt-0.5 text-[11px] font-medium text-slate-500">
-              {formatWaterScoringRuleBadge(m.scoring_rules)}
-            </p>
+            {!isLive && (
+              <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+                {formatWaterScoringRuleBadge(m.scoring_rules)}
+              </p>
+            )}
           </div>
 
           <div className="shrink-0 flex items-center gap-1.5">
             {isLive ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-[11px] font-bold text-[#16A34A]">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#16A34A]" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D2E]">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#0F3D2E]" />
                 Đang đấu
               </span>
             ) : isPendingConfirm ? (
@@ -625,7 +627,7 @@ export function WaterMatchesHub({
               <button
                 type="button"
                 onClick={() => setScoreboardMatchId(m.id)}
-                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] text-xs font-extrabold text-white shadow-xs hover:bg-green-700 active:scale-[0.98]"
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] text-xs font-extrabold text-white shadow-xs hover:bg-[#165B43] active:scale-[0.98]"
               >
                 <Scale className="h-4 w-4" />
                 Vào sân bấm điểm Live
@@ -867,7 +869,7 @@ export function WaterMatchesHub({
           {liveMatches.length > 0 && (
             <section className="space-y-2.5">
               <h2 className="flex items-center gap-1.5 px-0.5 text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-[#16A34A]" />
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[#0F3D2E]" />
                 Đang đấu tại sân ({liveMatches.length})
               </h2>
               <div className="space-y-3">{liveMatches.map(renderMatchCard)}</div>
@@ -1005,7 +1007,7 @@ export function WaterMatchesHub({
                 value={monthKey}
                 onChange={(e) => setMonthKey(e.target.value)}
                 aria-label="Chọn tháng BXH Vui"
-                className="min-h-[34px] rounded-lg border border-white/25 bg-white/15 px-2.5 text-xs font-bold text-white"
+                className="min-h-[44px] rounded-xl border border-white/25 bg-white/15 px-3 text-base font-bold text-white"
               >
                 {monthOptions.map((m) => (
                   <option key={m} value={m} className="text-slate-900">
@@ -1101,7 +1103,7 @@ export function WaterMatchesHub({
 
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-24 left-1/2 z-[120] w-[90%] max-w-sm -translate-x-1/2 rounded-2xl bg-slate-900 px-4 py-2.5 text-center text-xs font-semibold text-white shadow-xl">
+        <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 z-[120] w-[90%] max-w-sm -translate-x-1/2 rounded-2xl bg-slate-900 px-4 py-2.5 text-center text-xs font-semibold text-white shadow-xl">
           {toastMsg}
         </div>
       )}
@@ -1333,13 +1335,13 @@ export function WaterMatchesHub({
               value={deleteReason}
               onChange={(e) => setDeleteReason(e.target.value)}
               placeholder="Lý do xóa (tùy chọn, VD: Bấm nhầm cặp)..."
-              className="w-full h-10 rounded-xl border border-slate-200 px-3 text-xs text-[#0F172A]"
+              className="w-full min-h-[44px] rounded-xl border border-slate-200 px-3 text-base text-[#0F172A]"
             />
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="min-h-[42px] flex-1 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
+                className="min-h-[44px] flex-1 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
               >
                 Hủy
               </button>

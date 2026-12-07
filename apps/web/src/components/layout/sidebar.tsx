@@ -17,6 +17,10 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import {
+  ChristmasFairyLights,
+  PickGoSantaWordmark,
+} from '@/components/festive/christmas-decorations';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import { PwaInstallGuide, PwaInstallTriggerButton } from '@/components/pwa/pwa-install-guide';
@@ -107,13 +111,19 @@ export function Sidebar({
   const sidebar = (
     <div className="flex h-full flex-col bg-white border-r border-gray-200">
       {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-5 zalo-header-gradient text-white">
-        <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-white/20 text-white">
+      <div className="relative overflow-hidden flex items-center gap-3 px-4 pt-6 pb-4 zalo-header-gradient text-white">
+        <ChristmasFairyLights compact />
+        <div className="relative z-10 flex items-center justify-center w-9 h-9 rounded-lg bg-white/20 border border-[#C9A227]/45 text-[#FDE68A]">
           <Trophy className="w-5 h-5" />
         </div>
-        <span className="text-lg font-bold">PickGo</span>
+        <PickGoSantaWordmark
+          className="relative z-10"
+          textClassName="text-lg text-white"
+        />
         <button
-          className="ml-auto lg:hidden"
+          type="button"
+          aria-label="Đóng thanh bên"
+          className="relative z-10 ml-auto lg:hidden w-11 h-11 rounded-xl flex items-center justify-center"
           onClick={() => setOpen(false)}
         >
           <X className="w-5 h-5 text-white" />
@@ -128,10 +138,10 @@ export function Sidebar({
             href={item.href}
             onClick={() => setOpen(false)}
             className={cn(
-              'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+              'flex items-center gap-3 rounded-xl px-3 min-h-[44px] text-sm font-medium transition-colors',
               isActive(item.href)
-                ? 'bg-[#ECFDF5] text-[#0F3D2E]'
-                : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900',
+                ? 'bg-[#ECFDF5] text-[#0F3D2E] font-semibold'
+                : 'text-slate-600 hover:bg-slate-50 hover:text-[#0F172A]',
             )}
           >
             <item.icon className="w-4 h-4" />
@@ -153,10 +163,10 @@ export function Sidebar({
                 href={`/clubs/${club.id}`}
                 onClick={() => setOpen(false)}
                 className={cn(
-                  'flex items-center justify-between rounded-lg px-3 py-2 text-sm transition-colors',
+                  'flex items-center justify-between rounded-xl px-3 min-h-[44px] text-sm transition-colors',
                   isActive(`/clubs/${club.id}`)
-                    ? 'bg-green-50 text-green-700 font-medium'
-                    : 'text-gray-600 hover:bg-gray-50',
+                    ? 'bg-[#ECFDF5] text-[#0F3D2E] font-semibold'
+                    : 'text-slate-600 hover:bg-slate-50',
                 )}
               >
                 <span className="flex items-center gap-2">
@@ -178,21 +188,23 @@ export function Sidebar({
             href="/profile"
             className="flex-1 min-w-0 flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-gray-50 transition-colors"
           >
-            <div className="w-8 h-8 rounded-full bg-green-100 text-green-700 flex items-center justify-center text-sm font-semibold overflow-hidden shrink-0">
+            <div className="w-9 h-9 rounded-full bg-[#ECFDF5] text-[#0F3D2E] flex items-center justify-center text-sm font-semibold overflow-hidden shrink-0">
               {userAvatar ? (
-                <img src={resolveMediaUrl(userAvatar) ?? userAvatar} alt="" className="w-8 h-8 rounded-full object-cover" />
+                <img src={resolveMediaUrl(userAvatar) ?? userAvatar} alt="" className="w-9 h-9 rounded-full object-cover" />
               ) : (
                 userName.charAt(0).toUpperCase()
               )}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-gray-900 truncate">{userName || 'Người dùng'}</p>
-              <p className="text-[11px] text-gray-400">Xem hồ sơ</p>
+              <p className="text-sm font-medium text-[#0F172A] truncate">{userName || 'Người dùng'}</p>
+              <p className="text-[11px] text-slate-400">Xem hồ sơ</p>
             </div>
           </Link>
           <button
+            type="button"
             onClick={handleSignOut}
-            className="p-1.5 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors shrink-0"
+            aria-label="Đăng xuất"
+            className="w-11 h-11 rounded-xl flex items-center justify-center text-slate-400 hover:text-[#C81E3A] hover:bg-[#C81E3A]/10 transition-colors shrink-0"
             title="Đăng xuất"
           >
             <LogOut className="w-4 h-4" />

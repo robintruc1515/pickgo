@@ -4,9 +4,14 @@ import type { ReactNode } from 'react';
 import { Search, Sparkles, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import {
+  ChristmasFairyLights,
+  ChristmasHollyCorner,
+  FestiveWarmGlow,
+} from '@/components/festive/christmas-decorations';
 
 export const HUB_CARD_CLASS =
-  'flex flex-col justify-between rounded-2xl bg-white border border-slate-200/80 p-4 shadow-[0_2px_8px_rgba(15,23,42,0.04)] transition-all hover:border-[#0F3D2E]/35 hover:shadow-md';
+  'flex w-full flex-col justify-between rounded-none border-x-0 border-t-0 border-b border-slate-100 bg-white px-3.5 py-3.5 md:rounded-2xl md:border md:border-slate-200/80 md:p-4 md:shadow-[0_2px_8px_rgba(15,23,42,0.04)] transition-all md:hover:border-[#0F3D2E]/35 md:hover:shadow-md';
 
 export const HUB_AVATAR_CLASS =
   'w-14 h-14 rounded-2xl border border-slate-200/80 bg-[#ECFDF5] overflow-hidden flex items-center justify-center shrink-0';
@@ -21,10 +26,10 @@ export const HUB_STATUS_PILL_TONES = {
 } as const;
 
 export const HUB_PILL_STRIP_CLASS =
-  'flex items-center justify-start gap-2 overflow-x-auto pb-1 no-scrollbar [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
+  'flex items-center justify-start gap-2 overflow-x-auto pb-0.5 no-scrollbar [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 
 export const HUB_PILL_BASE =
-  'inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-full text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors';
+  'inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 rounded-full text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors';
 
 export const HUB_PILL_ACTIVE = 'bg-[#0F3D2E] text-white';
 
@@ -39,7 +44,7 @@ export function HubPageFrame({
   className?: string;
 }) {
   return (
-    <div className={cn('-mx-3 -mt-3 sm:mx-0 sm:mt-0 pb-8', className)}>
+    <div className={cn('w-full mx-0 mt-0 pb-6 md:pb-8', className)}>
       {children}
     </div>
   );
@@ -59,7 +64,11 @@ export function HubHeroCard({
   actions,
 }: HubHeroCardProps) {
   return (
-    <div className="relative mx-4 mt-3 sm:mx-0 sm:mt-0 overflow-hidden rounded-3xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] p-5 text-white shadow-md">
+    <div className="relative w-full mx-0 mt-0 overflow-hidden rounded-none md:rounded-3xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] px-4 pt-5 pb-4 md:p-5 md:pt-6 text-white md:shadow-md">
+      <ChristmasFairyLights />
+      <FestiveWarmGlow />
+      <ChristmasHollyCorner position="top-right" />
+
       {/* Subtle Pickleball Court Watermark */}
       <svg
         aria-hidden="true"
@@ -81,13 +90,13 @@ export function HubHeroCard({
         <rect x="44" y="54" width="72" height="52" stroke="currentColor" strokeWidth="1.5" />
       </svg>
 
-      <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between sm:gap-5">
+      <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between md:gap-5">
         <div className="space-y-1.5 min-w-0">
           <div className="inline-flex items-center gap-1.5 rounded-full border border-[#C9A227]/40 bg-[#C9A227]/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FDE68A]">
             <Sparkles className="h-3.5 w-3.5 text-[#C9A227]" />
             <span>{badge}</span>
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-white">
+          <h1 className="text-xl md:text-2xl font-extrabold tracking-tight text-white">
             {title}
           </h1>
           <p className="text-sm leading-relaxed text-emerald-100/85 line-clamp-2">
@@ -121,9 +130,9 @@ export function HubSearchAndFilterBar<T extends string>({
   extraChip,
 }: HubSearchAndFilterBarProps<T>) {
   return (
-    <div className="mt-4 px-4 sm:px-0 space-y-3">
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full sm:max-w-md">
+    <div className="w-full bg-white border-b-[6px] border-slate-100 px-3 py-3 md:bg-transparent md:border-b-0 md:px-0 md:pt-4 md:pb-0 space-y-2.5">
+      <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
+        <div className="relative w-full md:max-w-md">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <Input
             value={search}

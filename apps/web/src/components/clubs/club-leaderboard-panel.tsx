@@ -5,6 +5,8 @@ import { Award, Loader2, RefreshCw, Trophy } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
+import { fetchActiveFramesByUserIds } from '@/lib/prestige-frame-loader';
 import { UserProfileLink } from '@/components/UserProfileLink';
 import { GhostPlayerSheet, type GhostPlayerSummary } from '@/components/social/ghost-player-sheet';
 
@@ -36,6 +38,8 @@ export function ClubLeaderboardPanel({ clubId, isStaff }: ClubLeaderboardPanelPr
   const supabase = createClient();
   const [period, setPeriod] = useState<PeriodType>('all_time');
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [avatarByUserId, setAvatarByUserId] = useState<Record<string, string | null>>({});
+  const [frameByUserId, setFrameByUserId] = useState<Map<string, AvatarFrameInfo>>(() => new Map());
   const [periodLabel, setPeriodLabel] = useState<string>('Toàn thời gian');
   const [loading, setLoading] = useState(true);
   const [rebuilding, setRebuilding] = useState(false);
@@ -50,8 +54,24 @@ export function ClubLeaderboardPanel({ clubId, isStaff }: ClubLeaderboardPanelPr
           period?: { label?: string } | null;
           entries?: LeaderboardEntry[];
         };
+        const list = json.entries ?? [];
         setPeriodLabel(json.period?.label ?? PERIODS.find((x) => x.key === p)?.label ?? p);
-        setEntries(json.entries ?? []);
+        setEntries(list);
+        const userIds = Array.from(
+          new Set(list.map((e) => e.user_id).filter((id): id is string => Boolean(id))),
+        );
+        if (userIds.length > 0) {
+          const [{ data: profs }, frames] = await Promise.all([
+            supabase.from('profiles').select('id, avatar_url').in('id', userIds),
+            fetchActiveFramesByUserIds(supabase, userIds),
+          ]);
+          const nextAvatars: Record<string, string | null> = {};
+          for (const pr of profs ?? []) {
+            nextAvatars[pr.id] = pr.avatar_url ?? null;
+          }
+          setAvatarByUserId(nextAvatars);
+          setFrameByUserId(frames);
+        }
       }
     } finally {
       setLoading(false);
@@ -145,6 +165,14 @@ export function ClubLeaderboardPanel({ clubId, isStaff }: ClubLeaderboardPanelPr
                       )}
                     >
                       #{entry.rank_position}
+                    </div>
+                    <div className="p-0.5 overflow-visible shrink-0">
+                      <AvatarWithFrame
+                        src={entry.user_id ? avatarByUserId[entry.user_id] : null}
+                        name={entry.display_name}
+                        size="sm"
+                        frame={entry.user_id ? (frameByUserId.get(entry.user_id) ?? null) : null}
+                      />
                     </div>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-[#0F172A] hover:underline">{entry.display_name}</p>

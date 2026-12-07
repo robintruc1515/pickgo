@@ -35,6 +35,11 @@ export interface StorySticker {
   posY: number;
 }
 
+import {
+  ChristmasFairyLights,
+  FestiveSnowflakeBadge,
+} from '@/components/festive/christmas-decorations';
+
 export function StoryComposerModal({
   open,
   clubId,
@@ -209,20 +214,32 @@ export function StoryComposerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2 sm:p-4">
-      <div className="bg-white rounded-2xl max-w-md w-full max-h-[94dvh] overflow-y-auto shadow-2xl">
-        <div className="zalo-header-gradient px-4 py-3 text-white flex items-center justify-between">
-          <h3 className="font-bold text-base">Tạo Tin 24h (Story)</h3>
+    <div
+      className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-t-3xl sm:rounded-2xl max-w-md w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="relative overflow-hidden zalo-header-gradient px-4 pt-4 pb-3 text-white flex items-center justify-between shrink-0 border-b border-[#C9A227]/35">
+          <ChristmasFairyLights compact />
+          <h3 className="relative z-10 font-bold text-base flex items-center gap-2">
+            <FestiveSnowflakeBadge tone="onDark" />
+            <span>Tạo Tin 24h (Story)</span>
+          </h3>
           <button
             type="button"
             onClick={onClose}
-            className="min-w-[40px] min-h-[40px] rounded-full hover:bg-white/15 flex items-center justify-center"
+            aria-label="Đóng"
+            className="relative z-10 min-w-[44px] min-h-[44px] rounded-full hover:bg-white/15 flex items-center justify-center"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-4 space-y-3">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
           {clubs && clubs.length > 0 && (
             <TargetClubSelector
               clubs={clubs}
@@ -271,7 +288,8 @@ export function StoryComposerModal({
                 <button
                   type="button"
                   onClick={() => setStickers((prev) => prev.filter((x) => x.id !== st.id))}
-                  className="text-gray-400 hover:text-red-500"
+                  aria-label="Xóa sticker"
+                  className="min-w-[28px] min-h-[28px] flex items-center justify-center text-slate-400 hover:text-[#C81E3A]"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -300,7 +318,7 @@ export function StoryComposerModal({
             <button
               type="button"
               onClick={() => setActiveTool(activeTool === 'score' ? 'none' : 'score')}
-              className="min-h-[44px] rounded-xl border bg-rose-50 text-rose-700 text-[11px] font-semibold flex flex-col items-center justify-center p-1"
+              className="min-h-[44px] rounded-xl border border-[#C81E3A]/20 bg-[#C81E3A]/10 text-[#C81E3A] text-[11px] font-semibold flex flex-col items-center justify-center p-1"
             >
               <Flame className="w-4 h-4" />
               Tỷ số
@@ -308,7 +326,7 @@ export function StoryComposerModal({
             <button
               type="button"
               onClick={() => setActiveTool(activeTool === 'loc' ? 'none' : 'loc')}
-              className="min-h-[44px] rounded-xl border bg-emerald-50 text-emerald-700 text-[11px] font-semibold flex flex-col items-center justify-center p-1"
+              className="min-h-[44px] rounded-xl border border-[#0F3D2E]/15 bg-[#ECFDF5] text-[#0F3D2E] text-[11px] font-semibold flex flex-col items-center justify-center p-1"
             >
               <MapPin className="w-4 h-4" />
               Sân bóng
@@ -335,7 +353,7 @@ export function StoryComposerModal({
                         tournamentSlug: t.slug,
                       })
                     }
-                    className="w-full text-left px-2.5 py-2 rounded-lg bg-white border text-xs font-semibold hover:bg-amber-50"
+                    className="w-full min-h-[44px] text-left px-3 py-2 rounded-xl bg-white border text-xs font-semibold hover:bg-amber-50"
                   >
                     {t.name}
                   </button>
@@ -362,7 +380,7 @@ export function StoryComposerModal({
                         activityId: a.id,
                       })
                     }
-                    className="w-full text-left px-2.5 py-2 rounded-lg bg-white border text-xs font-semibold hover:bg-[#ECFDF5]"
+                    className="w-full min-h-[44px] text-left px-3 py-2 rounded-xl bg-white border text-xs font-semibold hover:bg-[#ECFDF5]"
                   >
                     {a.title}
                   </button>
@@ -437,15 +455,18 @@ export function StoryComposerModal({
               Cộng đồng mở
             </button>
           </div>
+          </div>
 
-          <Button
-            type="submit"
-            disabled={submitting || !file}
-            className="w-full min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43] font-semibold"
-          >
-            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-            Đăng Tin 24h
-          </Button>
+          <div className="shrink-0 border-t border-slate-100 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <Button
+              type="submit"
+              disabled={submitting || !file}
+              className="w-full min-h-[48px] bg-[#0F3D2E] hover:bg-[#165B43] font-semibold"
+            >
+              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+              Đăng Tin 24h
+            </Button>
+          </div>
         </form>
       </div>
     </div>

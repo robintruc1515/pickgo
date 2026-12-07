@@ -46,7 +46,7 @@ export function TargetClubSelector({
               aria-label="Chọn CLB đăng bài"
               value={selected?.id ?? targetClubId}
               onChange={(e) => onChangeTargetClubId(e.target.value)}
-              className="min-h-[40px] cursor-pointer appearance-none rounded-xl border border-[#0F3D2E]/30 bg-white pl-3 pr-8 text-sm font-semibold text-[#0F3D2E] focus:border-[#0F3D2E] focus:outline-none"
+              className="min-h-[44px] cursor-pointer appearance-none rounded-xl border border-[#0F3D2E]/30 bg-white pl-3 pr-8 text-base font-semibold text-[#0F3D2E] focus:border-[#0F3D2E] focus:outline-none"
             >
               {clubs.map((c) => (
                 <option key={c.id} value={c.id}>

@@ -9,7 +9,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { UserProfileLink } from '@/components/UserProfileLink';
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
-import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
+import { fetchActiveFramesByUserIds } from '@/lib/prestige-frame-loader';
 
 interface DmThreadItem {
   id: string;
@@ -36,6 +37,7 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
   const [tab, setTab] = useState<'inbox' | 'requests' | 'friends'>('inbox');
   const [threads, setThreads] = useState<DmThreadItem[]>([]);
   const [friends, setFriends] = useState<FriendItem[]>([]);
+  const [frameByUserId, setFrameByUserId] = useState<Map<string, AvatarFrameInfo>>(() => new Map());
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -64,16 +66,20 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
 
     const profMap = new Map<string, { name: string; avatar: string | null }>();
     if (otherIds.size > 0) {
-      const { data: profs } = await supabase
-        .from('profiles')
-        .select('id, display_name, full_name, name, avatar_url')
-        .in('id', [...otherIds]);
+      const [{ data: profs }, frameMap] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('id, display_name, full_name, name, avatar_url')
+          .in('id', [...otherIds]),
+        fetchActiveFramesByUserIds(supabase, [...otherIds]),
+      ]);
       for (const p of profs ?? []) {
         profMap.set(p.id, {
           name: p.display_name || p.full_name || p.name || 'VĐV PickGo',
           avatar: p.avatar_url,
         });
       }
+      setFrameByUserId(frameMap);
     }
 
     setThreads(
@@ -139,8 +145,8 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
   };
 
   return (
-    <div className="max-w-xl mx-auto space-y-4 pb-10">
-      <div className="flex items-center justify-between gap-2 rounded-2xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] p-4 text-white shadow-sm">
+    <div className="w-full md:max-w-xl md:mx-auto space-y-0 md:space-y-4 pb-10">
+      <div className="flex w-full items-center justify-between gap-2 rounded-none md:rounded-2xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] p-4 text-white md:shadow-sm">
         <div className="flex items-center gap-2.5">
           <Link
             href="/chat"
@@ -155,7 +161,7 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-1 rounded-2xl border border-[#E5E7EB] bg-white p-1">
+      <div className="grid grid-cols-3 gap-1 rounded-none border-b border-[#E5E7EB] bg-white px-3 py-2 md:rounded-2xl md:border md:p-1">
         {([
           { id: 'inbox', label: `Tin nhắn (${activeThreads.length})`, icon: MessageCircle },
           { id: 'requests', label: `Tin chờ (${requestThreads.length})`, icon: Inbox },
@@ -183,9 +189,9 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
           <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Đang tải...
         </div>
       ) : tab === 'friends' ? (
-        <div className="space-y-3">
+        <div className="space-y-0 md:space-y-3">
           {incomingRequests.length > 0 && (
-            <Card className="border-amber-200 bg-amber-50/40">
+            <Card className="w-full rounded-none border-x-0 border-b border-amber-200 bg-amber-50/40 md:rounded-2xl md:border">
               <CardContent className="p-3 space-y-2">
                 <p className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
                   <UserCheck className="h-4 w-4 text-amber-600" />
@@ -193,10 +199,15 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
                 </p>
                 {incomingRequests.map((f) => (
                   <div key={f.userId} className="flex items-center justify-between gap-2 rounded-xl bg-white p-2.5 border">
-                    <UserProfileLink userId={f.userId} className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <div className="h-9 w-9 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
-                        {f.avatarUrl ? <img src={resolveMediaUrl(f.avatarUrl) ?? f.avatarUrl} alt="" className="h-full w-full object-cover" /> : f.name[0]}
-                      </div>
+                    <UserProfileLink userId={f.userId} className="flex items-center gap-2.5 min-w-0 flex-1 overflow-visible">
+                      <span className="p-0.5 overflow-visible shrink-0">
+                        <AvatarWithFrame
+                          src={f.avatarUrl}
+                          name={f.name}
+                          size="sm"
+                          frame={frameByUserId.get(f.userId) ?? null}
+                        />
+                      </span>
                       <span className="text-sm font-bold text-[#0F172A] truncate hover:underline">{f.name}</span>
                     </UserProfileLink>
                     <div className="flex gap-1.5 shrink-0">
@@ -226,7 +237,7 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
             </Card>
           )}
 
-          <Card className="border-[#E5E7EB]">
+          <Card className="w-full rounded-none border-x-0 border-b border-[#E5E7EB] md:rounded-2xl md:border">
             <CardContent className="p-0 divide-y divide-slate-100">
               {acceptedFriends.length === 0 ? (
                 <p className="p-8 text-center text-sm text-slate-500">
@@ -235,10 +246,15 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
               ) : (
                 acceptedFriends.map((f) => (
                   <div key={f.userId} className="p-3.5 flex items-center justify-between gap-3">
-                    <UserProfileLink userId={f.userId} className="flex items-center gap-3 min-w-0 flex-1">
-                      <div className="h-10 w-10 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
-                        {f.avatarUrl ? <img src={resolveMediaUrl(f.avatarUrl) ?? f.avatarUrl} alt="" className="h-full w-full object-cover" /> : f.name[0]}
-                      </div>
+                    <UserProfileLink userId={f.userId} className="flex items-center gap-3 min-w-0 flex-1 overflow-visible">
+                      <span className="p-0.5 overflow-visible shrink-0">
+                        <AvatarWithFrame
+                          src={f.avatarUrl}
+                          name={f.name}
+                          size="md"
+                          frame={frameByUserId.get(f.userId) ?? null}
+                        />
+                      </span>
                       <span className="text-sm font-bold text-[#0F172A] truncate hover:underline">{f.name}</span>
                     </UserProfileLink>
                     <Button
@@ -258,7 +274,7 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
           </Card>
         </div>
       ) : (
-        <Card className="border-[#E5E7EB]">
+        <Card className="w-full rounded-none border-x-0 border-b border-[#E5E7EB] md:rounded-2xl md:border">
           <CardContent className="p-0 divide-y divide-slate-100">
             {(tab === 'inbox' ? activeThreads : requestThreads).length === 0 ? (
               <p className="p-8 text-center text-sm text-slate-500">
@@ -271,8 +287,13 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
                   href={`/chat/dm/${t.id}`}
                   className="flex items-center gap-3 p-3.5 hover:bg-slate-50 transition"
                 >
-                  <div className="h-11 w-11 rounded-full bg-[#ECFDF5] text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
-                    {t.otherAvatar ? <img src={resolveMediaUrl(t.otherAvatar) ?? t.otherAvatar} alt="" className="h-full w-full object-cover" /> : t.otherName[0]}
+                  <div className="p-0.5 overflow-visible shrink-0">
+                    <AvatarWithFrame
+                      src={t.otherAvatar}
+                      name={t.otherName}
+                      size="md"
+                      frame={frameByUserId.get(t.otherUserId) ?? null}
+                    />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
@@ -295,24 +316,26 @@ export function DmInboxClient({ currentUserId }: { currentUserId: string }) {
       )}
 
       {!loading && activeThreads.length < 3 && (
-        <SparseStateActionCard
-          title="Kết nối cùng đồng đội"
-          actions={[
-            {
-              label: 'Vào kênh chat CLB',
-              description: 'Trao đổi trực tiếp trong phòng chat nhóm CLB',
-              href: '/chat',
-              icon: <MessageCircle className="w-4 h-4" />,
-              accent: 'primary',
-            },
-            {
-              label: 'Khám phá thành viên CLB',
-              description: 'Chạm vào hồ sơ đồng đội để kết bạn và nhắn riêng',
-              href: '/clubs',
-              icon: <Users className="w-4 h-4" />,
-            },
-          ]}
-        />
+        <div className="px-3 pt-3 md:p-0">
+          <SparseStateActionCard
+            title="Kết nối cùng đồng đội"
+            actions={[
+              {
+                label: 'Vào kênh chat CLB',
+                description: 'Trao đổi trực tiếp trong phòng chat nhóm CLB',
+                href: '/chat',
+                icon: <MessageCircle className="w-4 h-4" />,
+                accent: 'primary',
+              },
+              {
+                label: 'Khám phá thành viên CLB',
+                description: 'Chạm vào hồ sơ đồng đội để kết bạn và nhắn riêng',
+                href: '/clubs',
+                icon: <Users className="w-4 h-4" />,
+              },
+            ]}
+          />
+        </div>
       )}
     </div>
   );

@@ -17,20 +17,20 @@ describe('player card collectible theme & Vietnamese formatters', () => {
     const gold = resolveCollectibleCardTheme('classic', 'tier_3');
     const platinum = resolveCollectibleCardTheme('classic', 'tier_4');
 
-    expect(bronze.bgStops).toEqual(['#1F120A', '#4A2614', '#24140B']);
+    expect(bronze.bgStops).toEqual(['#2C1A10', '#5C341E', '#23130B']);
     expect(bronze.hasSunburst).toBe(false);
     expect(bronze.hasHolographic).toBe(false);
 
-    expect(silver.bgStops).toEqual(['#0F172A', '#334155', '#1E293B']);
+    expect(silver.bgStops).toEqual(['#1E293B', '#475569', '#0F172A']);
     expect(silver.hasDiagonalSheen).toBe(true);
     expect(silver.hasHolographic).toBe(false);
 
-    expect(gold.bgStops).toEqual(['#071D15', '#0F3D2E', '#165B43']);
+    expect(gold.bgStops).toEqual(['#09241B', '#14533E', '#071B14']);
     expect(gold.hasSunburst).toBe(true);
     expect(gold.hasGoldDust).toBe(true);
     expect(gold.hasHolographic).toBe(false);
 
-    expect(platinum.bgStops).toEqual(['#05161A', '#0C353D', '#132A4A']);
+    expect(platinum.bgStops).toEqual(['#071A1C', '#0F3D3E', '#1E1B4B']);
     expect(platinum.hasSunburst).toBe(true);
     expect(platinum.hasHolographic).toBe(true);
   });

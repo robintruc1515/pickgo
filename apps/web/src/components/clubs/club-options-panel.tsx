@@ -232,8 +232,29 @@ export function ClubOptionsPanel({
                 </div>
               )}
             </>
+          ) : isStaff ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-gray-500">Chưa có mã mời. Hãy lưu hoặc tạo lại mã mới.</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={regenerating}
+                onClick={handleRegenerateCode}
+                className="min-h-[44px]"
+              >
+                <RefreshCw className={`w-4 h-4 ${regenerating ? 'animate-spin' : ''}`} />
+                Tạo lại mã mới
+              </Button>
+            </div>
+          ) : !club.invite_link_enabled ? (
+            <p className="text-xs text-gray-500">
+              Link mời tham gia nhóm hiện đang tắt bởi Ban quản trị CLB.
+            </p>
           ) : (
-            <p className="text-xs text-gray-500">Chưa có mã mời. Hãy lưu hoặc tạo lại mã mới.</p>
+            <p className="text-xs text-gray-500">
+              Chỉ Trưởng nhóm và Phó nhóm mới có quyền xem và chia sẻ link mời của CLB này.
+            </p>
           )}
         </CardContent>
       </Card>

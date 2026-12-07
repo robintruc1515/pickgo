@@ -54,7 +54,13 @@ export interface PlayerCardExportData {
   tournamentsPlayed: number;
   matchesPlayed: number;
   matchesWon: number;
+  matchesLost?: number;
   winRate: number;
+  pointDiff?: number | null;
+  avgPointsFor?: number | null;
+  avgPointsAgainst?: number | null;
+  podiumSeasonsCount?: number;
+  totalSeasonsCount?: number;
   topBadges: PlayerCardBadgeItem[];
   trophies?: PlayerCardTrophyBadge[];
   podiumCounts?: PlayerCardPodiumCounts;
@@ -284,18 +290,19 @@ function drawRareCanvasFx(
 
   if (fxKind === 'embers') {
     ctx.save();
-    const glow = ctx.createRadialGradient(540, H - 180, 40, 540, H - 180, 680);
-    glow.addColorStop(0, 'rgba(249, 115, 22, 0.34)');
+    const glow = ctx.createRadialGradient(540, H - 180, 40, 540, H - 180, 720);
+    glow.addColorStop(0, 'rgba(200, 30, 58, 0.42)');
+    glow.addColorStop(0.55, 'rgba(249, 115, 22, 0.18)');
     glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = glow;
-    ctx.fillRect(0, H - 900, W, 900);
+    ctx.fillRect(0, H - 940, W, 940);
     const embers = [
-      [140, 1520, 7, 0.7], [240, 1280, 5, 0.6], [890, 1410, 6, 0.65],
-      [790, 1620, 8, 0.75], [160, 680, 4, 0.5], [930, 540, 5, 0.55],
-      [330, 320, 4, 0.45], [760, 290, 5, 0.5], [520, 1740, 6, 0.6],
+      [140, 1520, 7, 0.78], [240, 1280, 5, 0.65], [890, 1410, 6, 0.7],
+      [790, 1620, 8, 0.8], [160, 680, 4, 0.55], [930, 540, 5, 0.6],
+      [330, 320, 4, 0.5], [760, 290, 5, 0.55], [520, 1740, 6, 0.65],
     ];
     for (const [ex, ey, er, ea] of embers) {
-      ctx.fillStyle = '#FB923C';
+      ctx.fillStyle = er >= 7 ? '#FB7185' : '#FB923C';
       ctx.globalAlpha = ea;
       ctx.beginPath();
       ctx.arc(ex, ey, er, 0, Math.PI * 2);
@@ -313,11 +320,11 @@ function drawRareCanvasFx(
       [[150, 1150], [210, 1260], [175, 1290], [240, 1410]],
       [[920, 1180], [860, 1300], [900, 1330], [840, 1460]],
     ];
-    ctx.strokeStyle = '#7DD3FC';
+    ctx.strokeStyle = '#A78BFA';
     ctx.shadowColor = '#38BDF8';
-    ctx.shadowBlur = 18;
-    ctx.lineWidth = 4;
-    ctx.globalAlpha = 0.6;
+    ctx.shadowBlur = 22;
+    ctx.lineWidth = 4.5;
+    ctx.globalAlpha = 0.68;
     for (const pts of bolts) {
       ctx.beginPath();
       ctx.moveTo(pts[0][0], pts[0][1]);
@@ -332,7 +339,7 @@ function drawRareCanvasFx(
 
   if (fxKind === 'carbon_100') {
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
     ctx.lineWidth = 6;
     for (let x = -H; x < W + H; x += 26) {
       ctx.beginPath();
@@ -340,7 +347,7 @@ function drawRareCanvasFx(
       ctx.lineTo(x + H, H);
       ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.075)';
+    ctx.fillStyle = 'rgba(201, 162, 39, 0.13)';
     ctx.font = '900 320px "Be Vietnam Pro", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('100', W / 2, 740);
@@ -350,15 +357,15 @@ function drawRareCanvasFx(
 
   if (fxKind === 'golden_laurel') {
     ctx.save();
-    ctx.strokeStyle = '#FACC15';
-    ctx.lineWidth = 3;
-    ctx.globalAlpha = 0.25;
-    for (let side of [-1, 1]) {
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 3.5;
+    ctx.globalAlpha = 0.34;
+    for (const side of [-1, 1]) {
       for (let step = 0; step < 6; step++) {
-        const y = 330 + step * 44;
-        const x = 540 + side * (195 + Math.sin(step * 0.45) * 32);
+        const y = 320 + step * 44;
+        const x = 540 + side * (198 + Math.sin(step * 0.45) * 32);
         ctx.beginPath();
-        ctx.ellipse(x, y, 24, 10, side * -0.5, 0, Math.PI * 2);
+        ctx.ellipse(x, y, 26, 11, side * -0.5, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -369,12 +376,12 @@ function drawRareCanvasFx(
   if (fxKind === 'frost') {
     ctx.save();
     const flakes = [
-      [155, 310, 20], [925, 330, 22], [175, 860, 16],
-      [905, 890, 18], [165, 1460, 16], [915, 1480, 18],
+      [155, 310, 22], [925, 330, 24], [175, 860, 18],
+      [905, 890, 20], [165, 1460, 18], [915, 1480, 20],
     ];
-    ctx.strokeStyle = '#A5F3FC';
+    ctx.strokeStyle = '#BAE6FD';
     ctx.lineWidth = 2.5;
-    ctx.globalAlpha = 0.48;
+    ctx.globalAlpha = 0.56;
     for (const [fx, fy, fr] of flakes) {
       for (let a = 0; a < 3; a++) {
         const rad = (a * Math.PI) / 3;
@@ -390,9 +397,9 @@ function drawRareCanvasFx(
 
   if (fxKind === 'sunrise') {
     ctx.save();
-    const horizon = ctx.createRadialGradient(540, 1280, 30, 540, 1280, 740);
-    horizon.addColorStop(0, 'rgba(253, 186, 116, 0.34)');
-    horizon.addColorStop(0.5, 'rgba(251, 113, 133, 0.16)');
+    const horizon = ctx.createRadialGradient(540, 1280, 30, 540, 1280, 760);
+    horizon.addColorStop(0, 'rgba(245, 158, 11, 0.38)');
+    horizon.addColorStop(0.5, 'rgba(253, 230, 138, 0.16)');
     horizon.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = horizon;
     ctx.fillRect(0, 300, W, 1400);
@@ -410,8 +417,8 @@ function drawRareCanvasFx(
     ];
     for (const [x1, y1, x2, y2] of shards) {
       const prism = ctx.createLinearGradient(x1, y1, x2, y2);
-      prism.addColorStop(0, 'rgba(232, 121, 249, 0.24)');
-      prism.addColorStop(0.5, 'rgba(34, 211, 238, 0.2)');
+      prism.addColorStop(0, 'rgba(244, 184, 168, 0.28)');
+      prism.addColorStop(0.5, 'rgba(200, 30, 58, 0.24)');
       prism.addColorStop(1, 'rgba(250, 204, 21, 0.2)');
       ctx.fillStyle = prism;
       ctx.beginPath();
@@ -422,8 +429,8 @@ function drawRareCanvasFx(
       ctx.fill();
     }
     ctx.strokeStyle = accentHex;
-    ctx.globalAlpha = 0.22;
-    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.26;
+    ctx.lineWidth = 2.5;
     ctx.strokeRect(72, 98, W - 144, H - 196);
     ctx.restore();
   }
@@ -533,7 +540,19 @@ export async function renderPlayerCard9x16Blob(
     ctx.restore();
   }
 
-  // 6b. Rare Collectible FX Overlay
+  // 6b. Brushed Metal Texture (Vợt Đồng tier_1) & Rare Collectible FX Overlay
+  if (theme.id === 'tier_1') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.045)';
+    ctx.lineWidth = 2;
+    for (let y = 80; y < H - 80; y += 14) {
+      ctx.beginPath();
+      ctx.moveTo(60, y);
+      ctx.lineTo(W - 60, y + 6);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   drawRareCanvasFx(ctx, theme.meta.fxKind, W, H, theme.accentHex);
 
   // 7. Pickleball Court Watermark (8% opacity)
@@ -772,7 +791,12 @@ export async function renderPlayerCard9x16Blob(
   ctx.textAlign = 'center';
   ctx.fillText(pillText, 540 + 14, nextIdentityY + 40);
 
-  const subParts = [handVi, data.equippedFrame?.name ? `Khung: ${data.equippedFrame.name}` : null].filter(Boolean);
+  const frameLabelVi = data.equippedFrame?.name
+    ? /^khung\s/i.test(data.equippedFrame.name.trim())
+      ? data.equippedFrame.name.trim()
+      : `Khung ${data.equippedFrame.name.trim()}`
+    : null;
+  const subParts = [handVi, frameLabelVi].filter(Boolean);
   if (subParts.length > 0) {
     ctx.fillStyle = theme.textSecondary;
     ctx.font = `600 24px ${fontFamily}`;
@@ -791,12 +815,37 @@ export async function renderPlayerCard9x16Blob(
   ctx.stroke();
   ctx.restore();
 
+  const lostCount = data.matchesLost ?? Math.max(0, data.matchesPlayed - data.matchesWon);
+  const podiumSeasons = data.podiumSeasonsCount ?? 0;
+  const totalSeasons = data.totalSeasonsCount ?? data.tournamentsPlayed;
+  const gCount = data.podiumCounts?.gold ?? 0;
+  const sCount = data.podiumCounts?.silver ?? 0;
+  const bCount = data.podiumCounts?.bronze ?? 0;
+  const pointDiffVal = typeof data.pointDiff === 'number' ? data.pointDiff : null;
+
   const statCols = [
-    { label: 'GIẢI ĐẤU', value: String(data.tournamentsPlayed) },
-    { label: 'THẮNG / TRẬN', value: `${data.matchesWon}/${data.matchesPlayed}` },
     {
       label: 'TỶ LỆ THẮNG',
       value: data.matchesPlayed === 0 ? 'Tân binh CLB' : `${data.winRate}%`,
+      sub: `${data.matchesWon}T – ${lostCount}B`,
+    },
+    {
+      label: 'HIỆU SỐ',
+      value:
+        pointDiffVal !== null
+          ? pointDiffVal > 0
+            ? `+${pointDiffVal}`
+            : `${pointDiffVal}`
+          : `${data.matchesPlayed} trận`,
+      sub:
+        typeof data.avgPointsFor === 'number' && typeof data.avgPointsAgainst === 'number'
+          ? `TB ${data.avgPointsFor}–${data.avgPointsAgainst}`
+          : `${data.matchesPlayed} trận giải`,
+    },
+    {
+      label: 'VINH DANH',
+      value: totalSeasons > 0 ? `${podiumSeasons}/${totalSeasons}` : `${data.topBadges.length}`,
+      sub: `V:${gCount} B:${sCount} Đ:${bCount}`,
     },
   ];
   statCols.forEach((col, idx) => {
@@ -806,18 +855,22 @@ export async function renderPlayerCard9x16Blob(
       ctx.strokeStyle = theme.statBorder;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(88 + colW * idx, statsY + 34);
-      ctx.lineTo(88 + colW * idx, statsY + 166);
+      ctx.moveTo(88 + colW * idx, statsY + 30);
+      ctx.lineTo(88 + colW * idx, statsY + 170);
       ctx.stroke();
     }
-    ctx.fillStyle = theme.statValueColor;
-    ctx.font = `900 ${col.value.length > 7 ? 32 : 52}px ${fontFamily}`;
+    ctx.fillStyle = theme.textSecondary;
+    ctx.font = `700 18px ${fontFamily}`;
     ctx.textAlign = 'center';
-    ctx.fillText(col.value, cx, statsY + 104);
+    ctx.fillText(col.label, cx, statsY + 46);
+
+    ctx.fillStyle = theme.statValueColor;
+    ctx.font = `900 ${col.value.length > 7 ? 32 : 50}px ${fontFamily}`;
+    ctx.fillText(col.value, cx, statsY + 114);
 
     ctx.fillStyle = theme.textSecondary;
-    ctx.font = `700 20px ${fontFamily}`;
-    ctx.fillText(col.label, cx, statsY + 158);
+    ctx.font = `600 20px ${fontFamily}`;
+    ctx.fillText(col.sub, cx, statsY + 162);
   });
 
   // 14. Chiến Tích & Phong Độ (y = 1190..1585)

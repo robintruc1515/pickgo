@@ -766,7 +766,7 @@ export function RegistrationForm({
                       setPartnerName('');
                       setBlockedAttempt(null);
                     }}
-                    className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm"
+                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-base"
                     disabled={submitting}
                   >
                     {categories.map((c) => (
@@ -851,7 +851,7 @@ export function RegistrationForm({
                       id="self-roster-select"
                       value={selectedPlayerId}
                       onChange={(e) => handleSelectSelfFromRoster(e.target.value)}
-                      className="h-10 w-full rounded-lg border border-emerald-200 bg-emerald-50/40 px-3 text-sm"
+                      className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-emerald-50/40 px-3 text-base"
                       disabled={submitting}
                     >
                       <option value="">-- Chọn VĐV CLB (hoặc nhập tay bên dưới) --</option>
@@ -924,18 +924,18 @@ export function RegistrationForm({
                       </div>
                     </div>
                   ) : (
-                    <select
-                      id="player-gender"
-                      value={gender}
-                      onChange={(e) => {
-                        setGender(e.target.value as '' | 'male' | 'female');
-                        setSelectedPartnerId('');
-                        setPartnerName('');
-                        setBlockedAttempt(null);
-                      }}
-                      className="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm"
-                      disabled={submitting}
-                    >
+                      <select
+                        id="player-gender"
+                        value={gender}
+                        onChange={(e) => {
+                          setGender(e.target.value as '' | 'male' | 'female');
+                          setSelectedPartnerId('');
+                          setPartnerName('');
+                          setBlockedAttempt(null);
+                        }}
+                        className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 text-base"
+                        disabled={submitting}
+                      >
                       <option value="">-- Chọn giới tính --</option>
                       <option value="male">Nam</option>
                       <option value="female">Nữ</option>
@@ -979,7 +979,7 @@ export function RegistrationForm({
                         variant="outline"
                         disabled={disputing}
                         onClick={handleDisputeMyPair}
-                        className="h-8 text-xs border-red-300 text-red-700 hover:bg-red-50 shrink-0"
+                        className="min-h-[44px] text-xs border-[#C81E3A]/30 text-[#C81E3A] hover:bg-[#C81E3A]/10 shrink-0"
                       >
                         {disputing && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />}
                         Không phải cặp của tôi / Hủy ghép
@@ -1011,12 +1011,12 @@ export function RegistrationForm({
                         type="button"
                         onClick={handleRefreshDirectory}
                         disabled={refreshingDirectory || submitting}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100 text-[11px] font-semibold text-[#0F3D2E] transition-colors shrink-0"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100 text-xs font-semibold text-[#0F3D2E] transition-colors shrink-0"
                       >
                         <RefreshCw
-                          className={`w-3 h-3 ${refreshingDirectory ? 'animate-spin' : ''}`}
+                          className={`w-3.5 h-3.5 ${refreshingDirectory ? 'animate-spin' : ''}`}
                         />
-                        ↻ Tải lại danh sách CLB ({sortedPartners.length})
+                        Tải lại danh sách CLB ({sortedPartners.length})
                       </button>
                     </div>
 
@@ -1027,7 +1027,7 @@ export function RegistrationForm({
                         value={partnerSearch}
                         onChange={(e) => setPartnerSearch(e.target.value)}
                         placeholder="Tìm nhanh tên đồng đội (hỗ trợ gõ không dấu)..."
-                        className="pl-9 h-10 text-sm bg-slate-50/70"
+                        className="pl-9 min-h-[44px] text-base bg-slate-50/70"
                         disabled={submitting}
                       />
                     </div>
@@ -1135,7 +1135,7 @@ export function RegistrationForm({
                         <button
                           type="button"
                           onClick={() => setFeePaymentScope('pair_combined')}
-                          className={`px-2.5 py-1 rounded-md font-medium ${
+                          className={`min-h-[44px] px-3 py-1.5 rounded-lg font-medium ${
                             feePaymentScope === 'pair_combined'
                               ? 'bg-[#0F3D2E] text-white'
                               : 'text-slate-600'
@@ -1146,7 +1146,7 @@ export function RegistrationForm({
                         <button
                           type="button"
                           onClick={() => setFeePaymentScope('individual')}
-                          className={`px-2.5 py-1 rounded-md font-medium ${
+                          className={`min-h-[44px] px-3 py-1.5 rounded-lg font-medium ${
                             feePaymentScope === 'individual'
                               ? 'bg-[#0F3D2E] text-white'
                               : 'text-slate-600'

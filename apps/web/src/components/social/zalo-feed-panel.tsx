@@ -561,7 +561,7 @@ export function ZaloFeedPanel({
     <div className="space-y-0">
       {/* Facebook Post Composer (ẩn khi 0 CLB) */}
       {effectiveClubIds.length > 0 && (
-        <div className="bg-white px-4 py-3 border-b-4 border-slate-100">
+        <div className="w-full bg-white px-3.5 py-3 border-b-[6px] border-slate-100 md:rounded-2xl md:border md:border-slate-200/80 md:mb-3">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-full bg-[#ECFDF5] border border-[#C9A227]/50 text-[#0F3D2E] font-bold flex items-center justify-center overflow-hidden shrink-0">
               {myAvatar ? (
@@ -581,7 +581,7 @@ export function ZaloFeedPanel({
               }}
               className="flex-1 min-h-[40px] rounded-full bg-slate-100/90 hover:bg-slate-200/70 px-4 text-left text-sm text-slate-500 truncate transition"
             >
-              Bạn đang nghĩ gì? Rủ kèo sân nào...
+              Bạn đang nghĩ gì? Rủ kèo Giáng sinh lên sân nào...
             </button>
             <button
               type="button"
@@ -635,7 +635,7 @@ export function ZaloFeedPanel({
       {topSlot}
 
       {/* Thanh lọc Newsfeed */}
-      <div className="bg-white border-b border-slate-100 px-4 py-2.5 grid grid-cols-3 gap-1">
+      <div className="w-full bg-white border-b border-slate-100 px-3 py-2 grid grid-cols-3 gap-1 md:rounded-2xl md:border md:border-slate-200/80 md:mb-3">
         {[
           { key: 'club', label: 'Tất cả' },
           { key: 'invites', label: `Giải & Rủ kèo${pendingInvites.length > 0 ? ` (${pendingInvites.length})` : ''}` },
@@ -658,7 +658,7 @@ export function ZaloFeedPanel({
 
       {/* Lời mời giải đấu đang chờ */}
       {pendingInvites.length > 0 && (filterTab === 'invites' || filterTab === 'club') && (
-        <div className="rounded-2xl border border-[#0F3D2E]/20 bg-[#ECFDF5]/60 p-3.5 space-y-2.5">
+        <div className="w-full rounded-none border-x-0 border-b border-[#0F3D2E]/20 bg-[#ECFDF5]/60 p-3.5 space-y-2.5 md:rounded-2xl md:border md:mb-3">
           <p className="text-xs font-bold text-[#0F3D2E] uppercase tracking-wide">
             🏆 Bạn có {pendingInvites.length} lời mời tham gia giải đấu
           </p>
@@ -700,12 +700,12 @@ export function ZaloFeedPanel({
           Đang tải Tường nhà...
         </div>
       ) : filteredPosts.length === 0 ? (
-        <Card className="border-[#E5E7EB]">
+        <Card className="w-full rounded-none border-x-0 border-y border-[#E5E7EB] md:rounded-2xl md:border">
           <CardContent className="py-12 px-4 text-center space-y-3">
             <p className="text-sm font-medium text-slate-600">
               {filterTab === 'community'
-                ? 'Chưa có bài viết Cộng đồng mở nào.'
-                : 'Chưa có bài viết nào trong mục này.'}
+                ? '🎄 Chưa có bài viết Cộng đồng mở nào — Hãy gửi lời chúc Giáng sinh đầu tiên!'
+                : '🎄 Tường nhà đang chờ khoảnh khắc lên sân mùa Giáng sinh đầu tiên của CLB!'}
             </p>
             {filterTab === 'community' && targetClubId && (
               <Button
@@ -731,7 +731,7 @@ export function ZaloFeedPanel({
           </CardContent>
         </Card>
       ) : (
-        <div className="divide-y-8 divide-slate-100 sm:divide-y-0 sm:space-y-3">
+        <div className="divide-y-[8px] divide-slate-100 md:divide-y-0 md:space-y-3">
           {filteredPosts.map((post, idx) => (
             <FeedPostCard
               key={post.id}

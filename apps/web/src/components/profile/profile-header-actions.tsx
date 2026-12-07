@@ -22,6 +22,11 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { HEADER_SNOW_STORAGE_KEY } from '@/components/layout/header-snowfall';
+import {
+  ChristmasFairyLights,
+  ChristmasHollyCorner,
+  FestiveWarmGlow,
+} from '@/components/festive/christmas-decorations';
 import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
@@ -163,9 +168,16 @@ export function ProfileHeaderActions({
   return (
     <>
       {/* Profile Card: Independent 16:9 Clean Cover + Crisp White Info Body */}
-      <section className="mx-4 mt-3 sm:mx-0 sm:mt-0 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_2px_10px_rgba(15,23,42,0.05)]">
+      <section className="w-full mx-0 mt-0 overflow-hidden rounded-none border-x-0 border-t-0 border-b-[6px] border-slate-100 md:rounded-3xl md:border md:border-slate-200/80 bg-white md:shadow-[0_2px_10px_rgba(15,23,42,0.05)]">
         {/* 1. Independent Cover Banner (16:9 / pure unobstructed image) */}
         <div className="relative aspect-[16/9] max-h-52 w-full overflow-hidden bg-gradient-to-br from-[#0F3D2E] to-[#165B43]">
+          <ChristmasFairyLights compact />
+          {!coverUrl && (
+            <>
+              <FestiveWarmGlow />
+              <ChristmasHollyCorner position="bottom-right" className="w-18 h-14" />
+            </>
+          )}
           {coverUrl ? (
             <button
               type="button"
@@ -205,7 +217,7 @@ export function ProfileHeaderActions({
               setShowSettings(true);
             }}
             aria-label="Cài đặt tài khoản"
-            className="absolute right-3 top-3 z-10 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full border border-white/20 bg-black/35 text-white backdrop-blur-sm transition hover:bg-black/50"
+            className="absolute right-3 top-3 z-10 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border border-white/20 bg-black/35 text-white backdrop-blur-sm transition hover:bg-black/50"
           >
             <Settings className="h-5 w-5" />
           </button>
@@ -214,13 +226,17 @@ export function ProfileHeaderActions({
         {/* 2. Clean White Info Body */}
         <div className="bg-white px-4 pb-4">
           {/* Overlapping Avatar */}
-          <div className="relative z-10 -mt-10 mb-2.5 flex items-end justify-between">
+          <div className="relative z-10 -mt-10 mb-2.5 flex items-end justify-between overflow-visible">
             <AvatarWithFrame
               src={avatarUrl}
               name={displayName}
               size="xl"
               frame={equippedFrame}
-              className="ring-4 ring-white rounded-full shadow-md"
+              className={
+                equippedFrame?.key && equippedFrame.key !== 'frame_default'
+                  ? 'drop-shadow-[0_6px_14px_rgba(15,23,42,0.24)]'
+                  : 'ring-4 ring-white rounded-full shadow-md'
+              }
             />
             <span className="pb-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#C9A227]">
               {featuredTitle || 'VĐV PickGo'}
@@ -280,7 +296,7 @@ export function ProfileHeaderActions({
           <div className="mt-2.5 flex items-center justify-between">
             <Link
               href="/chat/dm?tab=friends"
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-[#F8FAFC] px-3 py-1 text-[13px] font-semibold text-[#0F172A] transition-colors hover:border-[#0F3D2E]/35 hover:bg-[#ECFDF5]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-[13px] font-semibold text-[#0F172A] transition-colors hover:border-[#0F3D2E]/35 hover:bg-[#ECFDF5]"
             >
               <Users className="h-3.5 w-3.5 text-[#0F3D2E]" />
               <span>Bạn bè ({friendsCount})</span>
@@ -339,7 +355,7 @@ export function ProfileHeaderActions({
             type="button"
             onClick={() => setShowCoverLightbox(false)}
             aria-label="Đóng ảnh bìa"
-            className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+            className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
           >
             <X className="h-5 w-5" />
           </button>
@@ -359,7 +375,7 @@ export function ProfileHeaderActions({
           onClick={() => setShowCardModal(false)}
         >
           <div
-            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-[#F8F9FA] p-4 shadow-2xl sm:rounded-3xl"
+            className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-[#F8F9FA] p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between border-b border-slate-200 pb-2.5">
@@ -371,7 +387,7 @@ export function ProfileHeaderActions({
                 type="button"
                 onClick={() => setShowCardModal(false)}
                 aria-label="Đóng thẻ VĐV"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-200/70 text-slate-600 hover:bg-slate-200"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-200/70 text-slate-600 hover:bg-slate-200"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -414,7 +430,7 @@ export function ProfileHeaderActions({
           onClick={() => setShowSettings(false)}
         >
           <div
-            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
@@ -426,7 +442,7 @@ export function ProfileHeaderActions({
                 type="button"
                 onClick={() => setShowSettings(false)}
                 aria-label="Đóng cài đặt"
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -472,7 +488,7 @@ export function ProfileHeaderActions({
                         type="button"
                         onClick={pushSubscribed ? unsubscribePush : subscribePush}
                         disabled={pushLoading || (!pushSubscribed && pushPermission === 'denied')}
-                        className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition disabled:opacity-50 ${
+                        className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition disabled:opacity-50 ${
                           pushSubscribed
                             ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
                             : 'bg-[#0F3D2E] text-white hover:bg-[#165B43]'
@@ -511,12 +527,13 @@ export function ProfileHeaderActions({
 
                 <button
                   type="button"
+                  data-testid="toggle-festive-snow-btn"
                   onClick={toggleSnow}
                   className="flex min-h-[44px] w-full items-center justify-between rounded-xl bg-white px-3 py-2 border border-slate-200/80 text-left"
                 >
                   <span className="flex items-center gap-2.5 text-xs font-semibold text-[#0F172A]">
                     <Snowflake className="h-4 w-4 text-[#0F3D2E]" />
-                    Hiệu ứng tuyết rơi Header
+                    Hiệu ứng tuyết rơi Giáng sinh
                   </span>
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
@@ -551,13 +568,13 @@ export function ProfileHeaderActions({
                     type="button"
                     variant="outline"
                     onClick={() => setConfirmSignOut(true)}
-                    className="min-h-[48px] w-full rounded-xl border-red-200 text-sm font-semibold text-red-600 hover:bg-red-50"
+                    className="min-h-[48px] w-full rounded-xl border-[#C81E3A]/30 text-sm font-semibold text-[#C81E3A] hover:bg-[#C81E3A]/10"
                   >
                     <LogOut className="h-4 w-4" />
                     Đăng xuất tài khoản
                   </Button>
                 ) : (
-                  <div className="rounded-2xl border border-red-200 bg-red-50/70 p-3 space-y-2.5">
+                  <div className="rounded-2xl border border-[#C81E3A]/25 bg-[#C81E3A]/[0.06] p-3 space-y-2.5">
                     <p className="text-xs font-semibold text-slate-800 text-center">
                       Bạn có chắc chắn muốn đăng xuất khỏi PickGo?
                     </p>
@@ -567,7 +584,7 @@ export function ProfileHeaderActions({
                         variant="outline"
                         onClick={() => setConfirmSignOut(false)}
                         disabled={signingOut}
-                        className="min-h-[42px] bg-white text-xs font-semibold"
+                        className="min-h-[44px] bg-white text-xs font-semibold"
                       >
                         Hủy
                       </Button>
@@ -575,7 +592,7 @@ export function ProfileHeaderActions({
                         type="button"
                         onClick={() => void handleSignOut()}
                         disabled={signingOut}
-                        className="min-h-[42px] bg-red-600 text-xs font-bold text-white hover:bg-red-700"
+                        className="min-h-[44px] bg-[#C81E3A] text-xs font-bold text-white hover:bg-[#9F1239]"
                       >
                         {signingOut ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />

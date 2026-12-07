@@ -7,6 +7,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
+import {
+  ChristmasFairyLights,
+  FestiveSnowflakeBadge,
+} from '@/components/festive/christmas-decorations';
+
 export function PollCreatorModal({
   open,
   clubId,
@@ -107,24 +112,33 @@ export function PollCreatorModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-4">
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-[#0F3D2E]" />
-            Tạo bình chọn mới
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl bg-white shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="relative overflow-hidden zalo-header-gradient flex items-center justify-between px-5 pt-4 pb-3 border-b border-[#C9A227]/35 text-white shrink-0">
+          <ChristmasFairyLights compact />
+          <h3 className="relative z-10 text-base font-bold text-white flex items-center gap-2">
+            <FestiveSnowflakeBadge tone="onDark" />
+            <BarChart3 className="w-4 h-4 text-[#FDE68A]" />
+            <span>Tạo bình chọn mới</span>
           </h3>
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+            className="relative z-10 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-white/85 hover:bg-white/15"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
+          <div className="flex-1 overflow-y-auto p-5 space-y-4">
           <div className="space-y-1.5">
             <Label>Câu hỏi bình chọn *</Label>
             <Input
@@ -153,7 +167,8 @@ export function PollCreatorModal({
                     type="button"
                     variant="ghost"
                     onClick={() => handleRemoveOption(idx)}
-                    className="min-h-[44px] px-2.5 text-red-600"
+                    aria-label="Xóa phương án"
+                    className="min-h-[44px] min-w-[44px] px-2.5 text-[#C81E3A]"
                   >
                     <Trash2 className="w-4 h-4" />
                   </Button>
@@ -178,13 +193,13 @@ export function PollCreatorModal({
               { label: 'Cho phép thành viên thêm phương án', val: allowAddOptions, set: setAllowAddOptions },
               { label: 'Ẩn kết quả trước khi bình chọn', val: hideBeforeVote, set: setHideBeforeVote },
             ].map((item) => (
-              <label key={item.label} className="flex items-center justify-between gap-2 cursor-pointer">
-                <span className="text-gray-800 font-medium">{item.label}</span>
+              <label key={item.label} className="flex items-center justify-between gap-2 min-h-[44px] cursor-pointer">
+                <span className="text-[#0F172A] font-medium">{item.label}</span>
                 <input
                   type="checkbox"
                   checked={item.val}
                   onChange={(e) => item.set(e.target.checked)}
-                  className="w-5 h-5 accent-green-600"
+                  className="w-5 h-5 accent-[#0F3D2E]"
                 />
               </label>
             ))}
@@ -194,14 +209,15 @@ export function PollCreatorModal({
                 type="datetime-local"
                 value={closesAt}
                 onChange={(e) => setClosesAt(e.target.value)}
-                className="min-h-[44px]"
+                className="min-h-[44px] max-w-full min-w-0 box-border"
               />
             </div>
           </div>
 
-          {error && <p className="text-xs text-red-600">{error}</p>}
+          {error && <p className="text-xs text-[#C81E3A]">{error}</p>}
+          </div>
 
-          <div className="flex gap-2">
+          <div className="shrink-0 flex gap-2 px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-100 bg-white">
             <Button type="button" variant="outline" onClick={onClose} className="min-h-[48px]">
               Hủy
             </Button>

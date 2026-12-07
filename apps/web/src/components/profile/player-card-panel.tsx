@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Check,
@@ -14,11 +14,16 @@ import {
   Sparkles,
   Trophy,
   Users,
+  X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import {
+  FireworksCanvas,
+  type FireworksCanvasHandle,
+} from '@/components/FireworksCanvas';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 import { PickleballTitleIcon } from '@/components/prestige/PickleballTitleIcon';
 import {
@@ -45,9 +50,11 @@ import {
   formatClubRarityLabel,
   isRareCardKey,
   normalizeCardCollectionKey,
+  normalizeRareCardProgressItem,
   resolveCardVisualSpec,
   type PlayerCardCollectionKey,
   type RareCardKey,
+  type RareCardNewlyUnlockedItem,
   type RareCardProgressItem,
   type RareCardStatusPayload,
 } from '@/lib/player-card/rare-card-themes';
@@ -58,6 +65,21 @@ import {
 
 export type CardVariant = PlayerCardCollectionKey;
 export type CardPrivacy = 'club_only' | 'private' | 'public';
+
+export interface PlayerCardFormKpis {
+  matches_played?: number;
+  matches_won?: number;
+  matches_lost?: number;
+  win_rate_pct?: number;
+  point_diff?: number;
+  avg_points_for?: number;
+  avg_points_against?: number;
+  podium_seasons_count?: number;
+  total_seasons_count?: number;
+  gold_count?: number;
+  silver_count?: number;
+  bronze_count?: number;
+}
 
 interface PlayerCardPanelProps {
   profileId: string;
@@ -86,9 +108,21 @@ interface PlayerCardPanelProps {
   initialPrivacy: CardPrivacy;
   initialOpenCard?: string | null;
   featuredTitle?: string | null;
+  initialFormKpis?: PlayerCardFormKpis | null;
+  initialRecentResults?: PlayerCardRecentResult[];
+  initialFormMoodLabel?: string | null;
 }
 
 const DEFAULT_PODIUMS: PlayerCardPodiumCounts = { gold: 0, silver: 0, bronze: 0 };
+
+const CELEBRATION_EMBERS = [
+  { left: '12%', delay: '0s', size: 4 },
+  { left: '26%', delay: '0.5s', size: 3 },
+  { left: '42%', delay: '1.1s', size: 5 },
+  { left: '58%', delay: '0.3s', size: 4 },
+  { left: '74%', delay: '1.4s', size: 3 },
+  { left: '86%', delay: '0.8s', size: 4 },
+] as const;
 
 export function PlayerCardPanel({
   profileId,
@@ -114,9 +148,14 @@ export function PlayerCardPanel({
   initialPrivacy,
   initialOpenCard = null,
   featuredTitle,
+  initialFormKpis = null,
+  initialRecentResults,
+  initialFormMoodLabel = null,
 }: PlayerCardPanelProps) {
+  const uid = useId().replace(/:/g, '');
   const supabase = createClient();
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const rareFireworksRef = useRef<FireworksCanvasHandle | null>(null);
 
   const [variant, setVariant] = useState<CardVariant>(() =>
     normalizeCardCollectionKey(initialOpenCard || initialVariant),
@@ -137,12 +176,21 @@ export function PlayerCardPanel({
       championsCount: 0,
     }),
   );
+  const [celebrationQueue, setCelebrationQueue] = useState<RareCardNewlyUnlockedItem[]>([]);
+  const [markingCelebration, setMarkingCelebration] = useState(false);
 
   // Hydrated collectibles & form momentum
   const [prestigeTrophies, setPrestigeTrophies] = useState<PlayerCardTrophyBadge[]>([]);
-  const [podiumCounts, setPodiumCounts] = useState<PlayerCardPodiumCounts>(DEFAULT_PODIUMS);
-  const [recentResults, setRecentResults] = useState<PlayerCardRecentResult[]>([]);
-  const [formMoodLabel, setFormMoodLabel] = useState<string | null>(null);
+  const [podiumCounts, setPodiumCounts] = useState<PlayerCardPodiumCounts>(() => ({
+    gold: initialFormKpis?.gold_count ?? 0,
+    silver: initialFormKpis?.silver_count ?? 0,
+    bronze: initialFormKpis?.bronze_count ?? 0,
+  }));
+  const [formKpis, setFormKpis] = useState<PlayerCardFormKpis | null>(initialFormKpis);
+  const [recentResults, setRecentResults] = useState<PlayerCardRecentResult[]>(
+    () => (initialRecentResults ?? []).slice(-5),
+  );
+  const [formMoodLabel, setFormMoodLabel] = useState<string | null>(initialFormMoodLabel);
   const [hydratedTierCode, setHydratedTierCode] = useState<PublicSkillTierCode | null>(
     skillTierCode,
   );
@@ -220,7 +268,25 @@ export function PlayerCardPanel({
 
       const rarePayload = rareRes.data as unknown as RareCardStatusPayload | null;
       if (rarePayload?.cards && Array.isArray(rarePayload.cards)) {
-        setRareCardsStatus(rarePayload.cards);
+        const normalizedCards = rarePayload.cards
+          .map((row) => normalizeRareCardProgressItem(row as unknown as Record<string, unknown>))
+          .filter((item): item is RareCardProgressItem => item !== null);
+        if (normalizedCards.length > 0) {
+          setRareCardsStatus(normalizedCards);
+        }
+        const rawNewly = Array.isArray(rarePayload.newly_unlocked)
+          ? rarePayload.newly_unlocked.filter((n) => isRareCardKey(n.card_key))
+          : normalizedCards
+              .filter((c) => c.newly_unlocked)
+              .map((c) => ({
+                card_key: c.card_key,
+                unlocked_at: c.unlocked_at ?? new Date().toISOString(),
+                club_rarity_pct: c.club_rarity_pct,
+                progress_label: c.progress_label,
+              }));
+        if (rawNewly.length > 0) {
+          setCelebrationQueue(rawNewly);
+        }
       }
 
       const items: PlayerCardTrophyBadge[] = [];
@@ -274,6 +340,7 @@ export function PlayerCardPanel({
       setPodiumCounts(nextPodiums);
 
       const formPayload = formRes.data as unknown as {
+        kpis?: PlayerCardFormKpis;
         status_card?: {
           tier_code?: PublicSkillTierCode | null;
           tier_name?: string | null;
@@ -283,6 +350,21 @@ export function PlayerCardPanel({
           form_mood_label?: string | null;
         };
       } | null;
+
+      if (formPayload?.kpis) {
+        setFormKpis(formPayload.kpis);
+        if (
+          typeof formPayload.kpis.gold_count === 'number' ||
+          typeof formPayload.kpis.silver_count === 'number' ||
+          typeof formPayload.kpis.bronze_count === 'number'
+        ) {
+          setPodiumCounts({
+            gold: formPayload.kpis.gold_count ?? 0,
+            silver: formPayload.kpis.silver_count ?? 0,
+            bronze: formPayload.kpis.bronze_count ?? 0,
+          });
+        }
+      }
 
       if (formPayload?.status_card) {
         const sc = formPayload.status_card;
@@ -364,7 +446,52 @@ export function PlayerCardPanel({
   const serialCode = useMemo(() => formatPlayerSerial(profileId), [profileId]);
   const handVi = useMemo(() => formatDominantHandVi(dominantHand), [dominantHand]);
   const clubFontPx = useMemo(() => computeClubNameFontSize(clubName, 'preview'), [clubName]);
-  const isRookie = matchesPlayed === 0;
+  const effectiveMatchesPlayed = formKpis?.matches_played ?? matchesPlayed;
+  const effectiveMatchesWon = formKpis?.matches_won ?? matchesWon;
+  const effectiveMatchesLost =
+    formKpis?.matches_lost ?? Math.max(0, effectiveMatchesPlayed - effectiveMatchesWon);
+  const effectiveWinRate = formKpis?.win_rate_pct ?? winRate;
+  const effectivePointDiff =
+    typeof formKpis?.point_diff === 'number' ? formKpis.point_diff : null;
+  const effectiveAvgFor =
+    typeof formKpis?.avg_points_for === 'number' ? formKpis.avg_points_for : null;
+  const effectiveAvgAgainst =
+    typeof formKpis?.avg_points_against === 'number' ? formKpis.avg_points_against : null;
+  const effectivePodiumSeasons = formKpis?.podium_seasons_count ?? 0;
+  const effectiveTotalSeasons = formKpis?.total_seasons_count ?? tournamentsPlayed;
+  const isRookie = effectiveMatchesPlayed === 0;
+
+  const activeCelebration = celebrationQueue[0] ?? null;
+  const activeCelebrationMeta = activeCelebration
+    ? CARD_THEME_METADATA[activeCelebration.card_key]
+    : null;
+  const activeCelebrationSpec = activeCelebration
+    ? resolveCardVisualSpec(activeCelebration.card_key, tierCode)
+    : null;
+
+  const handleCelebrationAction = async (selectUnlockedCard: boolean) => {
+    if (!activeCelebration || markingCelebration) return;
+    const targetKey = activeCelebration.card_key;
+    setMarkingCelebration(true);
+    try {
+      await supabase.rpc('mark_rare_card_celebrated', {
+        p_card_key: targetKey,
+      });
+      setCelebrationQueue((prev) => prev.slice(1));
+      setRareCardsStatus((prev) =>
+        prev.map((c) =>
+          c.card_key === targetKey
+            ? { ...c, newly_unlocked: false, celebrated_at: new Date().toISOString() }
+            : c,
+        ),
+      );
+      if (selectUnlockedCard) {
+        await handleSave(targetKey, privacy);
+      }
+    } finally {
+      setMarkingCelebration(false);
+    }
+  };
 
   const handleSave = async (nextVariant: CardVariant, nextPrivacy: CardPrivacy) => {
     setVariant(nextVariant);
@@ -413,10 +540,16 @@ export function PlayerCardPanel({
       equippedFrame,
       dominantHand,
       isVerified,
-      tournamentsPlayed,
-      matchesPlayed,
-      matchesWon,
-      winRate,
+      tournamentsPlayed: effectiveTotalSeasons,
+      matchesPlayed: effectiveMatchesPlayed,
+      matchesWon: effectiveMatchesWon,
+      matchesLost: effectiveMatchesLost,
+      winRate: effectiveWinRate,
+      pointDiff: effectivePointDiff,
+      avgPointsFor: effectiveAvgFor,
+      avgPointsAgainst: effectiveAvgAgainst,
+      podiumSeasonsCount: effectivePodiumSeasons,
+      totalSeasonsCount: effectiveTotalSeasons,
       topBadges: badges.slice(0, 3),
       trophies: displayedTrophies,
       podiumCounts,
@@ -521,10 +654,12 @@ export function PlayerCardPanel({
     setTilt((prev) => ({ ...prev, rx: 0, ry: 0, holoDeg: 135, active: false }));
   };
 
-  const subIdentityParts = [
-    handVi,
-    equippedFrame?.name ? `Khung ${equippedFrame.name}` : null,
-  ].filter(Boolean);
+  const frameLabelVi = equippedFrame?.name
+    ? /^khung\s/i.test(equippedFrame.name.trim())
+      ? equippedFrame.name.trim()
+      : `Khung ${equippedFrame.name.trim()}`
+    : null;
+  const subIdentityParts = [handVi, frameLabelVi].filter(Boolean);
 
   return (
     <div className="space-y-4 font-[family-name:var(--font-be-vietnam-pro)]">
@@ -545,6 +680,8 @@ export function PlayerCardPanel({
             const prog = isRareCardKey(cardKey) ? rareProgressMap.get(cardKey) : null;
             const unlocked = !isRareCardKey(cardKey) || Boolean(prog?.is_unlocked);
             const selected = variant === cardKey;
+            const currentVal = prog?.current_value ?? prog?.current ?? 0;
+            const targetVal = prog?.target_value ?? prog?.target ?? meta.defaultTarget;
 
             return (
               <button
@@ -553,11 +690,11 @@ export function PlayerCardPanel({
                 disabled={saving}
                 onClick={() => void handleSave(cardKey, privacy)}
                 className={cn(
-                  'relative flex min-w-[92px] shrink-0 snap-start flex-col items-center justify-between rounded-xl border px-2 py-2 text-center transition-all',
+                  'relative flex min-h-[44px] min-w-[94px] shrink-0 snap-start flex-col items-center justify-between rounded-xl border px-2 py-2 text-center transition-all',
                   selected
                     ? 'border-[#0F3D2E] bg-[#ECFDF5] ring-2 ring-[#0F3D2E]/30 shadow-xs'
                     : 'border-slate-200 bg-white hover:bg-slate-50',
-                  !unlocked && !selected && 'opacity-80',
+                  !unlocked && !selected && 'opacity-85',
                 )}
               >
                 <div
@@ -577,14 +714,14 @@ export function PlayerCardPanel({
                 <span className="mt-1.5 line-clamp-1 text-[10.5px] font-extrabold text-slate-900">
                   {meta.shortName}
                 </span>
-                <span className="mt-0.5 text-[9.5px] font-semibold text-slate-500">
+                <span className="mt-0.5 text-[9.5px] font-semibold text-slate-500 tabular-nums">
                   {unlocked
                     ? meta.isRare
                       ? 'Đã mở'
                       : cardKey === 'tier_auto'
                         ? tierLabel
                         : 'Cơ bản'
-                    : `${Math.min(prog?.current ?? 0, prog?.target ?? meta.defaultTarget)}/${prog?.target ?? meta.defaultTarget}`}
+                    : `${Math.min(currentVal, targetVal)}/${targetVal}`}
                 </span>
               </button>
             );
@@ -611,26 +748,53 @@ export function PlayerCardPanel({
             transition: tilt.active ? 'transform 80ms ease-out' : 'transform 360ms ease-out',
             transformStyle: 'preserve-3d',
           }}
-          className="relative flex aspect-[9/16] w-full flex-col justify-between overflow-hidden rounded-[28px] p-3.5 select-none"
+          className="relative flex aspect-[9/16] w-full flex-col justify-between overflow-hidden rounded-[24px] p-4 select-none"
         >
-          {/* Outer + Inner Chamfered Metallic Rim */}
-          <div
+          {/* Sculpted 2-Layer Chamfered Metallic Shield Frame SVG */}
+          <svg
             aria-hidden
-            style={{
-              borderColor: theme.outerBorder,
-              boxShadow: `inset 0 1px 0 ${theme.specularTop}`,
-            }}
-            className="pointer-events-none absolute inset-1.5 rounded-[22px] border-2"
-          />
-          <div
-            aria-hidden
-            style={{ borderColor: theme.innerBorder }}
-            className="pointer-events-none absolute inset-[9px] rounded-[19px] border opacity-50"
-          />
+            viewBox="0 0 320 568"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 z-20 h-full w-full"
+          >
+            <defs>
+              <linearGradient id={`shield-out-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor={theme.outerBorder} />
+                <stop offset="50%" stopColor={theme.innerBorder} />
+                <stop offset="100%" stopColor={theme.outerBorder} />
+              </linearGradient>
+            </defs>
+            <path
+              d="M 28 8 L 292 8 L 312 28 L 312 536 L 288 558 L 160 563 L 32 558 L 8 536 L 8 28 Z"
+              fill="none"
+              stroke={`url(#shield-out-${uid})`}
+              strokeWidth="2.8"
+            />
+            <path
+              d="M 33 14 L 287 14 L 305 32 L 305 531 L 283 551 L 160 555 L 37 551 L 15 531 L 15 32 Z"
+              fill="none"
+              stroke={theme.innerBorder}
+              strokeWidth="1"
+              strokeOpacity="0.65"
+            />
+            <line
+              x1="92"
+              y1="8"
+              x2="228"
+              y2="8"
+              stroke={theme.specularTop}
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
+            <polygon
+              points="160,550 168,555 160,560 152,555"
+              fill={theme.outerBorder}
+            />
+          </svg>
 
           {/* Champion / Epic top crimson accent */}
           {theme.isChampionGold && (
-            <div className="pointer-events-none absolute inset-x-12 top-1.5 h-1 rounded-b-full bg-[#C81E3A]" />
+            <div className="pointer-events-none absolute inset-x-14 top-2 h-1 rounded-b-full bg-[#C81E3A]" />
           )}
 
           {/* Sunburst Rays behind Portrait (Tier 3/4 / Golden / Sunrise / Mythic) */}
@@ -712,6 +876,38 @@ export function PlayerCardPanel({
             </div>
           )}
 
+          {theme.meta.fxKind === 'golden_laurel' && (
+            <svg
+              aria-hidden
+              viewBox="0 0 200 320"
+              fill="none"
+              className="pointer-events-none absolute inset-0 h-full w-full opacity-35"
+            >
+              {[0, 1, 2, 3, 4].map((step) => (
+                <g key={step}>
+                  <ellipse
+                    cx={42 - step * 2}
+                    cy={96 + step * 11}
+                    rx="7"
+                    ry="3"
+                    transform={`rotate(-32 ${42 - step * 2} ${96 + step * 11})`}
+                    stroke="#FDE047"
+                    strokeWidth="1.1"
+                  />
+                  <ellipse
+                    cx={158 + step * 2}
+                    cy={96 + step * 11}
+                    rx="7"
+                    ry="3"
+                    transform={`rotate(32 ${158 + step * 2} ${96 + step * 11})`}
+                    stroke="#FDE047"
+                    strokeWidth="1.1"
+                  />
+                </g>
+              ))}
+            </svg>
+          )}
+
           {theme.meta.fxKind === 'frost' && (
             <svg
               aria-hidden
@@ -750,15 +946,15 @@ export function PlayerCardPanel({
             className="pointer-events-none absolute inset-0"
           />
 
-          {/* Dynamic Holographic Foil Layer (--holo-angle driven for Mythic / Vợt Bạch Kim) */}
+          {/* Dynamic Holographic Foil Layer (mix-blend-color-dodge + pointer angle) */}
           {theme.hasHolographic && (
             <div
               aria-hidden
               style={{
-                background: `linear-gradient(${tilt.holoDeg}deg, rgba(34,211,238,0.22) 0%, rgba(167,139,250,0.2) 28%, rgba(244,114,182,0.18) 55%, rgba(250,204,21,0.16) 78%, rgba(52,211,153,0.22) 100%)`,
+                background: `linear-gradient(${tilt.holoDeg}deg, rgba(34,211,238,0.28) 0%, rgba(167,139,250,0.24) 24%, rgba(244,114,182,0.22) 50%, rgba(250,204,21,0.2) 74%, rgba(52,211,153,0.28) 100%)`,
               }}
               className={cn(
-                'pointer-events-none absolute inset-0 mix-blend-screen',
+                'pointer-events-none absolute inset-0 mix-blend-color-dodge',
                 theme.isMythic && !prefersReducedMotion && 'pickgo-fx-holo',
               )}
             />
@@ -779,13 +975,13 @@ export function PlayerCardPanel({
             <line x1="100" y1="205" x2="100" y2="286" stroke={theme.accentHex} strokeWidth="1.1" />
           </svg>
 
-          {/* Interactive Pointer Glare + Periodic 4.5s Sweep */}
+          {/* Interactive Pointer Glare (mix-blend-overlay) + Periodic 4.5s Sweep */}
           <div
             aria-hidden
             style={{
-              background: `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(255,255,255,${tilt.active ? 0.24 : 0.08}) 0%, transparent 56%)`,
+              background: `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(255,255,255,${tilt.active ? 0.36 : 0.1}) 0%, transparent 56%)`,
             }}
-            className="pointer-events-none absolute inset-0 z-20 transition-opacity duration-200"
+            className="pointer-events-none absolute inset-0 z-20 mix-blend-overlay transition-opacity duration-200"
           />
           {!prefersReducedMotion && (
             <div
@@ -838,8 +1034,8 @@ export function PlayerCardPanel({
           </div>
 
           {/* LAYER 2: Hero Portrait with Prestige AvatarWithFrame */}
-          <div className="relative z-10 flex flex-col items-center px-1 text-center">
-            <div className="relative mb-2">
+          <div className="relative z-10 flex flex-col items-center overflow-visible px-1 text-center">
+            <div className="relative mb-2 p-2.5 overflow-visible">
               <AvatarWithFrame
                 src={avatarUrl}
                 name={displayName}
@@ -899,7 +1095,7 @@ export function PlayerCardPanel({
             )}
           </div>
 
-          {/* LAYER 3: Glass Metallic Stat Strip */}
+          {/* LAYER 3: Glass Metallic Stat Strip (Tỷ lệ thắng • Hiệu số • Vinh danh) */}
           <div
             style={{
               background: theme.statBg,
@@ -907,52 +1103,78 @@ export function PlayerCardPanel({
             }}
             className="relative z-10 mx-1 grid grid-cols-3 rounded-2xl border px-1.5 py-2 text-center backdrop-blur-xs"
           >
-            <div>
+            <div className="px-0.5">
+              <p
+                style={{ color: theme.textSecondary }}
+                className="text-[8px] font-bold uppercase tracking-wide opacity-85"
+              >
+                Tỷ lệ thắng
+              </p>
               <p
                 style={{ color: theme.statValueColor }}
-                className="text-base font-black tabular-nums leading-tight"
+                className={cn(
+                  'mt-0.5 font-black tabular-nums leading-tight',
+                  isRookie ? 'text-[11px]' : 'text-base',
+                )}
               >
-                {tournamentsPlayed}
+                {isRookie ? 'Tân binh CLB' : `${effectiveWinRate}%`}
               </p>
               <p
                 style={{ color: theme.textSecondary }}
-                className="mt-0.5 text-[8.5px] font-bold uppercase tracking-wide opacity-85"
+                className="text-[8.5px] font-semibold tabular-nums opacity-80"
               >
-                Giải đấu
+                {effectiveMatchesWon}T–{effectiveMatchesLost}B
               </p>
             </div>
             <div
               style={{ borderColor: theme.statBorder }}
-              className="border-x px-1"
+              className="border-x px-0.5"
             >
               <p
-                style={{ color: theme.statValueColor }}
-                className="text-base font-black tabular-nums leading-tight"
+                style={{ color: theme.textSecondary }}
+                className="text-[8px] font-bold uppercase tracking-wide opacity-85"
               >
-                {matchesWon}/{matchesPlayed}
+                Hiệu số
+              </p>
+              <p
+                style={{ color: theme.statValueColor }}
+                className="mt-0.5 text-base font-black tabular-nums leading-tight"
+              >
+                {effectivePointDiff !== null
+                  ? effectivePointDiff > 0
+                    ? `+${effectivePointDiff}`
+                    : `${effectivePointDiff}`
+                  : `${effectiveMatchesPlayed} trận`}
               </p>
               <p
                 style={{ color: theme.textSecondary }}
-                className="mt-0.5 text-[8.5px] font-bold uppercase tracking-wide opacity-85"
+                className="text-[8.5px] font-semibold tabular-nums opacity-80"
               >
-                Thắng/Trận
+                {effectiveAvgFor !== null && effectiveAvgAgainst !== null
+                  ? `TB ${effectiveAvgFor}–${effectiveAvgAgainst}`
+                  : `${effectiveMatchesPlayed} trận giải`}
               </p>
             </div>
-            <div>
+            <div className="px-0.5">
+              <p
+                style={{ color: theme.textSecondary }}
+                className="text-[8px] font-bold uppercase tracking-wide opacity-85"
+              >
+                Vinh danh
+              </p>
               <p
                 style={{ color: theme.statValueColor }}
-                className={cn(
-                  'font-black tabular-nums leading-tight',
-                  isRookie ? 'pt-0.5 text-[11px]' : 'text-base',
-                )}
+                className="mt-0.5 text-base font-black tabular-nums leading-tight"
               >
-                {isRookie ? 'Tân binh CLB' : `${winRate}%`}
+                {effectiveTotalSeasons > 0
+                  ? `${effectivePodiumSeasons}/${effectiveTotalSeasons}`
+                  : `${displayedTrophies.length}`}
               </p>
               <p
                 style={{ color: theme.textSecondary }}
-                className="mt-0.5 text-[8.5px] font-bold uppercase tracking-wide opacity-85"
+                className="text-[8.5px] font-semibold tabular-nums opacity-80"
               >
-                Tỷ lệ thắng
+                🥇{podiumCounts.gold} 🥈{podiumCounts.silver} 🥉{podiumCounts.bronze}
               </p>
             </div>
           </div>
@@ -1070,45 +1292,8 @@ export function PlayerCardPanel({
             </div>
           </div>
 
-          {/* LAYER 5: Preview-to-Unlock Progress Box OR Footer Signature & QR */}
+          {/* LAYER 5: Footer Signature & QR (Clean on card face) */}
           <div className="relative z-10 mx-1 space-y-2 pb-0.5">
-            {isLockedPreview && activeRareProgress && (
-              <div className="rounded-xl border border-amber-300/60 bg-black/75 px-3 py-2 text-left backdrop-blur-sm">
-                <div className="flex items-center justify-between gap-2 text-[10px] font-extrabold text-[#FEF08A]">
-                  <span className="inline-flex items-center gap-1">
-                    <Lock className="h-3 w-3 shrink-0 text-[#FDE047]" />
-                    <span>{theme.meta.rarityLabel}</span>
-                  </span>
-                  <span className="tabular-nums">
-                    {Math.min(activeRareProgress.current, activeRareProgress.target)}/
-                    {activeRareProgress.target}
-                  </span>
-                </div>
-                <p className="mt-0.5 text-[9.5px] font-semibold text-white/90">
-                  {activeRareProgress.progress_label}
-                </p>
-                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-                  <div
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        Math.round(
-                          (Math.min(activeRareProgress.current, activeRareProgress.target) /
-                            Math.max(1, activeRareProgress.target)) *
-                            100,
-                        ),
-                      )}%`,
-                      backgroundColor: theme.accentHex,
-                    }}
-                    className="h-full rounded-full transition-all"
-                  />
-                </div>
-                <p className="mt-1 text-[8.5px] font-medium text-amber-200/90">
-                  {formatClubRarityLabel(activeRareProgress.club_rarity_pct)}
-                </p>
-              </div>
-            )}
-
             <div
               style={{ borderColor: theme.innerBorder }}
               className="flex items-center gap-2.5 border-t border-opacity-40 pt-2"
@@ -1154,6 +1339,252 @@ export function PlayerCardPanel({
           </div>
         </div>
       </div>
+
+      {/* 2b. Rare Card Rarity & Progress Strip below card */}
+      {theme.meta.isRare && activeRareProgress && (
+        <div
+          data-testid="rare-card-progress-panel"
+          className={cn(
+            'rounded-2xl border p-3.5 space-y-2',
+            isLockedPreview
+              ? 'border-amber-200 bg-amber-50/70'
+              : 'border-emerald-200 bg-[#ECFDF5]',
+          )}
+        >
+          <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
+            <span className="inline-flex items-center gap-1.5 text-[#0F172A]">
+              {isLockedPreview ? (
+                <Lock className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-[#0F3D2E] shrink-0" />
+              )}
+              <span>{theme.meta.rarityLabel}</span>
+            </span>
+            <span className="tabular-nums text-[#0F3D2E]">
+              {Math.min(
+                activeRareProgress.current_value ?? activeRareProgress.current,
+                activeRareProgress.target_value ?? activeRareProgress.target,
+              )}
+              /{activeRareProgress.target_value ?? activeRareProgress.target} (
+              {activeRareProgress.progress_pct ??
+                Math.min(
+                  100,
+                  Math.round(
+                    (Math.min(activeRareProgress.current, activeRareProgress.target) /
+                      Math.max(1, activeRareProgress.target)) *
+                      100,
+                  ),
+                )}
+              %)
+            </span>
+          </div>
+          <p className="text-xs font-semibold text-slate-700">
+            {activeRareProgress.progress_label}
+          </p>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-white/80 border border-slate-200/70">
+            <div
+              style={{
+                width: `${
+                  activeRareProgress.progress_pct ??
+                  Math.min(
+                    100,
+                    Math.round(
+                      (Math.min(activeRareProgress.current, activeRareProgress.target) /
+                        Math.max(1, activeRareProgress.target)) *
+                        100,
+                    ),
+                  )
+                }%`,
+              }}
+              className={cn(
+                'h-full rounded-full transition-all',
+                isLockedPreview ? 'bg-[#C9A227]' : 'bg-[#0F3D2E]',
+              )}
+            />
+          </div>
+          <p className="text-[11px] font-semibold text-slate-600">
+            {formatClubRarityLabel(activeRareProgress.club_rarity_pct)}
+          </p>
+        </div>
+      )}
+
+      {/* 3-Beat Unlock Celebration Overlay when newly_unlocked = true */}
+      {activeCelebration && activeCelebrationMeta && activeCelebrationSpec && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Chúc mừng mở khóa thẻ hiếm"
+          data-testid="rare-card-celebration-overlay"
+          onClick={(e) => {
+            if (prefersReducedMotion) return;
+            if ((e.target as HTMLElement).closest('[data-no-firework-tap]')) return;
+            rareFireworksRef.current?.launchBurstAt(e.clientX, e.clientY);
+          }}
+          className="fixed inset-0 z-[70] flex flex-col justify-between overflow-hidden px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] text-white"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 34%, #165B43 0%, #0F3D2E 52%, #071D15 100%)',
+          }}
+        >
+          {/* Layer z-0 & z-10: Twin Spotlights, Shockwave, Sunburst & Golden Embers */}
+          {!prefersReducedMotion && (
+            <>
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+              >
+                <div
+                  className="pickgo-stage-spotlight-left absolute -top-24 -left-16 h-[560px] w-[220px] origin-top"
+                  style={{
+                    background:
+                      'linear-gradient(180deg, rgba(253,230,138,0.34) 0%, rgba(201,162,39,0.14) 55%, transparent 100%)',
+                    clipPath: 'polygon(42% 0%, 58% 0%, 100% 100%, 0% 100%)',
+                  }}
+                />
+                <div
+                  className="pickgo-stage-spotlight-right absolute -top-24 -right-16 h-[560px] w-[220px] origin-top"
+                  style={{
+                    background:
+                      'linear-gradient(180deg, rgba(253,230,138,0.34) 0%, rgba(201,162,39,0.14) 55%, transparent 100%)',
+                    clipPath: 'polygon(42% 0%, 58% 0%, 100% 100%, 0% 100%)',
+                  }}
+                />
+                <div
+                  className="pickgo-stage-sunburst absolute left-1/2 top-[38%] h-[620px] w-[620px] -translate-x-1/2 -translate-y-1/2"
+                  style={{
+                    background:
+                      'repeating-conic-gradient(from 0deg, rgba(201,162,39,0.18) 0deg 10deg, transparent 10deg 24deg)',
+                    maskImage:
+                      'radial-gradient(circle, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.38) 46%, transparent 72%)',
+                    WebkitMaskImage:
+                      'radial-gradient(circle, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.38) 46%, transparent 72%)',
+                  }}
+                />
+                {CELEBRATION_EMBERS.map((c, idx) => (
+                  <span
+                    key={idx}
+                    style={{
+                      left: c.left,
+                      bottom: '10%',
+                      width: c.size,
+                      height: c.size,
+                      animationDelay: c.delay,
+                      boxShadow: '0 0 8px rgba(253,224,71,0.8)',
+                    }}
+                    className="pickgo-stage-ember pointer-events-none absolute rounded-full bg-[#FDE047]"
+                  />
+                ))}
+              </div>
+              <div aria-hidden className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+                <div className="pickgo-stage-shockwave absolute left-1/2 top-[41%] h-48 w-48 rounded-full border-2 border-[#FDE047]/80" />
+              </div>
+            </>
+          )}
+
+          {/* Layer z-20: Multi-Layer Canvas Fireworks */}
+          <FireworksCanvas
+            ref={rareFireworksRef}
+            rarity={activeCelebrationMeta.rarityTier}
+            kind="rare_card_unlock"
+            reducedMotion={prefersReducedMotion}
+            triggerKey={activeCelebration.card_key}
+          />
+
+          <div
+            data-no-firework-tap="true"
+            className="relative z-30 mx-auto flex w-full max-w-md items-center justify-between"
+          >
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#C9A227]/50 bg-black/30 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FDE68A]">
+              <Sparkles className="h-3.5 w-3.5 text-[#FDE047]" />
+              Mở khóa thẻ mới
+            </span>
+            <button
+              type="button"
+              disabled={markingCelebration}
+              onClick={() => void handleCelebrationAction(false)}
+              aria-label="Đóng chúc mừng"
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          {/* Beat 2: Animated Rare Card Emblem & Identity */}
+          <div
+            data-no-firework-tap="true"
+            className="relative z-30 mx-auto my-auto flex w-full max-w-sm flex-col items-center text-center space-y-3"
+          >
+            <div
+              style={{
+                background: `linear-gradient(155deg, ${activeCelebrationSpec.bgStops[0]} 0%, ${activeCelebrationSpec.bgStops[1]} 52%, ${activeCelebrationSpec.bgStops[2]} 100%)`,
+                borderColor: activeCelebrationSpec.outerBorder,
+                boxShadow: `0 24px 60px rgba(0,0,0,0.65), 0 0 42px ${activeCelebrationMeta.glowColor}88`,
+              }}
+              className={cn(
+                'flex aspect-[9/16] w-40 flex-col items-center justify-between rounded-3xl border-2 p-4',
+                !prefersReducedMotion && 'pickgo-stage-card-reveal',
+              )}
+            >
+              <span className="text-[10px] font-extrabold uppercase tracking-widest text-white/85">
+                PICKGO • 9:16
+              </span>
+              <span className="text-5xl leading-none">{activeCelebrationMeta.badgeEmoji}</span>
+              <div className="space-y-1">
+                <p className="text-xs font-black text-white">{activeCelebrationMeta.title}</p>
+                <p className="text-[10px] font-semibold text-amber-200">
+                  {activeCelebrationMeta.rarityLabel}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <h3 className="text-xl font-extrabold text-white">
+                {activeCelebrationMeta.badgeEmoji} {activeCelebrationMeta.title}
+              </h3>
+              <p className="text-xs font-medium text-emerald-100">
+                {activeCelebration.progress_label || activeCelebrationMeta.unlockRequirement}
+              </p>
+              <p className="text-[11px] font-bold text-[#FDE68A]">
+                {formatClubRarityLabel(activeCelebration.club_rarity_pct)}
+              </p>
+            </div>
+
+            {!prefersReducedMotion && (
+              <button
+                type="button"
+                onClick={() => rareFireworksRef.current?.triggerSalvoSequence()}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#C9A227]/50 bg-black/35 px-3.5 py-1.5 text-xs font-bold text-[#FDE68A] backdrop-blur-md transition hover:bg-black/50 active:scale-[0.97]"
+              >
+                <span>🎆 Bắn lại pháo hoa</span>
+              </button>
+            )}
+          </div>
+
+          {/* Beat 3: Two Large Action Buttons */}
+          <div
+            data-no-firework-tap="true"
+            className="relative z-30 mx-auto w-full max-w-md space-y-2.5"
+          >
+            <button
+              type="button"
+              disabled={markingCelebration}
+              onClick={() => void handleCelebrationAction(true)}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#FDE68A] via-[#C9A227] to-[#B48811] px-4 text-sm font-extrabold text-[#0F3D2E] shadow-lg active:scale-[0.98]"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>✨ Xem &amp; Chia sẻ thẻ ngay</span>
+            </button>
+            <button
+              type="button"
+              disabled={markingCelebration}
+              onClick={() => void handleCelebrationAction(false)}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 text-sm font-bold text-white hover:bg-white/20 active:scale-[0.98]"
+            >
+              <span>Để sau</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 3. Privacy Selector */}
       <div className="space-y-1.5">

@@ -27,7 +27,13 @@ export type RareCardFxKind =
   | 'sunrise'
   | 'mythic_holo';
 
-export type RareCardRarityTier = 'common' | 'rare' | 'epic' | 'mythic';
+export type RareCardRarityTier =
+  | 'common'
+  | 'uncommon'
+  | 'rare'
+  | 'epic'
+  | 'legendary'
+  | 'mythic';
 
 export interface RareCardThemeMetadata {
   key: PlayerCardCollectionKey;
@@ -56,8 +62,13 @@ export interface ResolvedCardThemeSpec extends CollectibleCardThemeSpec {
 export interface RareCardProgressItem {
   card_key: RareCardKey;
   is_unlocked: boolean;
+  unlocked?: boolean;
   current: number;
+  current_value?: number;
   target: number;
+  target_value?: number;
+  progress_pct?: number;
+  newly_unlocked?: boolean;
   progress_label: string;
   unlocked_at: string | null;
   celebrated_at: string | null;
@@ -145,134 +156,134 @@ export const CARD_THEME_METADATA: Record<PlayerCardCollectionKey, RareCardThemeM
   streak_5: {
     key: 'streak_5',
     shortName: 'Lửa 5 Trận',
-    title: 'Ngọn Lửa Chiến Thắng',
+    title: 'Ngọn Lửa Bất Bại',
     badgeEmoji: '🔥',
     rarityTier: 'rare',
-    rarityLabel: 'Hiếm • Thắng 5 liên tiếp',
-    pillText: '🔥 Chuỗi thắng 5 trận',
-    unlockRequirement: 'Thắng 5 trận liên tiếp tại giải đấu chính thức',
+    rarityLabel: 'Hiếm • Ngọn Lửa Bất Bại',
+    pillText: '🔥 Ngọn Lửa Bất Bại',
+    unlockRequirement: 'Thắng 5 trận liên tiếp hoặc bất bại 1 mùa Round Robin chính thức',
     fxKind: 'embers',
     defaultTarget: 5,
-    glowColor: '#EA580C',
-    chipGradient: 'linear-gradient(135deg, #431407, #9A3412)',
-    chipBorder: 'rgba(251, 146, 60, 0.7)',
+    glowColor: '#C81E3A',
+    chipGradient: 'linear-gradient(135deg, #18181B, #4C0D19, #C81E3A)',
+    chipBorder: 'rgba(251, 113, 133, 0.72)',
     isRare: true,
   },
   streak_10: {
     key: 'streak_10',
-    shortName: 'Sấm Sét 10',
-    title: 'Sấm Sét Bất Bại',
+    shortName: 'Lôi Đình 10',
+    title: 'Lôi Đình Toàn Thắng',
     badgeEmoji: '⚡',
     rarityTier: 'epic',
-    rarityLabel: 'Sử Thi • Bất bại 10 trận',
-    pillText: '⚡ Chuỗi 10 / Toàn thắng mùa',
-    unlockRequirement: 'Thắng 10 trận liên tiếp hoặc toàn thắng mùa giải chính thức',
+    rarityLabel: 'Sử Thi • Lôi Đình Toàn Thắng',
+    pillText: '⚡ Lôi Đình Toàn Thắng',
+    unlockRequirement: 'Thắng 10 trận liên tiếp, Back-to-Back hoặc toàn thắng mùa giải chính thức',
     fxKind: 'lightning',
     defaultTarget: 10,
-    glowColor: '#0EA5E9',
-    chipGradient: 'linear-gradient(135deg, #082F49, #1D4ED8)',
-    chipBorder: 'rgba(56, 189, 248, 0.75)',
+    glowColor: '#8B5CF6',
+    chipGradient: 'linear-gradient(135deg, #060B24, #1E1B4B, #4C1D95)',
+    chipBorder: 'rgba(167, 139, 250, 0.78)',
     isRare: true,
   },
   matches_100: {
     key: 'matches_100',
-    shortName: 'Carbon 100',
-    title: 'Carbon Thép Bách Chiến',
+    shortName: 'Bách Chiến',
+    title: 'Chiến Binh Bách Chiến',
     badgeEmoji: '🛡️',
-    rarityTier: 'rare',
-    rarityLabel: 'Hiếm • Cột mốc 100 Trận',
-    pillText: '🛡️ Bách chiến 100 trận',
+    rarityTier: 'epic',
+    rarityLabel: 'Sử Thi • Chiến Binh Bách Chiến',
+    pillText: '🛡️ Chiến Binh Bách Chiến 100',
     unlockRequirement: 'Hoàn thành 100 trận tại giải đấu chính thức',
     fxKind: 'carbon_100',
     defaultTarget: 100,
-    glowColor: '#94A3B8',
-    chipGradient: 'linear-gradient(135deg, #0F172A, #334155)',
-    chipBorder: 'rgba(226, 232, 240, 0.7)',
+    glowColor: '#C9A227',
+    chipGradient: 'linear-gradient(135deg, #0A0D12, #181E28)',
+    chipBorder: 'rgba(201, 162, 39, 0.78)',
     isRare: true,
   },
   wins_100: {
     key: 'wins_100',
-    shortName: 'Vàng 100W',
-    title: 'Vàng Đế Vương',
+    shortName: 'Hoàng Kim 100W',
+    title: 'Bách Thắng Hoàng Kim',
     badgeEmoji: '👑',
-    rarityTier: 'epic',
-    rarityLabel: 'Sử Thi • 100 Chiến Thắng',
-    pillText: '👑 Độc cô cầu bại 100 thắng',
+    rarityTier: 'legendary',
+    rarityLabel: 'Huyền Thoại • Bách Thắng Hoàng Kim',
+    pillText: '👑 Bách Thắng Hoàng Kim',
     unlockRequirement: 'Giành 100 trận thắng tại giải đấu chính thức',
     fxKind: 'golden_laurel',
     defaultTarget: 100,
-    glowColor: '#EAB308',
-    chipGradient: 'linear-gradient(135deg, #422006, #A16207)',
-    chipBorder: 'rgba(253, 224, 71, 0.8)',
+    glowColor: '#C9A227',
+    chipGradient: 'linear-gradient(135deg, #071D15, #0F3D2E, #165B43)',
+    chipBorder: 'rgba(253, 224, 71, 0.85)',
     isRare: true,
   },
   clutch_10: {
     key: 'clutch_10',
     shortName: 'Băng Giá',
-    title: 'Băng Giá Hoàng Gia',
+    title: 'Trái Tim Băng Giá',
     badgeEmoji: '❄️',
     rarityTier: 'rare',
-    rarityLabel: 'Hiếm • Vua Điểm Quyết Định',
-    pillText: '❄️ 10 Trận sát nút bản lĩnh',
+    rarityLabel: 'Hiếm • Trái Tim Băng Giá',
+    pillText: '❄️ Trái Tim Băng Giá',
     unlockRequirement: 'Thắng 10 trận sát nút (chênh ≤ 2 điểm ở set quyết định)',
     fxKind: 'frost',
     defaultTarget: 10,
-    glowColor: '#06B6D4',
-    chipGradient: 'linear-gradient(135deg, #083344, #0E7490)',
-    chipBorder: 'rgba(103, 232, 249, 0.75)',
+    glowColor: '#BAE6FD',
+    chipGradient: 'linear-gradient(135deg, #0B1E2B, #164E63, #0F293A)',
+    chipBorder: 'rgba(226, 232, 240, 0.78)',
     isRare: true,
   },
   early_bird_10: {
     key: 'early_bird_10',
-    shortName: 'Bình Minh',
-    title: 'Bình Minh Sân Đấu',
+    shortName: 'Gáy Sớm',
+    title: 'Bình Minh Gáy Sớm',
     badgeEmoji: '🌅',
-    rarityTier: 'rare',
-    rarityLabel: 'Hiếm • Chinh Phục Bình Minh',
-    pillText: '🌅 Chiến binh sáng sớm CLB',
+    rarityTier: 'uncommon',
+    rarityLabel: 'Ít Gặp • Bình Minh Gáy Sớm',
+    pillText: '🌅 Bình Minh Gáy Sớm',
     unlockRequirement: 'Điểm danh 10 buổi trước 08:00 hoặc 20 buổi sinh hoạt CLB',
     fxKind: 'sunrise',
     defaultTarget: 10,
-    glowColor: '#FB7185',
-    chipGradient: 'linear-gradient(135deg, #4C0519, #9A3412)',
-    chipBorder: 'rgba(253, 186, 116, 0.75)',
+    glowColor: '#F59E0B',
+    chipGradient: 'linear-gradient(135deg, #0B2E22, #165B43, #B45309)',
+    chipBorder: 'rgba(253, 230, 138, 0.78)',
     isRare: true,
   },
   mythic_immortal: {
     key: 'mythic_immortal',
-    shortName: 'Thần Thoại',
-    title: 'Hologram Vô Cực',
+    shortName: 'Bất Tử',
+    title: 'Huyền Thoại Bất Tử',
     badgeEmoji: '🌌',
     rarityTier: 'mythic',
-    rarityLabel: 'Thần Thoại • Huyền Thoại Sân Đấu',
-    pillText: '🌌 Thần thoại bất tử',
+    rarityLabel: 'Thần Thoại • Huyền Thoại Bất Tử',
+    pillText: '🌌 Huyền Thoại Bất Tử',
     unlockRequirement: 'Đạt 3 chức vô địch giải đấu hoặc danh hiệu Hall of Fame',
     fxKind: 'mythic_holo',
     defaultTarget: 3,
-    glowColor: '#D946EF',
-    chipGradient: 'linear-gradient(135deg, #2E1065, #0F3D2E, #701A75)',
-    chipBorder: 'rgba(240, 171, 252, 0.85)',
+    glowColor: '#C81E3A',
+    chipGradient: 'linear-gradient(135deg, #0C0910, #2D0F1D, #1C0D14)',
+    chipBorder: 'rgba(244, 184, 168, 0.88)',
     isRare: true,
   },
 };
 
 const RARE_VISUAL_SPECS: Record<RareCardKey, Omit<CollectibleCardThemeSpec, 'id' | 'label'>> = {
   streak_5: {
-    bgStops: ['#2A0703', '#5C1408', '#1C0401'],
-    outerBorder: '#FB923C',
-    innerBorder: 'rgba(253, 186, 116, 0.55)',
-    specularTop: 'rgba(254, 215, 170, 0.92)',
-    spotlightColor: '#F97316',
-    spotlightOpacity: 0.36,
-    textPrimary: '#FFF7ED',
+    bgStops: ['#18181B', '#4C0D19', '#C81E3A'],
+    outerBorder: '#FB7185',
+    innerBorder: '#F97316',
+    specularTop: 'rgba(254, 205, 211, 0.94)',
+    spotlightColor: '#C81E3A',
+    spotlightOpacity: 0.38,
+    textPrimary: '#FFF1F2',
     textSecondary: '#FED7AA',
-    pillBg: 'rgba(249, 115, 22, 0.24)',
-    pillText: '#FFEDD5',
-    pillBorder: 'rgba(251, 146, 60, 0.58)',
-    statBg: 'rgba(67, 20, 7, 0.52)',
-    statBorder: 'rgba(251, 146, 60, 0.38)',
-    statValueColor: '#FED7AA',
-    accentHex: '#FB923C',
+    pillBg: 'rgba(200, 30, 58, 0.28)',
+    pillText: '#FFE4E6',
+    pillBorder: 'rgba(251, 113, 133, 0.65)',
+    statBg: 'rgba(24, 24, 27, 0.62)',
+    statBorder: 'rgba(249, 115, 22, 0.42)',
+    statValueColor: '#FDBA74',
+    accentHex: '#FB7185',
     isLight: false,
     isChampionGold: false,
     hasSunburst: false,
@@ -281,20 +292,20 @@ const RARE_VISUAL_SPECS: Record<RareCardKey, Omit<CollectibleCardThemeSpec, 'id'
     hasDiagonalSheen: true,
   },
   streak_10: {
-    bgStops: ['#040A1E', '#0F1F52', '#060A18'],
-    outerBorder: '#38BDF8',
-    innerBorder: 'rgba(125, 211, 252, 0.58)',
-    specularTop: 'rgba(186, 230, 253, 0.95)',
-    spotlightColor: '#0EA5E9',
-    spotlightOpacity: 0.34,
-    textPrimary: '#F0F9FF',
-    textSecondary: '#BAE6FD',
-    pillBg: 'rgba(14, 165, 233, 0.22)',
-    pillText: '#E0F2FE',
-    pillBorder: 'rgba(56, 189, 248, 0.6)',
-    statBg: 'rgba(12, 74, 110, 0.42)',
-    statBorder: 'rgba(56, 189, 248, 0.36)',
-    statValueColor: '#7DD3FC',
+    bgStops: ['#060B24', '#1E1B4B', '#4C1D95'],
+    outerBorder: '#A78BFA',
+    innerBorder: '#38BDF8',
+    specularTop: 'rgba(221, 214, 254, 0.95)',
+    spotlightColor: '#8B5CF6',
+    spotlightOpacity: 0.36,
+    textPrimary: '#F5F3FF',
+    textSecondary: '#C4B5FD',
+    pillBg: 'rgba(139, 92, 246, 0.26)',
+    pillText: '#EDE9FE',
+    pillBorder: 'rgba(167, 139, 250, 0.65)',
+    statBg: 'rgba(15, 16, 48, 0.56)',
+    statBorder: 'rgba(56, 189, 248, 0.4)',
+    statValueColor: '#A78BFA',
     accentHex: '#38BDF8',
     isLight: false,
     isChampionGold: false,
@@ -304,21 +315,21 @@ const RARE_VISUAL_SPECS: Record<RareCardKey, Omit<CollectibleCardThemeSpec, 'id'
     hasDiagonalSheen: true,
   },
   matches_100: {
-    bgStops: ['#0F172A', '#1E293B', '#090D16'],
-    outerBorder: '#E2E8F0',
-    innerBorder: 'rgba(203, 213, 225, 0.52)',
-    specularTop: 'rgba(248, 250, 252, 0.92)',
-    spotlightColor: '#CBD5E1',
-    spotlightOpacity: 0.22,
+    bgStops: ['#0A0D12', '#181E28', '#090B10'],
+    outerBorder: '#C9A227',
+    innerBorder: '#FDE68A',
+    specularTop: 'rgba(253, 230, 138, 0.94)',
+    spotlightColor: '#C9A227',
+    spotlightOpacity: 0.24,
     textPrimary: '#F8FAFC',
-    textSecondary: '#CBD5E1',
-    pillBg: 'rgba(148, 163, 184, 0.22)',
-    pillText: '#F1F5F9',
-    pillBorder: 'rgba(226, 232, 240, 0.52)',
-    statBg: 'rgba(15, 23, 42, 0.64)',
-    statBorder: 'rgba(203, 213, 225, 0.34)',
-    statValueColor: '#F8FAFC',
-    accentHex: '#E2E8F0',
+    textSecondary: '#FDE68A',
+    pillBg: 'rgba(201, 162, 39, 0.2)',
+    pillText: '#FEF3C7',
+    pillBorder: 'rgba(201, 162, 39, 0.58)',
+    statBg: 'rgba(10, 13, 18, 0.72)',
+    statBorder: 'rgba(201, 162, 39, 0.42)',
+    statValueColor: '#FDE68A',
+    accentHex: '#C9A227',
     isLight: false,
     isChampionGold: false,
     hasSunburst: false,
@@ -327,21 +338,21 @@ const RARE_VISUAL_SPECS: Record<RareCardKey, Omit<CollectibleCardThemeSpec, 'id'
     hasDiagonalSheen: true,
   },
   wins_100: {
-    bgStops: ['#1A1102', '#3F2A05', '#140C01'],
-    outerBorder: '#FDE047',
-    innerBorder: 'rgba(250, 204, 21, 0.65)',
-    specularTop: 'rgba(254, 249, 195, 0.95)',
-    spotlightColor: '#FACC15',
+    bgStops: ['#071D15', '#0F3D2E', '#165B43'],
+    outerBorder: '#C9A227',
+    innerBorder: '#FDE047',
+    specularTop: 'rgba(254, 249, 195, 0.96)',
+    spotlightColor: '#FDE047',
     spotlightOpacity: 0.34,
-    textPrimary: '#FEFCE8',
+    textPrimary: '#FFFFFF',
     textSecondary: '#FEF08A',
-    pillBg: 'rgba(234, 179, 8, 0.25)',
+    pillBg: 'rgba(201, 162, 39, 0.26)',
     pillText: '#FEF08A',
-    pillBorder: 'rgba(253, 224, 71, 0.68)',
-    statBg: 'rgba(66, 32, 6, 0.52)',
-    statBorder: 'rgba(253, 224, 71, 0.4)',
+    pillBorder: 'rgba(253, 224, 71, 0.72)',
+    statBg: 'rgba(7, 29, 21, 0.62)',
+    statBorder: 'rgba(253, 224, 71, 0.46)',
     statValueColor: '#FDE047',
-    accentHex: '#FACC15',
+    accentHex: '#FDE047',
     isLight: false,
     isChampionGold: true,
     hasSunburst: true,
@@ -350,21 +361,21 @@ const RARE_VISUAL_SPECS: Record<RareCardKey, Omit<CollectibleCardThemeSpec, 'id'
     hasDiagonalSheen: true,
   },
   clutch_10: {
-    bgStops: ['#021B24', '#083344', '#02151C'],
-    outerBorder: '#22D3EE',
-    innerBorder: 'rgba(103, 232, 249, 0.55)',
-    specularTop: 'rgba(207, 250, 254, 0.94)',
-    spotlightColor: '#06B6D4',
-    spotlightOpacity: 0.3,
-    textPrimary: '#ECFEFF',
-    textSecondary: '#A5F3FC',
-    pillBg: 'rgba(6, 182, 212, 0.22)',
-    pillText: '#CFFAFE',
-    pillBorder: 'rgba(34, 211, 238, 0.56)',
-    statBg: 'rgba(8, 51, 68, 0.5)',
-    statBorder: 'rgba(103, 232, 249, 0.36)',
-    statValueColor: '#67E8F9',
-    accentHex: '#22D3EE',
+    bgStops: ['#0B1E2B', '#164E63', '#0F293A'],
+    outerBorder: '#E2E8F0',
+    innerBorder: '#BAE6FD',
+    specularTop: 'rgba(241, 245, 249, 0.95)',
+    spotlightColor: '#BAE6FD',
+    spotlightOpacity: 0.32,
+    textPrimary: '#F0F9FF',
+    textSecondary: '#BAE6FD',
+    pillBg: 'rgba(186, 230, 253, 0.2)',
+    pillText: '#E0F2FE',
+    pillBorder: 'rgba(226, 232, 240, 0.6)',
+    statBg: 'rgba(11, 30, 43, 0.56)',
+    statBorder: 'rgba(186, 230, 253, 0.38)',
+    statValueColor: '#BAE6FD',
+    accentHex: '#E2E8F0',
     isLight: false,
     isChampionGold: false,
     hasSunburst: false,
@@ -373,21 +384,21 @@ const RARE_VISUAL_SPECS: Record<RareCardKey, Omit<CollectibleCardThemeSpec, 'id'
     hasDiagonalSheen: true,
   },
   early_bird_10: {
-    bgStops: ['#2A0A1E', '#5E1B2B', '#231005'],
-    outerBorder: '#FB7185',
-    innerBorder: 'rgba(253, 186, 116, 0.58)',
-    specularTop: 'rgba(254, 215, 170, 0.94)',
-    spotlightColor: '#FB923C',
+    bgStops: ['#0B2E22', '#165B43', '#B45309'],
+    outerBorder: '#FDE68A',
+    innerBorder: '#FB923C',
+    specularTop: 'rgba(254, 243, 199, 0.94)',
+    spotlightColor: '#F59E0B',
     spotlightOpacity: 0.34,
-    textPrimary: '#FFF1F2',
-    textSecondary: '#FED7AA',
-    pillBg: 'rgba(251, 113, 133, 0.24)',
-    pillText: '#FFE4E6',
-    pillBorder: 'rgba(253, 186, 116, 0.58)',
-    statBg: 'rgba(76, 5, 25, 0.45)',
-    statBorder: 'rgba(253, 186, 116, 0.36)',
-    statValueColor: '#FDBA74',
-    accentHex: '#FDBA74',
+    textPrimary: '#FFFBEB',
+    textSecondary: '#FDE68A',
+    pillBg: 'rgba(245, 158, 11, 0.24)',
+    pillText: '#FEF3C7',
+    pillBorder: 'rgba(253, 230, 138, 0.62)',
+    statBg: 'rgba(11, 46, 34, 0.56)',
+    statBorder: 'rgba(253, 230, 138, 0.42)',
+    statValueColor: '#FDE68A',
+    accentHex: '#FDE68A',
     isLight: false,
     isChampionGold: false,
     hasSunburst: true,
@@ -396,21 +407,21 @@ const RARE_VISUAL_SPECS: Record<RareCardKey, Omit<CollectibleCardThemeSpec, 'id'
     hasDiagonalSheen: true,
   },
   mythic_immortal: {
-    bgStops: ['#180B2E', '#0D2B24', '#2C1222'],
-    outerBorder: '#F0ABFC',
-    innerBorder: 'rgba(103, 232, 249, 0.6)',
-    specularTop: 'rgba(250, 232, 255, 0.96)',
-    spotlightColor: '#E879F9',
-    spotlightOpacity: 0.36,
+    bgStops: ['#0C0910', '#2D0F1D', '#1C0D14'],
+    outerBorder: '#F4B8A8',
+    innerBorder: '#C81E3A',
+    specularTop: 'rgba(254, 226, 226, 0.96)',
+    spotlightColor: '#C81E3A',
+    spotlightOpacity: 0.38,
     textPrimary: '#FFFFFF',
-    textSecondary: '#F5D0FE',
-    pillBg: 'rgba(217, 70, 239, 0.25)',
-    pillText: '#FAE8FF',
-    pillBorder: 'rgba(240, 171, 252, 0.72)',
-    statBg: 'rgba(46, 16, 101, 0.48)',
-    statBorder: 'rgba(240, 171, 252, 0.42)',
-    statValueColor: '#F5D0FE',
-    accentHex: '#F0ABFC',
+    textSecondary: '#FBCFE8',
+    pillBg: 'rgba(200, 30, 58, 0.28)',
+    pillText: '#FFE4E6',
+    pillBorder: 'rgba(244, 184, 168, 0.78)',
+    statBg: 'rgba(12, 9, 16, 0.62)',
+    statBorder: 'rgba(244, 184, 168, 0.48)',
+    statValueColor: '#F4B8A8',
+    accentHex: '#F4B8A8',
     isLight: false,
     isChampionGold: true,
     hasSunburst: true,
@@ -500,16 +511,65 @@ export interface RareCardMetricsInput {
   championsCount: number;
   undefeatedSeason?: boolean;
   hasHallOfFame?: boolean;
+  hasBackToBackTitle?: boolean;
   hasMatches100Title?: boolean;
   hasWins100Title?: boolean;
   hasEarlyBirdTitle?: boolean;
 }
 
+export function normalizeRareCardProgressItem(
+  raw: Record<string, unknown> | null | undefined,
+): RareCardProgressItem | null {
+  if (!raw || !isRareCardKey(typeof raw.card_key === 'string' ? raw.card_key : null)) {
+    return null;
+  }
+  const cardKey = raw.card_key as RareCardKey;
+  const meta = CARD_THEME_METADATA[cardKey];
+  const unlocked = Boolean(raw.unlocked ?? raw.is_unlocked);
+  const target = Math.max(
+    1,
+    Number(raw.target_value ?? raw.target ?? meta.defaultTarget) || meta.defaultTarget,
+  );
+  const current = Math.max(0, Number(raw.current_value ?? raw.current ?? 0) || 0);
+  const computedPct = unlocked
+    ? 100
+    : Math.min(100, Math.max(0, Math.round((Math.min(current, target) / target) * 100)));
+  const progressPct =
+    typeof raw.progress_pct === 'number' && !Number.isNaN(raw.progress_pct)
+      ? Math.min(100, Math.max(0, Math.round(raw.progress_pct)))
+      : computedPct;
+
+  return {
+    card_key: cardKey,
+    is_unlocked: unlocked,
+    unlocked,
+    current,
+    current_value: Math.min(current, target),
+    target,
+    target_value: target,
+    progress_pct: progressPct,
+    newly_unlocked: Boolean(raw.newly_unlocked),
+    progress_label:
+      typeof raw.progress_label === 'string' && raw.progress_label.trim()
+        ? raw.progress_label
+        : meta.unlockRequirement,
+    unlocked_at: typeof raw.unlocked_at === 'string' ? raw.unlocked_at : null,
+    celebrated_at: typeof raw.celebrated_at === 'string' ? raw.celebrated_at : null,
+    club_rarity_pct:
+      typeof raw.club_rarity_pct === 'number' && !Number.isNaN(raw.club_rarity_pct)
+        ? raw.club_rarity_pct
+        : null,
+  };
+}
+
 export function evaluateRareCardUnlocks(
   input: RareCardMetricsInput,
 ): RareCardProgressItem[] {
-  const streak5Unlocked = input.bestStreak >= 5;
-  const streak10Unlocked = input.bestStreak >= 10 || Boolean(input.undefeatedSeason);
+  const streak5Unlocked = input.bestStreak >= 5 || Boolean(input.undefeatedSeason);
+  const streak10Unlocked =
+    input.bestStreak >= 10 ||
+    Boolean(input.hasBackToBackTitle) ||
+    Boolean(input.undefeatedSeason);
   const matches100Unlocked = input.matchesCount >= 100 || Boolean(input.hasMatches100Title);
   const wins100Unlocked = input.winsCount >= 100 || Boolean(input.hasWins100Title);
   const clutch10Unlocked = input.clutchWins >= 10;
@@ -519,81 +579,93 @@ export function evaluateRareCardUnlocks(
     Boolean(input.hasEarlyBirdTitle);
   const mythicUnlocked = input.championsCount >= 3 || Boolean(input.hasHallOfFame);
 
+  const buildItem = (
+    cardKey: RareCardKey,
+    unlocked: boolean,
+    rawCurrent: number,
+    target: number,
+    progressLabel: string,
+  ): RareCardProgressItem => {
+    const current = Math.max(rawCurrent, unlocked ? target : 0);
+    const clampedCurrent = Math.min(current, target);
+    const progressPct = unlocked
+      ? 100
+      : Math.min(100, Math.max(0, Math.round((clampedCurrent / Math.max(1, target)) * 100)));
+    return {
+      card_key: cardKey,
+      is_unlocked: unlocked,
+      unlocked,
+      current,
+      current_value: clampedCurrent,
+      target,
+      target_value: target,
+      progress_pct: progressPct,
+      newly_unlocked: false,
+      progress_label: progressLabel,
+      unlocked_at: null,
+      celebrated_at: null,
+      club_rarity_pct: null,
+    };
+  };
+
   return [
-    {
-      card_key: 'streak_5',
-      is_unlocked: streak5Unlocked,
-      current: Math.max(input.bestStreak, streak5Unlocked ? 5 : 0),
-      target: 5,
-      progress_label: `Thắng ${Math.min(input.bestStreak, 5)}/5 trận liên tiếp tại giải đấu`,
-      unlocked_at: null,
-      celebrated_at: null,
-      club_rarity_pct: null,
-    },
-    {
-      card_key: 'streak_10',
-      is_unlocked: streak10Unlocked,
-      current: Math.max(input.bestStreak, streak10Unlocked ? 10 : 0),
-      target: 10,
-      progress_label: input.undefeatedSeason
-        ? 'Đạt thành tích toàn thắng mùa giải chính thức'
-        : `Thắng ${Math.min(input.bestStreak, 10)}/10 trận liên tiếp tại giải đấu`,
-      unlocked_at: null,
-      celebrated_at: null,
-      club_rarity_pct: null,
-    },
-    {
-      card_key: 'matches_100',
-      is_unlocked: matches100Unlocked,
-      current: Math.max(input.matchesCount, matches100Unlocked ? 100 : 0),
-      target: 100,
-      progress_label: `Hoàn thành ${Math.min(input.matchesCount, 100)}/100 trận giải đấu chính thức`,
-      unlocked_at: null,
-      celebrated_at: null,
-      club_rarity_pct: null,
-    },
-    {
-      card_key: 'wins_100',
-      is_unlocked: wins100Unlocked,
-      current: Math.max(input.winsCount, wins100Unlocked ? 100 : 0),
-      target: 100,
-      progress_label: `Giành ${Math.min(input.winsCount, 100)}/100 trận thắng chính thức`,
-      unlocked_at: null,
-      celebrated_at: null,
-      club_rarity_pct: null,
-    },
-    {
-      card_key: 'clutch_10',
-      is_unlocked: clutch10Unlocked,
-      current: Math.max(input.clutchWins, clutch10Unlocked ? 10 : 0),
-      target: 10,
-      progress_label: `Thắng ${Math.min(input.clutchWins, 10)}/10 trận sát nút (chênh ≤ 2 điểm)`,
-      unlocked_at: null,
-      celebrated_at: null,
-      club_rarity_pct: null,
-    },
-    {
-      card_key: 'early_bird_10',
-      is_unlocked: earlyBirdUnlocked,
-      current: Math.max(input.morningAttendance, earlyBirdUnlocked ? 10 : 0),
-      target: 10,
-      progress_label: `Điểm danh ${Math.min(input.morningAttendance, 10)}/10 buổi sáng trước 08:00 (${Math.min(input.totalAttendance, 20)}/20 tổng buổi)`,
-      unlocked_at: null,
-      celebrated_at: null,
-      club_rarity_pct: null,
-    },
-    {
-      card_key: 'mythic_immortal',
-      is_unlocked: mythicUnlocked,
-      current: Math.max(input.championsCount, mythicUnlocked ? 3 : 0),
-      target: 3,
-      progress_label: input.hasHallOfFame
+    buildItem(
+      'streak_5',
+      streak5Unlocked,
+      input.bestStreak,
+      5,
+      input.undefeatedSeason
+        ? 'Bất bại trọn vẹn mùa giải chính thức'
+        : `Thắng ${Math.min(input.bestStreak, 5)}/5 trận liên tiếp tại giải đấu`,
+    ),
+    buildItem(
+      'streak_10',
+      streak10Unlocked,
+      input.bestStreak,
+      10,
+      input.hasBackToBackTitle
+        ? 'Đạt danh hiệu Đương kim Vô địch liên tiếp'
+        : input.undefeatedSeason
+          ? 'Đạt thành tích toàn thắng mùa giải chính thức'
+          : `Thắng ${Math.min(input.bestStreak, 10)}/10 trận liên tiếp tại giải đấu`,
+    ),
+    buildItem(
+      'matches_100',
+      matches100Unlocked,
+      input.matchesCount,
+      100,
+      `Hoàn thành ${Math.min(input.matchesCount, 100)}/100 trận giải đấu chính thức`,
+    ),
+    buildItem(
+      'wins_100',
+      wins100Unlocked,
+      input.winsCount,
+      100,
+      `Giành ${Math.min(input.winsCount, 100)}/100 trận thắng chính thức`,
+    ),
+    buildItem(
+      'clutch_10',
+      clutch10Unlocked,
+      input.clutchWins,
+      10,
+      `Thắng ${Math.min(input.clutchWins, 10)}/10 trận sát nút (chênh ≤ 2 điểm)`,
+    ),
+    buildItem(
+      'early_bird_10',
+      earlyBirdUnlocked,
+      input.morningAttendance,
+      10,
+      `Điểm danh ${Math.min(input.morningAttendance, 10)}/10 buổi sáng trước 08:00 (${Math.min(input.totalAttendance, 20)}/20 tổng buổi)`,
+    ),
+    buildItem(
+      'mythic_immortal',
+      mythicUnlocked,
+      input.championsCount,
+      3,
+      input.hasHallOfFame
         ? 'Đã ghi danh Ngôi đền Huyền thoại CLB'
         : `Đạt ${Math.min(input.championsCount, 3)}/3 chức vô địch giải đấu`,
-      unlocked_at: null,
-      celebrated_at: null,
-      club_rarity_pct: null,
-    },
+    ),
   ];
 }
 

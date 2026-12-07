@@ -32,6 +32,7 @@ import { createClient } from '@/lib/supabase/client';
 import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
 import { cn, ROLE_LABELS } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { PickGoSantaWordmark } from '@/components/festive/christmas-decorations';
 
 export interface TopBarClub {
   id: string;
@@ -143,11 +144,11 @@ export function FacebookTopBar({
     <>
       <header
         className={cn(
-          'sticky top-0 z-40 bg-white border-b border-slate-100 pt-[env(safe-area-inset-top)] print:hidden',
+          'sticky top-0 inset-x-0 w-full z-40 bg-white/95 backdrop-blur-md border-b border-[#C9A227]/25 pt-[env(safe-area-inset-top)] print:hidden',
           isChatRoomDetail && 'hidden lg:block',
         )}
       >
-        <div className="mx-auto max-w-6xl px-2.5 sm:px-5 lg:px-8 h-[52px] flex items-center justify-between gap-1.5">
+        <div className="mx-auto w-full max-w-6xl px-3 md:px-6 lg:px-8 h-[52px] flex items-center justify-between gap-1.5">
           {/* Left: Hamburger (mobile) + PickGo Brand + Club Switcher */}
           <div className="flex items-center gap-1.5 min-w-0">
             <button
@@ -165,11 +166,12 @@ export function FacebookTopBar({
               className="flex items-center gap-1.5 min-h-[44px] min-w-0 text-left group"
               aria-label="Chuyển CLB nhanh"
             >
-              <span className="lg:hidden text-[20px] font-extrabold tracking-tight text-[#0F3D2E] leading-none shrink-0">
-                PickGo
-              </span>
+              <PickGoSantaWordmark
+                className="lg:hidden"
+                textClassName="text-[18px] sm:text-[20px] text-[#0F3D2E]"
+              />
               {clubs.length > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 group-hover:bg-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-[#0F3D2E] max-w-[150px] sm:max-w-[220px] truncate transition">
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 group-hover:bg-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-[#0F3D2E] max-w-[132px] sm:max-w-[220px] truncate transition">
                   <span className="truncate">
                     {currentClub ? currentClub.name : 'Tất cả CLB'}
                   </span>
@@ -202,7 +204,7 @@ export function FacebookTopBar({
                     <button
                       type="button"
                       onClick={() => handleQuickCreate('post')}
-                      className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
                     >
                       <PenSquare className="w-4 h-4 text-[#0F3D2E]" />
                       <span>Đăng bài viết</span>
@@ -210,7 +212,7 @@ export function FacebookTopBar({
                     <button
                       type="button"
                       onClick={() => handleQuickCreate('story')}
-                      className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
                     >
                       <Sparkles className="w-4 h-4 text-[#C9A227]" />
                       <span>Tạo tin Story 24h</span>
@@ -218,7 +220,7 @@ export function FacebookTopBar({
                     <button
                       type="button"
                       onClick={() => handleQuickCreate('tournament')}
-                      className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
                     >
                       <Trophy className="w-4 h-4 text-[#C9A227]" />
                       <span>Tạo giải đấu / Rủ kèo</span>
@@ -226,7 +228,7 @@ export function FacebookTopBar({
                     <Link
                       href={currentClubId ? `/scar-sessions/new?clubId=${currentClubId}` : '/scar-sessions/new'}
                       onClick={() => setCreateOpen(false)}
-                      className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
                     >
                       <Swords className="w-4 h-4 text-[#C81E3A]" />
                       <span>⚔️ Gạ Kèo Kiếm Sẹo</span>
@@ -237,7 +239,7 @@ export function FacebookTopBar({
                           href={`/clubs/${currentClubId}/live?create=1`}
                           onClick={() => setCreateOpen(false)}
                           data-testid="quick-create-club-live-link"
-                          className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
+                          className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
                         >
                           <Radio className="w-4 h-4 text-[#C81E3A]" />
                           <span>🔴 Phòng Live CLB</span>
@@ -245,7 +247,7 @@ export function FacebookTopBar({
                         <Link
                           href={`/clubs/${currentClubId}/water-matches?create=1`}
                           onClick={() => setCreateOpen(false)}
-                          className="w-full px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
+                          className="w-full min-h-[44px] px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 hover:bg-slate-50 flex items-center gap-2.5"
                         >
                           <CupSoda className="w-4 h-4 text-[#0F3D2E]" />
                           <span>Mở Kèo Nước CLB</span>
@@ -303,7 +305,7 @@ export function FacebookTopBar({
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}
-                className="w-9 h-9 rounded-full bg-slate-200/80 hover:bg-slate-200 flex items-center justify-center text-slate-700 transition"
+                className="w-11 h-11 rounded-full bg-slate-200/80 hover:bg-slate-200 flex items-center justify-center text-slate-700 transition"
                 aria-label="Đóng menu"
               >
                 <X className="w-4 h-4" strokeWidth={2.2} />
@@ -551,7 +553,7 @@ export function FacebookTopBar({
               <button
                 type="button"
                 onClick={() => setClubOpen(false)}
-                className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+                className="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
                 aria-label="Đóng"
               >
                 <X className="w-4 h-4" />
@@ -598,7 +600,7 @@ export function FacebookTopBar({
               <Link
                 href="/clubs"
                 onClick={() => setClubOpen(false)}
-                className="block text-center py-2.5 text-xs font-semibold text-[#0F3D2E] hover:underline"
+                className="min-h-[44px] flex items-center justify-center text-xs font-semibold text-[#0F3D2E] hover:underline"
               >
                 Xem tất cả CLB &amp; Khám phá
               </Link>
@@ -623,7 +625,8 @@ export function FacebookTopBar({
               <button
                 type="button"
                 onClick={() => setSearchOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+                aria-label="Đóng"
+                className="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
               >
                 <X className="w-4 h-4" />
               </button>

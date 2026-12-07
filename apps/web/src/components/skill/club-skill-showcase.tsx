@@ -69,10 +69,10 @@ export function ClubSkillShowcase({
   }
 
   return (
-    <section className="mx-auto max-w-5xl space-y-4 px-1 pb-6">
+    <section className="mx-auto max-w-5xl space-y-2 md:space-y-4 px-0 md:px-1 pb-6">
       {/* Top 3 Đỉnh Bảng CLB */}
       {topHonors.length > 0 && (
-        <div className="rounded-2xl border border-[#C9A227]/30 bg-gradient-to-br from-[#FFFDF7] to-white p-4 shadow-sm">
+        <div className="w-full rounded-none border-x-0 border-y border-[#C9A227]/30 bg-gradient-to-br from-[#FFFDF7] to-white px-3.5 py-4 md:rounded-2xl md:border md:p-4 md:shadow-sm">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#C9A227]/15">
@@ -140,7 +140,7 @@ export function ClubSkillShowcase({
 
       {/* Phân hạng 4 Bậc Vợt Kim Loại */}
       {playerBadges.length > 0 && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="w-full rounded-none border-x-0 border-y border-slate-200 bg-white px-3.5 py-4 md:rounded-2xl md:border md:p-4 md:shadow-sm">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4 text-[#0F3D2E]" />

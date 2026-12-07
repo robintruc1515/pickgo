@@ -39,6 +39,7 @@ export default async function ClubHallOfFamePage({
     { data: membership },
     hero,
     { data: trophyRows },
+    { data: legendsPodiumRows, error: legendsPodiumError },
     { data: careerRows },
     { data: badgeRows },
     { data: playerRows },
@@ -59,10 +60,12 @@ export default async function ClubHallOfFamePage({
     loadClubHeroData(clubId),
     supabase
       .from('club_trophies')
-      .select('id, tournament_id, placement, team_name, player_ids, season_label, awarded_at, tournaments(name), categories(name)')
+      .select('id, tournament_id, placement, team_name, player_ids, season_label, awarded_at, tournaments!inner(name, status), categories(name)')
       .eq('club_id', clubId)
+      .eq('tournaments.status', 'completed')
       .order('awarded_at', { ascending: false })
       .limit(500),
+    supabase.rpc('get_club_legends_podiums', { p_club_id: clubId }),
     supabase
       .from('v_player_career_stats')
       .select('player_id, player_name, matches_won, matches_played, win_rate')
@@ -187,12 +190,22 @@ export default async function ClubHallOfFamePage({
     row.win_rate = c.win_rate ?? 0;
   }
 
-  for (const t of trophies) {
-    for (const pid of t.player_ids) {
-      const row = ensureLegend(pid);
-      if (t.placement === 1) row.gold_count += 1;
-      else if (t.placement === 2) row.silver_count += 1;
-      else if (t.placement === 3) row.bronze_count += 1;
+  if (!legendsPodiumError && Array.isArray(legendsPodiumRows)) {
+    for (const lp of legendsPodiumRows) {
+      if (!lp.player_id) continue;
+      const row = ensureLegend(lp.player_id);
+      row.gold_count = lp.gold_count ?? 0;
+      row.silver_count = lp.silver_count ?? 0;
+      row.bronze_count = lp.bronze_count ?? 0;
+    }
+  } else {
+    for (const t of trophies) {
+      for (const pid of t.player_ids) {
+        const row = ensureLegend(pid);
+        if (t.placement === 1) row.gold_count += 1;
+        else if (t.placement === 2) row.silver_count += 1;
+        else if (t.placement === 3) row.bronze_count += 1;
+      }
     }
   }
 
@@ -291,13 +304,15 @@ export default async function ClubHallOfFamePage({
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-4">
+    <div className="w-full md:max-w-3xl md:mx-auto space-y-0 md:space-y-4">
       {access.isSystemSuperAdminMode && (
-        <SuperAdminSystemBanner
-          clubId={clubId}
-          clubName={hero.club.name}
-          bypassEnabled={superAdminClubBypassEnabled}
-        />
+        <div className="px-3 pt-2 md:p-0">
+          <SuperAdminSystemBanner
+            clubId={clubId}
+            clubName={hero.club.name}
+            bypassEnabled={superAdminClubBypassEnabled}
+          />
+        </div>
       )}
       <ClubHeroWall
         clubId={clubId}
@@ -310,21 +325,23 @@ export default async function ClubHallOfFamePage({
         isStaff={isStaff}
       />
 
-      <HallOfFamePanel
-        clubId={clubId}
-        initialWall={initialWall}
-        trophies={trophies}
-        legends={legends}
-        badges={badges}
-        rankLeaders={rankLeaders}
-        memoryPreviews={memoryPreviews}
-        clubRecords={clubRecords}
-        rankPass={rankPassSummary}
-        challenges={challengeRows ?? []}
-      />
+      <div className="px-3 pt-3 space-y-4 md:p-0">
+        <HallOfFamePanel
+          clubId={clubId}
+          initialWall={initialWall}
+          trophies={trophies}
+          legends={legends}
+          badges={badges}
+          rankLeaders={rankLeaders}
+          memoryPreviews={memoryPreviews}
+          clubRecords={clubRecords}
+          rankPass={rankPassSummary}
+          challenges={challengeRows ?? []}
+        />
 
-      <ClubAwardsManager clubId={clubId} isStaff={isStaff} />
-      <ClubTitlesPanel clubId={clubId} isStaff={isStaff} />
+        <ClubAwardsManager clubId={clubId} isStaff={isStaff} />
+        <ClubTitlesPanel clubId={clubId} isStaff={isStaff} />
+      </div>
     </div>
   );
 }

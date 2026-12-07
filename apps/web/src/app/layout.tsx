@@ -17,7 +17,6 @@ const beVietnamPro = Be_Vietnam_Pro({
 import {
   BRAND_DESCRIPTION,
   BRAND_NAME,
-  BRAND_PRIMARY_COLOR,
   BRAND_TAGLINE,
 } from '@/lib/brand';
 import { getPublicAppUrl } from '@/lib/app-url';
@@ -66,9 +65,8 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: 'cover',
-  themeColor: BRAND_PRIMARY_COLOR,
+  themeColor: '#FFFFFF',
 };
 
 export default function RootLayout({
@@ -78,7 +76,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="vi" className={`${inter.variable} ${beVietnamPro.variable}`}>
-      <body className="min-h-screen bg-background antialiased font-sans">
+      <body className="min-h-[100dvh] m-0 p-0 bg-[#F8FAFC] antialiased font-sans">
         {children}
       </body>
     </html>

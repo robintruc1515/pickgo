@@ -50,6 +50,10 @@ import {
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import { formatDateVN, STATUS_LABELS } from '@/lib/utils';
+import {
+  ChristmasFairyLights,
+  FestiveHeaderRibbon,
+} from '@/components/festive/christmas-decorations';
 
 interface LiveTournament {
   id: string;
@@ -600,7 +604,7 @@ export function LivePortalClient({
   // --- TV BOARD MODE ---
   if (tvMode) {
     return (
-      <div className="min-h-screen bg-gray-950 text-white p-6 flex flex-col">
+      <div className="min-h-[100dvh] bg-gray-950 text-white p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col">
         <header className="flex items-center justify-between border-b border-gray-800 pb-4 mb-6">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-xl bg-[#0F3D2E] border border-[#C9A227]/60 overflow-hidden flex items-center justify-center shrink-0">
@@ -810,8 +814,10 @@ export function LivePortalClient({
 
   return (
     <div className="bg-[#F8F9FA] overflow-x-clip">
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
-        <div className="max-w-4xl mx-auto px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-3">
+      <header className="relative overflow-hidden bg-white border-b border-[#C9A227]/35 sticky top-0 z-20">
+        <FestiveHeaderRibbon />
+        <ChristmasFairyLights compact wireTone="pine" className="top-[3px]" />
+        <div className="max-w-4xl mx-auto px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-xl border border-slate-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
               {(logoUrl ?? tournament.clubLogoUrl) ? (
@@ -826,7 +832,7 @@ export function LivePortalClient({
               )}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-extrabold text-[#0F3D2E] uppercase">
                   {tournament.clubName}
                 </span>
@@ -1097,7 +1103,7 @@ export function LivePortalClient({
                               type="button"
                               onClick={() => setWatchingCourtId(court.id)}
                               data-testid={`watch-live-court-${court.id}`}
-                              className="shrink-0 min-h-[34px] px-2.5 py-1 rounded-full bg-[#C81E3A] hover:bg-[#a91830] text-white text-[11px] font-black tracking-wide inline-flex items-center gap-1.5 shadow-sm"
+                              className="shrink-0 min-h-[44px] px-3 py-1 rounded-full bg-[#C81E3A] hover:bg-[#a91830] text-white text-[11px] font-black tracking-wide inline-flex items-center gap-1.5 shadow-sm"
                             >
                               <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
                               <span>XEM LIVE</span>
@@ -1138,14 +1144,23 @@ export function LivePortalClient({
               </div>
             )}
 
-            {liveMatches.length === 0 ? (
-              <Card>
-                <CardContent className="py-12 text-center text-sm text-gray-500">
-                  Hiện chưa có trận nào đang diễn ra trực tiếp.
-                </CardContent>
-              </Card>
-            ) : (
-              liveMatches.map((m) => {
+            {(() => {
+              const standaloneLiveMatches =
+                courtsState.length > 0
+                  ? liveMatches.filter((m) => !m.court_id || !courtById.has(m.court_id))
+                  : liveMatches;
+
+              if (courtsState.length === 0 && liveMatches.length === 0) {
+                return (
+                  <Card>
+                    <CardContent className="py-12 text-center text-sm text-gray-500">
+                      Hiện chưa có trận nào đang diễn ra trực tiếp.
+                    </CardContent>
+                  </Card>
+                );
+              }
+
+              return standaloneLiveMatches.map((m) => {
                 const matchCourt = m.court_id ? courtById.get(m.court_id) : null;
                 return (
                 <Card key={m.id} className="border-emerald-300 shadow-sm">
@@ -1157,7 +1172,7 @@ export function LivePortalClient({
                           <button
                             type="button"
                             onClick={() => setWatchingCourtId(matchCourt.id)}
-                            className="inline-flex items-center gap-1 rounded-full bg-[#C81E3A] px-2.5 py-0.5 text-[11px] font-black text-white"
+                            className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[#C81E3A] px-3 py-1 text-[11px] font-black text-white"
                           >
                             <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                             <span>XEM LIVE</span>
@@ -1238,8 +1253,8 @@ export function LivePortalClient({
                   </CardContent>
                 </Card>
                 );
-              })
-            )}
+              });
+            })()}
           </div>
         )}
 
@@ -1286,7 +1301,7 @@ export function LivePortalClient({
                 <select
                   value={selectedCatId}
                   onChange={(e) => setSelectedCatId(e.target.value)}
-                  className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm w-full sm:w-auto font-semibold text-[#0F172A]"
+                  className="min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-base w-full sm:w-auto font-semibold text-[#0F172A]"
                 >
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>

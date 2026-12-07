@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient, getServerUser } from '@/lib/supabase/server';
 import { sendPushToUser } from '@/lib/push/server';
 import { checkRateLimit, rateLimitExceededResponse } from '@/lib/server/rate-limit';
+import { sanitizeInternalPushUrl } from '@/lib/server/security-validators';
 
 export async function POST(req: Request) {
   try {
@@ -24,9 +25,21 @@ export async function POST(req: Request) {
     };
     const { userId, title, message, url, tag } = body;
 
-    if (!userId || !title || !message) {
+    const cleanTitle = typeof title === 'string' ? title.trim().slice(0, 120) : '';
+    const cleanMessage = typeof message === 'string' ? message.trim().slice(0, 300) : '';
+
+    if (!userId || !cleanTitle || !cleanMessage) {
       return NextResponse.json(
         { error: 'userId, title, and message are required' },
+        { status: 400 },
+      );
+    }
+
+    // SEC-08: Block external / protocol-relative / javascript: URLs in Web Push notifications
+    const urlCheck = sanitizeInternalPushUrl(url, '/notifications');
+    if (!urlCheck.valid) {
+      return NextResponse.json(
+        { error: 'INVALID_TARGET_URL' },
         { status: 400 },
       );
     }
@@ -69,11 +82,13 @@ export async function POST(req: Request) {
       }
     }
 
+    const cleanTag = typeof tag === 'string' ? tag.trim().slice(0, 80) : undefined;
+
     const result = await sendPushToUser(userId, {
-      title,
-      body: message,
-      url,
-      tag,
+      title: cleanTitle,
+      body: cleanMessage,
+      url: urlCheck.url,
+      tag: cleanTag,
     });
 
     return NextResponse.json(result);

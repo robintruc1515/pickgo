@@ -4,6 +4,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { PrestigeFrameSvg } from '@/components/ui/prestige-frame-svg';
+import {
+  isCompactAvatarSize,
+  isGlintFrameKey,
+  isMythicHoloFrameKey,
+  normalizePrestigeFrameKey,
+  resolvePrestigeFrameCandidates,
+} from '@/lib/prestige-frames';
+
+export { resolvePrestigeFrameCandidates };
 
 export interface AvatarFrameInfo {
   id?: string;
@@ -19,35 +28,19 @@ const SIZE_CLASSES = {
   xs: 'w-7 h-7 text-[11px]',
   sm: 'w-9 h-9 text-xs',
   md: 'w-11 h-11 text-sm',
+  tile: 'w-[52px] h-[52px] text-sm',
   preview: 'w-14 h-14 text-base',
   lg: 'w-16 h-16 text-lg',
   xl: 'w-20 h-20 text-xl',
+  showcase: 'w-24 h-24 sm:w-28 sm:h-28 text-2xl',
 };
 
-const KNOWN_PRESTIGE_KEYS = new Set([
-  'frame_uncommon_rising',
-  'frame_rare_elite',
-  'frame_epic_mvp',
-  'frame_legendary_champion',
-  'frame_club_legend',
-  'frame_mythic_prestige',
-]);
-
-export function resolvePrestigeFrameCandidates(
-  frame?: AvatarFrameInfo | null,
-): string[] {
-  const key = frame?.key;
-  if (!key || key === 'frame_default' || key === 'frame_common_pine') {
-    return [];
-  }
-
-  const candidates: string[] = [];
-  const rawUrl = frame?.asset_url?.trim();
-  if (rawUrl && /\.(png|webp)(\?.*)?$/i.test(rawUrl)) {
-    candidates.push(rawUrl);
-  }
-  return candidates;
-}
+const RING_GLINT_MASK_STYLE = {
+  maskImage:
+    'radial-gradient(circle, transparent 57%, rgba(0,0,0,0.95) 59%, rgba(0,0,0,0.95) 75%, transparent 77%)',
+  WebkitMaskImage:
+    'radial-gradient(circle, transparent 57%, rgba(0,0,0,0.95) 59%, rgba(0,0,0,0.95) 75%, transparent 77%)',
+} as const;
 
 export function AvatarWithFrame({
   src,
@@ -71,30 +64,19 @@ export function AvatarWithFrame({
 
   const initials = (name?.trim() || 'P').slice(0, 2).toUpperCase();
   const activeKey = frame?.key;
-  const isDefault =
-    !activeKey || activeKey === 'frame_default' || activeKey === 'frame_common_pine';
+  const resolvedSvgKey = normalizePrestigeFrameKey(activeKey, frame?.rarity);
+  const isDefault = !activeKey || resolvedSvgKey === 'frame_default';
   const currentImgUrl =
     !isDefault && candidateIdx < candidates.length ? candidates[candidateIdx] : null;
-  const hasPrestigeFrame = !isDefault && Boolean(activeKey);
-  const showSvgFallback =
-    hasPrestigeFrame &&
-    !currentImgUrl &&
-    (KNOWN_PRESTIGE_KEYS.has(activeKey!) || Boolean(frame?.rarity));
-
-  const resolvedSvgKey = KNOWN_PRESTIGE_KEYS.has(activeKey ?? '')
-    ? activeKey
-    : frame?.rarity === 'mythic'
-      ? 'frame_mythic_prestige'
-      : frame?.rarity === 'legendary'
-        ? 'frame_legendary_champion'
-        : frame?.rarity === 'epic'
-          ? 'frame_epic_mvp'
-          : frame?.rarity === 'rare'
-            ? 'frame_rare_elite'
-            : 'frame_uncommon_rising';
+  const hasExplicitFrameObject = Boolean(activeKey || frame?.rarity);
+  const showSvgFrame = hasExplicitFrameObject && !currentImgUrl;
+  const compact = isCompactAvatarSize(size);
+  const showGlint = !compact && !currentImgUrl && isGlintFrameKey(resolvedSvgKey);
+  const showHolo = showGlint && isMythicHoloFrameKey(resolvedSvgKey);
 
   return (
     <div
+      data-frame-key={hasExplicitFrameObject ? resolvedSvgKey : 'none'}
       className={cn(
         'relative inline-flex shrink-0 items-center justify-center overflow-visible',
         SIZE_CLASSES[size],
@@ -105,8 +87,8 @@ export function AvatarWithFrame({
       {/* Inner layer (z-0): circular avatar */}
       <div
         className={cn(
-          'relative z-0 h-full w-full rounded-full overflow-hidden bg-[#ECFDF5] text-[#0F3D2E] font-bold flex items-center justify-center',
-          !hasPrestigeFrame && 'ring-2 ring-slate-200',
+          'relative z-0 flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[#ECFDF5] font-bold text-[#0F3D2E]',
+          !hasExplicitFrameObject && 'ring-2 ring-slate-200',
         )}
       >
         {src ? (
@@ -131,11 +113,39 @@ export function AvatarWithFrame({
         />
       )}
 
-      {showSvgFallback && (
+      {showSvgFrame && (
         <PrestigeFrameSvg
           assetKey={resolvedSvgKey}
+          compact={compact}
           className="pointer-events-none select-none absolute -inset-[12%] z-10 h-[124%] w-[124%] max-w-none object-contain"
         />
+      )}
+
+      {/* Outer sheen layer (z-20): ring-masked metallic glint & mythic iridescent shimmer */}
+      {showGlint && (
+        <div
+          aria-hidden="true"
+          style={RING_GLINT_MASK_STYLE}
+          className="pointer-events-none select-none absolute -inset-[12%] z-20 h-[124%] w-[124%] overflow-hidden rounded-full"
+        >
+          {showHolo && (
+            <div
+              className="pickgo-frame-holo absolute inset-0 rounded-full"
+              style={{
+                background:
+                  'conic-gradient(from 45deg, rgba(253,224,71,0.38), rgba(52,211,153,0.34), rgba(251,113,133,0.34), rgba(255,255,255,0.42), rgba(253,224,71,0.38))',
+                mixBlendMode: 'screen',
+              }}
+            />
+          )}
+          <div
+            className="pickgo-frame-glint absolute -inset-6"
+            style={{
+              background:
+                'linear-gradient(90deg, transparent 32%, rgba(255,255,255,0.75) 50%, rgba(253,230,138,0.45) 58%, transparent 72%)',
+            }}
+          />
+        </div>
       )}
     </div>
   );

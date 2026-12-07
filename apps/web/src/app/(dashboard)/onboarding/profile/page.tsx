@@ -181,7 +181,8 @@ export default function OnboardingProfilePage() {
         const { data: memberships } = await supabase
           .from('club_members')
           .select('club_id, clubs(name)')
-          .eq('user_id', userId);
+          .eq('user_id', userId)
+          .eq('status', 'active');
 
         const clubIds = (memberships ?? []).map((m) => m.club_id);
         if (clubIds.length > 0) {
@@ -266,17 +267,17 @@ export default function OnboardingProfilePage() {
   };
 
   const handleClaimGhost = async (candidate: GhostCandidate) => {
-    const { error } = await supabase.rpc('claim_ghost_player_profile', {
+    const { error } = await supabase.rpc('request_ghost_player_claim_review', {
       p_club_id: candidate.club_id,
       p_player_id: candidate.id,
     });
     if (error) {
-      setMsg({ type: 'err', text: `Không thể nhận hồ sơ VĐV: ${error.message}` });
+      setMsg({ type: 'err', text: `Không thể gửi yêu cầu liên kết: ${error.message}` });
     } else {
       setClaimedIds((prev) => [...prev, candidate.id]);
       setMsg({
         type: 'ok',
-        text: `Đã liên kết hồ sơ VĐV "${candidate.name}" (${candidate.clubName})!`,
+        text: `Đã gửi yêu cầu liên kết hồ sơ VĐV "${candidate.name}" (${candidate.clubName}) tới Ban quản trị xác nhận!`,
       });
     }
   };
@@ -365,8 +366,8 @@ export default function OnboardingProfilePage() {
   const visibleGhosts = ghostCandidates.filter((c) => !claimedIds.includes(c.id));
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] pb-24">
-      <form onSubmit={handleSubmit} className="mx-auto max-w-md space-y-4 px-4 pt-3">
+    <div className="min-h-[100dvh] bg-[#F8F9FA] pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
+      <form onSubmit={handleSubmit} className="mx-auto max-w-md space-y-4 px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
         {/* Title */}
         <div className="flex items-center justify-between">
           <div>
@@ -412,7 +413,7 @@ export default function OnboardingProfilePage() {
               <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#C9A227]">
                 Thẻ VĐV PickGo
               </span>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-black/35 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur transition hover:bg-black/50">
+              <label className="min-h-[44px] inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/20 bg-black/35 px-3.5 py-1.5 text-[11px] font-semibold text-white backdrop-blur transition hover:bg-black/50">
                 <ImagePlus className="h-3.5 w-3.5" />
                 {uploading === 'cover' ? 'Đang nén WebP...' : 'Đổi ảnh bìa'}
                 <input
@@ -514,9 +515,9 @@ export default function OnboardingProfilePage() {
                   type="button"
                   size="sm"
                   onClick={() => void handleClaimGhost(g)}
-                  className="min-h-[40px] shrink-0 rounded-xl bg-[#0F3D2E] px-3 text-xs font-bold text-white hover:bg-[#165B43]"
+                  className="min-h-[44px] shrink-0 rounded-xl bg-[#0F3D2E] px-3 text-xs font-bold text-white hover:bg-[#165B43]"
                 >
-                  Nhận hồ sơ ngay
+                  Yêu cầu liên kết
                 </Button>
               </div>
             ))}

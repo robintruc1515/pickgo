@@ -4,7 +4,8 @@
   "description": "Ứng dụng sinh hoạt CLB Pickleball: Chat nhóm, Khoảnh khắc, Lịch sân, Quỹ nhóm & Điều hành giải đấu.",
   "start_url": "/clubs",
   "display": "standalone",
-  "background_color": "#F8F9FA",
+  "display_override": ["standalone", "minimal-ui"],
+  "background_color": "#FFFFFF",
   "theme_color": "#0F3D2E",
   "orientation": "portrait-primary",
   "icons": [

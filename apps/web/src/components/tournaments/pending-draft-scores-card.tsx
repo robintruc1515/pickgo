@@ -224,7 +224,7 @@ export function PendingDraftScoresCard({
               setFeedback(null);
             }}
             data-testid="batch-approve-drafts-trigger"
-            className="min-h-[36px] h-9 bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-semibold rounded-xl px-3"
+            className="min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43] text-white text-[12px] font-semibold rounded-xl px-3"
           >
             <Check className="w-3.5 h-3.5 mr-1" />
             Duyệt tất cả
@@ -236,7 +236,7 @@ export function PendingDraftScoresCard({
               disabled={batchBusy}
               onClick={() => void handleBatchApprove()}
               data-testid="batch-approve-drafts-confirm"
-              className="min-h-[36px] h-9 bg-emerald-600 hover:bg-emerald-700 text-white text-[12px] font-bold rounded-xl px-3"
+              className="min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43] text-white text-[12px] font-bold rounded-xl px-3"
             >
               {batchBusy ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
@@ -250,7 +250,7 @@ export function PendingDraftScoresCard({
               variant="outline"
               disabled={batchBusy}
               onClick={() => setConfirmBatch(false)}
-              className="min-h-[36px] h-9 rounded-xl text-[12px] px-2.5 bg-white"
+              className="min-h-[44px] rounded-xl text-[12px] px-3 bg-white"
             >
               Hủy
             </Button>
@@ -395,7 +395,7 @@ export function PendingDraftScoresCard({
                     disabled={isMatchBusy}
                     onClick={() => void handleSingleReview(m.id, 'confirm')}
                     data-testid={`approve-draft-btn-${m.id}`}
-                    className="min-h-[38px] h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                    className="min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold"
                   >
                     {busyMatchId === m.id ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
@@ -413,27 +413,27 @@ export function PendingDraftScoresCard({
                       setRejectReason('');
                     }}
                     data-testid={`reject-draft-btn-${m.id}`}
-                    className="min-h-[38px] h-9 rounded-xl border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-bold"
+                    className="min-h-[44px] rounded-xl border-[#C81E3A]/30 text-[#C81E3A] hover:bg-[#C81E3A]/10 text-xs font-bold"
                   >
                     <X className="w-3.5 h-3.5 mr-1" />
                     Báo sai
                   </Button>
                 </div>
               ) : (
-                <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50/50 p-2.5">
+                <div className="space-y-2 rounded-xl border border-[#C81E3A]/30 bg-[#C81E3A]/[0.05] p-2.5">
                   <input
                     type="text"
                     value={rejectReason}
                     onChange={(e) => setRejectReason(e.target.value)}
                     placeholder="Nhập lý do báo sai (VD: Sai tỷ số ván 1)..."
-                    className="w-full min-h-[38px] rounded-lg border border-rose-200 bg-white px-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-300"
+                    className="w-full min-h-[44px] rounded-lg border border-[#C81E3A]/30 bg-white px-3 text-base text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#C81E3A]/30"
                   />
                   <div className="flex items-center gap-2">
                     <Button
                       type="button"
                       disabled={isMatchBusy}
                       onClick={() => void handleSingleReview(m.id, 'reject', rejectReason)}
-                      className="flex-1 min-h-[38px] h-9 rounded-lg bg-[#C81E3A] hover:bg-rose-700 text-white text-xs font-bold"
+                      className="flex-1 min-h-[44px] rounded-lg bg-[#C81E3A] hover:bg-[#9F1239] text-white text-xs font-bold"
                     >
                       {busyMatchId === m.id && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />}
                       Gửi báo sai
@@ -446,7 +446,7 @@ export function PendingDraftScoresCard({
                         setRejectingMatchId(null);
                         setRejectReason('');
                       }}
-                      className="min-h-[38px] h-9 rounded-lg bg-white text-xs"
+                      className="min-h-[44px] rounded-lg bg-white text-xs"
                     >
                       Hủy
                     </Button>

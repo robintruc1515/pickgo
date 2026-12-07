@@ -360,7 +360,7 @@ export function ScarSettlementSheet({
                         )
                       }
                       placeholder="Tên mục..."
-                      className="flex-1 h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold"
+                      className="flex-1 min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base font-semibold"
                     />
                     <input
                       type="number"
@@ -376,7 +376,7 @@ export function ScarSettlementSheet({
                           ),
                         )
                       }
-                      className="w-28 h-10 rounded-xl border border-slate-200 bg-white px-2.5 text-right text-sm font-extrabold text-[#0F3D2E]"
+                      className="w-28 min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-right text-base font-extrabold text-[#0F3D2E]"
                     />
                     {isHost && expenseItems.length > 1 && (
                       <button
@@ -384,7 +384,8 @@ export function ScarSettlementSheet({
                         onClick={() =>
                           setExpenseItems((prev) => prev.filter((_, i) => i !== idx))
                         }
-                        className="w-9 h-9 rounded-lg text-slate-400 hover:bg-red-50 hover:text-[#C81E3A] flex items-center justify-center"
+                        aria-label="Xóa mục chi phí"
+                        className="w-11 h-11 rounded-xl text-slate-400 hover:bg-red-50 hover:text-[#C81E3A] flex items-center justify-center shrink-0"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -397,7 +398,7 @@ export function ScarSettlementSheet({
                     onClick={() =>
                       setExpenseItems((prev) => [...prev, { label: 'Ăn nhẹ / Nước', amountVnd: 0 }])
                     }
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[#0F3D2E] hover:underline"
+                    className="min-h-[44px] inline-flex items-center gap-1 text-xs font-bold text-[#0F3D2E] hover:underline"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Thêm mục chi phí</span>
@@ -412,7 +413,7 @@ export function ScarSettlementSheet({
                 <button
                   type="button"
                   onClick={() => setOptionsOpen((v) => !v)}
-                  className="w-full flex items-center justify-between text-xs font-bold text-slate-600 py-1"
+                  className="w-full min-h-[44px] flex items-center justify-between text-xs font-bold text-slate-600 py-1"
                 >
                   <span>Tùy chọn phụ (Phí sân tối thiểu, Làm tròn, VietQR)</span>
                   {optionsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -438,7 +439,7 @@ export function ScarSettlementSheet({
                           inputMode="numeric"
                           value={baseFeeVnd}
                           onChange={(e) => setBaseFeeVnd(e.target.value)}
-                          className="w-24 h-9 rounded-lg border border-slate-200 bg-white px-2 text-right text-xs font-bold"
+                          className="w-28 min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-right text-base font-bold"
                         />
                       )}
                     </div>
@@ -450,7 +451,7 @@ export function ScarSettlementSheet({
                       <select
                         value={roundingMode}
                         onChange={(e) => setRoundingMode(e.target.value as ScarRoundingMode)}
-                        className="w-full h-10 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-semibold text-[#0F172A]"
+                        className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-base font-semibold text-[#0F172A]"
                       >
                         <option value="host_absorbs">Host bù/hưởng phần chênh lệch</option>
                         <option value="max_scar_player">Cân khớp 100% vào người nhiều sẹo nhất</option>
@@ -466,7 +467,7 @@ export function ScarSettlementSheet({
                         <select
                           value={bankBin}
                           onChange={(e) => setBankBin(e.target.value)}
-                          className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold"
+                          className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-base font-semibold"
                         >
                           {BANK_BIN_PRESETS.map((b) => (
                             <option key={b.bin} value={b.bin}>
@@ -479,7 +480,7 @@ export function ScarSettlementSheet({
                           value={accountNo}
                           onChange={(e) => setAccountNo(e.target.value)}
                           placeholder="Số tài khoản..."
-                          className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold"
+                          className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-base font-semibold"
                         />
                       </div>
                       <input
@@ -487,7 +488,7 @@ export function ScarSettlementSheet({
                         value={accountName}
                         onChange={(e) => setAccountName(e.target.value)}
                         placeholder="Tên chủ tài khoản (không bắt buộc)"
-                        className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                        className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-base"
                       />
                     </div>
                   </div>
@@ -564,7 +565,7 @@ export function ScarSettlementSheet({
                     <div className="text-right">
                       <div
                         className={`text-sm font-extrabold tabular-nums ${
-                          row.amountDueVnd === 0 ? 'text-[#16A34A]' : 'text-[#0F172A]'
+                          row.amountDueVnd === 0 ? 'text-[#0F3D2E]' : 'text-[#0F172A]'
                         }`}
                       >
                         {row.amountDueVnd === 0 ? '0đ' : formatVnd(row.amountDueVnd)}
@@ -583,7 +584,7 @@ export function ScarSettlementSheet({
                           })
                         }
                         aria-label={`Mở QR của ${row.name}`}
-                        className="w-9 h-9 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-[#0F3D2E]"
+                        className="w-11 h-11 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-[#0F3D2E]"
                       >
                         <QrCode className="w-4 h-4" />
                       </button>
@@ -594,9 +595,9 @@ export function ScarSettlementSheet({
                         type="button"
                         disabled={!isHost || markingId === row.playerId}
                         onClick={() => void handleTogglePaid(row.playerId)}
-                        className={`min-h-[36px] px-2.5 rounded-xl text-[11px] font-bold transition ${
+                        className={`min-h-[44px] px-3 rounded-xl text-xs font-bold transition ${
                           isPaidOrWaived
-                            ? 'bg-emerald-100 text-[#0F3D2E]'
+                            ? 'bg-[#ECFDF5] text-[#0F3D2E]'
                             : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                         } disabled:opacity-70`}
                       >
@@ -617,7 +618,7 @@ export function ScarSettlementSheet({
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 border-t border-slate-100 space-y-2 shrink-0">
+        <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-slate-100 space-y-2 shrink-0">
           {isHost && (
             <button
               type="button"
@@ -640,8 +641,8 @@ export function ScarSettlementSheet({
               onClick={() => void handleCopyZalo()}
               className="min-h-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#0F172A] flex items-center justify-center gap-1.5"
             >
-              {copiedZalo ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-[#0F3D2E]" />}
-              <span>{copiedZalo ? 'Đã copy Zalo!' : '📋 Copy bảng chốt Zalo'}</span>
+              {copiedZalo ? <Check className="w-4 h-4 text-[#0F3D2E]" /> : <Copy className="w-4 h-4 text-[#0F3D2E]" />}
+              <span>{copiedZalo ? 'Đã copy Zalo!' : 'Copy bảng chốt Zalo'}</span>
             </button>
             <button
               type="button"
@@ -650,7 +651,7 @@ export function ScarSettlementSheet({
               className="min-h-[44px] rounded-xl border border-[#C9A227]/60 bg-[#FFFDF5] hover:bg-amber-50 text-xs font-bold text-[#0F3D2E] flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               {exportingPng ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4 text-[#C9A227]" />}
-              <span>🖼️ Xuất ảnh 9:16</span>
+              <span>Xuất ảnh 9:16</span>
             </button>
           </div>
         </div>

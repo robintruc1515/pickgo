@@ -10,6 +10,8 @@ import { HonorRevealOverlay } from '@/components/HonorRevealOverlay';
 import { SkillPromotionModal } from '@/components/skill/skill-promotion-modal';
 import { FacebookTopBar } from '@/components/layout/facebook-top-bar';
 import { OfflineStatusBanner } from '@/components/layout/offline-status-banner';
+import { MobileRouteShell } from '@/components/layout/mobile-route-shell';
+import { FestiveSnowfall } from '@/components/festive/festive-snowfall';
 
 export default async function DashboardLayout({
   children,
@@ -35,7 +37,7 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC]">
+    <div className="flex min-h-[100dvh] w-full bg-[#F8FAFC]">
       <Sidebar
         userName={userName}
         userAvatar={profile?.avatar_url ?? null}
@@ -56,11 +58,11 @@ export default async function DashboardLayout({
           />
         </Suspense>
 
-        <main className="flex-1 min-w-0 px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-3 sm:p-5 sm:pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:p-8 lg:pb-8">
-          <div className="mx-auto max-w-6xl">
+        <main className="flex-1 min-w-0 w-full px-0 pt-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:p-6 md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:p-8 lg:pb-8">
+          <div className="mx-auto w-full max-w-6xl">
             <OfflineStatusBanner />
             <PushNotificationBanner />
-            {children}
+            <MobileRouteShell>{children}</MobileRouteShell>
           </div>
         </main>
       </div>
@@ -72,6 +74,9 @@ export default async function DashboardLayout({
           userName={userName}
           pendingClubRequests={pendingClubRequests}
         />
+      </Suspense>
+      <Suspense fallback={null}>
+        <FestiveSnowfall />
       </Suspense>
       <CelebrationOverlay currentUserId={user.id} />
       <HonorRevealOverlay currentUserId={user.id} />

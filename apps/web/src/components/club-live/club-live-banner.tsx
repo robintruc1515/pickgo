@@ -88,7 +88,7 @@ export function ClubLiveBanner({
   return (
     <div
       data-testid="club-live-active-banner"
-      className="rounded-2xl border-2 border-[#C9A227] bg-gradient-to-r from-[#0F3D2E] via-[#165B43] to-[#0F3D2E] text-white p-3 sm:px-4 sm:py-3 shadow-md"
+      className="w-full rounded-none border-y-2 border-x-0 border-[#C9A227] bg-gradient-to-r from-[#0F3D2E] via-[#165B43] to-[#0F3D2E] text-white px-3.5 py-3 md:rounded-2xl md:border-2 md:px-4 md:shadow-md"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="min-w-0 space-y-1">

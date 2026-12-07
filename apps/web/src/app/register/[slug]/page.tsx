@@ -115,7 +115,7 @@ export default async function PublicRegisterPage({
         categories={categories ?? []}
         initialLoggedIn={Boolean(user)}
       />
-      <PwaInstallGuide />
+      <PwaInstallGuide offsetForBottomNav={Boolean(user)} />
       {user && (
         <Suspense fallback={null}>
           <ZaloBottomNav

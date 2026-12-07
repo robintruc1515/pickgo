@@ -144,9 +144,13 @@ export function ZaloBottomNav({
   return (
     <nav
       aria-label="Điều hướng chính"
-      className="fixed bottom-0 inset-x-0 z-40 lg:hidden bg-white/95 backdrop-blur border-t border-slate-200 pb-[max(0.4rem,env(safe-area-inset-bottom))] shadow-[0_-2px_10px_rgba(0,0,0,0.05)]"
+      className="fixed bottom-0 inset-x-0 w-full z-40 lg:hidden bg-white/95 backdrop-blur-md border-t border-[#C9A227]/35 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-4px_14px_rgba(15,61,46,0.06)]"
     >
-      <div className="mx-auto max-w-md grid grid-cols-5">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-[#0F3D2E]/20 via-[#C9A227]/60 to-[#C81E3A]/25"
+      />
+      <div className="mx-auto w-full md:max-w-lg grid grid-cols-5">
         {/* 1. Tường nhà */}
         <Link
           href={currentClubId ? `/clubs/${currentClubId}/feed` : '/feed'}
@@ -154,16 +158,23 @@ export function ZaloBottomNav({
           aria-current={feedActive ? 'page' : undefined}
           onClick={() => setOptimisticKey('feed')}
           className={cn(
-            'relative flex flex-col items-center justify-center min-h-[52px] pt-1.5 pb-1 px-0.5 text-[11px] leading-tight transition-colors select-none active:scale-95',
+            'relative flex flex-col items-center justify-center min-h-[52px] pt-2 pb-1 px-0.5 text-[11px] leading-tight transition-colors select-none active:scale-95',
             feedActive
               ? 'text-[#0F3D2E] font-semibold'
               : 'text-slate-500 font-medium hover:text-slate-800',
           )}
         >
+          {feedActive && (
+            <span
+              aria-hidden="true"
+              data-testid="bottom-nav-active-gold-dot"
+              className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#C9A227] shadow-[0_0_6px_rgba(201,162,39,0.9)]"
+            />
+          )}
           <div
             className={cn(
               'relative flex items-center justify-center w-11 h-7 rounded-full transition-colors',
-              feedActive ? 'bg-[#ECFDF5] text-[#0F3D2E]' : '',
+              feedActive ? 'bg-[#ECFDF5] text-[#0F3D2E] ring-1 ring-[#C9A227]/35' : '',
             )}
           >
             <Home strokeWidth={feedActive ? 2.3 : 1.75} className="w-5 h-5" />
@@ -178,16 +189,23 @@ export function ZaloBottomNav({
           aria-current={tournamentsActive ? 'page' : undefined}
           onClick={() => setOptimisticKey('tournaments')}
           className={cn(
-            'relative flex flex-col items-center justify-center min-h-[52px] pt-1.5 pb-1 px-0.5 text-[11px] leading-tight transition-colors select-none active:scale-95',
+            'relative flex flex-col items-center justify-center min-h-[52px] pt-2 pb-1 px-0.5 text-[11px] leading-tight transition-colors select-none active:scale-95',
             tournamentsActive
               ? 'text-[#0F3D2E] font-semibold'
               : 'text-slate-500 font-medium hover:text-slate-800',
           )}
         >
+          {tournamentsActive && (
+            <span
+              aria-hidden="true"
+              data-testid="bottom-nav-active-gold-dot"
+              className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#C9A227] shadow-[0_0_6px_rgba(201,162,39,0.9)]"
+            />
+          )}
           <div
             className={cn(
               'relative flex items-center justify-center w-11 h-7 rounded-full transition-colors',
-              tournamentsActive ? 'bg-[#ECFDF5] text-[#0F3D2E]' : '',
+              tournamentsActive ? 'bg-[#ECFDF5] text-[#0F3D2E] ring-1 ring-[#C9A227]/35' : '',
             )}
           >
             <Trophy strokeWidth={tournamentsActive ? 2.3 : 1.75} className="w-5 h-5" />
@@ -202,16 +220,23 @@ export function ZaloBottomNav({
           aria-current={clubsActive ? 'page' : undefined}
           onClick={() => setOptimisticKey('clubs')}
           className={cn(
-            'relative flex flex-col items-center justify-center min-h-[52px] pt-1.5 pb-1 px-0.5 text-[11px] leading-tight transition-colors select-none active:scale-95',
+            'relative flex flex-col items-center justify-center min-h-[52px] pt-2 pb-1 px-0.5 text-[11px] leading-tight transition-colors select-none active:scale-95',
             clubsActive
               ? 'text-[#0F3D2E] font-semibold'
               : 'text-slate-500 font-medium hover:text-slate-800',
           )}
         >
+          {clubsActive && (
+            <span
+              aria-hidden="true"
+              data-testid="bottom-nav-active-gold-dot"
+              className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#C9A227] shadow-[0_0_6px_rgba(201,162,39,0.9)]"
+            />
+          )}
           <div
             className={cn(
               'relative flex items-center justify-center w-11 h-7 rounded-full transition-colors',
-              clubsActive ? 'bg-[#ECFDF5] text-[#0F3D2E]' : '',
+              clubsActive ? 'bg-[#ECFDF5] text-[#0F3D2E] ring-1 ring-[#C9A227]/35' : '',
             )}
           >
             <Users strokeWidth={clubsActive ? 2.3 : 1.75} className="w-5 h-5" />
@@ -235,16 +260,23 @@ export function ZaloBottomNav({
             unreadNotifs > 0 ? `Thông báo (${unreadNotifs} chưa đọc)` : 'Thông báo'
           }
           className={cn(
-            'relative flex flex-col items-center justify-center min-h-[52px] pt-1.5 pb-1 px-0.5 text-[11px] leading-tight transition-colors select-none active:scale-95',
+            'relative flex flex-col items-center justify-center min-h-[52px] pt-2 pb-1 px-0.5 text-[11px] leading-tight transition-colors select-none active:scale-95',
             notifsActive
               ? 'text-[#0F3D2E] font-semibold'
               : 'text-slate-500 font-medium hover:text-slate-800',
           )}
         >
+          {notifsActive && (
+            <span
+              aria-hidden="true"
+              data-testid="bottom-nav-active-gold-dot"
+              className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#C9A227] shadow-[0_0_6px_rgba(201,162,39,0.9)]"
+            />
+          )}
           <div
             className={cn(
               'relative flex items-center justify-center w-11 h-7 rounded-full transition-colors',
-              notifsActive ? 'bg-[#ECFDF5] text-[#0F3D2E]' : '',
+              notifsActive ? 'bg-[#ECFDF5] text-[#0F3D2E] ring-1 ring-[#C9A227]/35' : '',
             )}
           >
             <Bell
@@ -273,16 +305,23 @@ export function ZaloBottomNav({
           aria-current={profileActive ? 'page' : undefined}
           onClick={() => setOptimisticKey('profile')}
           className={cn(
-            'relative flex flex-col items-center justify-center min-h-[52px] pt-1.5 pb-1 px-0.5 text-[11px] leading-tight transition-colors select-none active:scale-95',
+            'relative flex flex-col items-center justify-center min-h-[52px] pt-2 pb-1 px-0.5 text-[11px] leading-tight transition-colors select-none active:scale-95',
             profileActive
               ? 'text-[#0F3D2E] font-semibold'
               : 'text-slate-500 font-medium hover:text-slate-800',
           )}
         >
+          {profileActive && (
+            <span
+              aria-hidden="true"
+              data-testid="bottom-nav-active-gold-dot"
+              className="pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#C9A227] shadow-[0_0_6px_rgba(201,162,39,0.9)]"
+            />
+          )}
           <div
             className={cn(
               'relative flex items-center justify-center w-11 h-7 rounded-full transition-colors',
-              profileActive ? 'bg-[#ECFDF5]' : '',
+              profileActive ? 'bg-[#ECFDF5] ring-1 ring-[#C9A227]/35' : '',
             )}
           >
             <div

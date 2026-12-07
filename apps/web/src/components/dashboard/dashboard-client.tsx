@@ -319,11 +319,11 @@ export function DashboardClient({
       />
 
       {/* Club Cards List (+ Toast & Pending Action Center when present) */}
-      <div className="mt-3 px-4 sm:px-0 space-y-3.5">
+      <div className="mt-0 md:mt-3.5 px-0 space-y-0 md:space-y-3.5">
         {toast && (
           <div
             className={cn(
-              'flex items-center gap-2 rounded-2xl border p-3.5 text-sm font-semibold shadow-xs',
+              'flex items-center gap-2 border-b p-3.5 text-sm font-semibold md:rounded-2xl md:border md:shadow-xs',
               toast.type === 'ok'
                 ? 'border-emerald-200 bg-[#ECFDF5] text-[#0F3D2E]'
                 : 'border-red-200 bg-red-50 text-[#C81E3A]',
@@ -337,7 +337,7 @@ export function DashboardClient({
         {isPlatformAdmin && (
           <div
             data-testid="clubs-hub-super-admin-banner"
-            className="rounded-2xl border border-[#C9A227]/45 bg-[#FFFBEB] px-3.5 py-2.5 shadow-2xs space-y-1.5"
+            className="w-full rounded-none border-b border-[#C9A227]/40 bg-[#FFFBEB] px-3.5 py-2.5 space-y-1.5 md:rounded-2xl md:border md:shadow-2xs"
           >
             <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-[#0F3D2E]">
               <span>🛡️ Chế độ Super Admin</span>
@@ -353,14 +353,16 @@ export function DashboardClient({
           </div>
         )}
 
-        <ClubActionCenter
-          currentUserId={currentUserId}
-          initialPendingRequests={pendingJoinRequests}
-          onToast={showToast}
-        />
+        <div className="px-3 py-2 md:p-0 empty:hidden">
+          <ClubActionCenter
+            currentUserId={currentUserId}
+            initialPendingRequests={pendingJoinRequests}
+            onToast={showToast}
+          />
+        </div>
 
         {filteredClubs.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+          <div className="w-full rounded-none border-x-0 border-y border-slate-200/80 bg-white px-4 py-8 text-center md:rounded-2xl md:border md:p-8 md:shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#ECFDF5] text-[#0F3D2E]">
               <Users className="h-6 w-6" />
             </div>
@@ -368,11 +370,11 @@ export function DashboardClient({
               {search
                 ? 'Không tìm thấy CLB nào khớp với từ khóa của bạn'
                 : filter === 'mine'
-                  ? 'Bạn chưa tham gia câu lạc bộ nào'
-                  : 'Chưa có câu lạc bộ nào phù hợp bộ lọc này'}
+                  ? '🎄 Mùa Giáng sinh này bạn chưa tham gia câu lạc bộ nào'
+                  : '🎄 Chưa có câu lạc bộ nào phù hợp bộ lọc này'}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Bạn có thể chuyển bộ lọc hoặc tạo câu lạc bộ mới để mời bạn bè cùng lên sân.
+              Hãy chuyển bộ lọc hoặc lập ngay CLB mới để rủ bạn bè lên sân đón mùa lễ hội sôi động!
             </p>
             <Link
               href="/clubs/new"
@@ -383,7 +385,7 @@ export function DashboardClient({
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-0 divide-y-[8px] divide-slate-100 md:divide-y-0 md:gap-3.5 md:grid-cols-2 lg:grid-cols-3">
             {filteredClubs.map((club) => {
               const isBusy = busyClubId === club.id;
               const isActive = club.my_status === 'active';

@@ -138,7 +138,7 @@ export function ProfileInstagramTabs({
     <div>
       {/* Dải Tin nổi bật (Story Highlights) */}
       {highlights.length > 0 && (
-        <div className="mt-3 px-4 sm:px-0">
+        <div className="mt-0 md:mt-3 px-0">
           <div className={cn(HUB_CARD_CLASS, 'p-3.5 overflow-x-auto')}>
             <p className="text-[12px] font-bold text-slate-500 uppercase tracking-wide mb-2 flex items-center gap-1">
               <Star className="w-3.5 h-3.5 text-[#C9A227]" />
@@ -172,7 +172,7 @@ export function ProfileInstagramTabs({
       )}
 
       {/* Unified Pill Tab Strip (khớp chuẩn /clubs & /tournaments, không cắt chữ trên 390px) */}
-      <div className="mt-4 px-4 sm:px-0">
+      <div className="w-full bg-white border-b border-slate-100 px-3 py-2.5 md:bg-transparent md:border-b-0 md:px-0 md:mt-4">
         <div className={HUB_PILL_STRIP_CLASS}>
           {[
             { key: 'posts', label: 'Bài viết', icon: Grid3X3 },
@@ -206,13 +206,13 @@ export function ProfileInstagramTabs({
       </div>
 
       {/* Tab Contents Wrapper */}
-      <div className="mt-3 px-4 sm:px-0 space-y-3">
+      <div className="mt-0 md:mt-3 px-0 space-y-2 md:space-y-3">
         {/* Tab 1: Lưới ảnh 3 cột */}
         {activeTab === 'posts' && (
           postGrid.length === 0 ? (
             <div className={cn(HUB_CARD_CLASS, 'py-6 flex flex-col items-center gap-3 text-center')}>
               <p className="text-[13.5px] text-slate-600">
-                Bạn chưa đăng khoảnh khắc nào lên Tường nhà CLB.
+                🎄 Lưu giữ mùa Giáng sinh rực rỡ — Bạn chưa đăng khoảnh khắc nào lên Tường nhà CLB.
               </p>
               <Link
                 href="/feed"
@@ -223,13 +223,13 @@ export function ProfileInstagramTabs({
               </Link>
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+            <div className="grid grid-cols-3 gap-0.5 md:gap-2">
               {postGrid.map((item) => (
                 <button
                   key={item.postId}
                   type="button"
                   onClick={() => setSelectedPost(item)}
-                  className="aspect-square rounded-2xl overflow-hidden bg-slate-100 border border-slate-200/80 relative group"
+                  className="aspect-square rounded-none md:rounded-2xl overflow-hidden bg-slate-100 md:border md:border-slate-200/80 relative group"
                 >
                   {item.thumbnailUrl || item.imageUrl ? (
                     <SmartImage
@@ -254,12 +254,12 @@ export function ProfileInstagramTabs({
         {activeTab === 'tagged' && (
           taggedImages.length === 0 ? (
             <div className={cn(HUB_CARD_CLASS, 'py-8 text-center text-[13.5px] text-slate-600')}>
-              Chưa có ảnh nào gắn thẻ bạn.
+              🎄 Chưa có ảnh kỷ niệm mùa lễ hội nào gắn thẻ bạn.
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+            <div className="grid grid-cols-3 gap-0.5 md:gap-2">
               {taggedImages.map((img) => (
-                <div key={img.id} className="aspect-square rounded-2xl overflow-hidden bg-slate-100 border border-slate-200/80">
+                <div key={img.id} className="aspect-square rounded-none md:rounded-2xl overflow-hidden bg-slate-100 md:border md:border-slate-200/80">
                   <SmartImage src={img.url} aspectRatio="1/1" alt="" className="w-full h-full" />
                 </div>
               ))}
@@ -269,7 +269,7 @@ export function ProfileInstagramTabs({
 
         {/* Tab 3: Thành tích & Lời mời giải */}
         {activeTab === 'achievements' && (
-          <div className="space-y-3">
+          <div className="divide-y-[8px] divide-slate-100 md:divide-y-0 md:space-y-3">
             {inviteList.length > 0 && (
               <div className={cn(HUB_CARD_CLASS, 'border-[#0F3D2E]/25 bg-[#ECFDF5]/60 space-y-3')}>
                 <h3 className="text-[15px] font-bold text-[#0F3D2E]">
@@ -440,12 +440,16 @@ export function ProfileInstagramTabs({
 
         {/* Tab 4: Phong độ cá nhân */}
         {activeTab === 'form' && (
-          <PersonalFormTab targetUserId={currentUserId} isOwnProfile={true} />
+          <div className="px-3 pt-2 md:p-0">
+            <PersonalFormTab targetUserId={currentUserId} isOwnProfile={true} />
+          </div>
         )}
 
         {/* Tab 5: Lịch sử CLB */}
         {activeTab === 'club_history' && (
-          <ClubHistoryPanel activeClubs={activeClubs} />
+          <div className="px-3 pt-2 md:p-0">
+            <ClubHistoryPanel activeClubs={activeClubs} />
+          </div>
         )}
       </div>
 
