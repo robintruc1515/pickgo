@@ -19,7 +19,7 @@ export default async function TournamentPage({
   const { data: tournament } = await supabase
     .from('tournaments')
     .select(
-      'id, club_id, organizer_type, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, court_count, logo_url, player_score_mode, charter_text, charter_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
+      'id, club_id, organizer_type, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, court_count, logo_url, player_score_mode, charter_text, charter_updated_at, payment_enabled, payment_bank_name, payment_bank_bin, payment_account_number, payment_account_holder, payment_fee_amount, payment_memo_template, payment_qr_url, payment_note, payment_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
     )
     .eq('id', tournamentId)
     .single();
@@ -364,6 +364,18 @@ export default async function TournamentPage({
         charterUpdatedAt:
           (tournament as unknown as { charter_updated_at?: string | null }).charter_updated_at ??
           null,
+        paymentConfig: {
+          paymentEnabled: Boolean(tournament.payment_enabled),
+          paymentBankName: tournament.payment_bank_name ?? null,
+          paymentBankBin: tournament.payment_bank_bin ?? null,
+          paymentAccountNumber: tournament.payment_account_number ?? null,
+          paymentAccountHolder: tournament.payment_account_holder ?? null,
+          paymentFeeAmount: tournament.payment_fee_amount ?? null,
+          paymentMemoTemplate: tournament.payment_memo_template ?? null,
+          paymentQrUrl: tournament.payment_qr_url ?? null,
+          paymentNote: tournament.payment_note ?? null,
+          paymentUpdatedAt: tournament.payment_updated_at ?? null,
+        },
       }}
       isAdmin={isAdmin}
       entitlement={entitlement}

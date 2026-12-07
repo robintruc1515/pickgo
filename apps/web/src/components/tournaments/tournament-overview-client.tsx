@@ -165,6 +165,7 @@ interface TournamentData {
   playerScoreMode: 'director_only' | 'player_submit_confirm';
   charterText?: string | null;
   charterUpdatedAt?: string | null;
+  paymentConfig?: import('@/lib/tournaments/payment-qr').TournamentPaymentConfig;
 }
 
 type DashboardTab =
@@ -261,7 +262,24 @@ export function TournamentOverviewClient({
   const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
   const [utilitiesOpen, setUtilitiesOpen] = useState(false);
   const [btcSettingsOpen, setBtcSettingsOpen] = useState(false);
-  const [btcSettingsSection, setBtcSettingsSection] = useState<'all' | 'logo' | 'rules'>('all');
+  const [btcSettingsSection, setBtcSettingsSection] = useState<
+    'all' | 'logo' | 'rules' | 'payment'
+  >('all');
+  const [paymentConfigState, setPaymentConfigState] = useState<
+    import('@/lib/tournaments/payment-qr').TournamentPaymentConfig
+  >(
+    tournament.paymentConfig ?? {
+      paymentEnabled: false,
+      paymentBankName: null,
+      paymentBankBin: null,
+      paymentAccountNumber: null,
+      paymentAccountHolder: null,
+      paymentFeeAmount: null,
+      paymentMemoTemplate: 'DK {ten_vdv}',
+      paymentQrUrl: null,
+      paymentNote: null,
+    },
+  );
   const [logoUrl, setLogoUrl] = useState<string | null>(tournament.logoUrl);
   const [playerScoreMode, setPlayerScoreMode] = useState<'director_only' | 'player_submit_confirm'>(
     tournament.playerScoreMode,
@@ -1171,12 +1189,48 @@ export function TournamentOverviewClient({
         <div className="px-3 pt-3 md:p-0">
           {/* Tab 2: Registrations */}
           {tab === 'registrations' && (
-            <RegistrationsPanel
-              tournamentId={tournament.id}
-              isAdmin={isAdmin}
-              categories={categories}
-              registrations={registrations}
-            />
+            <div className="space-y-3">
+              {isAdmin && (
+                <div
+                  data-testid="registrations-payment-config-banner"
+                  className="rounded-2xl border border-[#C9A227]/45 bg-gradient-to-r from-[#FFFDF7] to-white p-3.5 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-xs sm:text-sm font-bold text-[#0F3D2E] flex items-center gap-1.5">
+                      <span>💳</span>
+                      <span>
+                        {paymentConfigState.paymentEnabled &&
+                        (paymentConfigState.paymentAccountNumber ||
+                          paymentConfigState.paymentQrUrl)
+                          ? `Đang bật đóng phí: ${paymentConfigState.paymentBankName || 'QR'} • ${paymentConfigState.paymentAccountNumber || 'Mã QR'}`
+                          : 'Chưa bật STK / Mã QR đóng lệ phí trên link đăng ký'}
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Cấu hình số tài khoản, mức lệ phí &amp; mã QR để VĐV quét chuyển khoản khi đăng ký.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="open-btc-payment-settings-btn"
+                    onClick={() => {
+                      setBtcSettingsSection('payment');
+                      setBtcSettingsOpen(true);
+                    }}
+                    className="min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold shrink-0"
+                  >
+                    Cài đặt STK &amp; QR đóng phí
+                  </Button>
+                </div>
+              )}
+              <RegistrationsPanel
+                tournamentId={tournament.id}
+                isAdmin={isAdmin}
+                categories={categories}
+                registrations={registrations}
+              />
+            </div>
           )}
 
           {/* Tab 3: Draw */}
@@ -1302,6 +1356,8 @@ export function TournamentOverviewClient({
                 currentVenueAddress={venueAddressState}
                 currentCharterText={charterTextState}
                 currentCharterUpdatedAt={charterUpdatedAtState}
+                hasClub={Boolean(tournament.clubId)}
+                paymentConfig={paymentConfigState}
                 categories={categoriesState}
                 selectedCategoryId={selectedCatId}
                 onLogoUpdated={(nextUrl) => setLogoUrl(nextUrl)}
@@ -1317,6 +1373,7 @@ export function TournamentOverviewClient({
                   setCharterTextState(nextText);
                   setCharterUpdatedAtState(updatedAt);
                 }}
+                onPaymentUpdated={(next) => setPaymentConfigState(next)}
               />
             </div>
           )}
@@ -1444,6 +1501,8 @@ export function TournamentOverviewClient({
           initialSection={btcSettingsSection}
           tournamentId={tournament.id}
           tournamentName={tournament.name}
+          tournamentSlug={tournament.slug}
+          hasClub={Boolean(tournament.clubId)}
           clubName={tournament.clubName}
           currentLogoUrl={logoUrl}
           clubLogoUrl={tournament.clubLogoUrl}
@@ -1452,6 +1511,7 @@ export function TournamentOverviewClient({
           currentStartTime={startTimeState}
           currentVenueName={venueNameState}
           currentVenueAddress={venueAddressState}
+          paymentConfig={paymentConfigState}
           categories={categoriesState}
           selectedCategoryId={selectedCatId}
           onClose={() => setBtcSettingsOpen(false)}
@@ -1464,6 +1524,7 @@ export function TournamentOverviewClient({
             setVenueNameState(next.venueName);
             setVenueAddressState(next.venueAddress);
           }}
+          onPaymentUpdated={(next) => setPaymentConfigState(next)}
         />
       )}
       {isAdmin && (

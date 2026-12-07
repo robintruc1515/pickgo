@@ -37,6 +37,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { RegistrationPaymentCard } from '@/components/register/registration-payment-card';
+import type { TournamentPaymentConfig } from '@/lib/tournaments/payment-qr';
 
 interface RegisterTournament {
   id: string;
@@ -47,6 +49,7 @@ interface RegisterTournament {
   endDate: string | null;
   location: string;
   clubName: string;
+  paymentConfig?: TournamentPaymentConfig | null;
 }
 
 interface CategoryOption {
@@ -693,7 +696,7 @@ export function RegistrationForm({
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] pb-[calc(6rem+env(safe-area-inset-bottom))]">
+    <div className="min-h-screen bg-[#F8F9FA] pb-[calc(7.5rem+env(safe-area-inset-bottom))]">
       {stickyHeader}
       <div className="max-w-xl mx-auto space-y-4 pt-4 px-3 sm:px-4">
         {/* Banner giải đấu — Nordic Sporty Christmas */}
@@ -1159,11 +1162,21 @@ export function RegistrationForm({
                   </div>
                 )}
 
+                {/* Thẻ Thông tin đóng lệ phí & Mã QR của giải đấu (nếu BTC bật) */}
+                <RegistrationPaymentCard
+                  paymentConfig={tournament.paymentConfig}
+                  playerName={playerName}
+                  categoryName={selectedCategory?.name ?? null}
+                  tournamentName={tournament.name}
+                  isDoublesPairCombined={showPartnerPicker && feePaymentScope === 'pair_combined'}
+                />
+
                 <div className="space-y-2">
                   <Label htmlFor="bill-upload">Ảnh chuyển khoản lệ phí (Bill)</Label>
                   <label
                     htmlFor="bill-upload"
-                    className="flex items-center justify-center gap-2 border-2 border-dashed border-gray-300 rounded-lg p-4 cursor-pointer hover:border-[#0F3D2E] transition-colors text-sm text-gray-600"
+                    data-testid="register-bill-upload-label"
+                    className="min-h-[52px] flex items-center justify-center gap-2 border-2 border-dashed border-gray-300 rounded-xl p-4 cursor-pointer hover:border-[#0F3D2E] transition-colors text-sm text-gray-600"
                   >
                     <Upload className="w-4 h-4 text-gray-400" />
                     {billFile ? billFile.name : 'Chọn ảnh bill (JPG, PNG...)'}

@@ -1460,6 +1460,16 @@ export type Database = {
           player_score_mode: 'director_only' | 'player_submit_confirm';
           charter_text: string | null;
           charter_updated_at: string | null;
+          payment_enabled: boolean;
+          payment_bank_name: string | null;
+          payment_bank_bin: string | null;
+          payment_account_number: string | null;
+          payment_account_holder: string | null;
+          payment_fee_amount: number | null;
+          payment_memo_template: string | null;
+          payment_qr_url: string | null;
+          payment_note: string | null;
+          payment_updated_at: string | null;
           created_by: string;
           created_at: string;
           updated_at: string;
@@ -1486,6 +1496,16 @@ export type Database = {
           player_score_mode?: 'director_only' | 'player_submit_confirm';
           charter_text?: string | null;
           charter_updated_at?: string | null;
+          payment_enabled?: boolean;
+          payment_bank_name?: string | null;
+          payment_bank_bin?: string | null;
+          payment_account_number?: string | null;
+          payment_account_holder?: string | null;
+          payment_fee_amount?: number | null;
+          payment_memo_template?: string | null;
+          payment_qr_url?: string | null;
+          payment_note?: string | null;
+          payment_updated_at?: string | null;
           created_by: string;
         };
         Update: {
@@ -1507,6 +1527,16 @@ export type Database = {
           player_score_mode?: 'director_only' | 'player_submit_confirm';
           charter_text?: string | null;
           charter_updated_at?: string | null;
+          payment_enabled?: boolean;
+          payment_bank_name?: string | null;
+          payment_bank_bin?: string | null;
+          payment_account_number?: string | null;
+          payment_account_holder?: string | null;
+          payment_fee_amount?: number | null;
+          payment_memo_template?: string | null;
+          payment_qr_url?: string | null;
+          payment_note?: string | null;
+          payment_updated_at?: string | null;
         };
         Relationships: [];
       };
@@ -4392,6 +4422,27 @@ export type Database = {
         Args: {
           p_tournament_id: string;
           p_charter_text: string | null;
+        };
+        Returns: Json;
+      };
+      get_tournament_club_default_payment_channel: {
+        Args: {
+          p_tournament_id: string;
+        };
+        Returns: Json;
+      };
+      update_tournament_payment_settings: {
+        Args: {
+          p_tournament_id: string;
+          p_payment_enabled: boolean;
+          p_payment_bank_name?: string | null;
+          p_payment_bank_bin?: string | null;
+          p_payment_account_number?: string | null;
+          p_payment_account_holder?: string | null;
+          p_payment_fee_amount?: number | null;
+          p_payment_memo_template?: string | null;
+          p_payment_qr_url?: string | null;
+          p_payment_note?: string | null;
         };
         Returns: Json;
       };

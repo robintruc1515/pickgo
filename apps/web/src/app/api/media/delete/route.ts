@@ -69,19 +69,24 @@ export async function POST(request: Request) {
       allowed = Boolean(membership && ['owner', 'admin'].includes(membership.role));
     } else if (
       scope === 'public-assets' &&
-      subFolder === 'tournament-logos' &&
+      (subFolder === 'tournament-logos' || subFolder === 'tournament-payment-qr') &&
       ownerOrEntityId &&
       UUID_REGEX.test(ownerOrEntityId)
     ) {
-      const { data: isOrganizer } = await (
-        supabase as unknown as {
-          rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown }>;
-        }
-      ).rpc('is_tournament_organizer', {
-        p_tournament_id: ownerOrEntityId,
-        p_roles: ['director', 'coordinator'],
-      });
-      allowed = isOrganizer === true;
+      const [{ data: isOrganizer }, { data: isManager }] = await Promise.all([
+        (
+          supabase as unknown as {
+            rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown }>;
+          }
+        ).rpc('is_tournament_organizer', {
+          p_tournament_id: ownerOrEntityId,
+          p_roles: ['director', 'coordinator'],
+        }),
+        supabase.rpc('is_tournament_manager', {
+          p_tournament_id: ownerOrEntityId,
+        }),
+      ]);
+      allowed = isOrganizer === true || isManager === true;
     } else if (scope === 'club-media' && subFolder && UUID_REGEX.test(subFolder)) {
       const { data: membership } = await supabase
         .from('club_members')

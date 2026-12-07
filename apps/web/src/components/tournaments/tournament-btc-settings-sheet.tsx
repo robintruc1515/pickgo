@@ -7,6 +7,7 @@ import {
   Camera,
   Check,
   Clock,
+  CreditCard,
   Eye,
   ImagePlus,
   Loader2,
@@ -23,6 +24,8 @@ import { deleteMediaAsset, uploadMediaToR2 } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 import { cn, formatDateVN } from '@/lib/utils';
 import { EventScoringRulesEditor } from '@/components/tournaments/event-scoring-rules-editor';
+import { TournamentPaymentSettingsCard } from '@/components/tournaments/tournament-payment-settings-card';
+import type { TournamentPaymentConfig } from '@/lib/tournaments/payment-qr';
 
 export type PlayerScoreMode = 'director_only' | 'player_submit_confirm';
 
@@ -34,9 +37,11 @@ export interface BtcSettingsCategoryItem {
 
 interface TournamentBtcSettingsSheetProps {
   open: boolean;
-  initialSection?: 'all' | 'logo' | 'rules';
+  initialSection?: 'all' | 'logo' | 'rules' | 'payment';
   tournamentId: string;
   tournamentName: string;
+  tournamentSlug?: string | null;
+  hasClub?: boolean;
   clubName?: string | null;
   currentLogoUrl: string | null;
   clubLogoUrl?: string | null;
@@ -45,6 +50,7 @@ interface TournamentBtcSettingsSheetProps {
   currentStartTime?: string | null;
   currentVenueName?: string | null;
   currentVenueAddress?: string | null;
+  paymentConfig?: TournamentPaymentConfig;
   categories?: BtcSettingsCategoryItem[];
   selectedCategoryId?: string | null;
   onClose: () => void;
@@ -57,6 +63,7 @@ interface TournamentBtcSettingsSheetProps {
     venueName: string | null;
     venueAddress: string | null;
   }) => void;
+  onPaymentUpdated?: (next: TournamentPaymentConfig) => void;
 }
 
 function extractTournamentLogoPath(url: string | null, tournamentId: string): string | null {
@@ -83,6 +90,8 @@ export function TournamentBtcSettingsSheet({
   initialSection = 'all',
   tournamentId,
   tournamentName,
+  tournamentSlug,
+  hasClub = false,
   clubName,
   currentLogoUrl,
   clubLogoUrl,
@@ -91,6 +100,7 @@ export function TournamentBtcSettingsSheet({
   currentStartTime,
   currentVenueName,
   currentVenueAddress,
+  paymentConfig,
   categories = [],
   selectedCategoryId = null,
   onClose,
@@ -98,6 +108,7 @@ export function TournamentBtcSettingsSheet({
   onScoreModeUpdated,
   onCategoryRulesUpdated,
   onVenueScheduleUpdated,
+  onPaymentUpdated,
 }: TournamentBtcSettingsSheetProps) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
@@ -359,6 +370,8 @@ export function TournamentBtcSettingsSheet({
             <span className="w-8 h-8 rounded-xl bg-[#0F3D2E]/10 text-[#0F3D2E] flex items-center justify-center shrink-0">
               {initialSection === 'logo' ? (
                 <Camera className="w-4 h-4" />
+              ) : initialSection === 'payment' ? (
+                <CreditCard className="w-4 h-4" />
               ) : (
                 <Settings className="w-4 h-4" />
               )}
@@ -369,7 +382,9 @@ export function TournamentBtcSettingsSheet({
                   ? 'Cập nhật Logo giải đấu'
                   : initialSection === 'rules'
                     ? 'Cài đặt Luật thi đấu'
-                    : 'Thiết lập Ban Tổ Chức'}
+                    : initialSection === 'payment'
+                      ? 'Thanh toán lệ phí & Mã QR'
+                      : 'Thiết lập Ban Tổ Chức'}
               </h2>
               <p className="text-[11px] text-slate-500 truncate">{tournamentName}</p>
             </div>
@@ -385,6 +400,16 @@ export function TournamentBtcSettingsSheet({
         </div>
 
         <div className="p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-5">
+          {initialSection === 'payment' && paymentConfig ? (
+            <TournamentPaymentSettingsCard
+              tournamentId={tournamentId}
+              tournamentSlug={tournamentSlug}
+              hasClub={hasClub}
+              initialConfig={paymentConfig}
+              onPaymentUpdated={onPaymentUpdated}
+            />
+          ) : (
+            <>
           {statusMsg && (
             <div
               className={cn(
@@ -773,6 +798,20 @@ export function TournamentBtcSettingsSheet({
               </section>
             );
           })()}
+
+          {initialSection !== 'logo' && paymentConfig && (
+            <div className="pt-2 border-t border-slate-100">
+              <TournamentPaymentSettingsCard
+                tournamentId={tournamentId}
+                tournamentSlug={tournamentSlug}
+                hasClub={hasClub}
+                initialConfig={paymentConfig}
+                onPaymentUpdated={onPaymentUpdated}
+              />
+            </div>
+          )}
+            </>
+          )}
         </div>
       </div>
     </div>

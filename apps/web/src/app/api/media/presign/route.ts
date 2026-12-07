@@ -50,7 +50,11 @@ function extractClubIdFromFolder(scope: string, folder: string): string | null {
 
 function extractTournamentIdFromFolder(folder: string): string | null {
   const parts = folder.split('/').filter(Boolean);
-  if (parts[0] === 'tournament-logos' && parts[1] && UUID_REGEX.test(parts[1])) {
+  if (
+    (parts[0] === 'tournament-logos' || parts[0] === 'tournament-payment-qr') &&
+    parts[1] &&
+    UUID_REGEX.test(parts[1])
+  ) {
     return parts[1];
   }
   return null;
@@ -167,20 +171,28 @@ export async function POST(request: Request) {
       if (!isClubAdmin && !(await checkPlatformAdmin())) {
         return NextResponse.json({ error: 'FORBIDDEN_CLUB_ADMIN_ONLY' }, { status: 403 });
       }
-    } else if (folder.startsWith('tournament-logos/')) {
+    } else if (
+      folder.startsWith('tournament-logos/') ||
+      folder.startsWith('tournament-payment-qr/')
+    ) {
       const tournamentId = extractTournamentIdFromFolder(folder);
       if (!tournamentId) {
         return NextResponse.json({ error: 'INVALID_TOURNAMENT_ID' }, { status: 400 });
       }
-      const { data: isOrganizer } = await (
-        supabase as unknown as {
-          rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown }>;
-        }
-      ).rpc('is_tournament_organizer', {
-        p_tournament_id: tournamentId,
-        p_roles: ['director', 'coordinator'],
-      });
-      if (isOrganizer !== true && !(await checkPlatformAdmin())) {
+      const [{ data: isOrganizer }, { data: isManager }] = await Promise.all([
+        (
+          supabase as unknown as {
+            rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown }>;
+          }
+        ).rpc('is_tournament_organizer', {
+          p_tournament_id: tournamentId,
+          p_roles: ['director', 'coordinator'],
+        }),
+        supabase.rpc('is_tournament_manager', {
+          p_tournament_id: tournamentId,
+        }),
+      ]);
+      if (isOrganizer !== true && isManager !== true && !(await checkPlatformAdmin())) {
         return NextResponse.json({ error: 'FORBIDDEN_TOURNAMENT_BTC_ONLY' }, { status: 403 });
       }
     } else if (scope === 'club-media') {

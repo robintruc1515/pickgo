@@ -30,6 +30,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn, formatDateVN } from '@/lib/utils';
 import { EventScoringRulesEditor } from '@/components/tournaments/event-scoring-rules-editor';
+import { TournamentPaymentSettingsCard } from '@/components/tournaments/tournament-payment-settings-card';
+import type { TournamentPaymentConfig } from '@/lib/tournaments/payment-qr';
 import type {
   BtcSettingsCategoryItem,
   PlayerScoreMode,
@@ -48,6 +50,8 @@ interface TournamentBtcInlineSettingsProps {
   currentVenueAddress?: string | null;
   currentCharterText?: string | null;
   currentCharterUpdatedAt?: string | null;
+  hasClub?: boolean;
+  paymentConfig?: TournamentPaymentConfig;
   categories?: BtcSettingsCategoryItem[];
   selectedCategoryId?: string | null;
   onLogoUpdated: (nextLogoUrl: string | null) => void;
@@ -60,6 +64,7 @@ interface TournamentBtcInlineSettingsProps {
     venueAddress: string | null;
   }) => void;
   onCharterUpdated?: (nextText: string | null, updatedAt: string | null) => void;
+  onPaymentUpdated?: (next: TournamentPaymentConfig) => void;
 }
 
 function extractTournamentLogoPath(url: string | null, tournamentId: string): string | null {
@@ -152,6 +157,8 @@ export function TournamentBtcInlineSettings({
   currentVenueAddress,
   currentCharterText,
   currentCharterUpdatedAt,
+  hasClub = false,
+  paymentConfig,
   categories = [],
   selectedCategoryId = null,
   onLogoUpdated,
@@ -159,6 +166,7 @@ export function TournamentBtcInlineSettings({
   onCategoryRulesUpdated,
   onVenueScheduleUpdated,
   onCharterUpdated,
+  onPaymentUpdated,
 }: TournamentBtcInlineSettingsProps) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
@@ -983,6 +991,17 @@ export function TournamentBtcInlineSettings({
           Lưu &amp; Công bố thể lệ
         </Button>
       </section>
+
+      {/* Thẻ 4: Thanh toán lệ phí & Mã QR trên link đăng ký */}
+      {paymentConfig && (
+        <TournamentPaymentSettingsCard
+          tournamentId={tournamentId}
+          tournamentSlug={tournamentSlug}
+          hasClub={hasClub}
+          initialConfig={paymentConfig}
+          onPaymentUpdated={onPaymentUpdated}
+        />
+      )}
     </div>
   );
 }

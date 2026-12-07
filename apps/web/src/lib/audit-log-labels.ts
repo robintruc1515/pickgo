@@ -33,6 +33,7 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
 
   // Tournament settings & charter
   tournament_charter_updated: 'Cập nhật thể lệ giải đấu',
+  update_tournament_payment_settings: 'Cập nhật STK & mã QR lệ phí giải',
   tournament_venue_schedule_updated: 'Cập nhật thời gian & sân thi đấu',
   update_tournament_venue_schedule: 'Cập nhật thời gian & sân thi đấu',
   tournament_logo_updated: 'Cập nhật logo giải đấu',

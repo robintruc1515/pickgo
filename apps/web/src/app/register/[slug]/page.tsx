@@ -46,7 +46,9 @@ export default async function PublicRegisterPage({
 
   const { data: tournament } = await supabase
     .from('tournaments')
-    .select('id, name, slug, status, start_date, end_date, location, clubs!tournaments_club_id_fkey(name)')
+    .select(
+      'id, name, slug, status, start_date, end_date, location, payment_enabled, payment_bank_name, payment_bank_bin, payment_account_number, payment_account_holder, payment_fee_amount, payment_memo_template, payment_qr_url, payment_note, clubs!tournaments_club_id_fkey(name)',
+    )
     .eq('slug', slug)
     .order('created_at', { ascending: false })
     .limit(1)
@@ -111,6 +113,17 @@ export default async function PublicRegisterPage({
           endDate: tournament.end_date,
           location: tournament.location,
           clubName,
+          paymentConfig: {
+            paymentEnabled: Boolean(tournament.payment_enabled),
+            paymentBankName: tournament.payment_bank_name ?? null,
+            paymentBankBin: tournament.payment_bank_bin ?? null,
+            paymentAccountNumber: tournament.payment_account_number ?? null,
+            paymentAccountHolder: tournament.payment_account_holder ?? null,
+            paymentFeeAmount: tournament.payment_fee_amount ?? null,
+            paymentMemoTemplate: tournament.payment_memo_template ?? null,
+            paymentQrUrl: tournament.payment_qr_url ?? null,
+            paymentNote: tournament.payment_note ?? null,
+          },
         }}
         categories={categories ?? []}
         initialLoggedIn={Boolean(user)}
