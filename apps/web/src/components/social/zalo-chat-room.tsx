@@ -557,14 +557,25 @@ export function ZaloChatRoom({
   };
 
   const handleSelectImages = (files: FileList) => {
+    setErrorMsg('');
     const incoming = Array.from(files).slice(0, Math.max(0, 10 - pendingImages.length));
     if (incoming.length === 0) return;
-    const next: PendingImage[] = incoming.map((file, idx) => ({
-      id: `${Date.now()}-${idx}`,
-      file,
-      previewUrl: URL.createObjectURL(file),
-    }));
-    setPendingImages((prev) => [...prev, ...next]);
+    const valid: PendingImage[] = [];
+    for (let idx = 0; idx < incoming.length; idx++) {
+      const file = incoming[idx]!;
+      if (file.size > 20 * 1024 * 1024) {
+        setErrorMsg(`Ảnh gốc "${file.name}" vượt quá giới hạn 20MB.`);
+        continue;
+      }
+      valid.push({
+        id: `${Date.now()}-${idx}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+      });
+    }
+    if (valid.length > 0) {
+      setPendingImages((prev) => [...prev, ...valid]);
+    }
   };
 
   const removePendingImage = (id: string) => {
@@ -637,8 +648,8 @@ export function ZaloChatRoom({
         }> = [];
 
         for (let i = 0; i < selected.length; i++) {
-          const webp = await compressImageToWebP(selected[i]!.file, 1600, 0.8);
           try {
+            const webp = await compressImageToWebP(selected[i]!.file);
             const uploaded = await uploadMediaToR2(webp, {
               scope: 'club-media',
               folder: `${clubId}/chat/${activeChannelId}`,
@@ -652,8 +663,9 @@ export function ZaloChatRoom({
               storage_path: uploaded.path,
               sort_order: i,
             });
-          } catch {
-            // continue with remaining images
+          } catch (err) {
+            console.error('[Chat Media Upload] failed:', err);
+            setErrorMsg(err instanceof Error ? err.message : 'Lỗi tải ảnh lên khung chat.');
           }
           URL.revokeObjectURL(selected[i]!.previewUrl);
         }

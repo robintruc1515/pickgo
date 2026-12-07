@@ -1,6 +1,13 @@
-import { compressImageDualWebP } from '@/lib/image-compress';
+import {
+  compressImageDualWebP,
+  isVideoMediaFile,
+  MAX_RAW_IMAGE_SIZE_BYTES,
+  validateRawImageFileSize,
+} from '@/lib/image-compress';
 
-export const MAX_VIDEO_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
+export { isVideoMediaFile, MAX_RAW_IMAGE_SIZE_BYTES, validateRawImageFileSize };
+
+export const MAX_VIDEO_SIZE_BYTES = 20 * 1024 * 1024; // 20 MB
 export const MAX_VIDEO_DURATION_SEC = 15;
 
 export async function processImageForFeedOrStory(file: File): Promise<{
@@ -8,6 +15,7 @@ export async function processImageForFeedOrStory(file: File): Promise<{
   thumbnailBlob: Blob;
   aspectRatio: number;
 }> {
+  validateRawImageFileSize(file.size);
   const { fullBlob, thumbBlob, aspectRatio } = await compressImageDualWebP(file);
   return { blob: fullBlob, thumbnailBlob: thumbBlob, aspectRatio };
 }
@@ -18,7 +26,7 @@ export async function extractVideoThumbnailWebP(file: File): Promise<{
   aspectRatio: number;
 }> {
   if (file.size > MAX_VIDEO_SIZE_BYTES) {
-    throw new Error('Video vượt quá giới hạn 15 MB.');
+    throw new Error('Video vượt quá giới hạn 20MB.');
   }
 
   return new Promise((resolve, reject) => {
@@ -51,14 +59,23 @@ export async function extractVideoThumbnailWebP(file: File): Promise<{
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         canvas.toBlob(
           (blob) => {
-            const durationSec = Math.max(1, Math.min(MAX_VIDEO_DURATION_SEC, Math.ceil(video.duration || 5)));
-            const aspectRatio = h > 0 ? Number((w / h).toFixed(3)) : 0.562;
-            URL.revokeObjectURL(url);
-            if (!blob) {
-              reject(new Error('Không tạo được thumbnail video.'));
-              return;
+            const finish = (finalBlob: Blob | null) => {
+              const durationSec = Math.max(1, Math.min(MAX_VIDEO_DURATION_SEC, Math.ceil(video.duration || 5)));
+              const aspectRatio = h > 0 ? Number((w / h).toFixed(3)) : 0.562;
+              URL.revokeObjectURL(url);
+              if (!finalBlob) {
+                reject(new Error('Không tạo được thumbnail video.'));
+                return;
+              }
+              resolve({ thumbnailBlob: finalBlob, durationSec, aspectRatio });
+            };
+
+            if (blob && blob.type === 'image/webp') {
+              finish(blob);
+            } else {
+              // iOS Safari fallback if canvas.toBlob('image/webp') produced uncompressed PNG
+              canvas.toBlob((jpegBlob) => finish(jpegBlob ?? blob), 'image/jpeg', 0.8);
             }
-            resolve({ thumbnailBlob: blob, durationSec, aspectRatio });
           },
           'image/webp',
           0.8,

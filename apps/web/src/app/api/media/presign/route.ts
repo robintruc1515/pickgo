@@ -13,14 +13,17 @@ import { checkRateLimit, rateLimitExceededResponse } from '@/lib/server/rate-lim
 
 const ALLOWED_SCOPES = new Set(['public-assets', 'club-media'] as const);
 
+const MAX_IMAGE_PRESIGN_BYTES = 10 * 1024 * 1024; // 10 MB safety ceiling after client compression
+const MAX_VIDEO_PRESIGN_BYTES = 20 * 1024 * 1024; // 20 MB for short <=15s clips
+
 const CONTENT_TYPE_EXT: Record<string, { ext: string; maxBytes: number }> = {
-  'image/webp': { ext: 'webp', maxBytes: 5 * 1024 * 1024 },
-  'image/jpeg': { ext: 'jpg', maxBytes: 5 * 1024 * 1024 },
-  'image/png': { ext: 'png', maxBytes: 5 * 1024 * 1024 },
-  'image/gif': { ext: 'gif', maxBytes: 5 * 1024 * 1024 },
-  'video/mp4': { ext: 'mp4', maxBytes: 15 * 1024 * 1024 },
-  'video/quicktime': { ext: 'mov', maxBytes: 15 * 1024 * 1024 },
-  'video/webm': { ext: 'webm', maxBytes: 15 * 1024 * 1024 },
+  'image/webp': { ext: 'webp', maxBytes: MAX_IMAGE_PRESIGN_BYTES },
+  'image/jpeg': { ext: 'jpg', maxBytes: MAX_IMAGE_PRESIGN_BYTES },
+  'image/png': { ext: 'png', maxBytes: MAX_IMAGE_PRESIGN_BYTES },
+  'image/gif': { ext: 'gif', maxBytes: MAX_IMAGE_PRESIGN_BYTES },
+  'video/mp4': { ext: 'mp4', maxBytes: MAX_VIDEO_PRESIGN_BYTES },
+  'video/quicktime': { ext: 'mov', maxBytes: MAX_VIDEO_PRESIGN_BYTES },
+  'video/webm': { ext: 'webm', maxBytes: MAX_VIDEO_PRESIGN_BYTES },
 };
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

@@ -16,6 +16,9 @@ import { createClient } from '@/lib/supabase/client';
 import { formatClubPostErrorVi, isValidUuid } from '@/lib/social/club-post-share';
 import {
   extractVideoThumbnailWebP,
+  isVideoMediaFile,
+  MAX_RAW_IMAGE_SIZE_BYTES,
+  MAX_VIDEO_SIZE_BYTES,
   processImageForFeedOrStory,
 } from '@/lib/media-client';
 import { uploadMediaToR2 } from '@/lib/media/storage-adapter';
@@ -118,15 +121,30 @@ export function FeedComposerModal({
   if (!open) return null;
 
   const handleFilesSelected = (files: FileList) => {
+    setErrorMsg('');
     const incoming = Array.from(files).slice(0, Math.max(0, 10 - draftMedia.length));
-    const mapped: DraftMedia[] = incoming.map((file) => ({
-      id: Math.random().toString(36).slice(2, 9),
-      file,
-      previewUrl: URL.createObjectURL(file),
-      isVideo: file.type.startsWith('video/'),
-      tags: [],
-    }));
-    setDraftMedia((prev) => [...prev, ...mapped]);
+    const valid: DraftMedia[] = [];
+    for (const file of incoming) {
+      const video = isVideoMediaFile(file);
+      if (video && file.size > MAX_VIDEO_SIZE_BYTES) {
+        setErrorMsg(`Video "${file.name}" vượt quá giới hạn 20MB.`);
+        continue;
+      }
+      if (!video && file.size > MAX_RAW_IMAGE_SIZE_BYTES) {
+        setErrorMsg(`Ảnh gốc "${file.name}" vượt quá giới hạn 20MB.`);
+        continue;
+      }
+      valid.push({
+        id: Math.random().toString(36).slice(2, 9),
+        file,
+        previewUrl: URL.createObjectURL(file),
+        isVideo: video,
+        tags: [],
+      });
+    }
+    if (valid.length > 0) {
+      setDraftMedia((prev) => [...prev, ...valid]);
+    }
   };
 
   const handleImageClickForTag = (

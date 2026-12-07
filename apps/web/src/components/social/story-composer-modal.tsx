@@ -15,6 +15,9 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import {
   extractVideoThumbnailWebP,
+  isVideoMediaFile,
+  MAX_RAW_IMAGE_SIZE_BYTES,
+  MAX_VIDEO_SIZE_BYTES,
   processImageForFeedOrStory,
 } from '@/lib/media-client';
 import { uploadMediaToR2 } from '@/lib/media/storage-adapter';
@@ -104,9 +107,18 @@ export function StoryComposerModal({
 
   const handleFileChange = (f: File) => {
     setErrorMsg('');
+    const video = isVideoMediaFile(f);
+    if (video && f.size > MAX_VIDEO_SIZE_BYTES) {
+      setErrorMsg('Video vượt quá giới hạn 20MB. Vui lòng chọn video ngắn hơn.');
+      return;
+    }
+    if (!video && f.size > MAX_RAW_IMAGE_SIZE_BYTES) {
+      setErrorMsg('Ảnh gốc vượt quá giới hạn 20MB. Vui lòng chọn ảnh nhỏ hơn 20MB.');
+      return;
+    }
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setFile(f);
-    setIsVideo(f.type.startsWith('video/'));
+    setIsVideo(video);
     setPreviewUrl(URL.createObjectURL(f));
   };
 

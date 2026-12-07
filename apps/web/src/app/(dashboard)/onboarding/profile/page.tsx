@@ -259,8 +259,11 @@ export default function OnboardingProfilePage() {
 
       if (mode === 'avatar') setAvatarUrl(uploaded.path);
       else setCoverUrl(uploaded.path);
-    } catch {
-      setMsg({ type: 'err', text: 'Không thể xử lý ảnh. Vui lòng thử ảnh khác.' });
+    } catch (err) {
+      setMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Không thể xử lý ảnh. Vui lòng thử ảnh khác.',
+      });
     } finally {
       setUploading(null);
     }

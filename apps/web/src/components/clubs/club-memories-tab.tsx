@@ -199,7 +199,7 @@ export function ClubMemoriesTab({
     setUploadingAlbumId(albumId);
     setNotice('');
     try {
-      const webpBlob = await compressImageToWebP(file, 1600, 0.84);
+      const webpBlob = await compressImageToWebP(file);
       const uploaded = await uploadMediaToR2(webpBlob, {
         scope: 'club-media',
         folder: `${clubId}/memories/${albumId}`,
@@ -213,8 +213,10 @@ export function ClubMemoriesTab({
         storage_path: uploaded.path,
         category: uploadCategory,
       });
-      setNotice('Đã nén WebP và thêm ảnh vào album!');
+      setNotice('Đã nén ảnh và thêm vào album!');
       await loadMemories();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Không thể tải ảnh lên album.');
     } finally {
       setUploadingAlbumId(null);
     }
