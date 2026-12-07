@@ -2,7 +2,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { getR2ServerConfig } from './config';
 
 let cachedClient: S3Client | null = null;
-let cachedEndpoint: string | null = null;
+let cachedCacheKey: string | null = null;
 
 /**
  * Returns a server-only singleton S3Client configured for Cloudflare R2.
@@ -14,7 +14,8 @@ export function getR2S3Client(): S3Client {
   }
 
   const cfg = getR2ServerConfig();
-  if (cachedClient && cachedEndpoint === cfg.endpoint) {
+  const nextCacheKey = `${cfg.endpoint}|${cfg.accessKeyId}`;
+  if (cachedClient && cachedCacheKey === nextCacheKey) {
     return cachedClient;
   }
 
@@ -28,7 +29,7 @@ export function getR2S3Client(): S3Client {
       secretAccessKey: cfg.secretAccessKey,
     },
   });
-  cachedEndpoint = cfg.endpoint;
+  cachedCacheKey = nextCacheKey;
 
   return cachedClient;
 }

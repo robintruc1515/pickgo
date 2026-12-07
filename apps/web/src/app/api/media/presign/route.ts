@@ -2,7 +2,12 @@ import { NextResponse } from 'next/server';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createClient } from '@/lib/supabase/server';
-import { buildR2PublicUrl, getR2ServerConfig, isR2Configured } from '@/lib/r2/config';
+import {
+  buildR2PublicUrl,
+  getMissingR2EnvNames,
+  getR2ServerConfig,
+  isR2Configured,
+} from '@/lib/r2/config';
 import { getR2S3Client } from '@/lib/r2/client';
 import { checkRateLimit, rateLimitExceededResponse } from '@/lib/server/rate-limit';
 
@@ -12,8 +17,10 @@ const CONTENT_TYPE_EXT: Record<string, { ext: string; maxBytes: number }> = {
   'image/webp': { ext: 'webp', maxBytes: 5 * 1024 * 1024 },
   'image/jpeg': { ext: 'jpg', maxBytes: 5 * 1024 * 1024 },
   'image/png': { ext: 'png', maxBytes: 5 * 1024 * 1024 },
+  'image/gif': { ext: 'gif', maxBytes: 5 * 1024 * 1024 },
   'video/mp4': { ext: 'mp4', maxBytes: 15 * 1024 * 1024 },
   'video/quicktime': { ext: 'mov', maxBytes: 15 * 1024 * 1024 },
+  'video/webm': { ext: 'webm', maxBytes: 15 * 1024 * 1024 },
 };
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,8 +56,14 @@ function extractTournamentIdFromFolder(folder: string): string | null {
 export async function POST(request: Request) {
   try {
     if (!isR2Configured()) {
+      const missing = getMissingR2EnvNames();
+      console.error('[api/media/presign] R2_NOT_CONFIGURED — missing env vars:', missing);
       return NextResponse.json(
-        { error: 'R2_NOT_CONFIGURED', message: 'Cloudflare R2 chưa được cấu hình trên máy chủ.' },
+        {
+          error: 'R2_NOT_CONFIGURED',
+          message: 'Cloudflare R2 chưa được cấu hình đầy đủ trên máy chủ.',
+          missing,
+        },
         { status: 503 },
       );
     }
@@ -94,7 +107,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'INVALID_SCOPE' }, { status: 400 });
     }
 
-    const contentType = String(body.contentType ?? '').trim().toLowerCase();
+    const contentType = String(body.contentType ?? '')
+      .split(';')[0]!
+      .trim()
+      .toLowerCase();
     const typeRule = CONTENT_TYPE_EXT[contentType];
     if (!typeRule) {
       return NextResponse.json(
@@ -201,7 +217,7 @@ export async function POST(request: Request) {
       ContentType: contentType,
     });
 
-    const uploadUrl = await getSignedUrl(s3, command, { expiresIn: 120 });
+    const uploadUrl = await getSignedUrl(s3, command, { expiresIn: 300 });
     const storagePath = `r2:${objectKey}`;
     const publicUrl = buildR2PublicUrl(objectKey);
 
@@ -210,6 +226,7 @@ export async function POST(request: Request) {
       storagePath,
       publicUrl,
       objectKey,
+      contentType,
     });
   } catch (err) {
     console.error('[api/media/presign] failed:', err instanceof Error ? err.message : err);
