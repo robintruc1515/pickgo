@@ -25,7 +25,9 @@ export async function updateSession(request: NextRequest) {
     '/join',
     '/claim-player',
     '/invite-btc',
+    '/news',
     '/api/push/dispatch',
+    '/api/cron/news-bot',
   ];
   const isPublic = publicPaths.some(
     (path) => pathname === path || pathname.startsWith(path + '/'),

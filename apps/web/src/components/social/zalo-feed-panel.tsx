@@ -36,6 +36,7 @@ import {
   type FeedCommentItem,
 } from '@/components/social/feed-post-card';
 import type { MentionMember } from '@/components/social/mention-textarea';
+import { QuickNewsStrip } from '@/components/news/quick-news-strip';
 
 interface PendingInvite {
   id: string;
@@ -633,6 +634,9 @@ export function ZaloFeedPanel({
 
       {/* Vertical Stories 24h Strip */}
       {topSlot}
+
+      {/* Khối Tin Nhanh Pickleball (Đà Nẵng • Việt Nam • Quốc tế) */}
+      <QuickNewsStrip />
 
       {/* Thanh lọc Newsfeed */}
       <div className="w-full bg-white border-b border-slate-100 px-3 py-2 grid grid-cols-3 gap-1 md:rounded-2xl md:border md:border-slate-200/80 md:mb-3">

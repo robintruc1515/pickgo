@@ -3995,6 +3995,109 @@ export type Database = {
         };
         Relationships: [];
       };
+      news_sources: {
+        Row: {
+          id: string;
+          name: string;
+          region_scope: 'danang' | 'vietnam' | 'international';
+          source_type: 'rss' | 'google_news_rss' | 'youtube_rss' | 'pickgo_internal' | 'manual';
+          feed_url: string;
+          keyword_filter: string[];
+          trust_level: 'auto_publish' | 'require_review';
+          is_active: boolean;
+          last_fetched_at: string | null;
+          last_error: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          region_scope: 'danang' | 'vietnam' | 'international';
+          source_type: 'rss' | 'google_news_rss' | 'youtube_rss' | 'pickgo_internal' | 'manual';
+          feed_url: string;
+          keyword_filter?: string[];
+          trust_level?: 'auto_publish' | 'require_review';
+          is_active?: boolean;
+          last_fetched_at?: string | null;
+          last_error?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          name?: string;
+          region_scope?: 'danang' | 'vietnam' | 'international';
+          source_type?: 'rss' | 'google_news_rss' | 'youtube_rss' | 'pickgo_internal' | 'manual';
+          feed_url?: string;
+          keyword_filter?: string[];
+          trust_level?: 'auto_publish' | 'require_review';
+          is_active?: boolean;
+          last_fetched_at?: string | null;
+          last_error?: string | null;
+        };
+        Relationships: [];
+      };
+      news_items: {
+        Row: {
+          id: string;
+          source_id: string | null;
+          source_name: string;
+          source_url: string;
+          dedupe_hash: string;
+          region_scope: 'danang' | 'vietnam' | 'international';
+          category: 'hot' | 'tournament' | 'registration' | 'tips';
+          title: string;
+          summary_bullets: Json;
+          event_meta: Json;
+          thumbnail_url: string | null;
+          hot_score: number;
+          is_breaking: boolean;
+          status: 'pending' | 'published' | 'rejected';
+          published_at: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          source_id?: string | null;
+          source_name: string;
+          source_url: string;
+          dedupe_hash: string;
+          region_scope: 'danang' | 'vietnam' | 'international';
+          category?: 'hot' | 'tournament' | 'registration' | 'tips';
+          title: string;
+          summary_bullets?: Json;
+          event_meta?: Json;
+          thumbnail_url?: string | null;
+          hot_score?: number;
+          is_breaking?: boolean;
+          status?: 'pending' | 'published' | 'rejected';
+          published_at?: string;
+          created_at?: string;
+        };
+        Update: {
+          source_id?: string | null;
+          source_name?: string;
+          source_url?: string;
+          dedupe_hash?: string;
+          region_scope?: 'danang' | 'vietnam' | 'international';
+          category?: 'hot' | 'tournament' | 'registration' | 'tips';
+          title?: string;
+          summary_bullets?: Json;
+          event_meta?: Json;
+          thumbnail_url?: string | null;
+          hot_score?: number;
+          is_breaking?: boolean;
+          status?: 'pending' | 'published' | 'rejected';
+          published_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'news_items_source_id_fkey';
+            columns: ['source_id'];
+            isOneToOne: false;
+            referencedRelation: 'news_sources';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: {
       v_public_players: {

@@ -30,6 +30,7 @@ import {
   UserCheck,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
@@ -40,6 +41,7 @@ import {
   DuplicatePhoneMergePanel,
   type DuplicatePhoneGroupsPayload,
 } from '@/components/admin/duplicate-phone-merge-panel';
+import { AdminNewsBotPanel } from '@/components/admin/admin-news-bot-panel';
 
 export interface PlatformOverviewTotals {
   total_users: number;
@@ -174,7 +176,7 @@ interface PlatformAdminConsoleProps {
   initialClubBypassEnabled?: boolean;
 }
 
-type AdminTab = 'overview' | 'members' | 'clubs' | 'ghosts';
+type AdminTab = 'overview' | 'members' | 'clubs' | 'ghosts' | 'news';
 type MemberStatusFilter = 'all' | 'active' | 'suspended' | 'admin' | 'duplicates';
 type ClubPlanFilter = 'all' | 'club_pro' | 'free';
 type GrowthMetric = 'new_users' | 'completed_matches' | 'new_tournaments';
@@ -642,9 +644,9 @@ export function PlatformAdminConsole({
         </div>
       </section>
 
-      {/* Tab Switcher — scrollable pills on 390px, 4-col grid on sm+ */}
+      {/* Tab Switcher — scrollable pills on 390px, 5-col grid on sm+ */}
       <div className="sticky top-[calc(3.25rem+env(safe-area-inset-top))] z-20 -mx-1 px-1 py-1 bg-[#F4F6F9]/90 backdrop-blur-md">
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-4 rounded-2xl bg-white p-1.5 border border-slate-200/80 shadow-xs">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-5 rounded-2xl bg-white p-1.5 border border-slate-200/80 shadow-xs">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
@@ -728,6 +730,20 @@ export function PlatformAdminConsole({
             >
               {totals.ghost_players}
             </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('news')}
+            data-testid="admin-tab-news"
+            className={cn(
+              'min-h-[44px] shrink-0 rounded-xl px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition',
+              activeTab === 'news'
+                ? 'bg-[#0F3D2E] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-50',
+            )}
+          >
+            <Zap className="hidden sm:block w-4 h-4 text-[#C9A227] shrink-0" />
+            <span className="whitespace-nowrap">⚡ Bản tin Bot</span>
           </button>
         </div>
       </div>
@@ -1583,6 +1599,11 @@ export function PlatformAdminConsole({
           )}
         </div>
       )}
+
+      {/* ===================================================================== */}
+      {/* TAB 5: PICKGO NEWS BOT (3 VÙNG: ĐÀ NẴNG • VIỆT NAM • QUỐC TẾ)         */}
+      {/* ===================================================================== */}
+      {activeTab === 'news' && <AdminNewsBotPanel />}
 
       {/* Merge Ghost Player Modal / Bottom Sheet */}
       {mergeGhostTarget && (

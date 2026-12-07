@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeNewsDedupeHash,
+  detectDaNangLocation,
+  parseRssOrAtomXml,
+  refineRegionScope,
+  stripPublisherSuffix,
+} from '../rss-fetcher';
+import { buildFallbackNewsBrief } from '../ai-editor';
+import { formatNewsZaloCopyText } from '../types';
+
+describe('PickGo News Bot — Deduplication, Da Nang Region Detection & RSS Parser', () => {
+  describe('computeNewsDedupeHash & stripPublisherSuffix', () => {
+    it('collapses syndicated articles across multiple Vietnamese newspapers on the same day', () => {
+      const pubMorning = '2026-12-07T02:15:00.000Z';
+      const pubAfternoon = '2026-12-07T10:45:00.000Z';
+
+      const hashBaoDaNang = computeNewsDedupeHash(
+        'Giải Pickleball Sông Hàn Mở Rộng 2026 khởi tranh sôi nổi - Báo Đà Nẵng',
+        pubMorning,
+      );
+      const hashVnExpressUnaccented = computeNewsDedupeHash(
+        'Giai Pickleball Song Han Mo Rong 2026 khoi tranh soi noi! - VnExpress',
+        pubAfternoon,
+      );
+
+      expect(hashBaoDaNang).toHaveLength(32);
+      expect(hashBaoDaNang).toBe(hashVnExpressUnaccented);
+
+      const stripped = stripPublisherSuffix(
+        'Giải Pickleball Sông Hàn Mở Rộng 2026 khởi tranh sôi nổi - Báo Đà Nẵng',
+      );
+      expect(stripped.cleanTitle).toBe(
+        'Giải Pickleball Sông Hàn Mở Rộng 2026 khởi tranh sôi nổi',
+      );
+      expect(stripped.extractedPublisher).toBe('Báo Đà Nẵng');
+    });
+
+    it('produces distinct hashes for different tournaments or different publication dates', () => {
+      const h1 = computeNewsDedupeHash(
+        'Giải Pickleball Sông Hàn Mở Rộng 2026',
+        '2026-12-07T08:00:00Z',
+      );
+      const h2 = computeNewsDedupeHash(
+        'Giải Pickleball Sông Hàn Mở Rộng 2026',
+        '2026-12-20T08:00:00Z',
+      );
+      const h3 = computeNewsDedupeHash(
+        'Giải Pickleball Sơn Trà Cup 2026',
+        '2026-12-07T08:00:00Z',
+      );
+
+      expect(h1).not.toBe(h2);
+      expect(h1).not.toBe(h3);
+    });
+  });
+
+  describe('detectDaNangLocation & refineRegionScope', () => {
+    it('detects Da Nang city, districts, and sports complexes with or without Vietnamese accents', () => {
+      expect(detectDaNangLocation('Giải giao lưu CLB tại Cụm sân Tuyên Sơn, Hải Châu')).toBe(true);
+      expect(detectDaNangLocation('Mở đăng ký giải Pickleball quận Sơn Trà')).toBe(true);
+      expect(detectDaNangLocation('Khai trương cụm sân mới tại Liên Chiểu và Ngũ Hành Sơn')).toBe(
+        true,
+      );
+      expect(detectDaNangLocation('Giai Pickleball Da Nang Open 2026 tai Cam Le')).toBe(true);
+      expect(detectDaNangLocation('Phong trào Pickleball tại Thanh Khê và Hòa Vang')).toBe(true);
+
+      expect(detectDaNangLocation('Giải Pickleball Hà Nội Mở Rộng tại Cầu Giấy')).toBe(false);
+      expect(detectDaNangLocation('PPA Tour Masters tại California')).toBe(false);
+    });
+
+    it('automatically promotes Vietnam news mentioning Da Nang districts to the danang stream', () => {
+      expect(
+        refineRegionScope('vietnam', 'Hơn 200 VĐV tranh tài tại cụm sân Tuyên Sơn, quận Hải Châu'),
+      ).toBe('danang');
+      expect(refineRegionScope('vietnam', 'Giải Pickleball TP.HCM mở rộng 2026')).toBe('vietnam');
+      expect(refineRegionScope('international', 'Ben Johns wins PPA Tour Masters')).toBe(
+        'international',
+      );
+    });
+  });
+
+  describe('parseRssOrAtomXml', () => {
+    it('parses RSS 2.0 items, applies keyword_filter, extracts publisher/thumbnail, and upgrades Da Nang scope', () => {
+      const sampleRss = `<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+          <channel>
+            <title>Thể thao tổng hợp</title>
+            <item>
+              <title><![CDATA[Khai mạc Giải Pickleball Sơn Trà Mở Rộng 2026 - Báo Đà Nẵng]]></title>
+              <link>https://baodanang.vn/the-thao/pickleball-son-tra-2026</link>
+              <pubDate>Mon, 07 Dec 2026 08:30:00 GMT</pubDate>
+              <source url="https://baodanang.vn">Báo Đà Nẵng</source>
+              <media:thumbnail url="https://cdn.baodanang.vn/images/pickleball-son-tra.jpg" />
+              <description><![CDATA[<p>Giải quy tụ 128 cặp VĐV trình DUPR 3.2 - 4.0 tại quận Sơn Trà, Đà Nẵng.</p>]]></description>
+            </item>
+            <item>
+              <title>Kết quả vòng 12 V-League bóng đá chuyên nghiệp</title>
+              <link>https://baodanang.vn/the-thao/bong-da-vleague</link>
+              <pubDate>Mon, 07 Dec 2026 07:00:00 GMT</pubDate>
+              <description>Trận cầu tâm điểm trên sân Hòa Xuân.</description>
+            </item>
+          </channel>
+        </rss>`;
+
+      const parsed = parseRssOrAtomXml(sampleRss, {
+        id: 'src-vn-1',
+        name: 'Google News Pickleball VN',
+        region_scope: 'vietnam',
+        source_type: 'google_news_rss',
+        keyword_filter: ['pickleball'],
+        trust_level: 'auto_publish',
+      });
+
+      expect(parsed).toHaveLength(1);
+      expect(parsed[0]?.rawTitle).toBe('Khai mạc Giải Pickleball Sơn Trà Mở Rộng 2026');
+      expect(parsed[0]?.sourceName).toBe('Báo Đà Nẵng');
+      expect(parsed[0]?.defaultRegion).toBe('danang');
+      expect(parsed[0]?.thumbnailUrl).toBe('https://cdn.baodanang.vn/images/pickleball-son-tra.jpg');
+      expect(parsed[0]?.rawExcerpt).toContain('DUPR 3.2 - 4.0');
+      expect(parsed[0]?.rawExcerpt).not.toContain('<p>');
+    });
+
+    it('parses Atom XML feeds (e.g. YouTube / PPA Tour Atom) cleanly', () => {
+      const sampleAtom = `<?xml version="1.0" encoding="utf-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <title>PPA Tour Official</title>
+          <entry>
+            <title>PPA Tour Finals: Third Shot Drop &amp; Kitchen Dink Masterclass</title>
+            <link rel="alternate" href="https://ppatour.com/news/kitchen-dink-masterclass" />
+            <published>2026-12-07T06:00:00Z</published>
+            <summary type="html">&lt;img src="https://ppatour.com/img/dink.webp" /&gt; Pro tips on DUPR consistency and Side-out defense.</summary>
+          </entry>
+        </feed>`;
+
+      const parsed = parseRssOrAtomXml(sampleAtom, {
+        id: 'src-intl-1',
+        name: 'PPA Tour',
+        region_scope: 'international',
+        source_type: 'rss',
+        keyword_filter: [],
+        trust_level: 'auto_publish',
+      });
+
+      expect(parsed).toHaveLength(1);
+      expect(parsed[0]?.sourceUrl).toBe('https://ppatour.com/news/kitchen-dink-masterclass');
+      expect(parsed[0]?.thumbnailUrl).toBe('https://ppatour.com/img/dink.webp');
+      expect(parsed[0]?.defaultRegion).toBe('international');
+    });
+  });
+
+  describe('buildFallbackNewsBrief & formatNewsZaloCopyText', () => {
+    it('produces a copyright-safe 3-bullet Vietnamese summary and Zalo share text', () => {
+      const brief = buildFallbackNewsBrief({
+        rawTitle: 'Mở đăng ký Giải Pickleball Sông Hàn Mở Rộng 2026 tại Hải Châu, Đà Nẵng',
+        rawExcerpt:
+          'Giải diễn ra ngày 20/12/2026 tại Cụm sân Tuyên Sơn, Hải Châu, Đà Nẵng. Lệ phí 500k/VĐV cho nội dung đôi nam nữ DUPR 3.5. Hạn chót đăng ký trước 18/12/2026.',
+        sourceName: 'CLB Pickleball Đà Nẵng',
+        sourceUrl: 'https://pickgo.live/news',
+        defaultRegion: 'vietnam',
+      });
+
+      expect(brief.region_scope).toBe('danang');
+      expect(brief.category).toBe('registration');
+      expect(brief.summary_bullets).toHaveLength(3);
+      expect(brief.title.length).toBeLessThanOrEqual(80);
+
+      const zaloText = formatNewsZaloCopyText(
+        {
+          title: brief.title,
+          summary_bullets: brief.summary_bullets,
+          region_scope: brief.region_scope,
+          category: brief.category,
+          source_name: 'CLB Pickleball Đà Nẵng',
+          source_url: 'https://pickgo.live/tournaments',
+          event_meta: brief.event_meta,
+          is_breaking: true,
+        },
+        'https://pickgo.live',
+      );
+
+      expect(zaloText).toContain('🚨 TIN NÓNG PICKLEBALL (📍 Đà Nẵng)');
+      expect(zaloText).toContain('https://pickgo.live/news?region=danang');
+    });
+  });
+});

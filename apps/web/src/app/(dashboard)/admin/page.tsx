@@ -138,7 +138,11 @@ export default async function PlatformSuperAdminPage({
   };
   const rawTab = sp.tab;
   const initialTab =
-    rawTab === 'members' || rawTab === 'clubs' || rawTab === 'ghosts' || rawTab === 'overview'
+    rawTab === 'members' ||
+    rawTab === 'clubs' ||
+    rawTab === 'ghosts' ||
+    rawTab === 'news' ||
+    rawTab === 'overview'
       ? rawTab
       : 'overview';
 

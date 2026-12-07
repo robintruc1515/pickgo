@@ -26,6 +26,7 @@ import {
   Users,
   Wallet,
   X,
+  Zap,
 } from 'lucide-react';
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { createClient } from '@/lib/supabase/client';
@@ -398,6 +399,13 @@ export function FacebookTopBar({
                       href: currentClubId ? `/clubs/${currentClubId}/tournaments` : '/tournaments',
                       icon: Layers,
                       iconWrap: 'bg-[#ECFDF5] text-[#0F3D2E]',
+                    },
+                    {
+                      title: 'Bản tin nhanh',
+                      desc: 'Đà Nẵng • VN • Quốc tế',
+                      href: '/news',
+                      icon: Zap,
+                      iconWrap: 'bg-amber-50 text-[#B45309]',
                     },
                   ].map((tile) => (
                     <Link

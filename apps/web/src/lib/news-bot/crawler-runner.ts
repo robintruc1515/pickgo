@@ -1,0 +1,214 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { summarizeNewsWithAiEditor } from './ai-editor';
+import {
+  fetchExternalRssArticles,
+  fetchPickGoInternalTournaments,
+} from './rss-fetcher';
+import type {
+  NewsRegionScope,
+  NewsSourceRow,
+  RawCrawledArticle,
+} from './types';
+
+export interface NewsBotRunStats {
+  fetched: number;
+  inserted: number;
+  skipped_duplicate: number;
+  sources_scanned: number;
+  by_region: Record<NewsRegionScope, number>;
+  errors: Array<{ source: string; error: string }>;
+}
+
+/**
+ * Interleaves crawled candidates across the 3 regions (`danang`, `vietnam`, `international`)
+ * so a single capped run (<= 15 new items) populates all 3 regional feeds evenly.
+ */
+function interleaveByRegion(candidates: RawCrawledArticle[]): RawCrawledArticle[] {
+  const buckets: Record<NewsRegionScope, RawCrawledArticle[]> = {
+    danang: [],
+    vietnam: [],
+    international: [],
+  };
+  for (const item of candidates) {
+    buckets[item.defaultRegion].push(item);
+  }
+
+  const ordered: RawCrawledArticle[] = [];
+  const order: NewsRegionScope[] = ['danang', 'vietnam', 'international'];
+  let idx = 0;
+  while (
+    buckets.danang.length > idx ||
+    buckets.vietnam.length > idx ||
+    buckets.international.length > idx
+  ) {
+    for (const region of order) {
+      const candidate = buckets[region][idx];
+      if (candidate) ordered.push(candidate);
+    }
+    idx++;
+  }
+  return ordered;
+}
+
+/**
+ * Scans all active `news_sources`, deduplicates by `source_url` & `dedupe_hash`,
+ * summarizes up to `maxNewItems` (default 15) articles via AI/fallback editor,
+ * inserts into `news_items`, and updates `last_fetched_at` / `last_error`.
+ */
+export async function runNewsBotCrawl(
+  supabase: SupabaseClient,
+  options?: { maxNewItems?: number; publicAppUrl?: string },
+): Promise<NewsBotRunStats> {
+  const maxNewItems = Math.min(25, Math.max(1, options?.maxNewItems ?? 15));
+  const publicAppUrl = options?.publicAppUrl ?? 'https://pickgo.live';
+
+  const stats: NewsBotRunStats = {
+    fetched: 0,
+    inserted: 0,
+    skipped_duplicate: 0,
+    sources_scanned: 0,
+    by_region: { danang: 0, vietnam: 0, international: 0 },
+    errors: [],
+  };
+
+  const { data: sourceRows, error: srcErr } = await supabase
+    .from('news_sources')
+    .select('*')
+    .eq('is_active', true)
+    .order('region_scope', { ascending: true });
+
+  if (srcErr) {
+    throw new Error(`Không thể tải danh sách nguồn tin: ${srcErr.message}`);
+  }
+
+  const activeSources = (sourceRows ?? []) as NewsSourceRow[];
+  stats.sources_scanned = activeSources.length;
+  if (activeSources.length === 0) return stats;
+
+  // Fetch all active sources concurrently with per-source error isolation
+  const crawlSettled = await Promise.all(
+    activeSources.map(async (source) => {
+      const nowIso = new Date().toISOString();
+      try {
+        let items: RawCrawledArticle[] = [];
+        if (source.source_type === 'pickgo_internal') {
+          items = await fetchPickGoInternalTournaments(supabase, source, publicAppUrl);
+        } else if (
+          source.source_type === 'rss' ||
+          source.source_type === 'google_news_rss' ||
+          source.source_type === 'youtube_rss'
+        ) {
+          items = await fetchExternalRssArticles(source, 8);
+        }
+
+        await supabase
+          .from('news_sources')
+          .update({ last_fetched_at: nowIso, last_error: null })
+          .eq('id', source.id);
+
+        return items;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Lỗi kết nối nguồn RSS';
+        stats.errors.push({ source: source.name, error: msg });
+        await supabase
+          .from('news_sources')
+          .update({ last_fetched_at: nowIso, last_error: msg.slice(0, 300) })
+          .eq('id', source.id);
+        return [] as RawCrawledArticle[];
+      }
+    }),
+  );
+
+  const allCrawled = crawlSettled.flat();
+  stats.fetched = allCrawled.length;
+  if (allCrawled.length === 0) return stats;
+
+  // Intra-batch deduplication first
+  const seenUrls = new Set<string>();
+  const seenHashes = new Set<string>();
+  const uniqueBatch: RawCrawledArticle[] = [];
+
+  for (const item of interleaveByRegion(allCrawled)) {
+    if (seenUrls.has(item.sourceUrl) || seenHashes.has(item.dedupeHash)) {
+      stats.skipped_duplicate++;
+      continue;
+    }
+    seenUrls.add(item.sourceUrl);
+    seenHashes.add(item.dedupeHash);
+    uniqueBatch.push(item);
+  }
+
+  // Check existing URLs & dedupe_hashes in DB
+  const candidateUrls = uniqueBatch.map((i) => i.sourceUrl);
+  const candidateHashes = uniqueBatch.map((i) => i.dedupeHash);
+
+  const [{ data: existingByUrl }, { data: existingByHash }] = await Promise.all([
+    supabase.from('news_items').select('source_url').in('source_url', candidateUrls),
+    supabase.from('news_items').select('dedupe_hash').in('dedupe_hash', candidateHashes),
+  ]);
+
+  const dbUrlSet = new Set((existingByUrl ?? []).map((r) => r.source_url as string));
+  const dbHashSet = new Set((existingByHash ?? []).map((r) => r.dedupe_hash as string));
+
+  const freshCandidates: RawCrawledArticle[] = [];
+  for (const item of uniqueBatch) {
+    if (dbUrlSet.has(item.sourceUrl) || dbHashSet.has(item.dedupeHash)) {
+      stats.skipped_duplicate++;
+      continue;
+    }
+    freshCandidates.push(item);
+  }
+
+  const toProcess = freshCandidates.slice(0, maxNewItems);
+
+  for (const raw of toProcess) {
+    try {
+      const edited = await summarizeNewsWithAiEditor({
+        rawTitle: raw.rawTitle,
+        rawExcerpt: raw.rawExcerpt,
+        sourceName: raw.sourceName,
+        sourceUrl: raw.sourceUrl,
+        defaultRegion: raw.defaultRegion,
+        precomputedEventMeta: raw.precomputedEventMeta,
+      });
+
+      const status = raw.trustLevel === 'auto_publish' ? 'published' : 'pending';
+
+      const { error: insErr } = await supabase.from('news_items').insert({
+        source_id: raw.sourceId,
+        source_name: raw.sourceName,
+        source_url: raw.sourceUrl,
+        dedupe_hash: raw.dedupeHash,
+        region_scope: edited.region_scope,
+        category: edited.category,
+        title: edited.title,
+        summary_bullets: edited.summary_bullets,
+        event_meta: edited.event_meta,
+        thumbnail_url: raw.thumbnailUrl,
+        hot_score: edited.hot_score,
+        is_breaking: false,
+        status,
+        published_at: raw.publishedAt,
+      });
+
+      if (insErr) {
+        if (insErr.code === '23505') {
+          stats.skipped_duplicate++;
+        } else {
+          stats.errors.push({ source: raw.sourceName, error: insErr.message });
+        }
+      } else {
+        stats.inserted++;
+        stats.by_region[edited.region_scope] =
+          (stats.by_region[edited.region_scope] ?? 0) + 1;
+      }
+    } catch (err) {
+      stats.errors.push({
+        source: raw.sourceName,
+        error: err instanceof Error ? err.message : 'Lỗi biên tập tin',
+      });
+    }
+  }
+
+  return stats;
+}
