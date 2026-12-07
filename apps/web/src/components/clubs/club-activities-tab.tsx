@@ -26,6 +26,11 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
+import {
+  formatVenueAreaLabel,
+  VenueCheckinSheet,
+  type SelectedPickleballVenue,
+} from '@/components/social/venue-checkin-sheet';
 
 interface ActivityRow {
   id: string;
@@ -100,6 +105,8 @@ export function ClubActivitiesTab({
   // Create form
   const [title, setTitle] = useState('');
   const [venue, setVenue] = useState('');
+  const [pickedVenue, setPickedVenue] = useState<SelectedPickleballVenue | null>(null);
+  const [venuePickerOpen, setVenuePickerOpen] = useState(false);
   const [startAt, setStartAt] = useState('');
   const [maxParticipants, setMaxParticipants] = useState('');
   const [estimatedFee, setEstimatedFee] = useState('');
@@ -372,11 +379,23 @@ export function ClubActivitiesTab({
                 required
               />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <Input
-                  placeholder="Địa điểm sân"
-                  value={venue}
-                  onChange={(e) => setVenue(e.target.value)}
-                />
+                <div className="flex gap-1.5">
+                  <Input
+                    placeholder="Địa điểm sân"
+                    value={venue}
+                    onChange={(e) => setVenue(e.target.value)}
+                    className="flex-1"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setVenuePickerOpen(true)}
+                    className="min-h-[44px] shrink-0 border-[#0F3D2E]/30 text-[#0F3D2E] text-xs font-semibold px-3"
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    Chọn sân
+                  </Button>
+                </div>
                 <Input
                   type="datetime-local"
                   value={startAt}
@@ -730,15 +749,29 @@ export function ClubActivitiesTab({
                   },
                 ]
               : []),
-            {
-              label: 'Xem Tường nhà CLB',
-              description: 'Rủ kèo đánh sân hoặc xem ảnh từ buổi tập gần nhất',
-              href: `/clubs/${clubId}/feed`,
-              icon: <Users className="w-4 h-4" />,
-            },
-          ]}
-        />
-      )}
+              {
+                label: 'Xem Tường nhà CLB',
+                description: 'Rủ kèo đánh sân hoặc xem ảnh từ buổi tập gần nhất',
+                href: `/clubs/${clubId}/feed`,
+                icon: <Users className="w-4 h-4" />,
+              },
+            ]}
+          />
+        )}
+
+      <VenueCheckinSheet
+        open={venuePickerOpen}
+        defaultCity="Đà Nẵng"
+        selectedVenue={pickedVenue}
+        onSelectVenue={(v) => {
+          setPickedVenue(v);
+          if (v) {
+            const area = formatVenueAreaLabel(v.district, v.city);
+            setVenue(area ? `${v.name} (${area})` : v.name);
+          }
+        }}
+        onClose={() => setVenuePickerOpen(false)}
+      />
     </div>
   );
 }

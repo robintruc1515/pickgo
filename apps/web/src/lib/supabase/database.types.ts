@@ -912,6 +912,8 @@ export type Database = {
           equipped_frame_id: string | null;
           featured_title_award_id: string | null;
           trophy_cabinet_visibility: 'public' | 'club_only' | 'private';
+          is_platform_admin: boolean;
+          is_suspended: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -2392,6 +2394,9 @@ export type Database = {
           visibility: string;
           activity_id: string | null;
           location_label: string | null;
+          venue_id: string | null;
+          checkin_venue_name: string | null;
+          checkin_area: string | null;
           feeling_tag: string | null;
           share_count: number;
           created_at: string;
@@ -2412,6 +2417,9 @@ export type Database = {
           is_public?: boolean;
           visibility?: string;
           location_label?: string | null;
+          venue_id?: string | null;
+          checkin_venue_name?: string | null;
+          checkin_area?: string | null;
           feeling_tag?: string | null;
         };
         Update: {
@@ -2419,6 +2427,11 @@ export type Database = {
           content?: string;
           is_pinned?: boolean;
           visibility?: string;
+          location_label?: string | null;
+          venue_id?: string | null;
+          checkin_venue_name?: string | null;
+          checkin_area?: string | null;
+          feeling_tag?: string | null;
           share_count?: number;
           deleted_at?: string | null;
         };
@@ -4098,6 +4111,74 @@ export type Database = {
           },
         ];
       };
+      pickleball_venues: {
+        Row: {
+          id: string;
+          name: string;
+          address: string | null;
+          district: string | null;
+          city: string;
+          lat: number | null;
+          lng: number | null;
+          courts_count: number | null;
+          is_verified: boolean;
+          usage_count: number;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          address?: string | null;
+          district?: string | null;
+          city?: string;
+          lat?: number | null;
+          lng?: number | null;
+          courts_count?: number | null;
+          is_verified?: boolean;
+          usage_count?: number;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          name?: string;
+          address?: string | null;
+          district?: string | null;
+          city?: string;
+          lat?: number | null;
+          lng?: number | null;
+          courts_count?: number | null;
+          is_verified?: boolean;
+          usage_count?: number;
+        };
+        Relationships: [];
+      };
+      club_post_user_tags: {
+        Row: {
+          id: string;
+          post_id: string;
+          tagged_user_id: string;
+          tagged_by_user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          post_id: string;
+          tagged_user_id: string;
+          tagged_by_user_id: string;
+          created_at?: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [
+          {
+            foreignKeyName: 'club_post_user_tags_post_id_fkey';
+            columns: ['post_id'];
+            isOneToOne: false;
+            referencedRelation: 'club_posts';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
     };
     Views: {
       v_public_players: {
@@ -5235,6 +5316,67 @@ export type Database = {
           p_message?: string | null;
         };
         Returns: Json;
+      };
+      search_mentionable_users: {
+        Args: {
+          p_query?: string;
+          p_club_id?: string | null;
+          p_limit?: number;
+        };
+        Returns: Array<{
+          user_id: string;
+          display_name: string;
+          avatar_url: string | null;
+          club_label: string;
+          is_same_club: boolean;
+          is_global_result: boolean;
+        }>;
+      };
+      search_pickleball_venues: {
+        Args: {
+          p_query?: string;
+          p_city?: string | null;
+          p_district?: string | null;
+          p_lat?: number | null;
+          p_lng?: number | null;
+          p_limit?: number;
+        };
+        Returns: Array<{
+          id: string;
+          name: string;
+          address: string | null;
+          district: string | null;
+          city: string;
+          lat: number | null;
+          lng: number | null;
+          courts_count: number | null;
+          is_verified: boolean;
+          usage_count: number;
+          distance_km: number | null;
+        }>;
+      };
+      create_pickleball_venue: {
+        Args: {
+          p_name: string;
+          p_city: string;
+          p_district?: string | null;
+          p_address?: string | null;
+          p_lat?: number | null;
+          p_lng?: number | null;
+        };
+        Returns: Array<{
+          id: string;
+          name: string;
+          address: string | null;
+          district: string | null;
+          city: string;
+          lat: number | null;
+          lng: number | null;
+          courts_count: number | null;
+          is_verified: boolean;
+          usage_count: number;
+          is_existing: boolean;
+        }>;
       };
     };
     CompositeTypes: Record<string, never>;

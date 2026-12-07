@@ -104,7 +104,7 @@ export function ZaloFeedPanel({
 
   const loadFeed = useCallback(async () => {
     const postSelect =
-      'id, club_id, author_user_id, tournament_id, post_type, content, is_pinned, visibility, location_label, feeling_tag, share_count, created_at, metadata, tournaments(id, name, slug, status, start_date, location)';
+      'id, club_id, author_user_id, tournament_id, post_type, content, is_pinned, visibility, location_label, venue_id, checkin_venue_name, checkin_area, feeling_tag, share_count, created_at, metadata, tournaments(id, name, slug, status, start_date, location), pickleball_venues(id, name, address, district, city, lat, lng, is_verified, usage_count)';
 
     const memberQuery = supabase
       .from('v_club_member_profiles')
@@ -206,6 +206,7 @@ export function ZaloFeedPanel({
       { data: bookmarkRows },
       { data: mentionRows },
       { data: inviteRows },
+      { data: postUserTagRows },
     ] = await Promise.all([
       postIds.length > 0
         ? supabase
@@ -232,14 +233,17 @@ export function ZaloFeedPanel({
             .eq('user_id', user.id)
             .in('post_id', postIds)
         : Promise.resolve({ data: [] }),
-      user && effectiveClubIds.length > 0
+      user
         ? supabase
             .from('club_mentions')
             .select('source_id')
-            .in('club_id', effectiveClubIds)
             .eq('source_type', 'post')
             .eq('is_read', false)
-            .or(`mentioned_user_id.eq.${user.id},is_mention_all.eq.true`)
+            .or(
+              effectiveClubIds.length > 0
+                ? `mentioned_user_id.eq.${user.id},is_mention_all.eq.true`
+                : `mentioned_user_id.eq.${user.id}`,
+            )
         : Promise.resolve({ data: [] }),
       user
         ? supabase
@@ -248,6 +252,13 @@ export function ZaloFeedPanel({
             .eq('invitee_user_id', user.id)
             .eq('status', 'pending')
             .order('created_at', { ascending: false })
+        : Promise.resolve({ data: [] }),
+      postIds.length > 0
+        ? supabase
+            .from('club_post_user_tags')
+            .select('post_id, tagged_user_id, created_at')
+            .in('post_id', postIds)
+            .order('created_at', { ascending: true })
         : Promise.resolve({ data: [] }),
     ]);
 
@@ -293,6 +304,11 @@ export function ZaloFeedPanel({
         if (tg.tagged_user_id && !memberMap.has(tg.tagged_user_id)) {
           missingUserIdsSet.add(tg.tagged_user_id);
         }
+      }
+    }
+    for (const ut of postUserTagRows ?? []) {
+      if (ut.tagged_user_id && !memberMap.has(ut.tagged_user_id)) {
+        missingUserIdsSet.add(ut.tagged_user_id);
       }
     }
 
@@ -416,13 +432,31 @@ export function ZaloFeedPanel({
       });
     }
 
+    const taggedUsersByPost: Record<
+      string,
+      Array<{ user_id: string; display_name: string; avatar_url: string | null }>
+    > = {};
+    for (const ut of postUserTagRows ?? []) {
+      const resolved = resolvePerson(ut.tagged_user_id);
+      if (!taggedUsersByPost[ut.post_id]) taggedUsersByPost[ut.post_id] = [];
+      taggedUsersByPost[ut.post_id].push({
+        user_id: ut.tagged_user_id,
+        display_name: resolved.display_name,
+        avatar_url: resolved.avatar_url,
+      });
+    }
+
     const hydratedPosts: FeedPostData[] = (postRows ?? []).map((p) => {
       const author = resolvePerson(p.author_user_id);
       const tour = p.tournaments as unknown as FeedPostData['tournament'];
+      const venueObj = p.pickleball_venues as unknown as FeedPostData['venue'];
       const metaPollId =
         p.metadata && typeof (p.metadata as Record<string, unknown>).poll_id === 'string'
           ? ((p.metadata as Record<string, unknown>).poll_id as string)
           : null;
+      const postTaggedUsers = taggedUsersByPost[p.id] ?? [];
+      const isTaggedUser =
+        Boolean(user?.id) && postTaggedUsers.some((tu) => tu.user_id === user?.id);
       return {
         id: p.id,
         club_id: p.club_id,
@@ -439,6 +473,11 @@ export function ZaloFeedPanel({
         is_pinned: p.is_pinned,
         visibility: p.visibility,
         location_label: p.location_label,
+        venue_id: p.venue_id ?? null,
+        checkin_venue_name: p.checkin_venue_name ?? venueObj?.name ?? p.location_label ?? null,
+        checkin_area: p.checkin_area ?? null,
+        venue: venueObj ?? null,
+        tagged_users: postTaggedUsers,
         feeling_tag: p.feeling_tag,
         share_count: p.share_count,
         created_at: p.created_at,
@@ -449,7 +488,7 @@ export function ZaloFeedPanel({
         reactions: reactsByPost[p.id] ?? [],
         comments: commentsByPost[p.id] ?? [],
         isBookmarked: bookmarkSet.has(p.id),
-        isMentioned: mentionSet.has(p.id),
+        isMentioned: mentionSet.has(p.id) || isTaggedUser,
       };
     });
 

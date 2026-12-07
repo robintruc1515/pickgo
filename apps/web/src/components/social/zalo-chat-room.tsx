@@ -43,6 +43,7 @@ import {
   type MentionMember,
   type MentionSelection,
 } from './mention-textarea';
+import { encodeMentionsInText } from '@/lib/social/mention-utils';
 import {
   MessengerActionOverlay,
   MessengerImageLightbox,
@@ -520,7 +521,11 @@ export function ZaloChatRoom({
     });
   }, [activeChannelId, currentUserId, members]);
 
-  const saveMentions = async (sourceId: string) => {
+  const saveMentions = async (
+    sourceId: string,
+    overrideUserIds?: string[],
+    overrideMentionAll?: boolean,
+  ) => {
     if (!currentUserId) return;
     const rows: Array<{
       club_id: string;
@@ -531,7 +536,7 @@ export function ZaloChatRoom({
       created_by: string;
     }> = [];
 
-    if (mentions.isMentionAll && isStaff) {
+    if ((overrideMentionAll || mentions.isMentionAll) && isStaff) {
       rows.push({
         club_id: clubId,
         source_type: 'chat',
@@ -541,7 +546,12 @@ export function ZaloChatRoom({
         created_by: currentUserId,
       });
     }
-    for (const uid of mentions.mentionedUserIds) {
+    const targetIds =
+      overrideUserIds && overrideUserIds.length > 0
+        ? overrideUserIds
+        : mentions.mentionedUserIds;
+    for (const uid of targetIds) {
+      if (uid === currentUserId) continue;
       rows.push({
         club_id: clubId,
         source_type: 'chat',
@@ -618,6 +628,11 @@ export function ZaloChatRoom({
     setUtilityOpen(false);
 
     try {
+      const { encodedText, activeUserIds, isMentionAll } = encodeMentionsInText(
+        trimmed,
+        mentions.mentionedUsers ?? [],
+      );
+
       if (pendingImages.length > 0) {
         const selected = [...pendingImages];
         const { data: msgRow, error: msgErr } = await supabase
@@ -628,7 +643,7 @@ export function ZaloChatRoom({
             sender_user_id: currentUserId,
             reply_to_message_id: replyTo?.id ?? null,
             message_type: 'image',
-            content: trimmed || null,
+            content: encodedText || null,
             metadata: { kind: 'media_group', count: selected.length },
           })
           .select('id')
@@ -673,7 +688,7 @@ export function ZaloChatRoom({
         if (mediaRows.length > 0) {
           await supabase.from('club_chat_message_media').insert(mediaRows);
         }
-        if (trimmed) await saveMentions(msgRow.id);
+        if (trimmed) await saveMentions(msgRow.id, activeUserIds, isMentionAll);
         setPendingImages([]);
       } else {
         const { data: inserted, error } = await supabase
@@ -684,7 +699,7 @@ export function ZaloChatRoom({
             sender_user_id: currentUserId,
             reply_to_message_id: replyTo?.id ?? null,
             message_type: 'text',
-            content: trimmed,
+            content: encodedText,
           })
           .select('id')
           .single();
@@ -693,7 +708,7 @@ export function ZaloChatRoom({
           setErrorMsg(error.message);
           return;
         }
-        if (inserted) await saveMentions(inserted.id);
+        if (inserted) await saveMentions(inserted.id, activeUserIds, isMentionAll);
       }
 
       setText('');
@@ -1463,7 +1478,7 @@ export function ZaloChatRoom({
                               <>
                                 {m.content && (
                                   <div className="whitespace-pre-wrap break-words">
-                                    {renderMentionText(m.content, isMine)}
+                                    {renderMentionText(m.content, isMine, members)}
                                   </div>
                                 )}
 
@@ -1872,6 +1887,8 @@ export function ZaloChatRoom({
             <div className="flex-1 min-w-0">
               <MentionTextarea
                 variant="messenger"
+                dropdownPlacement="top"
+                clubId={clubId}
                 value={text}
                 onChange={setText}
                 members={members}

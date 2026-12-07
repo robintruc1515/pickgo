@@ -41,7 +41,25 @@ import { Input } from '@/components/ui/input';
 import { PollCard } from '@/components/social/poll-card';
 import { WaterFeedCard } from '@/components/water/water-feed-card';
 import type { WaterMatchCardSharePayload } from '@/lib/water/types';
-import { renderMentionText, type MentionMember } from '@/components/social/mention-textarea';
+import {
+  MentionTextarea,
+  renderMentionText,
+  type MentionMember,
+  type MentionSelection,
+} from '@/components/social/mention-textarea';
+import {
+  encodeMentionsInText,
+  stripMentionTokensToPlainText,
+} from '@/lib/social/mention-utils';
+import {
+  FacebookTaggedPeopleInline,
+  TaggedPeopleListModal,
+  type TaggedPersonItem,
+} from '@/components/social/tag-people-sheet';
+import {
+  formatVenueAreaLabel,
+  VenueDetailModal,
+} from '@/components/social/venue-checkin-sheet';
 import { cn, STATUS_LABELS } from '@/lib/utils';
 
 const FEED_REACTIONS: Array<{ key: string; icon: string; label: string }> = [
@@ -90,6 +108,21 @@ export interface FeedPostData {
   is_pinned: boolean;
   visibility: string;
   location_label: string | null;
+  venue_id?: string | null;
+  checkin_venue_name?: string | null;
+  checkin_area?: string | null;
+  venue?: {
+    id: string;
+    name: string;
+    address: string | null;
+    district: string | null;
+    city: string;
+    lat: number | null;
+    lng: number | null;
+    is_verified: boolean;
+    usage_count: number;
+  } | null;
+  tagged_users?: TaggedPersonItem[];
   feeling_tag: string | null;
   share_count: number;
   created_at: string;
@@ -143,9 +176,25 @@ export function FeedPostCard({
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [commentText, setCommentText] = useState('');
+  const [commentMentions, setCommentMentions] = useState<MentionSelection>({
+    mentionedUserIds: [],
+    isMentionAll: false,
+    mentionedUsers: [],
+  });
   const [replyParentId, setReplyParentId] = useState<string | null>(null);
   const [postingComment, setPostingComment] = useState(false);
   const [interactionError, setInteractionError] = useState<string | null>(null);
+  const [taggedListOpen, setTaggedListOpen] = useState(false);
+  const [venueDetailOpen, setVenueDetailOpen] = useState(false);
+  const articleRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const targetPostId = new URLSearchParams(window.location.search).get('post');
+    if (targetPostId === post.id && articleRef.current) {
+      articleRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [post.id]);
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [selectedInvitees, setSelectedInvitees] = useState<string[]>([]);
@@ -270,23 +319,69 @@ export function FeedPostCard({
     void onReload();
   };
 
-  const handleAddComment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!commentText.trim() || !currentUserId) return;
+  const submitComment = async () => {
+    if (!commentText.trim() || !currentUserId || postingComment) return;
     setPostingComment(true);
     setInteractionError(null);
     try {
-      const { error } = await supabase.from('club_post_comments').insert({
-        post_id: post.id,
-        user_id: currentUserId,
-        parent_comment_id: replyParentId,
-        content: commentText.trim(),
-      });
-      if (error) {
+      const { encodedText, activeUserIds, isMentionAll } = encodeMentionsInText(
+        commentText.trim(),
+        commentMentions.mentionedUsers ?? [],
+      );
+
+      const { data: createdComment, error } = await supabase
+        .from('club_post_comments')
+        .insert({
+          post_id: post.id,
+          user_id: currentUserId,
+          parent_comment_id: replyParentId,
+          content: encodedText,
+        })
+        .select('id')
+        .single();
+
+      if (error || !createdComment) {
         setInteractionError('Bạn không thể bình luận bài viết này.');
         return;
       }
+
+      const mentionRows: Array<{
+        club_id: string;
+        source_type: string;
+        source_id: string;
+        mentioned_user_id: string | null;
+        is_mention_all: boolean;
+        created_by: string;
+      }> = [];
+      if ((commentMentions.isMentionAll || isMentionAll) && isStaff) {
+        mentionRows.push({
+          club_id: post.club_id,
+          source_type: 'comment',
+          source_id: createdComment.id,
+          mentioned_user_id: null,
+          is_mention_all: true,
+          created_by: currentUserId,
+        });
+      }
+      const effectiveIds =
+        activeUserIds.length > 0 ? activeUserIds : commentMentions.mentionedUserIds;
+      for (const uid of effectiveIds) {
+        if (uid === currentUserId) continue;
+        mentionRows.push({
+          club_id: post.club_id,
+          source_type: 'comment',
+          source_id: createdComment.id,
+          mentioned_user_id: uid,
+          is_mention_all: false,
+          created_by: currentUserId,
+        });
+      }
+      if (mentionRows.length > 0) {
+        await supabase.from('club_mentions').insert(mentionRows);
+      }
+
       setCommentText('');
+      setCommentMentions({ mentionedUserIds: [], isMentionAll: false, mentionedUsers: [] });
       setReplyParentId(null);
       await onReload();
     } finally {
@@ -294,9 +389,24 @@ export function FeedPostCard({
     }
   };
 
+  const handleAddComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitComment();
+  };
+
+  const handleRemoveUserTag = async (taggedUserId: string) => {
+    await supabase
+      .from('club_post_user_tags')
+      .delete()
+      .eq('post_id', post.id)
+      .eq('tagged_user_id', taggedUserId);
+    await onReload();
+  };
+
   const handleShare = async () => {
     const url = buildPublicAppUrl(`/clubs/${post.club_id}/feed`);
-    const text = `🏓 ${post.author_name}: ${post.content}\n👉 Xem trên PickGo: ${url}`;
+    const cleanContent = stripMentionTokensToPlainText(post.content);
+    const text = `🏓 ${post.author_name}: ${cleanContent}\n👉 Xem trên PickGo: ${url}`;
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       await navigator.clipboard.writeText(text);
       setShareCopied(true);
@@ -332,8 +442,18 @@ export function FeedPostCard({
     }
   };
 
+  const taggedUsers = post.tagged_users ?? [];
+  const checkinDisplayName =
+    post.checkin_venue_name || post.venue?.name || post.location_label || null;
+  const checkinAreaDisplay =
+    post.checkin_area ||
+    (post.venue ? formatVenueAreaLabel(post.venue.district, post.venue.city) : null);
+
   return (
     <article
+      ref={articleRef}
+      id={`feed-post-${post.id}`}
+      data-testid="feed-post-card"
       className={`w-full rounded-none border-x-0 bg-white md:rounded-2xl md:border md:border-slate-200/80 overflow-hidden ${
         post.isMentioned ? 'ring-2 ring-amber-400' : ''
       }`}
@@ -353,43 +473,65 @@ export function FeedPostCard({
             />
           </Link>
           <div className="min-w-0">
-            <div className="text-[15px] sm:text-base leading-snug flex flex-wrap items-center gap-x-1">
+            <div
+              data-testid="feed-post-header-headline"
+              className="text-[15px] sm:text-base leading-snug text-[#0F172A]"
+            >
               <Link
                 href={`/members/${post.author_user_id}`}
                 className="font-bold text-[#0F172A] hover:underline"
               >
                 {post.author_name}
               </Link>
+              <FacebookTaggedPeopleInline
+                taggedPeople={taggedUsers}
+                interactiveLinks
+                onOpenOthersList={() => setTaggedListOpen(true)}
+              />
+              {post.feeling_tag && (
+                <span className="text-[14px] sm:text-[15px] text-slate-600">
+                  {' '}
+                  đang cảm thấy <strong>{post.feeling_tag}</strong>
+                </span>
+              )}
+              {checkinDisplayName && (
+                <span className="text-[14px] sm:text-[15px] text-slate-600">
+                  {' '}
+                  đang ở tại{' '}
+                  <button
+                    type="button"
+                    data-testid="feed-post-checkin-venue-btn"
+                    onClick={() => setVenueDetailOpen(true)}
+                    className="font-bold text-[#0F3D2E] hover:underline text-left inline"
+                  >
+                    📍 {checkinDisplayName}
+                  </button>
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-slate-500 mt-0.5">
+              <span>{new Date(post.created_at).toLocaleString('vi-VN')}</span>
               {post.club_name && (
                 <>
-                  <span className="text-slate-400 font-semibold">›</span>
+                  <span>•</span>
                   {onSelectClub ? (
                     <button
                       type="button"
                       onClick={() => onSelectClub(post.club_id)}
-                      className="font-bold text-[#0F3D2E] hover:underline text-left truncate max-w-[200px]"
+                      className="font-semibold text-[#0F3D2E] hover:underline text-left truncate max-w-[180px]"
                     >
                       {post.club_name}
                     </button>
                   ) : (
                     <Link
                       href={`/clubs/${post.club_id}/feed`}
-                      className="font-bold text-[#0F3D2E] hover:underline truncate max-w-[200px]"
+                      className="font-semibold text-[#0F3D2E] hover:underline truncate max-w-[180px]"
                     >
                       {post.club_name}
                     </Link>
                   )}
                 </>
               )}
-              {post.feeling_tag && (
-                <span className="text-sm text-slate-600"> đang cảm thấy <strong>{post.feeling_tag}</strong></span>
-              )}
-              {post.location_label && (
-                <span className="text-sm text-slate-600"> tại <strong>{post.location_label}</strong></span>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 text-[13px] text-slate-500 mt-0.5">
-              <span>{new Date(post.created_at).toLocaleString('vi-VN')}</span>
               <span>•</span>
               {post.visibility === 'public_community' ? (
                 <span className="inline-flex items-center gap-0.5 text-[#0F3D2E] font-medium">
@@ -464,7 +606,7 @@ export function FeedPostCard({
 
       {/* Text Content */}
       <div className="px-4 pb-3 text-[15px] sm:text-base text-[#0F172A] whitespace-pre-wrap leading-relaxed">
-        {renderMentionText(post.content)}
+        {renderMentionText(post.content, false, members)}
       </div>
 
       {/* Poll Card */}
@@ -942,7 +1084,9 @@ export function FeedPostCard({
                       Trả lời
                     </button>
                   </div>
-                  <p className="text-gray-800 mt-1">{renderMentionText(c.content)}</p>
+                  <p className="text-gray-800 mt-1">
+                    {renderMentionText(c.content, false, members)}
+                  </p>
                 </div>
               ))}
             </div>
@@ -957,17 +1101,26 @@ export function FeedPostCard({
             </div>
           )}
 
-          <form onSubmit={handleAddComment} className="flex gap-2">
-            <Input
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              placeholder="Viết bình luận..."
-              className="bg-white"
-            />
+          <form onSubmit={handleAddComment} className="flex items-end gap-2">
+            <div className="flex-1 min-w-0">
+              <MentionTextarea
+                variant="comment"
+                dropdownPlacement="top"
+                clubId={post.club_id}
+                value={commentText}
+                onChange={setCommentText}
+                members={members}
+                isStaff={isStaff}
+                onMentionsChange={setCommentMentions}
+                onEnterSubmit={() => void submitComment()}
+                dataTestId="feed-comment-textarea"
+                placeholder="Viết bình luận... (gõ @ để gắn thẻ)"
+              />
+            </div>
             <Button
               type="submit"
               disabled={postingComment || !commentText.trim()}
-              className="min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43]"
+              className="min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43] shrink-0"
             >
               {postingComment ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             </Button>
@@ -1014,7 +1167,7 @@ export function FeedPostCard({
 
             <div className="p-4 space-y-3">
               <p className="text-[15px] text-[#0F172A] whitespace-pre-wrap leading-relaxed">
-                {renderMentionText(post.content)}
+                {renderMentionText(post.content, false, members)}
               </p>
 
               {post.media.length > 0 && (
@@ -1061,23 +1214,33 @@ export function FeedPostCard({
                         >
                           {c.author_name}
                         </UserProfileLink>
-                        <p className="text-gray-800 mt-1">{renderMentionText(c.content)}</p>
+                        <p className="text-gray-800 mt-1">
+                          {renderMentionText(c.content, false, members)}
+                        </p>
                       </div>
                     ))}
                   </div>
                 )}
 
-                <form onSubmit={handleAddComment} className="flex gap-2 pt-1">
-                  <Input
-                    value={commentText}
-                    onChange={(e) => setCommentText(e.target.value)}
-                    placeholder="Viết bình luận..."
-                    className="bg-white"
-                  />
+                <form onSubmit={handleAddComment} className="flex items-end gap-2 pt-1">
+                  <div className="flex-1 min-w-0">
+                    <MentionTextarea
+                      variant="comment"
+                      dropdownPlacement="top"
+                      clubId={post.club_id}
+                      value={commentText}
+                      onChange={setCommentText}
+                      members={members}
+                      isStaff={isStaff}
+                      onMentionsChange={setCommentMentions}
+                      onEnterSubmit={() => void submitComment()}
+                      placeholder="Viết bình luận... (gõ @ để gắn thẻ)"
+                    />
+                  </div>
                   <Button
                     type="submit"
                     disabled={postingComment || !commentText.trim()}
-                    className="min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43]"
+                    className="min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43] shrink-0"
                   >
                     {postingComment ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -1157,6 +1320,39 @@ export function FeedPostCard({
           </div>
         </div>
       )}
+
+      {/* Tagged People Full List Modal (cùng với ... và N người khác) */}
+      <TaggedPeopleListModal
+        open={taggedListOpen}
+        people={taggedUsers}
+        currentUserId={currentUserId}
+        canRemoveUser={(uid) =>
+          Boolean(currentUserId) &&
+          (uid === currentUserId || post.author_user_id === currentUserId || isStaff)
+        }
+        onRemoveTag={handleRemoveUserTag}
+        onClose={() => setTaggedListOpen(false)}
+      />
+
+      {/* Checked-in Venue Detail & Google Maps Modal */}
+      <VenueDetailModal
+        open={venueDetailOpen}
+        venue={
+          checkinDisplayName
+            ? {
+                id: post.venue?.id ?? post.venue_id ?? null,
+                name: checkinDisplayName,
+                area: checkinAreaDisplay,
+                address: post.venue?.address ?? null,
+                usage_count: post.venue?.usage_count ?? null,
+                is_verified: post.venue?.is_verified ?? false,
+                lat: post.venue?.lat ?? null,
+                lng: post.venue?.lng ?? null,
+              }
+            : null
+        }
+        onClose={() => setVenueDetailOpen(false)}
+      />
     </article>
   );
 }
