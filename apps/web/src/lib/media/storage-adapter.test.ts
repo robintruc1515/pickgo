@@ -142,6 +142,7 @@ describe('uploadMediaToR2 presign + PUT routing & production safety', () => {
             storagePath: 'r2:club-media/club-1/feed/key.webp',
             publicUrl: 'https://pub-test.r2.dev/club-media/club-1/feed/key.webp',
             contentType: 'image/webp',
+            headers: { 'Content-Type': 'image/webp' },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         ),
@@ -167,6 +168,8 @@ describe('uploadMediaToR2 presign + PUT routing & production safety', () => {
     expect(fetchMock.mock.calls[1]?.[0]).toContain('r2.cloudflarestorage.com');
     expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({
       method: 'PUT',
+      mode: 'cors',
+      credentials: 'omit',
       headers: { 'Content-Type': 'image/webp' },
     });
   });
@@ -255,7 +258,7 @@ describe('getR2S3Client presigned PUT compatibility', () => {
     }
   });
 
-  it('omits empty CRC32 checksum and content-length from signed headers for browser PUT', async () => {
+  it('generates path-style URL (no bucket subdomain) and omits automatic CRC32/content-length headers for iOS Safari PUT', async () => {
     process.env.R2_ACCESS_KEY_ID = 'test-access-key';
     process.env.R2_SECRET_ACCESS_KEY = 'test-secret-key';
     process.env.R2_ENDPOINT = 'https://example-account.r2.cloudflarestorage.com';
@@ -269,11 +272,17 @@ describe('getR2S3Client presigned PUT compatibility', () => {
       ContentType: 'image/webp',
     });
 
-    const signed = await getSignedUrl(s3, cmd, { expiresIn: 300 });
+    const signed = await getSignedUrl(s3, cmd, {
+      expiresIn: 300,
+      signableHeaders: new Set(['host', 'content-type']),
+    });
     const parsed = new URL(signed);
+    expect(parsed.hostname).toBe('example-account.r2.cloudflarestorage.com');
+    expect(parsed.pathname).toBe('/pickgo-media/club-media/club-1/feed/sample.webp');
     expect(parsed.searchParams.has('x-amz-checksum-crc32')).toBe(false);
     expect(parsed.searchParams.has('x-amz-sdk-checksum-algorithm')).toBe(false);
     const signedHeaders = parsed.searchParams.get('X-Amz-SignedHeaders') ?? '';
     expect(signedHeaders).not.toContain('content-length');
+    expect(signedHeaders).not.toContain('cache-control');
   });
 });

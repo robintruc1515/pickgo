@@ -162,9 +162,15 @@ export async function uploadMediaToR2(
       storagePath: string;
       publicUrl: string;
       contentType?: string;
+      headers?: Record<string, string>;
     };
 
     const signedContentType = payload.contentType || contentType;
+    const putHeaders: Record<string, string> =
+      payload.headers && Object.keys(payload.headers).length > 0
+        ? { ...payload.headers }
+        : { 'Content-Type': signedContentType };
+
     let uploadHost = 'r2.cloudflarestorage.com';
     try {
       uploadHost = new URL(payload.uploadUrl).host;
@@ -176,9 +182,9 @@ export async function uploadMediaToR2(
     try {
       putRes = await fetch(payload.uploadUrl, {
         method: 'PUT',
-        headers: {
-          'Content-Type': signedContentType,
-        },
+        mode: 'cors',
+        credentials: 'omit',
+        headers: putHeaders,
         body: file,
       });
     } catch (networkErr) {

@@ -214,13 +214,22 @@ export async function POST(request: Request) {
     const cfg = getR2ServerConfig();
     const s3 = getR2S3Client();
 
+    // Sign strictly Bucket + Key + ContentType (no CacheControl or checksum headers)
+    // so browser PUT preflight only sends `Content-Type`, matching R2 CORS AllowedHeaders.
     const command = new PutObjectCommand({
       Bucket: cfg.bucketName,
       Key: objectKey,
       ContentType: contentType,
     });
 
-    const uploadUrl = await getSignedUrl(s3, command, { expiresIn: 300 });
+    const signedHeaders: Record<string, string> = {
+      'Content-Type': contentType,
+    };
+
+    const uploadUrl = await getSignedUrl(s3, command, {
+      expiresIn: 300,
+      signableHeaders: new Set(['host', 'content-type']),
+    });
     const storagePath = `r2:${objectKey}`;
     const publicUrl = buildR2PublicUrl(objectKey);
 
@@ -230,6 +239,7 @@ export async function POST(request: Request) {
       publicUrl,
       objectKey,
       contentType,
+      headers: signedHeaders,
     });
   } catch (err) {
     console.error('[api/media/presign] failed:', err instanceof Error ? err.message : err);
