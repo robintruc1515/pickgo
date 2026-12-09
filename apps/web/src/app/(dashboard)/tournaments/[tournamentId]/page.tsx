@@ -60,7 +60,9 @@ export default async function TournamentPage({
       () =>
         supabase
           .from('courts')
-          .select('id, name, display_order, livestream_url, livestream_platform')
+          .select(
+            'id, name, display_order, is_active, status, show_on_live_when_maintenance, maintenance_note, livestream_url, livestream_platform',
+          )
           .eq('tournament_id', tournamentId)
           .order('display_order', { ascending: true }),
       [],

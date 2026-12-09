@@ -26,6 +26,12 @@ import { cn, formatDateVN } from '@/lib/utils';
 import { EventScoringRulesEditor } from '@/components/tournaments/event-scoring-rules-editor';
 import { TournamentPaymentSettingsCard } from '@/components/tournaments/tournament-payment-settings-card';
 import type { TournamentPaymentConfig } from '@/lib/tournaments/payment-qr';
+import { CourtManagementPanel } from '@/components/tournaments/court-management-panel';
+import type {
+  DynamicCourtItem,
+  DynamicCourtMatchRef,
+  DynamicCourtSubMatchRef,
+} from '@/lib/tournaments/dynamic-courts';
 
 export type PlayerScoreMode = 'director_only' | 'player_submit_confirm';
 
@@ -53,6 +59,10 @@ interface TournamentBtcSettingsSheetProps {
   paymentConfig?: TournamentPaymentConfig;
   categories?: BtcSettingsCategoryItem[];
   selectedCategoryId?: string | null;
+  courts?: DynamicCourtItem[];
+  matches?: DynamicCourtMatchRef[];
+  teamSubMatches?: DynamicCourtSubMatchRef[];
+  teams?: Array<{ id: string; name: string }>;
   onClose: () => void;
   onLogoUpdated: (nextLogoUrl: string | null) => void;
   onScoreModeUpdated: (nextMode: PlayerScoreMode) => void;
@@ -103,6 +113,10 @@ export function TournamentBtcSettingsSheet({
   paymentConfig,
   categories = [],
   selectedCategoryId = null,
+  courts = [],
+  matches = [],
+  teamSubMatches = [],
+  teams = [],
   onClose,
   onLogoUpdated,
   onScoreModeUpdated,
@@ -799,6 +813,20 @@ export function TournamentBtcSettingsSheet({
               </section>
             );
           })()}
+
+          {initialSection !== 'logo' && courts.length > 0 && (
+            <div className="pt-2 border-t border-slate-100">
+              <CourtManagementPanel
+                tournamentId={tournamentId}
+                isAdmin={true}
+                courts={courts}
+                matches={matches}
+                subMatches={teamSubMatches}
+                teamMap={new Map(teams.map((t) => [t.id, t.name]))}
+                onCourtsChanged={() => router.refresh()}
+              />
+            </div>
+          )}
 
           {initialSection !== 'logo' && paymentConfig && (
             <div className="pt-2 border-t border-slate-100">

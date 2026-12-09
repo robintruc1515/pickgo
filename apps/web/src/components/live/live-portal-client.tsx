@@ -55,6 +55,11 @@ import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import { formatDateVN, isMlbMlpCategory, isTeamBattle4Category, STATUS_LABELS } from '@/lib/utils';
 import {
+  computeLiveCourtEta,
+  isCourtOperational,
+  isCourtVisibleOnLive,
+} from '@/lib/tournaments/dynamic-courts';
+import {
   TeamBattleStandingsGrid,
   type TeamBattleSubMatchRow,
 } from '@/components/tournaments/team-battle-standings-grid';
@@ -107,6 +112,10 @@ interface LiveCategory {
 interface LiveCourt {
   id: string;
   name: string;
+  is_active?: boolean;
+  status?: string | null;
+  show_on_live_when_maintenance?: boolean;
+  maintenance_note?: string | null;
   livestream_url?: string | null;
   livestream_platform?: string | null;
 }
@@ -672,13 +681,41 @@ export function LivePortalClient({
   const refetchCourts = useCallback(async () => {
     const { data } = await supabase
       .from('courts')
-      .select('id, name, livestream_url, livestream_platform')
+      .select(
+        'id, name, is_active, status, show_on_live_when_maintenance, maintenance_note, livestream_url, livestream_platform',
+      )
       .eq('tournament_id', tournament.id)
       .order('display_order', { ascending: true });
     if (Array.isArray(data)) {
       setCourtsState(data as LiveCourt[]);
     }
   }, [supabase, tournament.id]);
+
+  const activeOperationalCourts = useMemo(
+    () => courtsState.filter(isCourtOperational),
+    [courtsState],
+  );
+  const visibleLiveCourts = useMemo(
+    () => courtsState.filter(isCourtVisibleOnLive),
+    [courtsState],
+  );
+  const remainingLiveQueueCount = useMemo(() => {
+    const pendingSubs = subMatches.filter((sm) =>
+      ['scheduled', 'calling', 'in_progress'].includes(sm.status),
+    ).length;
+    if (pendingSubs > 0) return pendingSubs;
+    return matches.filter((m) =>
+      ['pending', 'scheduled', 'calling', 'in_progress'].includes(m.status),
+    ).length;
+  }, [matches, subMatches]);
+  const liveCourtEta = useMemo(
+    () =>
+      computeLiveCourtEta({
+        activeCourtsCount: activeOperationalCourts.length,
+        remainingMatchesCount: remainingLiveQueueCount,
+      }),
+    [activeOperationalCourts.length, remainingLiveQueueCount],
+  );
 
   const refetchLiveData = useCallback(async () => {
     await Promise.all([refetchMatches(), refetchSubMatches(), refetchCourts()]);
@@ -924,19 +961,25 @@ export function LivePortalClient({
         </header>
 
         <div className={hasTvKoTree ? 'space-y-6 flex-1' : 'flex-1'}>
-          {/* 1. Live Court Board (6-8 Courts) */}
+          {/* 1. Live Court Board (Dynamic Active Courts) */}
           <section className="space-y-3" data-testid="tv-live-court-board">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#FDE68A] flex items-center gap-2">
                 <Radio className="w-4 h-4 text-emerald-400" />
-                <span>Sân Đang Thi Đấu Trực Tiếp ({courtsState.length} sân)</span>
+                <span>Sân Đang Thi Đấu Trực Tiếp ({activeOperationalCourts.length} sân đang mở)</span>
               </h2>
+              {liveCourtEta.label && (
+                <span className="text-xs font-bold text-emerald-300 tabular-nums">
+                  Dự kiến xong: {liveCourtEta.label} ({remainingLiveQueueCount} trận còn lại)
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-              {courtsState.map((court) => {
-                const subInfo = resolveCourtSubMatchInfo(court.id);
-                const courtMatch = !subInfo
+              {visibleLiveCourts.map((court) => {
+                const isMaint = court.status === 'maintenance';
+                const subInfo = !isMaint ? resolveCourtSubMatchInfo(court.id) : null;
+                const courtMatch = !isMaint && !subInfo
                   ? (liveMatches.find((m) => m.court_id === court.id) ??
                     matches.find((m) => m.court_id === court.id && m.status === 'calling') ??
                     matches.find((m) => m.court_id === court.id && m.status === 'scheduled'))
@@ -948,17 +991,19 @@ export function LivePortalClient({
                     key={court.id}
                     data-testid={`tv-court-card-${court.id}`}
                     className={`rounded-2xl border p-4 flex flex-col justify-between ${
-                      activeStatus === 'in_progress'
-                        ? 'bg-gray-900 border-emerald-500/70 shadow-lg shadow-emerald-950/30'
-                        : activeStatus === 'calling'
-                          ? 'bg-gray-900 border-[#C9A227]/75 shadow-lg shadow-amber-950/20'
-                          : 'bg-gray-900/60 border-gray-800'
+                      isMaint
+                        ? 'bg-gray-900/70 border-amber-500/45'
+                        : activeStatus === 'in_progress'
+                          ? 'bg-gray-900 border-emerald-500/70 shadow-lg shadow-emerald-950/30'
+                          : activeStatus === 'calling'
+                            ? 'bg-gray-900 border-[#C9A227]/75 shadow-lg shadow-amber-950/20'
+                            : 'bg-gray-900/60 border-gray-800'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-3">
                       <span className="text-lg font-bold text-emerald-400">{court.name}</span>
                       <div className="flex items-center gap-1.5">
-                        {court.livestream_url && (
+                        {!isMaint && court.livestream_url && (
                           <button
                             type="button"
                             onClick={() => setWatchingCourtId(court.id)}
@@ -967,7 +1012,9 @@ export function LivePortalClient({
                             <span>🔴 LIVE</span>
                           </button>
                         )}
-                        {activeStatus ? (
+                        {isMaint ? (
+                          <Badge variant="warning">TẠM NGƯNG</Badge>
+                        ) : activeStatus ? (
                           <Badge
                             variant={
                               activeStatus === 'in_progress'
@@ -1453,34 +1500,54 @@ export function LivePortalClient({
         <LiveBlacklistReveal categoryId={categories[0]?.id} />
         {tab === 'live' && (
           <div className="space-y-4">
-            {/* Live Court Board (shows every physical court + 🔴 XEM LIVE badge if configured) */}
-            {courtsState.length > 0 && (
-              <div
-                data-testid="live-court-board"
-                className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-              >
-                {courtsState.map((court) => {
-                  const subInfo = resolveCourtSubMatchInfo(court.id);
-                  const courtMatch = !subInfo
+            {/* Live Court Board (only active operational courts + maintenance notice if enabled) */}
+            {visibleLiveCourts.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-xs">
+                  <span
+                    data-testid="live-active-courts-summary"
+                    className="font-extrabold text-[#0F3D2E] tabular-nums"
+                  >
+                    🏟️ Đang mở {activeOperationalCourts.length} sân
+                  </span>
+                  {liveCourtEta.label && (
+                    <span
+                      data-testid="live-courts-eta"
+                      className="font-bold text-slate-600 tabular-nums"
+                    >
+                      Dự kiến xong: {liveCourtEta.label} ({remainingLiveQueueCount} trận)
+                    </span>
+                  )}
+                </div>
+                <div
+                  data-testid="live-court-board"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                >
+                {visibleLiveCourts.map((court) => {
+                  const isMaint = court.status === 'maintenance';
+                  const subInfo = !isMaint ? resolveCourtSubMatchInfo(court.id) : null;
+                  const courtMatch = !isMaint && !subInfo
                     ? (liveMatches.find((m) => m.court_id === court.id) ??
                       matches.find((m) => m.court_id === court.id && m.status === 'calling') ??
                       matches.find((m) => m.court_id === court.id && m.status === 'scheduled'))
                     : null;
                   const activeStatus = subInfo?.sub.status ?? courtMatch?.status ?? null;
-                  const hasLive = Boolean(court.livestream_url);
+                  const hasLive = !isMaint && Boolean(court.livestream_url);
 
                   return (
                     <Card
                       key={court.id}
                       data-testid={`live-court-card-${court.id}`}
                       className={`border transition ${
-                        hasLive
-                          ? 'border-[#C81E3A]/45 bg-white shadow-sm'
-                          : activeStatus === 'in_progress'
-                            ? 'border-emerald-300 bg-white shadow-sm'
-                            : activeStatus === 'calling'
-                              ? 'border-[#C9A227] bg-white shadow-sm'
-                              : 'border-slate-200 bg-white'
+                        isMaint
+                          ? 'border-amber-300 bg-amber-50/40'
+                          : hasLive
+                            ? 'border-[#C81E3A]/45 bg-white shadow-sm'
+                            : activeStatus === 'in_progress'
+                              ? 'border-emerald-300 bg-white shadow-sm'
+                              : activeStatus === 'calling'
+                                ? 'border-[#C9A227] bg-white shadow-sm'
+                                : 'border-slate-200 bg-white'
                       }`}
                     >
                       <CardContent className="p-3.5 space-y-2.5">
@@ -1491,25 +1558,29 @@ export function LivePortalClient({
                             </span>
                             <Badge
                               variant={
-                                activeStatus === 'in_progress'
-                                  ? 'success'
-                                  : activeStatus === 'calling'
-                                    ? 'warning'
-                                    : activeStatus
-                                      ? 'info'
-                                      : 'default'
+                                isMaint
+                                  ? 'warning'
+                                  : activeStatus === 'in_progress'
+                                    ? 'success'
+                                    : activeStatus === 'calling'
+                                      ? 'warning'
+                                      : activeStatus
+                                        ? 'info'
+                                        : 'default'
                               }
                             >
-                              {activeStatus === 'in_progress'
-                                ? 'ĐANG ĐẤU'
-                                : activeStatus === 'calling'
-                                  ? subInfo?.callingRemainingSec !== null &&
-                                    subInfo?.callingRemainingSec !== undefined
-                                    ? `GỌI SÂN • ${formatLiveCountdown(subInfo.callingRemainingSec)}`
-                                    : 'GỌI SÂN'
-                                  : activeStatus
-                                    ? 'SẮP ĐẤU'
-                                    : 'TRỐNG SÂN'}
+                              {isMaint
+                                ? 'TẠM NGƯNG'
+                                : activeStatus === 'in_progress'
+                                  ? 'ĐANG ĐẤU'
+                                  : activeStatus === 'calling'
+                                    ? subInfo?.callingRemainingSec !== null &&
+                                      subInfo?.callingRemainingSec !== undefined
+                                      ? `GỌI SÂN • ${formatLiveCountdown(subInfo.callingRemainingSec)}`
+                                      : 'GỌI SÂN'
+                                    : activeStatus
+                                      ? 'SẮP ĐẤU'
+                                      : 'TRỐNG SÂN'}
                             </Badge>
                           </div>
 
@@ -1619,6 +1690,10 @@ export function LivePortalClient({
                               </span>
                             </div>
                           </div>
+                        ) : isMaint ? (
+                          <p className="text-xs font-medium text-amber-900">
+                            {court.maintenance_note || 'Sân đang tạm ngưng để bảo trì / khắc phục thời tiết.'}
+                          </p>
                         ) : (
                           <p className="text-xs text-slate-500">
                             {hasLive
@@ -1630,16 +1705,17 @@ export function LivePortalClient({
                     </Card>
                   );
                 })}
+                </div>
               </div>
             )}
 
             {(() => {
               const standaloneLiveMatches =
-                courtsState.length > 0
+                visibleLiveCourts.length > 0
                   ? liveMatches.filter((m) => !m.court_id || !courtById.has(m.court_id))
                   : liveMatches;
 
-              if (courtsState.length === 0 && liveMatches.length === 0) {
+              if (visibleLiveCourts.length === 0 && liveMatches.length === 0) {
                 return (
                   <Card>
                     <CardContent className="py-12 text-center text-sm text-gray-500">
@@ -2097,7 +2173,7 @@ export function LivePortalClient({
                     : null
                 }
                 lateForfeitMinutes={5}
-                courts={courtsState.map((c) => ({ id: c.id, name: c.name }))}
+                courts={courtsState}
                 groups={selectedGroups.map((g) => ({ id: g.id, name: g.name }))}
                 teams={categoryTeams.map((t) => ({
                   id: t.id,

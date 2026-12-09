@@ -1680,6 +1680,10 @@ export type Database = {
           tournament_id: string;
           name: string;
           display_order: number;
+          is_active: boolean;
+          status: string;
+          show_on_live_when_maintenance: boolean;
+          maintenance_note: string | null;
           livestream_url: string | null;
           livestream_platform: string | null;
           created_at: string;
@@ -1690,12 +1694,20 @@ export type Database = {
           tournament_id: string;
           name: string;
           display_order?: number;
+          is_active?: boolean;
+          status?: string;
+          show_on_live_when_maintenance?: boolean;
+          maintenance_note?: string | null;
           livestream_url?: string | null;
           livestream_platform?: string | null;
         };
         Update: {
           name?: string;
           display_order?: number;
+          is_active?: boolean;
+          status?: string;
+          show_on_live_when_maintenance?: boolean;
+          maintenance_note?: string | null;
           livestream_url?: string | null;
           livestream_platform?: string | null;
           updated_at?: string;

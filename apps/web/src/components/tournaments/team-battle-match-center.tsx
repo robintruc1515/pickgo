@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
   CalendarClock,
   Check,
   ChevronDown,
@@ -39,6 +40,8 @@ import {
   type TournamentRefereeMatchInput,
 } from '@/components/tournaments/tournament-landscape-referee-modal';
 import type { TeamBattleSubMatchRow } from '@/components/tournaments/team-battle-standings-grid';
+import { CourtReassignSheet } from '@/components/tournaments/court-reassign-sheet';
+import type { DynamicCourtItem } from '@/lib/tournaments/dynamic-courts';
 
 export interface TeamBattleRosterPerson {
   player_id: string | null;
@@ -70,13 +73,14 @@ export interface TeamBattleParentMatchCardItem {
 
 export interface TeamBattleMatchCenterProps {
   tournamentId: string;
+  tournamentSlug?: string | null;
   eventId: string;
   isAdmin: boolean;
   currentUserId?: string | null;
   scoringRules?: Record<string, unknown> | null;
   teamBattleConfig?: unknown;
   lateForfeitMinutes?: number;
-  courts: Array<{ id: string; name: string }>;
+  courts: DynamicCourtItem[];
   groups: Array<{ id: string; name: string }>;
   teams: Array<{
     id: string;
@@ -98,6 +102,7 @@ function formatCountdown(remainingSec: number): string {
 
 export function TeamBattleMatchCenter({
   tournamentId,
+  tournamentSlug = null,
   eventId,
   isAdmin,
   currentUserId = null,
@@ -151,6 +156,10 @@ export function TeamBattleMatchCenter({
 
   // Landscape Referee Console modal state
   const [refereeTarget, setRefereeTarget] = useState<TournamentRefereeMatchInput | null>(null);
+  const [reassignSub, setReassignSub] = useState<{
+    sub: TeamBattleSubMatchRow;
+    label: string;
+  } | null>(null);
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -350,22 +359,6 @@ export function TeamBattleMatchCenter({
       type: 'ok',
       text: `📢 Đã bắn thông báo gọi sân ${sub.court_id ? courtNameMap.get(sub.court_id) : ''} cho trận ${sub.sub_label} & bật đồng hồ đếm ngược 05:00!`,
     });
-  };
-
-  const handleChangeSubCourt = async (subId: string, courtId: string) => {
-    if (!courtId) return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase as any).rpc('set_team_sub_match_lineup', {
-      p_sub_match_id: subId,
-      p_side: null,
-      p_player_ids: null,
-      p_court_id: courtId,
-    });
-    if (error) {
-      setBanner({ type: 'err', text: error.message });
-      return;
-    }
-    await fetchSubMatches();
   };
 
   const handleSaveLineup = async () => {
@@ -1128,21 +1121,25 @@ export function TeamBattleMatchCenter({
                                 </span>
 
                                 {isAdmin && courts.length > 0 && !isDone ? (
-                                  <select
-                                    value={sm.court_id ?? ''}
-                                    onChange={(e) =>
-                                      void handleChangeSubCourt(sm.id, e.target.value)
+                                  <button
+                                    type="button"
+                                    data-testid={`sub-match-reassign-btn-${sm.id}`}
+                                    onClick={() =>
+                                      setReassignSub({
+                                        sub: sm,
+                                        label: `${sm.sub_label} (${teamA?.name ?? 'Đội A'} vs ${teamB?.name ?? 'Đội B'})`,
+                                      })
                                     }
-                                    aria-label={`Chọn sân cho ${sm.sub_label}`}
-                                    className="min-h-[30px] rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-bold text-slate-700"
+                                    className="min-h-[34px] px-2.5 rounded-lg border border-[#0F3D2E]/25 bg-[#ECFDF5] hover:bg-emerald-100 text-[11px] font-extrabold text-[#0F3D2E] inline-flex items-center gap-1"
                                   >
-                                    <option value="">Chưa gán sân</option>
-                                    {courts.map((ct) => (
-                                      <option key={ct.id} value={ct.id}>
-                                        {ct.name}
-                                      </option>
-                                    ))}
-                                  </select>
+                                    <span>
+                                      {sm.court_id
+                                        ? (courtNameMap.get(sm.court_id) ?? 'Sân')
+                                        : 'Chưa gán sân'}
+                                    </span>
+                                    <ArrowLeftRight className="w-3 h-3" />
+                                    <span>Đổi sân</span>
+                                  </button>
                                 ) : sm.court_id ? (
                                   <Badge variant="default">
                                     {courtNameMap.get(sm.court_id) ?? 'Sân'}
@@ -1789,6 +1786,35 @@ export function TeamBattleMatchCenter({
           onRefreshParent?.();
         }}
       />
+
+      {reassignSub && (
+        <CourtReassignSheet
+          open={Boolean(reassignSub)}
+          tournamentId={tournamentId}
+          tournamentSlug={tournamentSlug}
+          targetType="sub_match"
+          targetId={reassignSub.sub.id}
+          matchLabel={reassignSub.label}
+          currentCourtId={reassignSub.sub.court_id}
+          courts={courts}
+          matches={parentMatches}
+          subMatches={subMatches}
+          teamMap={new Map(teams.map((t) => [t.id, t.name]))}
+          onClose={() => setReassignSub(null)}
+          onSuccess={({ newCourtId, newCourtName, swapped }) => {
+            setBanner({
+              type: 'ok',
+              text: swapped
+                ? `Đã hoán đổi sang ${newCourtName ?? 'sân mới'} (giữ nguyên tỷ số).`
+                : newCourtId
+                  ? `Đã chuyển trận con sang ${newCourtName ?? 'sân mới'}.`
+                  : 'Đã đưa trận con về hàng chờ.',
+            });
+            void fetchSubMatches();
+            onRefreshParent?.();
+          }}
+        />
+      )}
     </div>
   );
 }

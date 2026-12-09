@@ -37,6 +37,8 @@ import {
   TeamBattleStandingsGrid,
   type TeamBattleSubMatchRow,
 } from '@/components/tournaments/team-battle-standings-grid';
+import { CourtManagementPanel } from '@/components/tournaments/court-management-panel';
+import { isCourtOperational } from '@/lib/tournaments/dynamic-courts';
 import {
   randomDraw,
   serpentineDraw,
@@ -114,6 +116,10 @@ export interface OpCourt {
   id: string;
   name: string;
   display_order: number;
+  is_active?: boolean;
+  status?: string | null;
+  show_on_live_when_maintenance?: boolean;
+  maintenance_note?: string | null;
   livestream_url?: string | null;
   livestream_platform?: string | null;
 }
@@ -1440,6 +1446,7 @@ export function SchedulerPanel({
   categories,
   courts,
   matches,
+  teamSubMatches = [],
   teams,
   onGoToDraw,
   onCategoryRulesUpdated,
@@ -1453,6 +1460,7 @@ export function SchedulerPanel({
   categories: OpCategory[];
   courts: OpCourt[];
   matches: OpMatch[];
+  teamSubMatches?: TeamBattleSubMatchRow[];
   teams: OpTeam[];
   onGoToDraw?: () => void;
   onCategoryRulesUpdated?: (categoryId: string, nextRules: Record<string, unknown>) => void;
@@ -1579,14 +1587,15 @@ export function SchedulerPanel({
 
   const handleAutoSchedule = async () => {
     setScheduleResult(null);
-    if (courts.length === 0) {
-      setScheduleResult({ type: 'error', text: 'Chưa có sân thi đấu.' });
+    const activeCourts = courtsState.filter(isCourtOperational);
+    if (activeCourts.length === 0) {
+      setScheduleResult({ type: 'error', text: 'Chưa có sân thi đấu nào đang mở.' });
       return;
     }
 
     setScheduling(true);
     try {
-      const engineCourts: EngineCourt[] = courts.map((c) => ({
+      const engineCourts: EngineCourt[] = activeCourts.map((c) => ({
         id: c.id as UUID,
         tournamentId: tournamentId as UUID,
         name: c.name,
@@ -1943,84 +1952,17 @@ export function SchedulerPanel({
         </Card>
       )}
 
-      {courtsState.length > 0 && (
-        <Card data-testid="scheduler-courts-livestream-card">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Video className="w-4 h-4 text-[#0F3D2E]" />
-              <span>Sân thi đấu &amp; Livestream ({courtsState.length} sân)</span>
-            </CardTitle>
-            <CardDescription>
-              Lấy link Overlay tự đổi tỷ số cho Prism Live / OBS hoặc dán link YouTube / Facebook Live cho khán giả.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {courtsState.map((court) => {
-                const courtMatch =
-                  matches.find((m) => m.court_id === court.id && m.status === 'in_progress') ??
-                  matches.find((m) => m.court_id === court.id && m.status === 'calling') ??
-                  matches.find((m) => m.court_id === court.id && m.status === 'scheduled');
-                const hasLiveUrl = Boolean(court.livestream_url);
-
-                return (
-                  <div
-                    key={court.id}
-                    data-testid={`scheduler-court-card-${court.id}`}
-                    className={`rounded-xl border p-3 flex items-center justify-between gap-2.5 transition ${
-                      hasLiveUrl
-                        ? 'border-red-200 bg-red-50/40'
-                        : 'border-slate-200 bg-white'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-extrabold text-[#0F172A] truncate">
-                          {court.name}
-                        </span>
-                        {courtMatch?.status === 'in_progress' && (
-                          <span className="rounded-full bg-emerald-100 text-[#0F3D2E] px-2 py-0.5 text-[10px] font-bold shrink-0">
-                            Đang đấu
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                        {courtMatch
-                          ? `${teamMap.get(courtMatch.team1_id ?? '') ?? 'TBD'} vs ${teamMap.get(courtMatch.team2_id ?? '') ?? 'TBD'}`
-                          : 'Chưa có trận đang gán'}
-                      </p>
-                    </div>
-
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => setLivestreamCourtId(court.id)}
-                        data-testid={`court-livestream-btn-${court.id}`}
-                        className={`shrink-0 min-h-[36px] px-2.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition ${
-                          hasLiveUrl
-                            ? 'border-[#C81E3A]/35 bg-[#C81E3A]/10 text-[#C81E3A] hover:bg-[#C81E3A]/15'
-                            : 'border-slate-200 bg-slate-50 text-[#0F3D2E] hover:bg-emerald-50 hover:border-[#0F3D2E]/30'
-                        }`}
-                      >
-                        <span className="relative inline-flex items-center">
-                          <span>🎥</span>
-                          {hasLiveUrl && (
-                            <span
-                              data-testid={`court-livestream-dot-${court.id}`}
-                              className="w-2 h-2 rounded-full bg-[#C81E3A] animate-pulse ml-1"
-                            />
-                          )}
-                        </span>
-                        <span>Livestream</span>
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      )}
+      <CourtManagementPanel
+        tournamentId={tournamentId}
+        isAdmin={isAdmin}
+        courts={courtsState}
+        matches={matches}
+        subMatches={teamSubMatches}
+        teamMap={teamMap}
+        onCourtsChanged={() => router.refresh()}
+        onAutoScheduleOpenCourts={() => void handleAutoSchedule()}
+        onOpenLivestream={(courtId) => setLivestreamCourtId(courtId)}
+      />
 
       <MatchListSection
         title={`Lịch thi đấu (${matches.length} trận)`}

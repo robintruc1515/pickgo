@@ -100,7 +100,9 @@ export default async function LivePortalPage({
       .order('created_at', { ascending: true }),
     supabase
       .from('courts')
-      .select('id, name, display_order, livestream_url, livestream_platform')
+      .select(
+        'id, name, display_order, is_active, status, show_on_live_when_maintenance, maintenance_note, livestream_url, livestream_platform',
+      )
       .eq('tournament_id', tournament.id)
       .order('display_order', { ascending: true }),
     supabase

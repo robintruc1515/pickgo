@@ -1332,6 +1332,7 @@ export function TournamentOverviewClient({
 
               <TeamBattleMatchCenter
                 tournamentId={tournament.id}
+                tournamentSlug={tournament.slug}
                 eventId={activeTeamBattleCat.id}
                 isAdmin={isAdmin}
                 currentUserId={currentUserId}
@@ -1351,7 +1352,7 @@ export function TournamentOverviewClient({
                         .late_forfeit_minutes as number)
                     : 5
                 }
-                courts={courts.map((c) => ({ id: c.id, name: c.name }))}
+                courts={courts}
                 groups={groups
                   .filter((g) => g.category_id === activeTeamBattleCat.id)
                   .map((g) => ({ id: g.id, name: g.name }))}
@@ -1430,6 +1431,7 @@ export function TournamentOverviewClient({
                 categories={categoriesState}
                 courts={courts}
                 matches={matches}
+                teamSubMatches={teamSubMatches}
                 teams={teams}
                 onGoToDraw={() => setTab('draw')}
                 onCategoryRulesUpdated={handleCategoryRulesUpdated}
@@ -1443,6 +1445,7 @@ export function TournamentOverviewClient({
               {isTeamBattleTournament && activeTeamBattleCat && (
                 <TeamBattleMatchCenter
                   tournamentId={tournament.id}
+                  tournamentSlug={tournament.slug}
                   eventId={activeTeamBattleCat.id}
                   isAdmin={isAdmin}
                   currentUserId={currentUserId}
@@ -1453,7 +1456,7 @@ export function TournamentOverviewClient({
                       : null
                   }
                   lateForfeitMinutes={5}
-                  courts={courts.map((c) => ({ id: c.id, name: c.name }))}
+                  courts={courts}
                   groups={groups
                     .filter((g) => g.category_id === activeTeamBattleCat.id)
                     .map((g) => ({ id: g.id, name: g.name }))}
@@ -1736,6 +1739,10 @@ export function TournamentOverviewClient({
           paymentConfig={paymentConfigState}
           categories={categoriesState}
           selectedCategoryId={selectedCatId}
+          courts={courts}
+          matches={matches}
+          teamSubMatches={teamSubMatches}
+          teams={teams}
           onClose={() => setBtcSettingsOpen(false)}
           onLogoUpdated={(nextUrl) => setLogoUrl(nextUrl)}
           onScoreModeUpdated={(nextMode) => setPlayerScoreMode(nextMode)}

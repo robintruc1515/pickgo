@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  ArrowLeftRight,
   BellRing,
   CalendarClock,
   Check,
@@ -30,6 +31,8 @@ import { BtcMatchScoreSheet } from '@/components/tournaments/btc-match-score-she
 import { TournamentLandscapeRefereeModal } from '@/components/tournaments/tournament-landscape-referee-modal';
 import { TeamPlayersStack } from '@/components/tournaments/team-players-stack';
 import { ShareToClubFeedModal } from '@/components/social/share-to-club-feed-modal';
+import { CourtReassignSheet } from '@/components/tournaments/court-reassign-sheet';
+import { isCourtOperational, type DynamicCourtItem } from '@/lib/tournaments/dynamic-courts';
 import { formatMatchResultClubPost } from '@/lib/social/club-post-share';
 import {
   filterMatchesSafely,
@@ -71,7 +74,7 @@ export interface MatchListItem {
   }>;
 }
 
-export interface MatchCourtOption {
+export interface MatchCourtOption extends DynamicCourtItem {
   id: string;
   name: string;
 }
@@ -191,6 +194,7 @@ export function MatchListSection({
 
   // Detail / Admin Quick Edit Sheet state
   const [activeMatch, setActiveMatch] = useState<MatchListItem | null>(null);
+  const [reassignTarget, setReassignTarget] = useState<MatchListItem | null>(null);
   const [editCourtId, setEditCourtId] = useState('');
   const [editTimeHm, setEditTimeHm] = useState('');
   const [saving, setSaving] = useState(false);
@@ -706,6 +710,20 @@ export function MatchListSection({
                       </span>
 
                       <div className="flex items-center gap-1 shrink-0">
+                        {isAdmin && !meta.isFinished && courts.length > 0 && (
+                          <button
+                            type="button"
+                            data-testid={`match-reassign-btn-${m.id}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setReassignTarget(m);
+                            }}
+                            className="min-h-[28px] px-2 py-0.5 rounded-full border border-[#0F3D2E]/25 bg-[#ECFDF5] hover:bg-emerald-100 text-[10px] font-extrabold text-[#0F3D2E] inline-flex items-center gap-1"
+                          >
+                            <ArrowLeftRight className="w-3 h-3" />
+                            <span>Đổi sân</span>
+                          </button>
+                        )}
                         {isConsec && (
                           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
                             Đánh liền lượt
@@ -1024,6 +1042,18 @@ export function MatchListSection({
               {/* BTC Quick Controls */}
               {isAdmin && (
                 <div className="space-y-3 border-t border-slate-100 pt-3">
+                  {!getMatchStatusMetaVi(activeMatch.status).isFinished && courts.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      data-testid="sheet-reassign-court-btn"
+                      onClick={() => setReassignTarget(activeMatch)}
+                      className="w-full min-h-[44px] rounded-xl border-[#0F3D2E]/35 bg-[#ECFDF5] hover:bg-emerald-100 text-xs font-extrabold text-[#0F3D2E]"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5 mr-1.5" />
+                      ⇄ Đổi sân nhanh / Hoán đổi 2 sân
+                    </Button>
+                  )}
                   <div className="space-y-2">
                     <p className="text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
                       <CalendarClock className="w-3.5 h-3.5 text-[#0F3D2E]" />
@@ -1036,7 +1066,7 @@ export function MatchListSection({
                         className="min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-base"
                       >
                         <option value="">Chưa xếp sân</option>
-                        {courts.map((c) => (
+                        {courts.filter(isCourtOperational).map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.name}
                           </option>
@@ -1240,6 +1270,35 @@ export function MatchListSection({
         title={shareMatchPayload?.title ?? null}
         metadata={shareMatchPayload?.metadata}
       />
+
+      {reassignTarget && tournamentId && (
+        <CourtReassignSheet
+          open={Boolean(reassignTarget)}
+          tournamentId={tournamentId}
+          tournamentSlug={tournamentSlug}
+          targetType="match"
+          targetId={reassignTarget.id}
+          matchLabel={`${reassignTarget.team1_id ? (teamMap.get(reassignTarget.team1_id) ?? 'TBD') : 'TBD'} vs ${reassignTarget.team2_id ? (teamMap.get(reassignTarget.team2_id) ?? 'TBD') : 'TBD'}`}
+          currentCourtId={reassignTarget.court_id}
+          courts={courts}
+          matches={safeMatches}
+          teamMap={teamMap}
+          onClose={() => setReassignTarget(null)}
+          onSuccess={({ newCourtId, newCourtName, swapped }) => {
+            setSheetMsg(
+              swapped
+                ? `Đã hoán đổi sang ${newCourtName ?? 'sân mới'} (giữ nguyên tỷ số).`
+                : newCourtId
+                  ? `Đã chuyển trận sang ${newCourtName ?? 'sân mới'}.`
+                  : 'Đã đưa trận về hàng chờ.',
+            );
+            setActiveMatch((prev) =>
+              prev && prev.id === reassignTarget.id ? { ...prev, court_id: newCourtId } : prev,
+            );
+            refreshData();
+          }}
+        />
+      )}
     </>
   );
 }

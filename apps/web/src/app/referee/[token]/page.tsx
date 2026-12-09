@@ -87,6 +87,8 @@ interface RefCategory {
 interface RefCourt {
   id: string;
   name: string;
+  is_active?: boolean;
+  status?: string | null;
 }
 
 interface RefTeam {
@@ -188,7 +190,7 @@ export default function RefereeScoringPage() {
           .eq('tournament_id', tournamentId),
         supabase
           .from('courts')
-          .select('id, name')
+          .select('id, name, is_active, status')
           .eq('tournament_id', tournamentId)
           .order('display_order'),
         supabase.from('teams').select('id, name').eq('tournament_id', tournamentId),
@@ -816,7 +818,13 @@ export default function RefereeScoringPage() {
               >
                 Tất cả sân
               </button>
-              {courts.map((c) => (
+              {courts
+                .filter(
+                  (c) =>
+                    (c.is_active !== false && c.status !== 'maintenance' && c.status !== 'disabled') ||
+                    matches.some((m) => m.court_id === c.id),
+                )
+                .map((c) => (
                 <button
                   key={c.id}
                   onClick={() => setSelectedCourtId(c.id)}
