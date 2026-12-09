@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  buildDefaultTeamBattleMemoTemplate,
   computeRegistrationFeeSummary,
   findBankByBin,
+  formatVietnameseDate,
   hasDisplayableTournamentPaymentInfo,
   inferBankBinFromName,
   renderPaymentMemoTemplate,
@@ -36,6 +38,27 @@ describe('Tournament Fee Payment & QR Helpers', () => {
         playerName: '',
       }),
     ).toBe('DK Ten VDV');
+
+    expect(
+      renderPaymentMemoTemplate('[5H-S2] {ten_doi}', {
+        teamName: 'Tuần Lộc Sông Hàn',
+        playerName: 'Captain A',
+      }),
+    ).toBe('[5H-S2] Tuần Lộc Sông Hàn');
+
+    expect(
+      buildDefaultTeamBattleMemoTemplate('5H Dawn Cup – Season 2: Christmas Edition 2026'),
+    ).toBe('[5H-S2] {ten_doi}');
+    expect(buildDefaultTeamBattleMemoTemplate('Giải Mùa Xuân Đà Nẵng')).toBe(
+      '[GIAI-MUA] {ten_doi}',
+    );
+  });
+
+  it('formats ISO date strings as Vietnamese DD/MM/YYYY without timezone drift', () => {
+    expect(formatVietnameseDate('2026-12-20')).toBe('20/12/2026');
+    expect(formatVietnameseDate('2026-12-20T08:00:00Z')).toBe('20/12/2026');
+    expect(formatVietnameseDate('20/12/2026')).toBe('20/12/2026');
+    expect(formatVietnameseDate(null)).toBe('');
   });
 
   it('computes single vs pair-combined registration fee totals', () => {

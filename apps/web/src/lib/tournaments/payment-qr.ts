@@ -122,26 +122,77 @@ export function hasDisplayableTournamentPaymentInfo(
 }
 
 /**
- * Renders the transfer memo string by substituting `{ten_vdv}` and `{noidung}`
+ * Renders the transfer memo string by substituting `{ten_doi}`, `{ten_vdv}`, and `{noidung}`
  * while keeping the string clean for banking apps.
  */
 export function renderPaymentMemoTemplate(
   template: string | null | undefined,
   vars: {
     playerName?: string | null;
+    teamName?: string | null;
     categoryName?: string | null;
     tournamentName?: string | null;
   },
 ): string {
   const rawTemplate = (template ?? '').trim() || 'DK {ten_vdv}';
   const vdv = (vars.playerName ?? '').trim() || 'Ten VDV';
+  const doi = (vars.teamName ?? '').trim() || (vars.playerName ?? '').trim() || 'Ten Doi';
   const cat = (vars.categoryName ?? '').trim() || (vars.tournamentName ?? '').trim() || 'Giai';
 
   const replaced = rawTemplate
+    .replace(/\{\s*(?:ten_doi|doi)\s*\}/gi, doi)
     .replace(/\{\s*(?:ten_vdv|vdv)\s*\}/gi, vdv)
     .replace(/\{\s*(?:noidung|noi_dung)\s*\}/gi, cat);
 
   return replaced.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Generates a concise default memo template for Team Battle 4-player squads
+ * such as `[5H-S2] {ten_doi}` or `[PREFIX] {ten_doi}`.
+ */
+export function buildDefaultTeamBattleMemoTemplate(tournamentName: string): string {
+  const norm = stripVietnameseDiacritics(tournamentName).toLowerCase();
+  if (norm.includes('5h') && (norm.includes('s2') || norm.includes('season 2'))) {
+    return '[5H-S2] {ten_doi}';
+  }
+
+  const tokens = stripVietnameseDiacritics(tournamentName)
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (tokens.length === 0) {
+    return '[TEAM] {ten_doi}';
+  }
+
+  const joined = tokens.slice(0, 2).join('-');
+  const prefix =
+    joined.length <= 12
+      ? joined
+      : tokens
+          .slice(0, 4)
+          .map((t) => (t.length <= 3 ? t : t[0]))
+          .join('')
+          .slice(0, 12) || 'TEAM';
+
+  return `[${prefix}] {ten_doi}`;
+}
+
+/**
+ * Converts an ISO date (`YYYY-MM-DD` or timestamp) to Vietnamese `DD/MM/YYYY` format
+ * without timezone drift.
+ */
+export function formatVietnameseDate(rawDate: string | null | undefined): string {
+  const trimmed = (rawDate ?? '').trim();
+  if (!trimmed) return '';
+  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return `${match[3]}/${match[2]}/${match[1]}`;
+  }
+  return trimmed;
 }
 
 /**

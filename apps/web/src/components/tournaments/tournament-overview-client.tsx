@@ -274,6 +274,15 @@ export function TournamentOverviewClient({
   const [btcSettingsSection, setBtcSettingsSection] = useState<
     'all' | 'logo' | 'rules' | 'payment'
   >('all');
+
+  useEffect(() => {
+    if (!isAdmin || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('openPayment') === '1') {
+      setBtcSettingsSection('payment');
+      setBtcSettingsOpen(true);
+    }
+  }, [isAdmin]);
   const [paymentConfigState, setPaymentConfigState] = useState<
     import('@/lib/tournaments/payment-qr').TournamentPaymentConfig
   >(

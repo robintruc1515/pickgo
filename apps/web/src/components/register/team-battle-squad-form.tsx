@@ -29,7 +29,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RegistrationPaymentCard } from '@/components/register/registration-payment-card';
-import type { TournamentPaymentConfig } from '@/lib/tournaments/payment-qr';
+import {
+  buildDefaultTeamBattleMemoTemplate,
+  renderPaymentMemoTemplate,
+  type TournamentPaymentConfig,
+} from '@/lib/tournaments/payment-qr';
 import { findFuzzyClubDirectoryMatches } from '@/lib/tournaments/guest-partner';
 
 interface SquadClubPlayer {
@@ -73,6 +77,7 @@ export interface TeamBattleSquadRegistrationFormProps {
     name: string;
     slug: string;
     clubName: string;
+    canManageTournament?: boolean;
     paymentConfig?: TournamentPaymentConfig | null;
   };
   category: {
@@ -333,18 +338,45 @@ export function TeamBattleSquadRegistrationForm({
     genderSummary.isGenderValid &&
     !intraSquadDuplicateError;
 
-  const squadPaymentConfig: TournamentPaymentConfig | null = useMemo(() => {
+  const rawPaymentFee = Number(tournament.paymentConfig?.paymentFeeAmount ?? 0);
+  const effectiveFeePerTeam =
+    Number.isFinite(rawPaymentFee) && rawPaymentFee > 0 ? Math.round(rawPaymentFee) : feePerTeam;
+  const effectiveFeePerPlayer = Math.round(effectiveFeePerTeam / rosterSize);
+
+  const effectiveMemoTemplate = useMemo(() => {
+    const rawTpl = tournament.paymentConfig?.paymentMemoTemplate?.trim();
+    if (!rawTpl || rawTpl === 'DK {ten_vdv}') {
+      return buildDefaultTeamBattleMemoTemplate(tournament.name);
+    }
+    return rawTpl;
+  }, [tournament.name, tournament.paymentConfig?.paymentMemoTemplate]);
+
+  const squadPaymentConfig: TournamentPaymentConfig = useMemo(() => {
     const base = tournament.paymentConfig;
-    if (!base) return null;
-    const rawTpl = base.paymentMemoTemplate?.trim();
-    const memoTemplate =
-      !rawTpl || rawTpl === 'DK {ten_vdv}' ? '[5H-S2] {ten_vdv}' : rawTpl;
     return {
-      ...base,
-      paymentFeeAmount: feePerTeam,
-      paymentMemoTemplate: memoTemplate,
+      paymentEnabled: Boolean(base?.paymentEnabled),
+      paymentBankName: base?.paymentBankName ?? null,
+      paymentBankBin: base?.paymentBankBin ?? null,
+      paymentAccountNumber: base?.paymentAccountNumber ?? null,
+      paymentAccountHolder: base?.paymentAccountHolder ?? null,
+      paymentFeeAmount: effectiveFeePerTeam,
+      paymentMemoTemplate: effectiveMemoTemplate,
+      paymentQrUrl: base?.paymentQrUrl ?? null,
+      paymentNote: base?.paymentNote ?? null,
+      paymentUpdatedAt: base?.paymentUpdatedAt ?? null,
     };
-  }, [feePerTeam, tournament.paymentConfig]);
+  }, [effectiveFeePerTeam, effectiveMemoTemplate, tournament.paymentConfig]);
+
+  const liveRenderedMemo = useMemo(
+    () =>
+      renderPaymentMemoTemplate(effectiveMemoTemplate, {
+        teamName: teamName.trim() || '[Tên Đội]',
+        playerName: teamName.trim() || '[Tên Đội]',
+        categoryName: category.name,
+        tournamentName: tournament.name,
+      }),
+    [category.name, effectiveMemoTemplate, teamName, tournament.name],
+  );
 
   const formatServerError = (raw: string): string => {
     if (raw.includes('MAX_TEAMS_REACHED')) {
@@ -619,7 +651,7 @@ export function TeamBattleSquadRegistrationForm({
         <p className="text-xs text-emerald-100/95 leading-relaxed">
           Đội trưởng đăng ký trọn đội hình <strong>{reqMale} Nam – {reqFemale} Nữ</strong> • Lệ phí đội{' '}
           <strong className="text-[#FDE68A]">
-            {formatVnd(feePerTeam)} ({formatVnd(feePerPlayer)}/VĐV)
+            {formatVnd(effectiveFeePerTeam)} ({formatVnd(effectiveFeePerPlayer)}/VĐV)
           </strong>
           .
         </p>
@@ -996,59 +1028,70 @@ export function TeamBattleSquadRegistrationForm({
         )}
       </div>
 
-      {/* 3. Lệ phí đội & QR thanh toán + Tải 1 ảnh bill chung */}
-      {squadPaymentConfig && (
+      {/* 3. Nộp lệ phí đội & Đính kèm bill */}
+      <div className="space-y-3" data-testid="tb-section-3-payment">
+        <h3 className="text-sm font-extrabold text-[#0F3D2E]">
+          3. Nộp lệ phí đội &amp; Đính kèm bill
+        </h3>
+
         <RegistrationPaymentCard
+          title="💳 Thông tin nộp lệ phí đội"
           paymentConfig={squadPaymentConfig}
-          playerName={teamName.trim() || 'TEN DOI'}
+          playerName={teamName.trim() || 'Ten Doi'}
+          teamName={teamName.trim() || 'Ten Doi'}
           categoryName={category.name}
           tournamentName={tournament.name}
           isDoublesPairCombined={false}
+          feeUnitSuffix="/ đội"
+          feeBreakdownLabel={`${formatVnd(effectiveFeePerPlayer)} × ${rosterSize} VĐV`}
+          alwaysShowFallback
+          canManagePayment={Boolean(tournament.canManageTournament)}
+          paymentSettingsHref={`/tournaments/${tournament.id}?openPayment=1`}
         />
-      )}
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2">
-        <Label htmlFor="tb-bill-upload" className="text-xs sm:text-sm font-extrabold text-[#0F3D2E]">
-          3. Ảnh biên lai chuyển khoản lệ phí đội ({formatVnd(feePerTeam)})
-        </Label>
-        <p className="text-[11px] text-slate-500">
-          Nội dung chuyển khoản mẫu:{' '}
-          <strong className="text-[#0F3D2E]">
-            [5H-S2] {teamName.trim() || '[Tên Đội]'}
-          </strong>
-          . Lưu bảo mật cho BTC duyệt 1 chạm cho cả đội.
-        </p>
+        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2">
+          <Label htmlFor="tb-bill-upload" className="text-xs sm:text-sm font-extrabold text-[#0F3D2E]">
+            Đính kèm ảnh chuyển khoản lệ phí chung ({formatVnd(effectiveFeePerTeam)})
+          </Label>
+          <p className="text-[11px] text-slate-500">
+            Nội dung chuyển khoản:{' '}
+            <strong data-testid="tb-bill-memo-preview" className="text-[#0F3D2E]">
+              {liveRenderedMemo}
+            </strong>
+            . Lưu bảo mật cho BTC duyệt 1 chạm cho cả đội.
+          </p>
 
-        <label
-          htmlFor="tb-bill-upload"
-          className="min-h-[52px] px-3.5 py-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-100/70 flex items-center justify-between gap-2 cursor-pointer transition"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <Upload className="w-4 h-4 text-[#0F3D2E] shrink-0" />
-            <span className="text-xs sm:text-sm font-semibold text-slate-700 truncate">
-              {billFile ? billFile.name : 'Chạm để chọn 1 ảnh bill chuyển khoản chung của đội'}
-            </span>
-          </div>
-          {billFile && (
-            <button
-              type="button"
-              onClick={(ev) => {
-                ev.preventDefault();
-                setBillFile(null);
-              }}
-              className="w-7 h-7 rounded-full bg-slate-200 hover:bg-slate-300 flex items-center justify-center text-slate-700 shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </label>
-        <input
-          id="tb-bill-upload"
-          type="file"
-          accept="image/*"
-          onChange={(e) => setBillFile(e.target.files?.[0] ?? null)}
-          className="sr-only"
-        />
+          <label
+            htmlFor="tb-bill-upload"
+            className="min-h-[52px] px-3.5 py-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 hover:bg-slate-100/70 flex items-center justify-between gap-2 cursor-pointer transition"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Upload className="w-4 h-4 text-[#0F3D2E] shrink-0" />
+              <span className="text-xs sm:text-sm font-semibold text-slate-700 truncate">
+                {billFile ? billFile.name : 'Chạm để chọn 1 ảnh bill chuyển khoản chung của đội'}
+              </span>
+            </div>
+            {billFile && (
+              <button
+                type="button"
+                onClick={(ev) => {
+                  ev.preventDefault();
+                  setBillFile(null);
+                }}
+                className="w-7 h-7 rounded-full bg-slate-200 hover:bg-slate-300 flex items-center justify-center text-slate-700 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </label>
+          <input
+            id="tb-bill-upload"
+            type="file"
+            accept="image/*"
+            onChange={(e) => setBillFile(e.target.files?.[0] ?? null)}
+            className="sr-only"
+          />
+        </div>
       </div>
 
       {error && (

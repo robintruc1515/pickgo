@@ -43,7 +43,10 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { RegistrationPaymentCard } from '@/components/register/registration-payment-card';
 import { TeamBattleSquadRegistrationForm } from '@/components/register/team-battle-squad-form';
-import type { TournamentPaymentConfig } from '@/lib/tournaments/payment-qr';
+import {
+  formatVietnameseDate,
+  type TournamentPaymentConfig,
+} from '@/lib/tournaments/payment-qr';
 import {
   GUEST_PARTNER_SKILL_OPTIONS,
   findFuzzyClubDirectoryMatches,
@@ -63,6 +66,7 @@ interface RegisterTournament {
   endDate: string | null;
   location: string;
   clubName: string;
+  canManageTournament?: boolean;
   paymentConfig?: TournamentPaymentConfig | null;
 }
 
@@ -883,8 +887,8 @@ export function RegistrationForm({
             <CardDescription className="pt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs sm:text-sm text-emerald-100">
               <span className="inline-flex items-center gap-1.5">
                 <Calendar className="w-4 h-4 text-[#C9A227]" />
-                {tournament.startDate}
-                {tournament.endDate ? ` → ${tournament.endDate}` : ''}
+                {formatVietnameseDate(tournament.startDate)}
+                {tournament.endDate ? ` → ${formatVietnameseDate(tournament.endDate)}` : ''}
               </span>
               {tournament.location && (
                 <span className="inline-flex items-center gap-1.5">

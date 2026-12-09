@@ -1,12 +1,15 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   Check,
   Copy,
   CreditCard,
+  Download,
   Maximize2,
   QrCode,
+  Settings,
   X,
 } from 'lucide-react';
 import {
@@ -20,15 +23,31 @@ import {
 export function RegistrationPaymentCard({
   paymentConfig,
   playerName,
+  teamName,
   categoryName,
   tournamentName,
   isDoublesPairCombined,
+  title = '💳 Thông tin đóng lệ phí',
+  feeUnitSuffix = null,
+  feeBreakdownLabel = null,
+  alwaysShowFallback = false,
+  fallbackMessage = 'BTC chưa cập nhật STK/QR nhận lệ phí trên hệ thống — Đội trưởng vui lòng liên hệ BTC để nhận thông tin chuyển khoản.',
+  canManagePayment = false,
+  paymentSettingsHref = null,
 }: {
   paymentConfig: TournamentPaymentConfig | null | undefined;
   playerName: string;
+  teamName?: string | null;
   categoryName?: string | null;
   tournamentName: string;
   isDoublesPairCombined: boolean;
+  title?: string;
+  feeUnitSuffix?: string | null;
+  feeBreakdownLabel?: string | null;
+  alwaysShowFallback?: boolean;
+  fallbackMessage?: string;
+  canManagePayment?: boolean;
+  paymentSettingsHref?: string | null;
 }) {
   const [copiedField, setCopiedField] = useState<'account' | 'memo' | null>(null);
   const [qrZoomOpen, setQrZoomOpen] = useState(false);
@@ -48,10 +67,11 @@ export function RegistrationPaymentCard({
     () =>
       renderPaymentMemoTemplate(paymentConfig?.paymentMemoTemplate, {
         playerName,
+        teamName,
         categoryName,
         tournamentName,
       }),
-    [paymentConfig?.paymentMemoTemplate, playerName, categoryName, tournamentName],
+    [paymentConfig?.paymentMemoTemplate, playerName, teamName, categoryName, tournamentName],
   );
 
   const qrResolved = useMemo(() => {
@@ -63,7 +83,55 @@ export function RegistrationPaymentCard({
   }, [paymentConfig, feeSummary?.totalAmount, renderedMemo]);
 
   if (!visible || !paymentConfig) {
-    return null;
+    if (!alwaysShowFallback) {
+      return null;
+    }
+
+    return (
+      <section
+        data-testid="register-payment-fallback-card"
+        className="rounded-2xl border border-[#C9A227]/45 bg-gradient-to-b from-[#FFFDF7] to-white p-3.5 sm:p-4 space-y-3 shadow-2xs"
+      >
+        <div className="flex items-center justify-between gap-2 border-b border-[#C9A227]/25 pb-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-8 h-8 rounded-xl bg-[#0F3D2E] text-[#F4D77B] flex items-center justify-center shrink-0">
+              <CreditCard className="w-4 h-4" />
+            </span>
+            <h3 className="text-sm font-bold text-[#0F3D2E] truncate">{title}</h3>
+          </div>
+          {feeSummary && (
+            <div className="text-right shrink-0">
+              <p
+                data-testid="register-payment-total-amount"
+                className="text-sm sm:text-base font-extrabold text-[#C81E3A] tabular-nums"
+              >
+                {feeSummary.totalAmount.toLocaleString('vi-VN')}đ{feeUnitSuffix ? ` ${feeUnitSuffix}` : ''}
+              </p>
+              {(feeBreakdownLabel || feeSummary.multiplier === 2) && (
+                <p className="text-[10px] font-semibold text-slate-500 tabular-nums">
+                  {feeBreakdownLabel ?? `${feeSummary.unitAmount.toLocaleString('vi-VN')}đ × 2 VĐV`}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2.5 text-xs text-amber-950 leading-relaxed">
+          {fallbackMessage}
+        </div>
+
+        {canManagePayment && paymentSettingsHref && (
+          <Link
+            href={paymentSettingsHref}
+            data-testid="register-payment-btc-setup-link"
+            className="min-h-[44px] px-3.5 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+          >
+            <Settings className="w-3.5 h-3.5 text-[#F4D77B]" />
+            <span>⚙️ Cập nhật STK &amp; QR ngay →</span>
+          </Link>
+        )}
+      </section>
+    );
   }
 
   const handleCopy = async (field: 'account' | 'memo', text: string) => {
@@ -81,6 +149,24 @@ export function RegistrationPaymentCard({
     }
   };
 
+  const handleDownloadQr = async (url: string) => {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('QR fetch failed');
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = 'pickgo-le-phi-qr.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   return (
     <>
       <section
@@ -95,7 +181,7 @@ export function RegistrationPaymentCard({
             </span>
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-[#0F3D2E] truncate">
-                💳 Thông tin đóng lệ phí
+                {title}
               </h3>
               <p className="text-[11px] text-slate-500 truncate">
                 Quét mã QR hoặc sao chép STK bên dưới trước khi tải biên lai
@@ -108,11 +194,11 @@ export function RegistrationPaymentCard({
                 data-testid="register-payment-total-amount"
                 className="text-sm sm:text-base font-extrabold text-[#C81E3A] tabular-nums"
               >
-                {feeSummary.totalAmount.toLocaleString('vi-VN')}đ
+                {feeSummary.totalAmount.toLocaleString('vi-VN')}đ{feeUnitSuffix ? ` ${feeUnitSuffix}` : ''}
               </p>
-              {feeSummary.multiplier === 2 && (
+              {(feeBreakdownLabel || feeSummary.multiplier === 2) && (
                 <p className="text-[10px] font-semibold text-slate-500 tabular-nums">
-                  {feeSummary.unitAmount.toLocaleString('vi-VN')}đ × 2 VĐV
+                  {feeBreakdownLabel ?? `${feeSummary.unitAmount.toLocaleString('vi-VN')}đ × 2 VĐV`}
                 </p>
               )}
             </div>
@@ -314,6 +400,16 @@ export function RegistrationPaymentCard({
                 Nội dung: <strong className="text-slate-800">{renderedMemo}</strong>
               </p>
             </div>
+
+            <button
+              type="button"
+              data-testid="register-payment-qr-download-btn"
+              onClick={() => void handleDownloadQr(qrResolved.url)}
+              className="w-full min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition"
+            >
+              <Download className="w-4 h-4 text-[#F4D77B]" />
+              <span>Tải ảnh QR</span>
+            </button>
           </div>
         </div>
       )}
