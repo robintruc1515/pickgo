@@ -124,6 +124,11 @@ const TOURNAMENT_TEMPLATES: Array<{
   },
 ];
 
+const STEP2_SELECT_CLASS =
+  'h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E] focus:ring-offset-1';
+const STEP2_INPUT_CLASS = 'h-11 rounded-xl px-3.5 py-0 text-sm';
+const GROUP_COUNT_OPTIONS = [2, 4, 6, 8] as const;
+
 export interface StaffClubOption {
   id: string;
   name: string;
@@ -411,7 +416,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         (catId ? c.id === catId : idx === 0)
           ? {
               ...c,
-              name: 'Đồng Đội 4 VĐV (2 Nam – 2 Nữ)',
+              name: '5H Dawn Cup — Đồng đội 4 VĐV',
               type: 'mixed_doubles',
               format: 'round_robin_knockout',
               groupCount: 4,
@@ -422,11 +427,12 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
               gamesPerMatch: 1,
               winPoints: 1,
               tieBreakerMode: 'head_to_head_first',
+              walkoverPolicy: 'default_score',
               teamFormationMode: 'self_register',
               rrVariant: 'choose_partner',
               enforceBlacklist: false,
               teamBattleEnabled: true,
-              teamBattleConfig: { ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG },
+              teamBattleConfig: { ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG, enabled: true },
             }
           : c,
       ),
@@ -920,496 +926,631 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
       {/* Step 2 */}
       {step === 2 && (
         <div className="space-y-4">
-          {categories.map((cat, idx) => (
-            <Card key={cat.id}>
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-base">Nội dung #{idx + 1}</CardTitle>
-                  {categories.length > 1 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => removeCategory(cat.id)}
-                      className="text-red-600 hover:text-red-700 hover:bg-red-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      Xóa
-                    </Button>
-                  )}
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <Label>Tên nội dung *</Label>
-                    <Input
-                      value={cat.name}
-                      onChange={(e) => updateCategory(cat.id, { name: e.target.value })}
-                      placeholder="VD: Đôi Nam Trình 5.5"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Thể loại</Label>
-                    <select
-                      value={cat.type}
-                      onChange={(e) =>
-                        updateCategory(cat.id, {
-                          type: e.target.value as DraftCategory['type'],
-                        })
-                      }
-                      className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base"
-                    >
-                      {Object.entries(CATEGORY_TYPE_LABELS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
+          {categories.map((cat, idx) => {
+            const isTeamBattle4 = Boolean(cat.teamBattleEnabled && cat.teamBattleConfig?.enabled);
+            const isLegacySpecialFormat =
+              !isTeamBattle4 &&
+              (cat.format === 'kings_court' ||
+                cat.format === 'club_dual_meet' ||
+                cat.format === 'team_round_robin');
+            const showGroupSettings = cat.format === 'round_robin_knockout';
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="space-y-1.5">
-                    <Label>Thể thức</Label>
-                    <select
-                      value={cat.format}
-                      onChange={(e) =>
-                        updateCategory(cat.id, {
-                          format: e.target.value as DraftCategory['format'],
-                        })
-                      }
-                      className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3.5 text-base"
-                    >
-                      {Object.entries(FORMAT_LABELS).map(([k, v]) => (
-                        <option key={k} value={k}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {cat.format !== 'knockout' && (
-                    <div className="space-y-1.5">
-                      <Label>Số bảng</Label>
-                      <Input
-                        type="number"
-                        min={1}
-                        max={16}
-                        value={cat.groupCount}
-                        onChange={(e) =>
-                          updateCategory(cat.id, { groupCount: Number(e.target.value) || 1 })
-                        }
-                      />
+            return (
+              <Card key={cat.id}>
+                <CardHeader className="pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <CardTitle className="text-base">Nội dung #{idx + 1}</CardTitle>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid={`preset-5h-dawn-cup-btn-${idx}`}
+                        onClick={() => apply5hDawnCupPresetToCategory(cat.id)}
+                        className="inline-flex items-center gap-1 h-9 px-3 rounded-full bg-[#0F3D2E] hover:bg-[#165B43] text-[#FDE68A] text-xs font-bold shadow-xs transition shrink-0"
+                      >
+                        🎄 Nạp mẫu 5H Dawn Cup
+                      </button>
+                      {categories.length > 1 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeCategory(cat.id)}
+                          className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                          Xóa
+                        </Button>
+                      )}
                     </div>
-                  )}
-
-                  {cat.format === 'round_robin_knockout' && (
-                    <div className="space-y-1.5">
-                      <Label>Đội đi tiếp / bảng</Label>
-                      <Input
-                        type="number"
-                        min={1}
-                        max={8}
-                        value={cat.advancingPerGroup}
-                        onChange={(e) =>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {/* Thể thức: 1-tap Pills */}
+                  <div className="space-y-2">
+                    <Label>Thể thức</Label>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        data-testid="format-pill-round_robin"
+                        onClick={() =>
                           updateCategory(cat.id, {
-                            advancingPerGroup: Number(e.target.value) || 2,
+                            format: 'round_robin',
+                            groupCount: 1,
+                            teamBattleEnabled: false,
+                            teamBattleConfig: null,
                           })
                         }
-                      />
-                    </div>
-                  )}
-                </div>
+                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                          !isTeamBattle4 && cat.format === 'round_robin'
+                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                        }`}
+                      >
+                        Vòng tròn (Round Robin)
+                      </button>
 
-                {/* Cấu hình Team Battle 4 VĐV (2 Nam – 2 Nữ) */}
-                <div className="rounded-xl border border-[#C9A227]/45 bg-[#FFFDF7] p-3.5 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#0F3D2E] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(cat.teamBattleEnabled)}
-                        onChange={(e) => {
-                          const enabled = e.target.checked;
+                      <button
+                        type="button"
+                        data-testid="format-pill-knockout"
+                        onClick={() =>
                           updateCategory(cat.id, {
-                            teamBattleEnabled: enabled,
-                            ...(enabled
-                              ? {
-                                  type: 'mixed_doubles',
-                                  format: 'round_robin_knockout',
-                                  groupCount: 4,
-                                  advancingPerGroup: 2,
-                                  pointsToWin: 11,
-                                  mustWinByTwo: false,
-                                  maxPoints: 11,
-                                  gamesPerMatch: 1,
-                                  teamBattleConfig: { ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG },
-                                }
-                              : {
-                                  teamBattleConfig: null,
-                                }),
+                            format: 'knockout',
+                            groupCount: 1,
+                            teamBattleEnabled: false,
+                            teamBattleConfig: null,
+                          })
+                        }
+                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                          !isTeamBattle4 && cat.format === 'knockout'
+                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                        }`}
+                      >
+                        Loại trực tiếp (KO)
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="format-pill-round_robin_knockout"
+                        onClick={() =>
+                          updateCategory(cat.id, {
+                            format: 'round_robin_knockout',
+                            groupCount: GROUP_COUNT_OPTIONS.includes(cat.groupCount as 2 | 4 | 6 | 8)
+                              ? cat.groupCount
+                              : 2,
+                            advancingPerGroup: cat.advancingPerGroup || 2,
+                            teamBattleEnabled: false,
+                            teamBattleConfig: null,
+                          })
+                        }
+                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                          !isTeamBattle4 && cat.format === 'round_robin_knockout'
+                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                        }`}
+                      >
+                        Chia bảng → KO
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="format-pill-team_battle_4"
+                        onClick={() => {
+                          updateCategory(cat.id, {
+                            format: 'round_robin_knockout',
+                            type: 'mixed_doubles',
+                            groupCount:
+                              isTeamBattle4 &&
+                              GROUP_COUNT_OPTIONS.includes(cat.groupCount as 2 | 4 | 6 | 8)
+                                ? cat.groupCount
+                                : 4,
+                            advancingPerGroup: 2,
+                            pointsToWin: 11,
+                            mustWinByTwo: false,
+                            maxPoints: 11,
+                            gamesPerMatch: 1,
+                            tieBreakerMode: 'head_to_head_first',
+                            teamFormationMode: 'self_register',
+                            rrVariant: 'choose_partner',
+                            enforceBlacklist: false,
+                            teamBattleEnabled: true,
+                            teamBattleConfig: {
+                              ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
+                              enabled: true,
+                            },
                           });
-                          if (enabled && courtCount < 8) {
+                          setSelectedTemplate('team_battle_4');
+                          if (courtCount < 8) {
                             handleCourtCountChange(8);
                           }
                         }}
-                        className="h-4 w-4 rounded border-slate-300 text-[#0F3D2E]"
-                      />
-                      <span>⚔️ Đồng đội 4 VĐV (Team Battle — Vòng bảng → Knockout)</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => apply5hDawnCupPresetToCategory(cat.id)}
-                      className="min-h-[38px] px-3 rounded-lg bg-[#0F3D2E] hover:bg-[#165B43] text-[#FDE68A] text-xs font-bold transition"
-                    >
-                      🎄 Nạp chuẩn 5H Dawn Cup
-                    </button>
+                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                          isTeamBattle4
+                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                        }`}
+                      >
+                        ⚔️ Đồng đội 4 VĐV
+                      </button>
+
+                      {isLegacySpecialFormat && (
+                        <button
+                          type="button"
+                          className="h-10 px-3.5 rounded-xl border border-[#0F3D2E] bg-[#0F3D2E] text-white text-xs sm:text-sm font-bold shadow-xs transition"
+                        >
+                          {FORMAT_LABELS[cat.format]}
+                        </button>
+                      )}
+                    </div>
+
+                    {isTeamBattle4 && (
+                      <div
+                        data-testid="team-battle-summary-card"
+                        className="rounded-xl border border-[#0F3D2E]/20 bg-[#ECFDF5] p-3 text-sm text-[#0F3D2E] font-medium leading-relaxed"
+                      >
+                        4 VĐV/đội (2 Nam – 2 Nữ) • Vòng bảng 3 ND (Nam, Nữ, Nam Nữ) • Knockout 4 ND (Hòa 2–2: Hiệu số → Final Battle chạm 11)
+                      </div>
+                    )}
                   </div>
-                  {cat.teamBattleEnabled && (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] text-slate-700">
-                      <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
-                        <span className="text-slate-400 block">Đội hình</span>
-                        <strong className="text-[#0F3D2E]">4 VĐV (2 Nam – 2 Nữ)</strong>
+
+                  {/* Tên nội dung & Thể loại (ẩn Thể loại khi chọn Đồng đội 4 VĐV) */}
+                  <div
+                    className={
+                      isTeamBattle4
+                        ? 'grid grid-cols-1 gap-4'
+                        : 'grid grid-cols-1 sm:grid-cols-2 gap-4'
+                    }
+                  >
+                    <div className="space-y-1.5">
+                      <Label>Tên nội dung *</Label>
+                      <Input
+                        data-testid={`category-name-input-${idx}`}
+                        className={STEP2_INPUT_CLASS}
+                        value={cat.name}
+                        onChange={(e) => updateCategory(cat.id, { name: e.target.value })}
+                        placeholder="VD: Đôi Nam Trình 5.5"
+                      />
+                    </div>
+
+                    {!isTeamBattle4 && (
+                      <div className="space-y-1.5">
+                        <Label>Thể loại</Label>
+                        <select
+                          data-testid="category-type-select"
+                          value={cat.type}
+                          onChange={(e) =>
+                            updateCategory(cat.id, {
+                              type: e.target.value as DraftCategory['type'],
+                            })
+                          }
+                          className={STEP2_SELECT_CLASS}
+                        >
+                          {Object.entries(CATEGORY_TYPE_LABELS).map(([k, v]) => (
+                            <option key={k} value={k}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
                       </div>
-                      <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
-                        <span className="text-slate-400 block">Số đội tối đa</span>
-                        <strong className="text-[#0F3D2E]">
-                          {cat.teamBattleConfig?.max_teams ?? 12} đội • 800.000đ
-                        </strong>
+                    )}
+                  </div>
+
+                  {/* Số bảng & Đội đi tiếp (chỉ hiện với Chia bảng → KO hoặc Đồng đội 4 VĐV) */}
+                  {showGroupSettings && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <Label>Số bảng</Label>
+                        <div data-testid="group-count-pills" className="grid grid-cols-4 gap-2">
+                          {GROUP_COUNT_OPTIONS.map((n) => {
+                            const active = cat.groupCount === n;
+                            return (
+                              <button
+                                key={n}
+                                type="button"
+                                data-testid={`group-count-pill-${n}`}
+                                onClick={() => updateCategory(cat.id, { groupCount: n })}
+                                className={`h-11 rounded-xl border text-sm font-bold tabular-nums transition ${
+                                  active
+                                    ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                {n}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
-                        <span className="text-slate-400 block">Vòng bảng</span>
-                        <strong className="text-[#0F3D2E]">3 trận (MD • WD • XD)</strong>
-                      </div>
-                      <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
-                        <span className="text-slate-400 block">Knockout &amp; Hòa 2–2</span>
-                        <strong className="text-[#0F3D2E]">4 trận → HS điểm → Final Battle</strong>
+
+                      <div className="space-y-1.5">
+                        <Label>Đội đi tiếp / bảng</Label>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={8}
+                          className={STEP2_INPUT_CLASS}
+                          value={cat.advancingPerGroup}
+                          onChange={(e) =>
+                            updateCategory(cat.id, {
+                              advancingPerGroup: Number(e.target.value) || 2,
+                            })
+                          }
+                        />
                       </div>
                     </div>
                   )}
-                </div>
 
-                {/* Luật điểm */}
-                <div className="pt-2 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Điểm thắng set</Label>
-                    <select
-                      value={cat.pointsToWin}
-                      onChange={(e) =>
-                        updateCategory(cat.id, { pointsToWin: Number(e.target.value) })
-                      }
-                      className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
-                    >
-                      <option value={11}>11 điểm</option>
-                      <option value={15}>15 điểm</option>
-                      <option value={21}>21 điểm</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Số set / trận</Label>
-                    <select
-                      value={cat.gamesPerMatch}
-                      onChange={(e) =>
-                        updateCategory(cat.id, {
-                          gamesPerMatch: Number(e.target.value) as 1 | 3 | 5,
-                        })
-                      }
-                      className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
-                    >
-                      <option value={1}>1 set (BO1)</option>
-                      <option value={3}>3 set (BO3)</option>
-                      <option value={5}>5 set (BO5)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Cách biệt 2 điểm</Label>
-                    <select
-                      value={cat.mustWinByTwo ? 'yes' : 'no'}
-                      onChange={(e) =>
-                        updateCategory(cat.id, { mustWinByTwo: e.target.value === 'yes' })
-                      }
-                      className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
-                    >
-                      <option value="yes">Có (Win by 2)</option>
-                      <option value="no">Không (Chạm điểm)</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Xử lý bỏ cuộc</Label>
-                    <select
-                      value={cat.walkoverPolicy}
-                      onChange={(e) =>
-                        updateCategory(cat.id, {
-                          walkoverPolicy: e.target.value as 'default_score' | 'remove_results',
-                        })
-                      }
-                      className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
-                    >
-                      <option value="default_score">Thua trắng (11-0)</option>
-                      <option value="remove_results">Hủy toàn bộ KQ</option>
-                    </select>
-                  </div>
-                </div>
-
-                <CollapsibleCard
-                  title="Tùy chọn nâng cao (BXH & tie-breaker)"
-                  subtitle={`${cat.winPoints}đ/thắng • ${cat.tieBreakerMode === 'head_to_head_first' ? 'Ưu tiên đối đầu' : 'Ưu tiên hiệu số'}`}
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label className="text-xs">Điểm / trận thắng (BXH)</Label>
-                      <select
-                        value={cat.winPoints}
-                        onChange={(e) =>
-                          updateCategory(cat.id, {
-                            winPoints: Number(e.target.value) as 1 | 2 | 3,
-                          })
-                        }
-                        className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
-                      >
-                        <option value={1}>1 điểm / thắng (Mặc định)</option>
-                        <option value={2}>2 điểm / thắng</option>
-                        <option value={3}>3 điểm / thắng</option>
-                      </select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label className="text-xs">Thứ tự phân định khi bằng điểm</Label>
-                      <select
-                        value={cat.tieBreakerMode}
-                        onChange={(e) =>
-                          updateCategory(cat.id, {
-                            tieBreakerMode: e.target.value as
-                              | 'point_diff_first'
-                              | 'head_to_head_first',
-                          })
-                        }
-                        className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
-                      >
-                        <option value="point_diff_first">
-                          Hiệu số điểm → Đối đầu → Tổng điểm (Mặc định)
-                        </option>
-                        <option value="head_to_head_first">
-                          Đối đầu trực tiếp (Mini-table) → Hiệu số → Tổng điểm
-                        </option>
-                      </select>
-                    </div>
-                  </div>
-                </CollapsibleCard>
-
-                {/* Hình thức lập đội Round Robin — 3 Radio Cards trực quan */}
-                {cat.format === 'round_robin' && (
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3.5 space-y-3">
-                    <Label className="text-xs font-bold uppercase tracking-wide text-[#0F3D2E] block">
-                      Hình thức lập đội Round Robin
-                    </Label>
-
-                    <div className="grid grid-cols-1 gap-2.5">
-                      {/* Card 1: Random Partner */}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateCategory(cat.id, {
-                            rrVariant: 'random_partner',
-                            teamFormationMode: 'random_draw',
-                          })
-                        }
-                        className={`w-full text-left p-3 rounded-xl border-2 transition-all ${
-                          cat.rrVariant === 'random_partner'
-                            ? 'border-[#0F3D2E] bg-white shadow-xs'
-                            : 'border-slate-200 bg-white/70 hover:border-emerald-300'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="text-sm font-bold text-[#0F3D2E]">
-                              🎲 Random Partner
-                            </p>
-                            <p className="text-xs text-slate-600 mt-0.5">
-                              VĐV đăng ký cá nhân. BTC chốt danh sách và bấm quay ghép cặp ngẫu nhiên trực tiếp.
-                            </p>
-                          </div>
-                          <span
-                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
-                              cat.rrVariant === 'random_partner'
-                                ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
-                                : 'border-slate-300'
-                            }`}
-                          >
-                            {cat.rrVariant === 'random_partner' && <Check className="w-3 h-3" />}
-                          </span>
+                  {/* Luật điểm: 3 Segmented Pills gọn gàng */}
+                  <div className="pt-3 border-t border-slate-100 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">Mốc điểm</Label>
+                        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+                          {([11, 15, 21] as const).map((pts) => {
+                            const active = cat.pointsToWin === pts;
+                            return (
+                              <button
+                                key={pts}
+                                type="button"
+                                data-testid={`points-pill-${pts}`}
+                                onClick={() =>
+                                  updateCategory(cat.id, {
+                                    pointsToWin: pts,
+                                    maxPoints: cat.mustWinByTwo ? null : pts,
+                                  })
+                                }
+                                className={`h-9 rounded-lg text-xs font-bold transition ${
+                                  active
+                                    ? 'bg-[#0F3D2E] text-white shadow-xs'
+                                    : 'text-slate-600 hover:text-[#0F3D2E]'
+                                }`}
+                              >
+                                {pts} điểm
+                              </button>
+                            );
+                          })}
                         </div>
-                      </button>
-
-                      {/* Card 2: Được đăng ký chọn Partner */}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateCategory(cat.id, {
-                            rrVariant: 'choose_partner',
-                            teamFormationMode: 'self_register',
-                            enforceBlacklist: false,
-                          })
-                        }
-                        className={`w-full text-left p-3 rounded-xl border-2 transition-all ${
-                          cat.rrVariant === 'choose_partner'
-                            ? 'border-[#0F3D2E] bg-white shadow-xs'
-                            : 'border-slate-200 bg-white/70 hover:border-emerald-300'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="text-sm font-bold text-[#0F3D2E]">
-                              🤝 Được đăng ký chọn Partner
-                            </p>
-                            <p className="text-xs text-slate-600 mt-0.5">
-                              VĐV tự chọn đồng đội ngay trên form đăng ký. Không giới hạn ghép cặp cũ.
-                            </p>
-                          </div>
-                          <span
-                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
-                              cat.rrVariant === 'choose_partner'
-                                ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
-                                : 'border-slate-300'
-                            }`}
-                          >
-                            {cat.rrVariant === 'choose_partner' && <Check className="w-3 h-3" />}
-                          </span>
-                        </div>
-                      </button>
-
-                      {/* Card 3: Được đăng ký chọn Partner (Blacklist Top 3) */}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateCategory(cat.id, {
-                            rrVariant: 'choose_partner_blacklist',
-                            teamFormationMode: 'self_register',
-                            enforceBlacklist: true,
-                            blacklistSeriesKey:
-                              cat.blacklistSeriesKey || clubSeriesList[0]?.series_key || '',
-                          })
-                        }
-                        className={`w-full text-left p-3 rounded-xl border-2 transition-all ${
-                          cat.rrVariant === 'choose_partner_blacklist'
-                            ? 'border-[#C9A227] bg-white shadow-xs'
-                            : 'border-slate-200 bg-white/70 hover:border-amber-300'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="text-sm font-bold text-[#0F3D2E]">
-                              🚫 Được đăng ký chọn Partner (Blacklist Top 3)
-                            </p>
-                            <p className="text-xs text-slate-600 mt-0.5">
-                              VĐV tự chọn đồng đội, nhưng tự động khóa các cặp từng đạt Top 3 ở các mùa trước.
-                            </p>
-                          </div>
-                          <span
-                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
-                              cat.rrVariant === 'choose_partner_blacklist'
-                                ? 'border-[#C9A227] bg-[#C9A227] text-white'
-                                : 'border-slate-300'
-                            }`}
-                          >
-                            {cat.rrVariant === 'choose_partner_blacklist' && (
-                              <Check className="w-3 h-3" />
-                            )}
-                          </span>
-                        </div>
-                      </button>
-                    </div>
-
-                    {/* Tùy chọn phụ cho Card 1: Random Partner */}
-                    {cat.rrVariant === 'random_partner' && (
-                      <div className="pt-2 border-t border-emerald-200/70 space-y-2">
-                        <label className="flex items-center gap-2 text-xs font-semibold text-[#0F3D2E] cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={cat.enforceBlacklist}
-                            onChange={(e) =>
-                              updateCategory(cat.id, {
-                                enforceBlacklist: e.target.checked,
-                                blacklistSeriesKey:
-                                  cat.blacklistSeriesKey || clubSeriesList[0]?.series_key || '',
-                              })
-                            }
-                            className="h-4 w-4 rounded border-gray-300 text-[#0F3D2E]"
-                          />
-                          Áp dụng thêm Blacklist Top 3 khi quay ngẫu nhiên
-                        </label>
                       </div>
-                    )}
 
-                    {/* Chọn chuỗi Blacklist (cho Card 3 hoặc Card 1 khi bật Blacklist phụ) */}
-                    {(cat.rrVariant === 'choose_partner_blacklist' ||
-                      (cat.rrVariant === 'random_partner' && cat.enforceBlacklist)) && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-emerald-200/70">
-                        <div className="space-y-1 sm:col-span-2">
-                          <Label className="text-xs font-semibold text-[#0F3D2E]">
-                            Chuỗi mùa giải áp dụng Blacklist *
-                          </Label>
-                          {clubSeriesList.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 pb-1">
-                              {clubSeriesList.map((s) => (
-                                <button
-                                  key={s.series_key}
-                                  type="button"
-                                  onClick={() =>
-                                    updateCategory(cat.id, { blacklistSeriesKey: s.series_key })
-                                  }
-                                  className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
-                                    cat.blacklistSeriesKey === s.series_key
-                                      ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
-                                      : 'bg-white text-[#0F3D2E] border-amber-300 hover:bg-amber-50'
-                                  }`}
-                                >
-                                  {s.series_key} ({s.active_count} cặp từ Mùa {s.min_season_order}–{s.max_season_order})
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                          <Input
-                            value={cat.blacklistSeriesKey}
-                            onChange={(e) =>
-                              updateCategory(cat.id, { blacklistSeriesKey: e.target.value })
-                            }
-                            placeholder="vd: gay-som-round-robin"
-                            className="min-h-[44px] text-base bg-white"
-                          />
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">Số set</Label>
+                        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+                          {([1, 3] as const).map((sets) => {
+                            const active = cat.gamesPerMatch === sets;
+                            return (
+                              <button
+                                key={sets}
+                                type="button"
+                                data-testid={`sets-pill-${sets}`}
+                                onClick={() => updateCategory(cat.id, { gamesPerMatch: sets })}
+                                className={`h-9 rounded-lg text-xs font-bold transition ${
+                                  active
+                                    ? 'bg-[#0F3D2E] text-white shadow-xs'
+                                    : 'text-slate-600 hover:text-[#0F3D2E]'
+                                }`}
+                              >
+                                {sets} set ({sets === 1 ? 'BO1' : 'BO3'})
+                              </button>
+                            );
+                          })}
                         </div>
+                      </div>
+                    </div>
 
-                        {cat.rrVariant === 'random_partner' && (
-                          <div className="space-y-1 sm:col-span-2">
-                            <Label className="text-xs">Chính sách xử lý khi bế tắc (Deadlock)</Label>
-                            <select
-                              value={cat.deadlockFallbackPolicy}
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Cách biệt 2 điểm</Label>
+                      <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+                        <button
+                          type="button"
+                          data-testid="win-by-two-pill-no"
+                          onClick={() =>
+                            updateCategory(cat.id, {
+                              mustWinByTwo: false,
+                              maxPoints: cat.pointsToWin,
+                            })
+                          }
+                          className={`h-9 rounded-lg text-xs font-bold transition ${
+                            !cat.mustWinByTwo
+                              ? 'bg-[#0F3D2E] text-white shadow-xs'
+                              : 'text-slate-600 hover:text-[#0F3D2E]'
+                          }`}
+                        >
+                          Không (Chạm điểm)
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="win-by-two-pill-yes"
+                          onClick={() =>
+                            updateCategory(cat.id, {
+                              mustWinByTwo: true,
+                              maxPoints: null,
+                            })
+                          }
+                          className={`h-9 rounded-lg text-xs font-bold transition ${
+                            cat.mustWinByTwo
+                              ? 'bg-[#0F3D2E] text-white shadow-xs'
+                              : 'text-slate-600 hover:text-[#0F3D2E]'
+                          }`}
+                        >
+                          Có (Win by 2)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <CollapsibleCard
+                    title="Tùy chọn nâng cao (Bỏ cuộc, BXH & tie-breaker)"
+                    subtitle={`${cat.walkoverPolicy === 'remove_results' ? 'Hủy toàn bộ KQ' : `Thua trắng ${cat.pointsToWin}-0`} • ${cat.winPoints}đ/thắng • ${cat.tieBreakerMode === 'head_to_head_first' ? 'Ưu tiên đối đầu' : 'Ưu tiên hiệu số'}`}
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">Xử lý bỏ cuộc</Label>
+                        <select
+                          value={cat.walkoverPolicy}
+                          onChange={(e) =>
+                            updateCategory(cat.id, {
+                              walkoverPolicy: e.target.value as 'default_score' | 'remove_results',
+                            })
+                          }
+                          className={STEP2_SELECT_CLASS}
+                        >
+                          <option value="default_score">Thua trắng (11-0)</option>
+                          <option value="remove_results">Hủy toàn bộ KQ</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">Điểm / trận thắng (BXH)</Label>
+                        <select
+                          value={cat.winPoints}
+                          onChange={(e) =>
+                            updateCategory(cat.id, {
+                              winPoints: Number(e.target.value) as 1 | 2 | 3,
+                            })
+                          }
+                          className={STEP2_SELECT_CLASS}
+                        >
+                          <option value={1}>1 điểm / thắng (Mặc định)</option>
+                          <option value={2}>2 điểm / thắng</option>
+                          <option value={3}>3 điểm / thắng</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <Label className="text-xs">Thứ tự phân định khi bằng điểm</Label>
+                        <select
+                          value={cat.tieBreakerMode}
+                          onChange={(e) =>
+                            updateCategory(cat.id, {
+                              tieBreakerMode: e.target.value as
+                                | 'point_diff_first'
+                                | 'head_to_head_first',
+                            })
+                          }
+                          className={STEP2_SELECT_CLASS}
+                        >
+                          <option value="point_diff_first">
+                            Hiệu số điểm → Đối đầu → Tổng điểm (Mặc định)
+                          </option>
+                          <option value="head_to_head_first">
+                            Đối đầu trực tiếp (Mini-table) → Hiệu số → Tổng điểm
+                          </option>
+                        </select>
+                      </div>
+                    </div>
+                  </CollapsibleCard>
+
+                  {/* Hình thức lập đội Round Robin — 3 Radio Cards trực quan */}
+                  {cat.format === 'round_robin' && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3.5 space-y-3">
+                      <Label className="text-xs font-bold uppercase tracking-wide text-[#0F3D2E] block">
+                        Hình thức lập đội Round Robin
+                      </Label>
+
+                      <div className="grid grid-cols-1 gap-2.5">
+                        {/* Card 1: Random Partner */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateCategory(cat.id, {
+                              rrVariant: 'random_partner',
+                              teamFormationMode: 'random_draw',
+                            })
+                          }
+                          className={`w-full text-left p-3 rounded-xl border-2 transition-all ${
+                            cat.rrVariant === 'random_partner'
+                              ? 'border-[#0F3D2E] bg-white shadow-xs'
+                              : 'border-slate-200 bg-white/70 hover:border-emerald-300'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-bold text-[#0F3D2E]">
+                                🎲 Random Partner
+                              </p>
+                              <p className="text-xs text-slate-600 mt-0.5">
+                                VĐV đăng ký cá nhân. BTC chốt danh sách và bấm quay ghép cặp ngẫu nhiên trực tiếp.
+                              </p>
+                            </div>
+                            <span
+                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
+                                cat.rrVariant === 'random_partner'
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                                  : 'border-slate-300'
+                              }`}
+                            >
+                              {cat.rrVariant === 'random_partner' && <Check className="w-3 h-3" />}
+                            </span>
+                          </div>
+                        </button>
+
+                        {/* Card 2: Được đăng ký chọn Partner */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateCategory(cat.id, {
+                              rrVariant: 'choose_partner',
+                              teamFormationMode: 'self_register',
+                              enforceBlacklist: false,
+                            })
+                          }
+                          className={`w-full text-left p-3 rounded-xl border-2 transition-all ${
+                            cat.rrVariant === 'choose_partner'
+                              ? 'border-[#0F3D2E] bg-white shadow-xs'
+                              : 'border-slate-200 bg-white/70 hover:border-emerald-300'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-bold text-[#0F3D2E]">
+                                🤝 Được đăng ký chọn Partner
+                              </p>
+                              <p className="text-xs text-slate-600 mt-0.5">
+                                VĐV tự chọn đồng đội ngay trên form đăng ký. Không giới hạn ghép cặp cũ.
+                              </p>
+                            </div>
+                            <span
+                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
+                                cat.rrVariant === 'choose_partner'
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                                  : 'border-slate-300'
+                              }`}
+                            >
+                              {cat.rrVariant === 'choose_partner' && <Check className="w-3 h-3" />}
+                            </span>
+                          </div>
+                        </button>
+
+                        {/* Card 3: Được đăng ký chọn Partner (Blacklist Top 3) */}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateCategory(cat.id, {
+                              rrVariant: 'choose_partner_blacklist',
+                              teamFormationMode: 'self_register',
+                              enforceBlacklist: true,
+                              blacklistSeriesKey:
+                                cat.blacklistSeriesKey || clubSeriesList[0]?.series_key || '',
+                            })
+                          }
+                          className={`w-full text-left p-3 rounded-xl border-2 transition-all ${
+                            cat.rrVariant === 'choose_partner_blacklist'
+                              ? 'border-[#C9A227] bg-white shadow-xs'
+                              : 'border-slate-200 bg-white/70 hover:border-amber-300'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <p className="text-sm font-bold text-[#0F3D2E]">
+                                🚫 Được đăng ký chọn Partner (Blacklist Top 3)
+                              </p>
+                              <p className="text-xs text-slate-600 mt-0.5">
+                                VĐV tự chọn đồng đội, nhưng tự động khóa các cặp từng đạt Top 3 ở các mùa trước.
+                              </p>
+                            </div>
+                            <span
+                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 mt-0.5 ${
+                                cat.rrVariant === 'choose_partner_blacklist'
+                                  ? 'border-[#C9A227] bg-[#C9A227] text-white'
+                                  : 'border-slate-300'
+                              }`}
+                            >
+                              {cat.rrVariant === 'choose_partner_blacklist' && (
+                                <Check className="w-3 h-3" />
+                              )}
+                            </span>
+                          </div>
+                        </button>
+                      </div>
+
+                      {/* Tùy chọn phụ cho Card 1: Random Partner */}
+                      {cat.rrVariant === 'random_partner' && (
+                        <div className="pt-2 border-t border-emerald-200/70 space-y-2">
+                          <label className="flex items-center gap-2 text-xs font-semibold text-[#0F3D2E] cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={cat.enforceBlacklist}
                               onChange={(e) =>
                                 updateCategory(cat.id, {
-                                  deadlockFallbackPolicy: e.target.value as
-                                    | 'block_and_ask'
-                                    | 'relax_oldest_season'
-                                    | 'allow_open_pair',
+                                  enforceBlacklist: e.target.checked,
+                                  blacklistSeriesKey:
+                                    cat.blacklistSeriesKey || clubSeriesList[0]?.series_key || '',
                                 })
                               }
-                              className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base"
-                            >
-                              <option value="block_and_ask">Chặn và hỏi BTC (Mặc định)</option>
-                              <option value="relax_oldest_season">Tự động nới từ mùa cũ nhất</option>
-                              <option value="allow_open_pair">Cho phép ghép tự do phần dư</option>
-                            </select>
+                              className="h-4 w-4 rounded border-gray-300 text-[#0F3D2E]"
+                            />
+                            Áp dụng thêm Blacklist Top 3 khi quay ngẫu nhiên
+                          </label>
+                        </div>
+                      )}
+
+                      {/* Chọn chuỗi Blacklist (cho Card 3 hoặc Card 1 khi bật Blacklist phụ) */}
+                      {(cat.rrVariant === 'choose_partner_blacklist' ||
+                        (cat.rrVariant === 'random_partner' && cat.enforceBlacklist)) && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-emerald-200/70">
+                          <div className="space-y-1 sm:col-span-2">
+                            <Label className="text-xs font-semibold text-[#0F3D2E]">
+                              Chuỗi mùa giải áp dụng Blacklist *
+                            </Label>
+                            {clubSeriesList.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pb-1">
+                                {clubSeriesList.map((s) => (
+                                  <button
+                                    key={s.series_key}
+                                    type="button"
+                                    onClick={() =>
+                                      updateCategory(cat.id, { blacklistSeriesKey: s.series_key })
+                                    }
+                                    className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors ${
+                                      cat.blacklistSeriesKey === s.series_key
+                                        ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                                        : 'bg-white text-[#0F3D2E] border-amber-300 hover:bg-amber-50'
+                                    }`}
+                                  >
+                                    {s.series_key} ({s.active_count} cặp từ Mùa {s.min_season_order}–{s.max_season_order})
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                            <Input
+                              value={cat.blacklistSeriesKey}
+                              onChange={(e) =>
+                                updateCategory(cat.id, { blacklistSeriesKey: e.target.value })
+                              }
+                              placeholder="vd: gay-som-round-robin"
+                              className={`${STEP2_INPUT_CLASS} bg-white`}
+                            />
                           </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          ))}
+
+                          {cat.rrVariant === 'random_partner' && (
+                            <div className="space-y-1 sm:col-span-2">
+                              <Label className="text-xs">Chính sách xử lý khi bế tắc (Deadlock)</Label>
+                              <select
+                                value={cat.deadlockFallbackPolicy}
+                                onChange={(e) =>
+                                  updateCategory(cat.id, {
+                                    deadlockFallbackPolicy: e.target.value as
+                                      | 'block_and_ask'
+                                      | 'relax_oldest_season'
+                                      | 'allow_open_pair',
+                                  })
+                                }
+                                className={STEP2_SELECT_CLASS}
+                              >
+                                <option value="block_and_ask">Chặn và hỏi BTC (Mặc định)</option>
+                                <option value="relax_oldest_season">Tự động nới từ mùa cũ nhất</option>
+                                <option value="allow_open_pair">Cho phép ghép tự do phần dư</option>
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
 
           <Button type="button" variant="outline" onClick={addCategory} className="w-full">
             <Plus className="w-4 h-4" />
