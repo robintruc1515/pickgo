@@ -1886,6 +1886,8 @@ export type Database = {
         };
         Update: {
           group_id?: string | null;
+          round?: number;
+          match_index?: number;
           team1_id?: string | null;
           team2_id?: string | null;
           winner_id?: string | null;

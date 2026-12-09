@@ -108,6 +108,19 @@ export {
   scheduleMatches,
 } from './scheduler/conflict.js';
 export {
+  optimizeRoundRobinCourtSchedule,
+  evaluateScheduleFairness,
+  type FairRoundRobinTeam,
+  type FairRoundRobinCourt,
+  type ExistingRoundRobinMatch,
+  type OptimizeRoundRobinInput,
+  type FairScheduledMatch,
+  type TeamFairnessStats,
+  type ScheduleFairnessReport,
+  type FairRoundRobinScheduleResult,
+  type FairnessEvaluationMatch,
+} from './scheduler/fair-round-robin.js';
+export {
   validateGameScore,
   validateMatchScore,
   isMatchComplete,

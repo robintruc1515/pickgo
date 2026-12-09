@@ -230,8 +230,8 @@ export function MatchListSection({
     [safeMatches],
   );
 
-  // Sequential match number map (#01, #02...) + Lượt sân map + consecutive-slot detection
-  const { matchNumberMap, slotNumberMap, consecutiveMatchIds } = useMemo(() => {
+  // Sequential match number map (#01, #02...) + Lượt sân map + per-match back-to-back team IDs
+  const { matchNumberMap, slotNumberMap, backToBackTeamsByMatchId } = useMemo(() => {
     const numMap = new Map<string, number>();
     orderedMatches.forEach((m, idx) => numMap.set(m.id, idx + 1));
 
@@ -253,19 +253,22 @@ export function MatchListSection({
       if (m.team2_id) set.add(m.team2_id);
     }
 
-    const consec = new Set<string>();
+    const b2bMap = new Map<string, string[]>();
     for (let i = 1; i < distinctTimes.length; i++) {
       const prevTeams = timeToTeams.get(distinctTimes[i - 1])!;
       const curTime = distinctTimes[i];
       for (const m of orderedMatches) {
         if (m.scheduled_time !== curTime) continue;
-        if ((m.team1_id && prevTeams.has(m.team1_id)) || (m.team2_id && prevTeams.has(m.team2_id))) {
-          consec.add(m.id);
+        const b2bIds: string[] = [];
+        if (m.team1_id && prevTeams.has(m.team1_id)) b2bIds.push(m.team1_id);
+        if (m.team2_id && prevTeams.has(m.team2_id)) b2bIds.push(m.team2_id);
+        if (b2bIds.length > 0) {
+          b2bMap.set(m.id, b2bIds);
         }
       }
     }
 
-    return { matchNumberMap: numMap, slotNumberMap: sMap, consecutiveMatchIds: consec };
+    return { matchNumberMap: numMap, slotNumberMap: sMap, backToBackTeamsByMatchId: b2bMap };
   }, [orderedMatches]);
 
   const courtOptions = useMemo(
@@ -732,7 +735,11 @@ export function MatchListSection({
                 {filteredMatches.map((m) => {
                   const matchNum = matchNumberMap.get(m.id) ?? 1;
                   const slotNum = m.scheduled_time ? (slotNumberMap.get(m.scheduled_time) ?? null) : null;
-                  const isConsec = consecutiveMatchIds.has(m.id);
+                  const b2bTeamIds = backToBackTeamsByMatchId.get(m.id) ?? [];
+                  const b2bTeamNames = b2bTeamIds
+                    .map((tid) => teamMap.get(tid))
+                    .filter((nm): nm is string => Boolean(nm));
+                  const isConsec = b2bTeamNames.length > 0;
                   const meta = getMatchStatusMetaVi(m.status);
                   const courtName = m.court_id ? (courtMap.get(m.court_id) ?? '') : '';
                   const timeStr = formatTimeHm(m.scheduled_time);
@@ -826,9 +833,9 @@ export function MatchListSection({
                           {isConsec && (
                             <span
                               data-testid={`match-consec-badge-${m.id}`}
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap"
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 leading-snug break-words"
                             >
-                              ⚠️ Đánh liền lượt
+                              ⚠️ Đánh liền lượt: {b2bTeamNames.join(' & ')}
                             </span>
                           )}
                           {catName && categoryMap && categoryMap.size > 1 && (

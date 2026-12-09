@@ -31,6 +31,7 @@ import {
   Video,
   ArrowLeftRight,
   Layers,
+  Sparkles,
 } from 'lucide-react';
 import { buildPublicAppUrl, getPublicAppUrl } from '@/lib/app-url';
 import { isMlbMlpCategory, isTeamBattle4Category } from '@/lib/utils';
@@ -51,6 +52,8 @@ import {
   generateTeamRoundRobin,
   computeStandings,
   scheduleMatches,
+  optimizeRoundRobinCourtSchedule,
+  evaluateScheduleFairness,
   parseMlbMlpConfig,
   parseScoringRules,
   parseDrawRules,
@@ -1587,7 +1590,53 @@ export function SchedulerPanel({
     (m) => m.team1_id && m.team2_id && m.status !== 'completed' && m.status !== 'walkover',
   ).length;
 
-  const handleAutoSchedule = async () => {
+  const roundRobinCategoryIds = useMemo(
+    () =>
+      new Set(
+        categories
+          .filter(
+            (c) =>
+              c.format === 'round_robin' &&
+              !isTeamBattle4Category(c) &&
+              !isMlbMlpCategory(c),
+          )
+          .map((c) => c.id),
+      ),
+    [categories],
+  );
+
+  const reoptimizableRoundRobinCount = useMemo(
+    () =>
+      matches.filter(
+        (m) =>
+          roundRobinCategoryIds.has(m.category_id) &&
+          Boolean(m.team1_id && m.team2_id) &&
+          ['pending', 'scheduled', 'calling'].includes(m.status),
+      ).length,
+    [matches, roundRobinCategoryIds],
+  );
+
+  const liveFairnessReport = useMemo(() => {
+    const operationalCourts = courtsState.filter(isCourtOperational);
+    const evalCourts = (operationalCourts.length > 0 ? operationalCourts : courtsState).map(
+      (c) => ({ id: c.id, name: c.name }),
+    );
+    const evalMatches = matches
+      .filter((m) => Boolean(m.team1_id && m.team2_id && m.court_id && m.scheduled_time))
+      .map((m) => ({
+        id: m.id,
+        matchCode: m.id,
+        team1Id: m.team1_id,
+        team2Id: m.team2_id,
+        courtId: m.court_id,
+        scheduledTime: m.scheduled_time,
+        round: m.round,
+      }));
+    if (evalMatches.length === 0) return null;
+    return evaluateScheduleFairness(evalMatches, evalCourts);
+  }, [matches, courtsState]);
+
+  const handleAutoSchedule = async (opts?: { reoptimizeOnlyUnplayed?: boolean; rngSeed?: number }) => {
     setScheduleResult(null);
     const activeCourts = courtsState.filter(isCourtOperational);
     if (activeCourts.length === 0) {
@@ -1597,57 +1646,192 @@ export function SchedulerPanel({
 
     setScheduling(true);
     try {
+      const startIsoBase = new Date(`${datePart}T${timePart}:00`).toISOString();
       const engineCourts: EngineCourt[] = activeCourts.map((c) => ({
         id: c.id as UUID,
         tournamentId: tournamentId as UUID,
         name: c.name,
       }));
-      const engineMatches = matches.map((m) => toEngineMatch(m, tournamentId));
+      const fairCourts = activeCourts.map((c) => ({ id: c.id, name: c.name }));
 
-      const slots = scheduleMatches(engineMatches, {
-        courts: engineCourts,
-        startTime: new Date(`${datePart}T${timePart}:00`).toISOString(),
-        avgMatchMinutes: avgMinutes,
-        breakMinutes,
-      });
+      const unplayedUpdates: Array<{
+        matchId: string;
+        courtId: string;
+        scheduledTime: string;
+        round?: number;
+        matchIndex?: number;
+        isBackToBack?: boolean;
+      }> = [];
 
-      for (const slot of slots) {
-        await supabase
-          .from('matches')
-          .update({
-            court_id: slot.courtId,
-            scheduled_time: slot.startTime,
-            status: 'scheduled',
-          })
-          .eq('id', slot.matchId);
+      let rollingStartIso = startIsoBase;
+      let latestFairnessSummary: ReturnType<typeof evaluateScheduleFairness> | null = null;
+
+      const byCat = new Map<string, OpMatch[]>();
+      for (const m of matches) {
+        if (!m.team1_id || !m.team2_id) continue;
+        if (m.status === 'cancelled') continue;
+        const arr = byCat.get(m.category_id) ?? [];
+        arr.push(m);
+        byCat.set(m.category_id, arr);
       }
 
-      if (slots.length === 0) {
+      for (const [catId, catMatches] of byCat.entries()) {
+        if (roundRobinCategoryIds.has(catId)) {
+          // Group by group_id if there are multiple groups; otherwise optimize whole pool together
+          const groupBuckets = new Map<string, OpMatch[]>();
+          for (const m of catMatches) {
+            const gKey = m.group_id ?? '__single__';
+            const arr = groupBuckets.get(gKey) ?? [];
+            arr.push(m);
+            groupBuckets.set(gKey, arr);
+          }
+
+          for (const bucketMatches of groupBuckets.values()) {
+            const teamIdSet = new Set<string>();
+            for (const m of bucketMatches) {
+              if (m.team1_id) teamIdSet.add(m.team1_id);
+              if (m.team2_id) teamIdSet.add(m.team2_id);
+            }
+            const bucketTeams = Array.from(teamIdSet).map((id) => ({
+              id,
+              name: teamMap.get(id) ?? 'Đội',
+            }));
+            if (bucketTeams.length < 2) continue;
+
+            const fairRes = optimizeRoundRobinCourtSchedule({
+              teams: bucketTeams,
+              courts: fairCourts,
+              startTime: rollingStartIso,
+              matchDurationMinutes: avgMinutes,
+              minRestMinutes: breakMinutes,
+              rngSeed: opts?.rngSeed,
+              existingMatches: bucketMatches.map((m) => ({
+                id: m.id,
+                team1Id: m.team1_id,
+                team2Id: m.team2_id,
+                round: m.round,
+                matchIndex: m.match_index,
+                status: m.status,
+                courtId: m.court_id,
+                scheduledTime: m.scheduled_time,
+              })),
+            });
+
+            latestFairnessSummary = fairRes.fairnessReport;
+            for (const sm of fairRes.matches) {
+              if (!sm.matchId) continue;
+              unplayedUpdates.push({
+                matchId: sm.matchId,
+                courtId: sm.courtId,
+                scheduledTime: sm.startTime,
+                round: sm.round,
+                matchIndex: sm.matchIndex,
+                isBackToBack: sm.backToBackTeamIds.length > 0,
+              });
+              if (sm.estimatedEndTime > rollingStartIso) {
+                rollingStartIso = sm.estimatedEndTime;
+              }
+            }
+          }
+        } else if (!opts?.reoptimizeOnlyUnplayed) {
+          const engineMatches = bucketToEngine(catMatches, tournamentId);
+          const slots = scheduleMatches(engineMatches, {
+            courts: engineCourts,
+            startTime: rollingStartIso,
+            avgMatchMinutes: avgMinutes,
+            breakMinutes,
+          });
+          for (const slot of slots) {
+            unplayedUpdates.push({
+              matchId: slot.matchId,
+              courtId: slot.courtId,
+              scheduledTime: slot.startTime,
+              isBackToBack: slot.isConsecutive,
+            });
+            if (slot.estimatedEndTime > rollingStartIso) {
+              rollingStartIso = slot.estimatedEndTime;
+            }
+          }
+        }
+      }
+
+      if (unplayedUpdates.length === 0) {
         setScheduleResult({
           type: 'empty',
-          text: 'Chưa có trận chờ — hãy chốt bốc thăm / sinh cặp đấu trước.',
+          text: opts?.reoptimizeOnlyUnplayed
+            ? 'Không còn trận chưa đấu nào cần tối ưu lại.'
+            : 'Chưa có trận chờ — hãy chốt bốc thăm / sinh cặp đấu trước.',
         });
-      } else {
-        const distinctTimes = Array.from(new Set(slots.map((s) => s.startTime))).sort();
-        const firstHm = distinctTimes[0]
-          ? new Date(distinctTimes[0]).toLocaleTimeString('vi-VN', {
-              hour: '2-digit',
-              minute: '2-digit',
-            })
-          : timePart;
-        const lastEnd = slots[slots.length - 1]?.estimatedEndTime;
-        const lastHm = lastEnd
-          ? new Date(lastEnd).toLocaleTimeString('vi-VN', {
-              hour: '2-digit',
-              minute: '2-digit',
-            })
-          : '';
-        const consecutiveCount = slots.filter((s) => s.isConsecutive).length;
-        setScheduleResult({
-          type: 'success',
-          text: `Đã xếp lịch ${slots.length} trận • ${distinctTimes.length} lượt sân (${firstHm} → ${lastHm}) • Đánh liên tiếp: ${consecutiveCount} lượt.`,
-        });
+        return;
       }
+
+      // Clear previous unplayed court+time slots first to avoid uq_matches_court_scheduled_time collisions
+      const idsToUpdate = unplayedUpdates.map((u) => u.matchId);
+      const { error: clearErr } = await supabase
+        .from('matches')
+        .update({ court_id: null, scheduled_time: null })
+        .in('id', idsToUpdate)
+        .in('status', ['pending', 'scheduled', 'calling']);
+      if (clearErr) {
+        throw new Error(clearErr.message);
+      }
+
+      const CHUNK_SIZE = 10;
+      for (let i = 0; i < unplayedUpdates.length; i += CHUNK_SIZE) {
+        const chunk = unplayedUpdates.slice(i, i + CHUNK_SIZE);
+        await Promise.all(
+          chunk.map(async (u) => {
+            const patch: {
+              court_id: string;
+              scheduled_time: string;
+              status: 'scheduled';
+              round?: number;
+              match_index?: number;
+            } = {
+              court_id: u.courtId,
+              scheduled_time: u.scheduledTime,
+              status: 'scheduled',
+            };
+            if (typeof u.round === 'number') patch.round = u.round;
+            if (typeof u.matchIndex === 'number') patch.match_index = u.matchIndex;
+
+            const { error: upErr } = await supabase
+              .from('matches')
+              .update(patch)
+              .eq('id', u.matchId)
+              .in('status', ['pending', 'scheduled', 'calling']);
+            if (upErr) throw new Error(upErr.message);
+          }),
+        );
+      }
+
+      const distinctTimes = Array.from(
+        new Set(unplayedUpdates.map((s) => s.scheduledTime)),
+      ).sort();
+      const firstHm = distinctTimes[0]
+        ? new Date(distinctTimes[0]).toLocaleTimeString('vi-VN', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : timePart;
+      const lastStartMs = distinctTimes[distinctTimes.length - 1]
+        ? new Date(distinctTimes[distinctTimes.length - 1]).getTime() + avgMinutes * 60_000
+        : 0;
+      const lastHm = lastStartMs
+        ? new Date(lastStartMs).toLocaleTimeString('vi-VN', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : '';
+
+      const b2bSummary = latestFairnessSummary
+        ? `Đánh liền lượt: ${latestFairnessSummary.totalBackToBack} lần (tối đa ${latestFairnessSummary.maxBackToBackPerTeam}/đội) • Chia sân chênh ≤ ${latestFairnessSummary.courtSpreadMax}.`
+        : `Đánh liên tiếp: ${unplayedUpdates.filter((u) => u.isBackToBack).length} trận.`;
+
+      setScheduleResult({
+        type: 'success',
+        text: `${opts?.reoptimizeOnlyUnplayed ? 'Đã tối ưu lại' : 'Đã xếp lịch'} ${unplayedUpdates.length} trận • ${distinctTimes.length} lượt sân (${firstHm}${lastHm ? ` → ${lastHm}` : ''}) • ${b2bSummary}`,
+      });
       router.refresh();
     } catch (err) {
       setScheduleResult({
@@ -1658,6 +1842,10 @@ export function SchedulerPanel({
       setScheduling(false);
     }
   };
+
+  function bucketToEngine(list: OpMatch[], tourId: string): EngineMatch[] {
+    return list.map((m) => toEngineMatch(m, tourId));
+  }
 
   const scheduledMatches = matches
     .filter((m) => m.scheduled_time !== null)
@@ -1864,7 +2052,7 @@ export function SchedulerPanel({
 
               <Button
                 type="button"
-                onClick={handleAutoSchedule}
+                onClick={() => void handleAutoSchedule()}
                 disabled={scheduling || unpairedPlayersCount > 0}
                 data-testid="auto-schedule-submit-btn"
                 className="w-full min-h-[48px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-semibold text-sm disabled:opacity-45"
@@ -1872,6 +2060,61 @@ export function SchedulerPanel({
                 {scheduling && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
                 Tự động xếp lịch ({pendingMatchesCount} trận chờ)
               </Button>
+
+              {reoptimizableRoundRobinCount >= 2 && hasAssignedCourtsOrTimes !== undefined && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    void handleAutoSchedule({
+                      reoptimizeOnlyUnplayed: true,
+                      rngSeed: Date.now(),
+                    })
+                  }
+                  disabled={scheduling || unpairedPlayersCount > 0}
+                  data-testid="reoptimize-unplayed-schedule-btn"
+                  className="w-full min-h-[44px] rounded-xl border-[#C9A227]/60 bg-amber-50/70 hover:bg-amber-100 text-[#0F3D2E] font-bold text-xs"
+                >
+                  <Sparkles className="w-3.5 h-3.5 mr-1.5 text-[#C9A227]" />
+                  ✨ Tối ưu lại lịch chưa đấu ({reoptimizableRoundRobinCount} trận)
+                </Button>
+              )}
+
+              {liveFairnessReport && (
+                <div
+                  data-testid="schedule-fairness-card"
+                  className="rounded-2xl border border-[#0F3D2E]/20 bg-[#ECFDF5]/60 p-3 space-y-2"
+                >
+                  <p className="text-xs font-extrabold text-[#0F3D2E] flex items-center justify-between gap-2">
+                    <span>📊 Chỉ số công bằng lịch đấu</span>
+                    <span className="text-[11px] font-semibold text-emerald-700 tabular-nums">
+                      {liveFairnessReport.totalSlots} lượt sân
+                    </span>
+                  </p>
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="rounded-xl bg-white border border-emerald-100 px-2 py-2">
+                      <p className="text-[10px] font-semibold text-slate-500">Đánh liền lượt</p>
+                      <p className="text-xs font-extrabold text-[#0F3D2E] tabular-nums mt-0.5">
+                        {liveFairnessReport.totalBackToBack === 0
+                          ? '0 lần ✓'
+                          : `${liveFairnessReport.totalBackToBack} lần (tối đa ${liveFairnessReport.maxBackToBackPerTeam}/đội)`}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-emerald-100 px-2 py-2">
+                      <p className="text-[10px] font-semibold text-slate-500">Nghỉ tối đa</p>
+                      <p className="text-xs font-extrabold text-[#0F3D2E] tabular-nums mt-0.5">
+                        {liveFairnessReport.maxConsecutiveRestSlots} lượt
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-white border border-emerald-100 px-2 py-2">
+                      <p className="text-[10px] font-semibold text-slate-500">Chia sân</p>
+                      <p className="text-xs font-extrabold text-[#0F3D2E] tabular-nums mt-0.5">
+                        Đều (chênh ≤ {liveFairnessReport.courtSpreadMax})
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {hasAssignedCourtsOrTimes && (
                 <Button
