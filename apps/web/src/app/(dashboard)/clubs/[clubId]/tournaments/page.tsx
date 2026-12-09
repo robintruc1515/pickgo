@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
+import { safeSupabaseQuery } from '@/lib/resilience/error-recovery';
 import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 import { Card, CardContent } from '@/components/ui/card';
@@ -20,7 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Badge, statusVariant } from '@/components/ui/badge';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
-import { STATUS_LABELS } from '@/lib/utils';
+import { formatDateVN, STATUS_LABELS } from '@/lib/utils';
 import {
   formatCategoryDisplayLabel,
   summarizeTournamentParticipants,
@@ -35,24 +36,34 @@ export default async function ClubTournamentsPage({
 }) {
   const { clubId } = await params;
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
-  if (!ctx) redirect('/login');
+  if (!ctx) redirect('/login?reauth=1');
   const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
   const [{ data: club }, { data: membership }, { data: tournaments }] = await Promise.all([
-    supabase.from('clubs').select('id, name, slug').eq('id', clubId).single(),
-    supabase
-      .from('club_members')
-      .select('role, status')
-      .eq('club_id', clubId)
-      .eq('user_id', user.id)
-      .maybeSingle(),
-    supabase
-      .from('tournaments')
-      .select(
-        'id, name, slug, status, start_date, location, categories(id, name, type, format), teams(id, category_id, name, withdrawn, team_roster(id, is_active))',
-      )
-      .eq('club_id', clubId)
-      .order('created_at', { ascending: false }),
+    safeSupabaseQuery(
+      () => supabase.from('clubs').select('id, name, slug').eq('id', clubId).maybeSingle(),
+      null,
+    ),
+    safeSupabaseQuery(
+      () =>
+        supabase
+          .from('club_members')
+          .select('role, status')
+          .eq('club_id', clubId)
+          .eq('user_id', user.id)
+          .maybeSingle(),
+      null,
+    ),
+    safeSupabaseQuery(
+      () =>
+        supabase
+          .from('tournaments')
+          .select('id, name, slug, status, start_date, location')
+          .eq('club_id', clubId)
+          .order('created_at', { ascending: false })
+          .limit(50),
+      [],
+    ),
   ]);
 
   const access = evaluateClubEntryAccess({
@@ -66,6 +77,82 @@ export default async function ClubTournamentsPage({
     redirect(isPlatformAdmin ? `/clubs/${clubId}` : '/dashboard');
   }
   const isStaff = access.isActualClubStaff;
+
+  const clubTournamentIds = (tournaments ?? []).map((t) => t.id).filter(Boolean);
+  const [{ data: clubCategories }, { data: clubTeams }] =
+    clubTournamentIds.length > 0
+      ? await Promise.all([
+          safeSupabaseQuery(
+            () =>
+              supabase
+                .from('categories')
+                .select('id, tournament_id, name, type, format')
+                .in('tournament_id', clubTournamentIds),
+            [],
+          ),
+          safeSupabaseQuery(
+            () =>
+              supabase
+                .from('teams')
+                .select('id, tournament_id, category_id, name, withdrawn')
+                .in('tournament_id', clubTournamentIds),
+            [],
+          ),
+        ])
+      : [{ data: [] }, { data: [] }];
+
+  const clubActiveTeamIds = (clubTeams ?? [])
+    .filter((tm) => !tm.withdrawn)
+    .map((tm) => tm.id)
+    .slice(0, 500);
+
+  const { data: clubRosterRows } =
+    clubActiveTeamIds.length > 0
+      ? await safeSupabaseQuery(
+          () =>
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (supabase as any)
+              .from('team_roster')
+              .select('team_id, is_active')
+              .in('team_id', clubActiveTeamIds) as PromiseLike<{
+              data: Array<{ team_id: string; is_active: boolean | null }> | null;
+              error: unknown;
+            }>,
+          [] as Array<{ team_id: string; is_active: boolean | null }>,
+        )
+      : { data: [] as Array<{ team_id: string; is_active: boolean | null }> };
+
+  const catsByTournament = new Map<string, TournamentCardCategoryItem[]>();
+  for (const cat of clubCategories ?? []) {
+    const list = catsByTournament.get(cat.tournament_id) ?? [];
+    list.push({
+      id: cat.id,
+      name: cat.name ?? '',
+      type: cat.type ?? '',
+      format: cat.format ?? '',
+    });
+    catsByTournament.set(cat.tournament_id, list);
+  }
+
+  const rosterByTeam = new Map<string, Array<{ is_active: boolean | null }>>();
+  for (const rr of clubRosterRows ?? []) {
+    const list = rosterByTeam.get(rr.team_id) ?? [];
+    list.push({ is_active: rr.is_active ?? true });
+    rosterByTeam.set(rr.team_id, list);
+  }
+
+  const teamsByTournament = new Map<string, TournamentCardTeamRow[]>();
+  for (const tm of clubTeams ?? []) {
+    const list = teamsByTournament.get(tm.tournament_id) ?? [];
+    list.push({
+      id: tm.id,
+      category_id: tm.category_id ?? null,
+      name: tm.name ?? '',
+      withdrawn: Boolean(tm.withdrawn),
+      team_roster: rosterByTeam.get(tm.id) ?? [],
+    });
+    teamsByTournament.set(tm.tournament_id, list);
+  }
 
   return (
     <div className="max-w-3xl mx-auto space-y-4">
@@ -120,8 +207,8 @@ export default async function ClubTournamentsPage({
       ) : (
         <div className="space-y-3">
           {tournaments.map((t) => {
-            const cats = (t.categories as unknown as TournamentCardCategoryItem[] | null) ?? [];
-            const tms = (t.teams as unknown as TournamentCardTeamRow[] | null) ?? [];
+            const cats = catsByTournament.get(t.id) ?? [];
+            const tms = teamsByTournament.get(t.id) ?? [];
             const { teamsCount, playersCount } = summarizeTournamentParticipants(cats, tms);
             const categoryText = formatCategoryDisplayLabel(cats);
 
@@ -130,13 +217,13 @@ export default async function ClubTournamentsPage({
               <CardContent className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h2 className="text-base font-bold text-gray-900 truncate">{t.name}</h2>
+                    <h2 className="text-base font-bold text-gray-900 truncate">{t.name ?? 'Giải đấu'}</h2>
                     <div className="mt-1 space-y-1 text-xs text-gray-500 tabular-nums">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                         {t.start_date && (
                           <span className="inline-flex items-center gap-1">
                             <Calendar className="w-3.5 h-3.5" />
-                            {new Date(t.start_date).toLocaleDateString('vi-VN')}
+                            {formatDateVN(t.start_date)}
                           </span>
                         )}
                         {t.location && (

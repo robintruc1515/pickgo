@@ -93,6 +93,12 @@ function isRegistrationStatus(status: string): boolean {
   return status === 'registration' || status === 'registration_open';
 }
 
+function safeDateMs(value?: string | null): number {
+  if (!value) return 0;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 function getTournamentStatusTone(status: string): string {
   if (isRegistrationStatus(status) || status === 'in_progress') {
     return HUB_STATUS_PILL_TONES.emerald;
@@ -117,10 +123,11 @@ export function TournamentsHubClient({
   const [filter, setFilter] = useState<FilterKey>('all');
   const [clubFilter, setClubFilter] = useState<string | null>(initialClubFilter);
   const [isCompletedExpanded, setIsCompletedExpanded] = useState(false);
+  const [failedLogoUrls, setFailedLogoUrls] = useState<string[]>([]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return tournaments.filter((t) => {
+    return (tournaments ?? []).filter((t) => {
       if (t.status === 'draft' && !t.is_manager) return false;
       if (clubFilter && t.club_slug !== clubFilter && t.club_id !== clubFilter) {
         return false;
@@ -131,12 +138,12 @@ export function TournamentsHubClient({
       if (filter === 'mine' && !t.is_manager) return false;
       if (q) {
         const hay = [
-          t.name,
-          t.location,
+          t.name ?? '',
+          t.location ?? '',
           t.venue_name ?? '',
           t.club_name ?? '',
           t.organizer_name ?? '',
-          formatCategoryDisplayLabel(t.categories),
+          formatCategoryDisplayLabel(Array.isArray(t.categories) ? t.categories : []),
         ]
           .join(' ')
           .toLowerCase();
@@ -162,12 +169,10 @@ export function TournamentsHubClient({
       const ra = PRIORITY_RANK[a.status] ?? 99;
       const rb = PRIORITY_RANK[b.status] ?? 99;
       if (ra !== rb) return ra - rb;
-      return new Date(a.start_date).getTime() - new Date(b.start_date).getTime();
+      return safeDateMs(a.start_date) - safeDateMs(b.start_date);
     });
 
-    done.sort(
-      (a, b) => new Date(b.start_date).getTime() - new Date(a.start_date).getTime(),
-    );
+    done.sort((a, b) => safeDateMs(b.start_date) - safeDateMs(a.start_date));
 
     return { priorityTournaments: active, completedTournaments: done };
   }, [filtered]);
@@ -189,16 +194,27 @@ export function TournamentsHubClient({
       t.status === 'draw_completed';
     const isDone = isCompletedStatus(t.status);
 
+    const resolvedLogo =
+      [resolveMediaUrl(t.logo_url), resolveMediaUrl(t.club_logo_url)]
+        .filter((u): u is string => Boolean(u))
+        .find((u) => !failedLogoUrls.includes(u)) ?? null;
+    const safeCategories = Array.isArray(t.categories) ? t.categories : [];
+
     return (
       <div key={t.id} className={HUB_CARD_CLASS}>
         <div className="flex items-start gap-3.5">
           {/* Left: Uniform 56x56 (w-14 h-14 rounded-2xl) Tournament Logo */}
           <div className={cn(HUB_AVATAR_CLASS, 'bg-white')}>
-            {(t.logo_url ?? t.club_logo_url) ? (
+            {resolvedLogo ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={resolveMediaUrl(t.logo_url ?? t.club_logo_url) ?? ''}
-                alt={t.name}
+                src={resolvedLogo}
+                alt={t.name || 'Giải đấu'}
+                onError={() =>
+                  setFailedLogoUrls((prev) =>
+                    prev.includes(resolvedLogo) ? prev : [...prev, resolvedLogo],
+                  )
+                }
                 className="h-full w-full object-cover"
               />
             ) : (
@@ -270,9 +286,9 @@ export function TournamentsHubClient({
                 <span className="inline-flex items-center gap-1 min-w-0 max-w-full font-semibold text-[#0F3D2E]">
                   <Layers className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
                   <span className="truncate">
-                    {t.categories && t.categories.length > 0
-                      ? formatCategoryDisplayLabel(t.categories)
-                      : `${t.categories_count} nội dung`}
+                    {safeCategories.length > 0
+                      ? formatCategoryDisplayLabel(safeCategories)
+                      : `${t.categories_count ?? 0} nội dung`}
                   </span>
                 </span>
                 <span className="text-slate-300">•</span>

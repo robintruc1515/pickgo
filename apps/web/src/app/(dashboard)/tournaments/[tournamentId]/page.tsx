@@ -1,5 +1,6 @@
 import { notFound, redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, getServerUser } from '@/lib/supabase/server';
+import { safeSupabaseQuery } from '@/lib/resilience/error-recovery';
 import { TournamentOverviewClient } from '@/components/tournaments/tournament-overview-client';
 import type { TeamBattleSubMatchRow } from '@/components/tournaments/team-battle-standings-grid';
 import { resolveEntitlements } from '@/lib/saas/entitlements';
@@ -10,26 +11,30 @@ export default async function TournamentPage({
   params: Promise<{ tournamentId: string }>;
 }) {
   const { tournamentId } = await params;
-  const supabase = await createClient();
+  const [supabase, user] = await Promise.all([createClient(), getServerUser()]);
+  if (!user) redirect('/login?reauth=1');
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
-
-  const { data: tournament } = await supabase
-    .from('tournaments')
-    .select(
-      'id, club_id, organizer_type, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, court_count, logo_url, player_score_mode, charter_text, charter_updated_at, payment_enabled, payment_bank_name, payment_bank_bin, payment_account_number, payment_account_holder, payment_fee_amount, payment_memo_template, payment_qr_url, payment_note, payment_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
-    )
-    .eq('id', tournamentId)
-    .single();
+  const { data: tournament } = await safeSupabaseQuery(
+    () =>
+      supabase
+        .from('tournaments')
+        .select(
+          'id, club_id, organizer_type, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, court_count, logo_url, player_score_mode, charter_text, charter_updated_at, payment_enabled, payment_bank_name, payment_bank_bin, payment_account_number, payment_account_holder, payment_fee_amount, payment_memo_template, payment_qr_url, payment_note, payment_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
+        )
+        .eq('id', tournamentId)
+        .maybeSingle(),
+    null,
+  );
 
   if (!tournament) notFound();
 
-  const { data: isManagerRes } = await supabase.rpc('is_tournament_manager', {
-    p_tournament_id: tournamentId,
-  });
+  const { data: isManagerRes } = await safeSupabaseQuery(
+    () =>
+      supabase.rpc('is_tournament_manager', {
+        p_tournament_id: tournamentId,
+      }),
+    false,
+  );
   const isAdmin = Boolean(isManagerRes);
 
   const [
@@ -42,61 +47,96 @@ export default async function TournamentPage({
     { data: rawSnapshots },
     { data: rawTeamSubMatches },
   ] = await Promise.all([
-    supabase
-      .from('categories')
-      .select('id, name, type, format, team_size, team_battle_config, scoring_rules, draw_rules, group_count, advancing_per_group')
-      .eq('tournament_id', tournamentId)
-      .order('created_at', { ascending: true }),
-    supabase
-      .from('courts')
-      .select('id, name, display_order, livestream_url, livestream_platform')
-      .eq('tournament_id', tournamentId)
-      .order('display_order', { ascending: true }),
-    supabase
-      .from('teams')
-      .select('id, category_id, name, dress_code_note, seed, withdrawn, is_fixed_pair, team_players(player_id, profiles(display_name, full_name, name, avatar_url, gender))')
-      .eq('tournament_id', tournamentId)
-      .order('created_at', { ascending: true }),
-    supabase
-      .from('matches')
-      .select(
-        'id, category_id, group_id, bracket_round, bracket_position, round, match_index, team1_id, team2_id, winner_id, loser_id, status, court_id, scheduled_time, walkover, walkover_winner_id, feeder_match1_id, feeder_match2_id, feeder_match1_slot, feeder_match2_slot, live_court_state, resolution_note, bracket_meta, version, is_confirmed, submitted_by_user_id, submitted_by_side, submitted_at, rejection_reason, game_scores(game_number, team1_score, team2_score)',
-      )
-      .eq('tournament_id', tournamentId)
-      .order('round', { ascending: true })
-      .order('match_index', { ascending: true }),
-    supabase
-      .from('registrations')
-      .select('id, category_id, user_id, player_id, partner_player_id, partner_is_guest, preferred_partner_name, preferred_partner_gender, preferred_partner_phone, preferred_partner_skill_level, blacklist_review_flag, pair_mode, fee_payment_scope, squad_payload, partner_disputed_at, partner_dispute_reason, merged_into_registration_id, player_name, phone, partner_name, partner_phone, gender, team_id, bill_image_url, status, notes, created_at')
-      .eq('tournament_id', tournamentId)
-      .order('created_at', { ascending: false }),
-    isAdmin
-      ? supabase
-          .from('referee_tokens')
-          .select('id, token, pin, label, is_active, created_at')
+    safeSupabaseQuery(
+      () =>
+        supabase
+          .from('categories')
+          .select('id, name, type, format, team_size, team_battle_config, scoring_rules, draw_rules, group_count, advancing_per_group')
           .eq('tournament_id', tournamentId)
-          .order('created_at', { ascending: false })
+          .order('created_at', { ascending: true }),
+      [],
+    ),
+    safeSupabaseQuery(
+      () =>
+        supabase
+          .from('courts')
+          .select('id, name, display_order, livestream_url, livestream_platform')
+          .eq('tournament_id', tournamentId)
+          .order('display_order', { ascending: true }),
+      [],
+    ),
+    safeSupabaseQuery(
+      () =>
+        supabase
+          .from('teams')
+          .select('id, category_id, name, dress_code_note, seed, withdrawn, is_fixed_pair, team_players(player_id, profiles(display_name, full_name, name, avatar_url, gender))')
+          .eq('tournament_id', tournamentId)
+          .order('created_at', { ascending: true }),
+      [],
+    ),
+    safeSupabaseQuery(
+      () =>
+        supabase
+          .from('matches')
+          .select(
+            'id, category_id, group_id, bracket_round, bracket_position, round, match_index, team1_id, team2_id, winner_id, loser_id, status, court_id, scheduled_time, walkover, walkover_winner_id, feeder_match1_id, feeder_match2_id, feeder_match1_slot, feeder_match2_slot, live_court_state, resolution_note, bracket_meta, version, is_confirmed, submitted_by_user_id, submitted_by_side, submitted_at, rejection_reason, game_scores(game_number, team1_score, team2_score)',
+          )
+          .eq('tournament_id', tournamentId)
+          .order('round', { ascending: true })
+          .order('match_index', { ascending: true }),
+      [],
+    ),
+    safeSupabaseQuery(
+      () =>
+        supabase
+          .from('registrations')
+          .select('id, category_id, user_id, player_id, partner_player_id, partner_is_guest, preferred_partner_name, preferred_partner_gender, preferred_partner_phone, preferred_partner_skill_level, blacklist_review_flag, pair_mode, fee_payment_scope, squad_payload, partner_disputed_at, partner_dispute_reason, merged_into_registration_id, player_name, phone, partner_name, partner_phone, gender, team_id, bill_image_url, status, notes, created_at')
+          .eq('tournament_id', tournamentId)
+          .order('created_at', { ascending: false }),
+      [],
+    ),
+    isAdmin
+      ? safeSupabaseQuery(
+          () =>
+            supabase
+              .from('referee_tokens')
+              .select('id, token, pin, label, is_active, created_at')
+              .eq('tournament_id', tournamentId)
+              .order('created_at', { ascending: false }),
+          [],
+        )
       : Promise.resolve({ data: [] }),
-    supabase
-      .from('standings_snapshots')
-      .select('category_id, version, finalized_at')
-      .eq('tournament_id', tournamentId)
-      .order('version', { ascending: false }),
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (supabase as any)
-      .from('team_sub_matches')
-      .select(
-        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
-      )
-      .eq('tournament_id', tournamentId)
-      .order('slot_order', { ascending: true }),
+    safeSupabaseQuery(
+      () =>
+        supabase
+          .from('standings_snapshots')
+          .select('category_id, version, finalized_at')
+          .eq('tournament_id', tournamentId)
+          .order('version', { ascending: false }),
+      [],
+    ),
+    safeSupabaseQuery(
+      () =>
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase as any)
+          .from('team_sub_matches')
+          .select(
+            'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
+          )
+          .eq('tournament_id', tournamentId)
+          .order('slot_order', { ascending: true }),
+      [] as TeamBattleSubMatchRow[],
+    ),
   ]);
 
   const registrantPhoneMap = new Map<string, string>();
   if (isAdmin) {
-    const { data: privateContacts } = await supabase.rpc(
-      'get_tournament_registrant_private_contacts',
-      { p_tournament_id: tournamentId },
+    const { data: privateContacts } = await safeSupabaseQuery(
+      () =>
+        supabase.rpc('get_tournament_registrant_private_contacts', {
+          p_tournament_id: tournamentId,
+        }),
+      [],
     );
     for (const c of privateContacts ?? []) {
       if (c.phone_number) registrantPhoneMap.set(c.user_id, c.phone_number);
@@ -148,11 +188,15 @@ export default async function TournamentPage({
   let groupsData: Array<{ id: string; category_id: string; name: string; teamIds: string[] }> = [];
 
   if (categoryIds.length > 0) {
-    const { data: rawGroups } = await supabase
-      .from('groups')
-      .select('id, category_id, name, group_teams(team_id)')
-      .in('category_id', categoryIds)
-      .order('display_order', { ascending: true });
+    const { data: rawGroups } = await safeSupabaseQuery(
+      () =>
+        supabase
+          .from('groups')
+          .select('id, category_id, name, group_teams(team_id)')
+          .in('category_id', categoryIds)
+          .order('display_order', { ascending: true }),
+      [],
+    );
 
     groupsData = (rawGroups ?? []).map((g) => ({
       id: g.id,
@@ -173,10 +217,14 @@ export default async function TournamentPage({
   );
   const submitterNameMap = new Map<string, string>();
   if (submitterIds.length > 0) {
-    const { data: subProfiles } = await supabase
-      .from('profiles')
-      .select('id, display_name, full_name, name')
-      .in('id', submitterIds);
+    const { data: subProfiles } = await safeSupabaseQuery(
+      () =>
+        supabase
+          .from('profiles')
+          .select('id, display_name, full_name, name')
+          .in('id', submitterIds),
+      [],
+    );
     for (const sp of subProfiles ?? []) {
       const label = sp.display_name || sp.full_name || sp.name;
       if (label) submitterNameMap.set(sp.id, label);
@@ -252,17 +300,25 @@ export default async function TournamentPage({
 
   const [{ data: clubSub }, { data: tourPass }] = await Promise.all([
     tournament.club_id
-      ? supabase
-          .from('club_subscriptions')
-          .select('plan, status')
-          .eq('club_id', tournament.club_id)
-          .maybeSingle()
+      ? safeSupabaseQuery(
+          () =>
+            supabase
+              .from('club_subscriptions')
+              .select('plan, status')
+              .eq('club_id', tournament.club_id as string)
+              .maybeSingle(),
+          null,
+        )
       : Promise.resolve({ data: null }),
-    supabase
-      .from('tournament_passes')
-      .select('is_active')
-      .eq('tournament_id', tournament.id)
-      .maybeSingle(),
+    safeSupabaseQuery(
+      () =>
+        supabase
+          .from('tournament_passes')
+          .select('is_active')
+          .eq('tournament_id', tournament.id)
+          .maybeSingle(),
+      null,
+    ),
   ]);
 
   const entitlement = resolveEntitlements({
@@ -296,12 +352,16 @@ export default async function TournamentPage({
   >();
 
   if (teamIdsList.length > 0) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: rosterRows } = await (supabase as any)
-      .from('team_roster')
-      .select('id, team_id, player_id, profile_id, player_name, gender, role, is_active')
-      .in('team_id', teamIdsList)
-      .eq('is_active', true);
+    const { data: rosterRows } = await safeSupabaseQuery(
+      () =>
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase as any)
+          .from('team_roster')
+          .select('id, team_id, player_id, profile_id, player_name, gender, role, is_active')
+          .in('team_id', teamIdsList)
+          .eq('is_active', true),
+      [],
+    );
 
     for (const rr of (rosterRows ?? []) as Array<{
       id: string;
@@ -418,7 +478,12 @@ export default async function TournamentPage({
       isAdmin={isAdmin}
       currentUserId={user.id}
       entitlement={entitlement}
-      categories={categories ?? []}
+      categories={(categories ?? []).map((c) => ({
+        ...c,
+        team_battle_config: c.team_battle_config ?? null,
+        scoring_rules: c.scoring_rules ?? null,
+        draw_rules: c.draw_rules ?? null,
+      }))}
       courts={courts ?? []}
       teams={formattedTeams}
       groups={groupsData}

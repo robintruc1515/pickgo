@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import { createClient, getServerUser } from './server';
+import { safeSupabaseQuery } from '@/lib/resilience/error-recovery';
 
 export interface CachedClubSummary {
   id: string;
@@ -45,27 +46,43 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
 
   const [{ data: profile }, { data: memberships }, { data: isAdminRpc }, { data: isBypassRpc }] =
     await Promise.all([
-      supabase
-        .from('profiles')
-        .select('name, display_name, avatar_url, onboarding_completed_at')
-        .eq('id', user.id)
-        .maybeSingle(),
-      supabase
-        .from('club_members')
-        .select('role, clubs(id, name, slug, logo_url)')
-        .eq('user_id', user.id)
-        .eq('status', 'active')
-        .order('joined_at', { ascending: true }),
-      (
-        supabase as unknown as {
-          rpc: (name: string) => Promise<{ data: unknown; error: unknown }>;
-        }
-      ).rpc('is_platform_admin'),
-      (
-        supabase as unknown as {
-          rpc: (name: string) => Promise<{ data: unknown; error: unknown }>;
-        }
-      ).rpc('is_platform_admin_club_bypass'),
+      safeSupabaseQuery(
+        () =>
+          supabase
+            .from('profiles')
+            .select('name, display_name, avatar_url, onboarding_completed_at')
+            .eq('id', user.id)
+            .maybeSingle(),
+        null,
+      ),
+      safeSupabaseQuery(
+        () =>
+          supabase
+            .from('club_members')
+            .select('role, clubs(id, name, slug, logo_url)')
+            .eq('user_id', user.id)
+            .eq('status', 'active')
+            .order('joined_at', { ascending: true }),
+        [],
+      ),
+      safeSupabaseQuery(
+        () =>
+          (
+            supabase as unknown as {
+              rpc: (name: string) => Promise<{ data: unknown; error: unknown }>;
+            }
+          ).rpc('is_platform_admin'),
+        false,
+      ),
+      safeSupabaseQuery(
+        () =>
+          (
+            supabase as unknown as {
+              rpc: (name: string) => Promise<{ data: unknown; error: unknown }>;
+            }
+          ).rpc('is_platform_admin_club_bypass'),
+        false,
+      ),
     ]);
 
   const clubs: CachedClubSummary[] = (memberships ?? [])

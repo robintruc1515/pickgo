@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
+import { safeSupabaseQuery } from '@/lib/resilience/error-recovery';
 import { Sidebar } from '@/components/layout/sidebar';
 import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 import { PushNotificationBanner } from '@/components/notifications/push-notification-banner';
@@ -28,12 +29,15 @@ export default async function DashboardLayout({
 
   let pendingClubRequests = 0;
   if (staffClubIds.length > 0) {
-    const { count } = await supabase
-      .from('club_members')
-      .select('id', { count: 'exact', head: true })
-      .in('club_id', staffClubIds)
-      .eq('status', 'pending');
-    pendingClubRequests = count ?? 0;
+    const { data: pendingCount } = await safeSupabaseQuery(async () => {
+      const { count, error } = await supabase
+        .from('club_members')
+        .select('id', { count: 'exact', head: true })
+        .in('club_id', staffClubIds)
+        .eq('status', 'pending');
+      return { data: count ?? 0, error };
+    }, 0);
+    pendingClubRequests = pendingCount;
   }
 
   return (
