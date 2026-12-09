@@ -121,6 +121,7 @@ export default function ClaimPlayerByLinkPage() {
             </p>
             <Link
               href="/tournaments"
+              prefetch={false}
               className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#0F3D2E] text-sm font-bold text-white"
             >
               Về trang Giải đấu

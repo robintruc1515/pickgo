@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -23,7 +23,6 @@ import {
   PickGoSantaWordmark,
 } from '@/components/festive/christmas-decorations';
 import { createClient } from '@/lib/supabase/client';
-import { useRouter } from 'next/navigation';
 import { PwaInstallGuide, PwaInstallTriggerButton } from '@/components/pwa/pwa-install-guide';
 
 interface SidebarClub {
@@ -51,12 +50,11 @@ export function Sidebar({
   const [open, setOpen] = useState(false);
   const [pwaSignal, setPwaSignal] = useState(0);
   const pathname = usePathname();
-  const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
-    router.push('/login');
+    window.location.assign('/login');
   };
 
   const clubMatch = pathname.match(/^\/clubs\/([^/]+)/);

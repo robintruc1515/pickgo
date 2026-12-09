@@ -1,25 +1,56 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import {
+  CANONICAL_APP_URL,
+  getLegacyHostRedirectUrl,
+  isLocalhostHostname,
+  isVercelAppHostname,
+} from '@/lib/app-url';
+import {
+  isRequestSecure,
   resolvePostLoginRedirect,
   withPersistentSessionCookieOptions,
 } from '@/lib/auth/login-helpers';
 import type { Database } from '@/lib/supabase/database.types';
 
+function resolveCallbackBaseOrigin(request: NextRequest, fallbackOrigin: string): string {
+  const rawForwardedHost = request.headers.get('x-forwarded-host') || request.headers.get('host');
+  const firstHost = rawForwardedHost?.split(',')[0]?.trim() ?? '';
+
+  if (isLocalhostHostname(firstHost || request.nextUrl.hostname)) {
+    return fallbackOrigin;
+  }
+
+  // Always consolidate legacy / www / production vercel hosts onto canonical https://pickgo.live
+  if (
+    getLegacyHostRedirectUrl(firstHost || request.nextUrl.hostname, '/') ||
+    isVercelAppHostname(firstHost || request.nextUrl.hostname)
+  ) {
+    return CANONICAL_APP_URL;
+  }
+
+  if (firstHost) {
+    const proto =
+      request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || 'https';
+    return `${proto}://${firstHost}`;
+  }
+
+  return fallbackOrigin;
+}
+
 /**
- * Auth callback handler:
- * - Nhận code từ OAuth provider
- * - Đổi code lấy session và gắn cookie trực tiếp lên NextResponse.redirect (maxAge 400 ngày)
- * - Redirect tới `next`/`redirect` hoặc `/dashboard` (tuyệt đối không quay về `/` hay `/login`)
+ * Auth callback handler (`/auth/callback`):
+ * - Exchanges OAuth `code` for Supabase session
+ * - Attaches persistent 400-day session cookies (`path: '/'`, `sameSite: 'lax'`, `maxAge: 60*60*24*400`)
+ *   directly onto `NextResponse.redirect(...)` on the canonical host
+ * - Redirects to `next`/`redirect` or `/dashboard` (never looping back to `/` or `/login`)
  */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
   const rawNext = searchParams.get('next') ?? searchParams.get('redirect');
-  const forwardedHost = request.headers.get('x-forwarded-host');
-  const isLocalEnv = process.env.NODE_ENV === 'development';
-  const baseOrigin =
-    !isLocalEnv && forwardedHost ? `https://${forwardedHost}` : origin;
+  const baseOrigin = resolveCallbackBaseOrigin(request, origin);
+  const isSecure = isRequestSecure(baseOrigin, request.headers.get('x-forwarded-proto'));
 
   if (code) {
     const pendingCookies: Array<{
@@ -83,7 +114,7 @@ export async function GET(request: NextRequest) {
         response.cookies.set(
           name,
           value,
-          withPersistentSessionCookieOptions(value, options, !isLocalEnv),
+          withPersistentSessionCookieOptions(value, options, isSecure),
         );
       });
       return response;

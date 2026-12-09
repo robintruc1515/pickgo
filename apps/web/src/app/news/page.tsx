@@ -111,11 +111,12 @@ export default async function PickGoNewsPage({
     <div className="min-h-[100dvh] w-full bg-[#F8FAFC] flex flex-col">
       <header className="sticky top-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#C9A227]/25 pt-[env(safe-area-inset-top)]">
         <div className="mx-auto w-full max-w-3xl px-4 h-[52px] flex items-center justify-between">
-          <Link href="/" className="inline-flex items-center min-h-[44px]">
+          <Link href="/" prefetch={false} className="inline-flex items-center min-h-[44px]">
             <PickGoSantaWordmark textClassName="text-[20px] text-[#0F3D2E]" />
           </Link>
           <Link
             href="/login?next=/news"
+            prefetch={false}
             className="inline-flex min-h-[40px] items-center justify-center rounded-xl bg-[#0F3D2E] px-4 text-xs font-bold text-white hover:bg-[#165B43] transition"
           >
             Đăng nhập

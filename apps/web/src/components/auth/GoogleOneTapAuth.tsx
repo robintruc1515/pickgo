@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Script from 'next/script';
 import { Loader2 } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
+import {
+  createClient,
+  ensureBrowserSessionPersisted,
+} from '@/lib/supabase/client';
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { clampGisButtonWidth, generateGoogleNonce } from '@/lib/google-nonce';
 import {
@@ -184,8 +187,8 @@ export function GoogleOneTapAuth({
               }
             }
 
-            // Confirm session cookies are persisted before forcing a hard full-page reload
-            await supabase.auth.getSession();
+            // Confirm `sb-*` session cookies are flushed to `document.cookie` before hard navigation
+            await ensureBrowserSessionPersisted(supabase, data.session);
 
             let targetPath = resolvePostLoginRedirect(readExplicitRedirectPath(), '/dashboard');
             if (targetPath === '/dashboard' && data.user) {

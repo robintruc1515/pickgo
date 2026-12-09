@@ -76,6 +76,71 @@ export function withPersistentSessionCookieOptions<
   };
 }
 
+/**
+ * Determines whether a request runs over HTTPS (direct or behind reverse proxy),
+ * ensuring `Secure` cookies are set on `https://pickgo.live` while never breaking
+ * local HTTP testing (`http://localhost:PORT`).
+ */
+export function isRequestSecure(
+  urlOrOrigin: string | null | undefined,
+  forwardedProto?: string | null,
+): boolean {
+  const proto = forwardedProto?.split(',')[0]?.trim().toLowerCase();
+  if (proto === 'https') return true;
+  if (proto === 'http') return false;
+  return Boolean(urlOrOrigin?.trim().toLowerCase().startsWith('https://'));
+}
+
+/**
+ * Checks whether a cookie string (`document.cookie` or `Cookie` header) contains
+ * at least one non-empty Supabase session token cookie (`sb-*-auth-token*`),
+ * ignoring PKCE `code-verifier`-only cookies.
+ */
+export function hasSupabaseSessionCookie(cookieHeader: string | null | undefined): boolean {
+  if (!cookieHeader) return false;
+  const pairs = cookieHeader.split(';');
+  for (const rawPair of pairs) {
+    const eqIdx = rawPair.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const name = rawPair.slice(0, eqIdx).trim();
+    const val = rawPair.slice(eqIdx + 1).trim();
+    if (!name.startsWith('sb-') || !val) continue;
+    if (name.includes('code-verifier')) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Detects transient network / upstream errors from `supabase.auth.getUser()`
+ * (`AuthRetryableFetchError`, network timeouts, status 0, or HTTP 5xx) so
+ * middleware and SSR guards never log the user out on temporary network blips.
+ */
+export function isRetryableSupabaseAuthError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as {
+    name?: string;
+    message?: string;
+    status?: number;
+    code?: string;
+  };
+  if (err.name === 'AuthRetryableFetchError') return true;
+  if (typeof err.status === 'number' && (err.status === 0 || err.status >= 500)) {
+    return true;
+  }
+  const msg = (err.message ?? '').toLowerCase();
+  return (
+    msg.includes('fetch failed') ||
+    msg.includes('load failed') ||
+    msg.includes('networkerror') ||
+    msg.includes('network request failed') ||
+    msg.includes('timed out') ||
+    msg.includes('timeout') ||
+    msg.includes('econnreset') ||
+    msg.includes('etimedout')
+  );
+}
+
 export function extractOtpDigits(raw: string, length = OTP_LENGTH): string {
   return raw.replace(/\D/g, '').slice(0, length);
 }

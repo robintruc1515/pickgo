@@ -16,6 +16,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { isRetryableSupabaseAuthError } from '@/lib/auth/login-helpers';
 import { cropAndCompressProfileImage } from '@/lib/image-compress';
 import { resolveMediaUrl, uploadMediaToR2 } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
@@ -57,7 +58,7 @@ function getInitials(name: string): string {
 
 export default function OnboardingProfilePage() {
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const [userId, setUserId] = useState<string | null>(null);
   const [hasProfileRow, setHasProfileRow] = useState(false);
@@ -81,23 +82,46 @@ export default function OnboardingProfilePage() {
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const init = async () => {
       const {
-        data: { user },
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      const {
+        data: { user: fetchedUser },
+        error: userError,
       } = await supabase.auth.getUser();
-      if (!user) {
-        router.push('/login');
-        return;
+
+      if (cancelled) return;
+
+      let resolvedUser =
+        fetchedUser ??
+        (isRetryableSupabaseAuthError(userError) ? (session?.user ?? null) : null);
+
+      if (!resolvedUser) {
+        // Wait briefly for client session hydration before treating as logged out
+        await new Promise((resolve) => window.setTimeout(resolve, 150));
+        if (cancelled) return;
+        const {
+          data: { session: retrySession },
+        } = await supabase.auth.getSession();
+        if (!retrySession?.user) {
+          router.replace('/login?next=/onboarding/profile');
+          return;
+        }
+        resolvedUser = retrySession.user;
       }
-      setUserId(user.id);
+
+      setUserId(resolvedUser.id);
 
       const metaName =
-        (user.user_metadata?.full_name as string | undefined) ||
-        (user.user_metadata?.name as string | undefined) ||
+        (resolvedUser.user_metadata?.full_name as string | undefined) ||
+        (resolvedUser.user_metadata?.name as string | undefined) ||
         null;
       setMetaFullName(metaName);
 
-      const rawMetaSkill = user.user_metadata?.skill_tier as string | undefined;
+      const rawMetaSkill = resolvedUser.user_metadata?.skill_tier as string | undefined;
       if (rawMetaSkill === 'tier_1' || rawMetaSkill === 'so_cap') {
         setSkillTier('tier_1');
       } else if (rawMetaSkill === 'tier_2' || rawMetaSkill === 'trung_cap') {
@@ -112,14 +136,16 @@ export default function OnboardingProfilePage() {
         supabase
           .from('profiles')
           .select('name, display_name, full_name, bio, avatar_url, cover_url, dominant_hand, play_style, gender')
-          .eq('id', user.id)
+          .eq('id', resolvedUser.id)
           .maybeSingle(),
         supabase
           .from('profile_private_contacts')
           .select('phone_number')
-          .eq('user_id', user.id)
+          .eq('user_id', resolvedUser.id)
           .maybeSingle(),
       ]);
+
+      if (cancelled) return;
 
       if (privateContact?.phone_number) {
         setPhoneNumber(privateContact.phone_number);
@@ -146,6 +172,9 @@ export default function OnboardingProfilePage() {
       }
     };
     void init();
+    return () => {
+      cancelled = true;
+    };
   }, [supabase, router]);
 
   // Auto-suggest Ghost Players when typing display_name or phoneNumber

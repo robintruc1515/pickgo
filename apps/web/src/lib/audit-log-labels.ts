@@ -48,6 +48,8 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   invite_tournament_organizer_by_phone: 'Mời thành viên BTC qua SĐT',
   bulk_add_club_members_to_event: 'Thêm thành viên CLB vào nội dung',
   bulk_add_ghost_players: 'Thêm nhanh VĐV chưa có tài khoản',
+  approve_registration: 'Duyệt đơn đăng ký thi đấu',
+  create_guest_partner_ghost_player: 'Tạo hồ sơ Ghost cho đồng đội khách',
   remove_event_team: 'Gỡ đội khỏi nội dung thi đấu',
   open_live_draw_lobby: 'Mở phòng bốc thăm trực tiếp',
   execute_live_partner_draw: 'Quay bốc thăm ghép cặp trực tiếp',

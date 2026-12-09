@@ -138,7 +138,7 @@ export function FacebookTopBar({
   const handleSignOut = async () => {
     setMenuOpen(false);
     await supabase.auth.signOut();
-    router.push('/login');
+    window.location.assign('/login');
   };
 
   return (

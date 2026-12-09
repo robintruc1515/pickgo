@@ -42,6 +42,8 @@ export default async function HomePage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left pt-1">
             <Link
               href="/clubs"
+              prefetch={false}
+              data-testid="home-multi-club-link"
               className="p-4 rounded-2xl border border-slate-200/80 bg-white/95 shadow-xs hover:border-[#0F3D2E]/30 hover:shadow-sm transition"
             >
               <Users className="w-5 h-5 text-[#0F3D2E] mb-2" />
@@ -52,6 +54,8 @@ export default async function HomePage() {
             </Link>
             <Link
               href="/tournaments"
+              prefetch={false}
+              data-testid="home-tournaments-link"
               className="p-4 rounded-2xl border border-slate-200/80 bg-white/95 shadow-xs hover:border-[#0F3D2E]/30 hover:shadow-sm transition"
             >
               <Calendar className="w-5 h-5 text-[#0F3D2E] mb-2" />

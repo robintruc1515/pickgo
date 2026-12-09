@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import {
+  createClient,
+  ensureBrowserSessionPersisted,
+} from '@/lib/supabase/client';
+import { getPublicAppUrl } from '@/lib/app-url';
 import { Mail, Lock, Loader2, ShieldCheck, RotateCcw } from 'lucide-react';
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { InAppBrowserGuard, InAppOAuthModal } from '@/components/pwa/in-app-browser-guard';
@@ -108,7 +112,7 @@ export default function LoginPage() {
     setMessage('');
 
     const safeNext = readRedirectTarget('/dashboard');
-    const callbackUrl = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
+    const callbackUrl = `${getPublicAppUrl()}/auth/callback?next=${encodeURIComponent(safeNext)}`;
 
     const { error: oauthError } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -183,7 +187,10 @@ export default function LoginPage() {
     }
 
     persistLastEmail(trimmedEmail);
-    await supabase.auth.getSession();
+    const {
+      data: { session: activeSession },
+    } = await supabase.auth.getSession();
+    await ensureBrowserSessionPersisted(supabase, activeSession);
     const nextPath = readRedirectTarget('/dashboard');
     window.location.assign(nextPath);
   };
@@ -258,7 +265,10 @@ export default function LoginPage() {
     }
 
     persistLastEmail(trimmedEmail);
-    await supabase.auth.getSession();
+    const {
+      data: { session: activeSession },
+    } = await supabase.auth.getSession();
+    await ensureBrowserSessionPersisted(supabase, activeSession);
     const nextPath = readRedirectTarget('/dashboard');
     window.location.assign(nextPath);
   };

@@ -1,5 +1,8 @@
 export const CANONICAL_APP_URL = 'https://pickgo.live';
-export const LEGACY_REDIRECT_HOSTS = new Set<string>(['pickgo-eight.vercel.app']);
+export const LEGACY_REDIRECT_HOSTS = new Set<string>([
+  'pickgo-eight.vercel.app',
+  'www.pickgo.live',
+]);
 
 export interface AppUrlOverrides {
   envUrl?: string | null;
@@ -36,8 +39,12 @@ function sanitizeConfiguredOrigin(rawUrl: string | null | undefined): string | n
   if (!trimmed) return null;
   try {
     const parsed = new URL(trimmed);
-    if (isVercelAppHostname(parsed.hostname)) {
+    const host = normalizeHostname(parsed.hostname);
+    if (isVercelAppHostname(host)) {
       return null;
+    }
+    if (host === 'www.pickgo.live') {
+      return CANONICAL_APP_URL;
     }
     return parsed.origin.replace(/\/+$/, '');
   } catch {
@@ -71,8 +78,8 @@ export function getPublicAppUrl(overrides?: AppUrlOverrides): string {
       : process.env.NEXT_PUBLIC_APP_URL;
   const configuredOrigin = sanitizeConfiguredOrigin(rawEnv);
 
-  // Never trust window.location.origin on any *.vercel.app deployment
-  if (isVercelAppHostname(winHost)) {
+  // Never trust window.location.origin on any *.vercel.app deployment or legacy www host
+  if (isVercelAppHostname(winHost) || winHost === 'www.pickgo.live') {
     return configuredOrigin ?? CANONICAL_APP_URL;
   }
 

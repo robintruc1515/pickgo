@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { InAppOAuthModal } from '@/components/pwa/in-app-browser-guard';
 import { GoogleOneTapAuth } from '@/components/auth/GoogleOneTapAuth';
+import { getPublicAppUrl } from '@/lib/app-url';
 import { resolvePostLoginRedirect } from '@/lib/auth/login-helpers';
 
 function readHomeRedirectTarget(): string {
@@ -35,7 +36,7 @@ export function HomeOneTapLogin() {
     setError('');
 
     const safeNext = readHomeRedirectTarget();
-    const callbackUrl = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
+    const callbackUrl = `${getPublicAppUrl()}/auth/callback?next=${encodeURIComponent(safeNext)}`;
 
     const { error: oauthError } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -73,6 +74,7 @@ export function HomeOneTapLogin() {
         <div className="pt-0.5 text-center">
           <Link
             href="/login"
+            prefetch={false}
             className="inline-flex items-center justify-center gap-1.5 text-[13px] font-semibold text-[#0F3D2E] hover:text-[#165B43] hover:underline underline-offset-4 transition py-1"
           >
             <Mail className="w-3.5 h-3.5 shrink-0" />

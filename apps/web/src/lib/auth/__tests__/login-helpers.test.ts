@@ -3,7 +3,10 @@ import {
   SESSION_COOKIE_MAX_AGE_SECONDS,
   applyOtpInput,
   extractOtpDigits,
+  hasSupabaseSessionCookie,
   isOtpComplete,
+  isRequestSecure,
+  isRetryableSupabaseAuthError,
   resolvePostLoginRedirect,
   sanitizeNextPath,
   withPersistentSessionCookieOptions,
@@ -97,5 +100,39 @@ describe('withPersistentSessionCookieOptions', () => {
     const clearZero = withPersistentSessionCookieOptions('val', { maxAge: 0 }, true);
     expect(clearZero.maxAge).toBe(0);
     expect(clearZero.secure).toBe(true);
+  });
+});
+
+describe('hasSupabaseSessionCookie, isRequestSecure & isRetryableSupabaseAuthError', () => {
+  it('detects active sb-* session cookies while ignoring empty or PKCE verifier-only cookies', () => {
+    expect(hasSupabaseSessionCookie('')).toBe(false);
+    expect(hasSupabaseSessionCookie('foo=bar; sb-abc-auth-token-code-verifier=xyz')).toBe(false);
+    expect(hasSupabaseSessionCookie('sb-abc-auth-token=')).toBe(false);
+    expect(hasSupabaseSessionCookie('foo=bar; sb-abc-auth-token.0=base64-eyJ...')).toBe(true);
+    expect(hasSupabaseSessionCookie('sb-qsajuybvglbijwmvxzrj-auth-token=eyJhbGci')).toBe(true);
+  });
+
+  it('detects HTTPS vs HTTP localhost accurately for Secure cookie attribute', () => {
+    expect(isRequestSecure('https://pickgo.live/clubs', null)).toBe(true);
+    expect(isRequestSecure('http://127.0.0.1:3000/clubs', 'https')).toBe(true);
+    expect(isRequestSecure('http://localhost:3118/clubs', null)).toBe(false);
+    expect(isRequestSecure('http://localhost:3118/clubs', 'http')).toBe(false);
+  });
+
+  it('distinguishes transient AuthRetryableFetchError / 5xx blips from genuine 401 invalid token errors', () => {
+    expect(
+      isRetryableSupabaseAuthError({ name: 'AuthRetryableFetchError', message: 'fetch failed', status: 0 }),
+    ).toBe(true);
+    expect(
+      isRetryableSupabaseAuthError({ name: 'AuthApiError', message: 'Upstream timeout', status: 503 }),
+    ).toBe(true);
+    expect(
+      isRetryableSupabaseAuthError(new TypeError('Load failed')),
+    ).toBe(true);
+
+    expect(
+      isRetryableSupabaseAuthError({ name: 'AuthApiError', message: 'Invalid JWT', status: 401 }),
+    ).toBe(false);
+    expect(isRetryableSupabaseAuthError(null)).toBe(false);
   });
 });

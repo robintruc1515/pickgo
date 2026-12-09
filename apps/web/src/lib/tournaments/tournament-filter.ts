@@ -29,7 +29,9 @@ export interface RegistrationFilterableItem {
   category_id?: string | null;
   player_name?: string | null;
   partner_name?: string | null;
+  preferred_partner_name?: string | null;
   phone?: string | null;
+  preferred_partner_phone?: string | null;
   notes?: string | null;
   status?: string | null;
 }
@@ -214,9 +216,11 @@ export function filterTournamentRegistrations<T extends RegistrationFilterableIt
     return matchesSearchQuery(search, [
       r.player_name ?? '',
       r.partner_name ?? '',
+      r.preferred_partner_name ?? '',
       r.notes ?? '',
       categoryName,
       includePhone ? (r.phone ?? '') : '',
+      includePhone ? (r.preferred_partner_phone ?? '') : '',
     ]);
   });
 }

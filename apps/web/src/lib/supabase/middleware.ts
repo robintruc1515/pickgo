@@ -1,19 +1,41 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import {
+  SESSION_COOKIE_MAX_AGE_SECONDS,
+  hasSupabaseSessionCookie,
+  isRequestSecure,
+  isRetryableSupabaseAuthError,
   resolvePostLoginRedirect,
   withPersistentSessionCookieOptions,
 } from '@/lib/auth/login-helpers';
 
+function copySupabaseCookies(
+  source: NextResponse,
+  target: NextResponse,
+  isSecure: boolean,
+): void {
+  source.cookies.getAll().forEach((cookie) => {
+    const { name, value, ...cookieOpts } = cookie;
+    target.cookies.set(
+      name,
+      value,
+      withPersistentSessionCookieOptions(value, cookieOpts, isSecure),
+    );
+  });
+}
+
 /**
- * Supabase Auth middleware: refresh session on every request (400-day persistent cookie),
- * redirect authenticated visitors on `/` or `/login` directly to `/dashboard` (or `?redirect`/`?next`),
- * and redirect unauthenticated users away from protected routes.
+ * Supabase Auth middleware:
+ * - Refreshes session cookies (`path: '/'`, `sameSite: 'lax'`, `maxAge: 400 days`) on every request
+ *   so Server Components (`/clubs`, `/feed`, `/dashboard`, `/tournaments`) always receive fresh tokens.
+ * - Redirects authenticated visitors on `/` or `/login` to `/dashboard` (or `?redirect`/`?next`).
+ * - Never logs authenticated users out when `getUser()` encounters a transient `AuthRetryableFetchError`.
+ * - Copies all `supabaseResponse.cookies` onto every `NextResponse.redirect`.
  */
 export async function updateSession(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
-  // Public routes — no auth check needed (webhook authenticates via x-webhook-secret)
+  // Public routes — anonymous visitors allowed (webhooks authenticate via secret headers)
   const publicPaths = [
     '/',
     '/login',
@@ -30,24 +52,35 @@ export async function updateSession(request: NextRequest) {
     '/api/cron/news-bot',
   ];
   const isPublic = publicPaths.some(
-    (path) => pathname === path || pathname.startsWith(path + '/'),
+    (path) => pathname === path || pathname.startsWith(`${path}/`),
   );
   const isEntryAuthRoute = pathname === '/' || pathname === '/login';
 
   // Fast-path: anonymous visitors on public routes with no Supabase auth cookies
-  // bypass Supabase client creation and session parsing completely (0ms overhead).
-  const hasAuthCookie = request.cookies.getAll().some((c) => c.name.startsWith('sb-'));
-  if (isPublic && !hasAuthCookie) {
+  const rawCookieHeader = request.headers.get('cookie');
+  const hasAnySbCookie = request.cookies.getAll().some((c) => c.name.startsWith('sb-'));
+  const hasSessionCookie = hasSupabaseSessionCookie(rawCookieHeader);
+
+  if (isPublic && !hasAnySbCookie) {
     return NextResponse.next({ request });
   }
 
-  const isProduction = process.env.NODE_ENV === 'production';
+  const isSecure = isRequestSecure(
+    request.url,
+    request.headers.get('x-forwarded-proto'),
+  );
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co',
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-anon-key',
     {
+      cookieOptions: {
+        maxAge: SESSION_COOKIE_MAX_AGE_SECONDS,
+        sameSite: 'lax',
+        path: '/',
+        ...(isSecure ? { secure: true } : {}),
+      },
       cookies: {
         getAll() {
           return request.cookies.getAll();
@@ -61,7 +94,7 @@ export async function updateSession(request: NextRequest) {
             supabaseResponse.cookies.set(
               name,
               value,
-              withPersistentSessionCookieOptions(value, options, isProduction),
+              withPersistentSessionCookieOptions(value, options, isSecure),
             ),
           );
         },
@@ -69,8 +102,8 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // Entry auth pages (`/` and `/login`) with existing `sb-*` cookies: validate user
-  // with Auth server so expired cookies don't bounce into redirect loops.
+  // Entry auth pages (`/` and `/login`) with existing `sb-*` cookies:
+  // verify user with Auth server so expired cookies don't bounce into redirect loops.
   if (isEntryAuthRoute) {
     const {
       data: { user },
@@ -82,41 +115,52 @@ export async function updateSession(request: NextRequest) {
         request.nextUrl.searchParams.get('next');
       const targetPath = resolvePostLoginRedirect(rawRedirect, '/dashboard');
       const redirectResponse = NextResponse.redirect(new URL(targetPath, request.url));
-      supabaseResponse.cookies.getAll().forEach((cookie) => {
-        const { name, value, ...cookieOpts } = cookie;
-        redirectResponse.cookies.set(
-          name,
-          value,
-          withPersistentSessionCookieOptions(value, cookieOpts, isProduction),
-        );
-      });
+      copySupabaseCookies(supabaseResponse, redirectResponse, isSecure);
       return redirectResponse;
     }
 
     return supabaseResponse;
   }
 
-  // Use local JWT session read in middleware (0ms) for all other routes; Server layouts still
-  // verify getUser() for protected pages.
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-
-  if (!session?.user && !isPublic) {
-    const url = request.nextUrl.clone();
-    url.pathname = '/login';
-    url.searchParams.set('next', pathname);
-    const redirectResponse = NextResponse.redirect(url);
-    supabaseResponse.cookies.getAll().forEach((cookie) => {
-      const { name, value, ...cookieOpts } = cookie;
-      redirectResponse.cookies.set(
-        name,
-        value,
-        withPersistentSessionCookieOptions(value, cookieOpts, isProduction),
-      );
-    });
-    return redirectResponse;
+  // Public non-entry pages (`/live`, `/register`, `/news`, etc.):
+  // refresh session if present without ever blocking access.
+  if (isPublic) {
+    if (hasSessionCookie) {
+      await supabase.auth.getUser();
+    }
+    return supabaseResponse;
   }
 
-  return supabaseResponse;
+  // Protected routes (`/clubs`, `/clubs/:path*`, `/feed`, `/dashboard`, `/tournaments`, etc.):
+  // Always call `getUser()` in middleware so expired access tokens are refreshed and persisted
+  // into `request.cookies` + `supabaseResponse.cookies` BEFORE Server Components render.
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (user) {
+    return supabaseResponse;
+  }
+
+  // Transient network / upstream AuthRetryableFetchError resilience:
+  // NEVER bounce an authenticated user to `/login` on temporary network hiccups.
+  if (isRetryableSupabaseAuthError(userError)) {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (session?.user || hasSessionCookie) {
+      return supabaseResponse;
+    }
+  }
+
+  const loginUrl = request.nextUrl.clone();
+  const desiredNext = `${pathname}${request.nextUrl.search}`;
+  loginUrl.pathname = '/login';
+  loginUrl.search = '';
+  loginUrl.searchParams.set('next', desiredNext);
+
+  const redirectResponse = NextResponse.redirect(loginUrl);
+  copySupabaseCookies(supabaseResponse, redirectResponse, isSecure);
+  return redirectResponse;
 }

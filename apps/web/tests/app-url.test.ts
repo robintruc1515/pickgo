@@ -106,7 +106,7 @@ describe('Canonical Public App URL & Legacy Redirect Helpers', () => {
     ).toBe('https://pickgo.live/tournaments/123?tab=standings');
   });
 
-  it('redirects pickgo-eight.vercel.app permanently while keeping localhost and pickgo.live untouched', () => {
+  it('redirects pickgo-eight.vercel.app and www.pickgo.live permanently while keeping localhost and pickgo.live untouched', () => {
     expect(
       getLegacyHostRedirectUrl(
         'pickgo-eight.vercel.app',
@@ -114,6 +114,22 @@ describe('Canonical Public App URL & Legacy Redirect Helpers', () => {
         '?ref=zalo',
       ),
     ).toBe('https://pickgo.live/register/pick-thach-dau?ref=zalo');
+
+    expect(
+      getLegacyHostRedirectUrl(
+        'www.pickgo.live',
+        '/clubs',
+        '',
+      ),
+    ).toBe('https://pickgo.live/clubs');
+
+    expect(
+      getPublicAppUrl({
+        envUrl: 'https://www.pickgo.live',
+        windowHostname: 'www.pickgo.live',
+        windowOrigin: 'https://www.pickgo.live',
+      }),
+    ).toBe('https://pickgo.live');
 
     expect(
       getLegacyHostRedirectUrl(
