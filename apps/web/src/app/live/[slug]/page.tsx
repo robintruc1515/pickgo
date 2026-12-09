@@ -72,7 +72,7 @@ export default async function LivePortalPage({
   const { data: tournament } = await supabase
     .from('tournaments')
     .select(
-      'id, club_id, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, logo_url, player_score_mode, charter_text, charter_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
+      'id, club_id, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, venue_maps_url, venue_changed_at, previous_location, venue_change_note, logo_url, player_score_mode, charter_text, charter_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
     )
     .eq('slug', slug)
     .order('created_at', { ascending: false })
@@ -381,6 +381,15 @@ export default async function LivePortalPage({
           location: tournament.location,
           venueName: (tournament as unknown as { venue_name?: string | null }).venue_name ?? null,
           venueAddress: (tournament as unknown as { venue_address?: string | null }).venue_address ?? null,
+          venueMapsUrl:
+            (tournament as unknown as { venue_maps_url?: string | null }).venue_maps_url ?? null,
+          venueChangedAt:
+            (tournament as unknown as { venue_changed_at?: string | null }).venue_changed_at ?? null,
+          previousLocation:
+            (tournament as unknown as { previous_location?: string | null }).previous_location ?? null,
+          venueChangeNote:
+            (tournament as unknown as { venue_change_note?: string | null }).venue_change_note ??
+            null,
           clubName,
           logoUrl: tournament.logo_url ?? null,
           clubLogoUrl: (tournament.clubs as unknown as { name?: string; logo_url?: string | null } | null)?.logo_url ?? null,

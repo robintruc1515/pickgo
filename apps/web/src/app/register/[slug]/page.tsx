@@ -52,7 +52,7 @@ export default async function PublicRegisterPage({
   const { data: tournament } = await supabase
     .from('tournaments')
     .select(
-      'id, club_id, organizer_name, name, slug, status, start_date, end_date, location, logo_url, payment_enabled, payment_bank_name, payment_bank_bin, payment_account_number, payment_account_holder, payment_fee_amount, payment_memo_template, payment_qr_url, payment_note, clubs!tournaments_club_id_fkey(name, logo_url)',
+      'id, club_id, organizer_name, name, slug, status, start_date, end_date, location, venue_name, venue_maps_url, venue_changed_at, previous_location, venue_change_note, logo_url, payment_enabled, payment_bank_name, payment_bank_bin, payment_account_number, payment_account_holder, payment_fee_amount, payment_memo_template, payment_qr_url, payment_note, clubs!tournaments_club_id_fkey(name, logo_url)',
     )
     .eq('slug', slug)
     .order('created_at', { ascending: false })
@@ -173,6 +173,16 @@ export default async function PublicRegisterPage({
           startDate: tournament.start_date,
           endDate: tournament.end_date,
           location: tournament.location,
+          venueName: (tournament as unknown as { venue_name?: string | null }).venue_name ?? null,
+          venueMapsUrl:
+            (tournament as unknown as { venue_maps_url?: string | null }).venue_maps_url ?? null,
+          venueChangedAt:
+            (tournament as unknown as { venue_changed_at?: string | null }).venue_changed_at ?? null,
+          previousLocation:
+            (tournament as unknown as { previous_location?: string | null }).previous_location ?? null,
+          venueChangeNote:
+            (tournament as unknown as { venue_change_note?: string | null }).venue_change_note ??
+            null,
           clubName,
           logoUrl: tournament.logo_url ?? null,
           clubLogoUrl,

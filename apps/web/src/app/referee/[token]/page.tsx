@@ -44,11 +44,17 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { TournamentLandscapeRefereeModal } from '@/components/tournaments/tournament-landscape-referee-modal';
 import type { PickleballLiveStateJson } from '@tournament-os/engine';
+import {
+  resolveRefereeVisibleCourts,
+  detectRefereeCourtAssignmentChange,
+} from '@/lib/tournaments/venue-and-referee';
 
 interface RefSession {
   tournamentId: string;
   label: string;
   pin?: string;
+  refereeSessionId?: string;
+  assignedCourtIds?: string[];
 }
 
 interface RefMatch {
@@ -119,6 +125,7 @@ export default function RefereeScoringPage() {
   const [pendingCount, setPendingCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState('');
+  const [reassignmentToast, setReassignmentToast] = useState<string | null>(null);
 
   const [matches, setMatches] = useState<RefMatch[]>([]);
   const [categories, setCategories] = useState<RefCategory[]>([]);
@@ -366,7 +373,76 @@ export default function RefereeScoringPage() {
 
       setMatches([...regularMatches, ...subRefMatches]);
       setCategories((cData ?? []) as RefCategory[]);
-      setCourts(ctData ?? []);
+      const latestCourts = (ctData ?? []) as RefCourt[];
+      setCourts(latestCourts);
+
+      let activePin = sessionRef.current?.pin;
+      let prevSessionSnapshot = sessionRef.current;
+      if ((!activePin || !prevSessionSnapshot) && typeof window !== 'undefined') {
+        try {
+          const rawSaved = sessionStorage.getItem(`referee_session_${token}`);
+          if (rawSaved) {
+            const parsedSaved = JSON.parse(rawSaved) as RefSession;
+            activePin = activePin || parsedSaved.pin;
+            prevSessionSnapshot = prevSessionSnapshot ?? parsedSaved;
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (activePin && prevSessionSnapshot) {
+        try {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const { data: assignRes } = await (supabase as any).rpc('get_referee_session_courts', {
+            p_token: token,
+            p_pin: activePin,
+          });
+          const parsed = assignRes as {
+            valid?: boolean;
+            referee_session_id?: string;
+            label?: string;
+            assigned_court_ids?: unknown;
+          } | null;
+          if (parsed?.valid && Array.isArray(parsed.assigned_court_ids)) {
+            const nextIds = parsed.assigned_court_ids.filter(
+              (id): id is string => typeof id === 'string' && id.trim().length > 0,
+            );
+            const courtNameMap = new Map(latestCourts.map((c) => [c.id, c.name]));
+            const diff = detectRefereeCourtAssignmentChange(
+              prevSessionSnapshot.assignedCourtIds,
+              nextIds,
+              courtNameMap,
+            );
+            const updatedSession: RefSession = {
+              ...prevSessionSnapshot,
+              pin: activePin,
+              refereeSessionId: parsed.referee_session_id ?? prevSessionSnapshot.refereeSessionId,
+              label: parsed.label || prevSessionSnapshot.label,
+              assignedCourtIds: nextIds,
+            };
+            const prevSerialized = JSON.stringify(prevSessionSnapshot);
+            const nextSerialized = JSON.stringify(updatedSession);
+            if (prevSerialized !== nextSerialized) {
+              sessionRef.current = updatedSession;
+              sessionStorage.setItem(`referee_session_${token}`, nextSerialized);
+              setSession(updatedSession);
+            }
+            if (diff.changed && diff.toastMessage) {
+              setReassignmentToast(diff.toastMessage);
+            }
+            setSelectedCourtId((prevCourt) => {
+              if (nextIds.length === 1) return nextIds[0];
+              if (nextIds.length > 0 && prevCourt !== 'all' && !nextIds.includes(prevCourt)) {
+                return nextIds[0];
+              }
+              return prevCourt;
+            });
+          }
+        } catch {
+          // Non-fatal court sync fallback
+        }
+      }
       setTeams(tData ?? []);
       if (tInfo) {
         setTournamentCharter({
@@ -444,6 +520,8 @@ export default function RefereeScoringPage() {
             { event: '*' as const, table: 'matches', filter: `tournament_id=eq.${session.tournamentId}` },
             { event: '*' as const, table: 'team_sub_matches', filter: `tournament_id=eq.${session.tournamentId}` },
             { event: '*' as const, table: 'game_scores' },
+            { event: '*' as const, table: 'referee_court_assignments', filter: `tournament_id=eq.${session.tournamentId}` },
+            { event: '*' as const, table: 'courts', filter: `tournament_id=eq.${session.tournamentId}` },
           ]
         : undefined,
     [session?.tournamentId],
@@ -477,19 +555,33 @@ export default function RefereeScoringPage() {
       return;
     }
 
-    const res = data as { valid: boolean; tournament_id?: string; label?: string };
+    const res = data as {
+      valid: boolean;
+      referee_session_id?: string;
+      tournament_id?: string;
+      label?: string;
+      assigned_court_ids?: unknown;
+    };
     if (!res?.valid || !res.tournament_id) {
       setAuthError('Mã PIN không đúng hoặc liên kết trọng tài đã hết hạn.');
       return;
     }
 
+    const nextAssigned = Array.isArray(res.assigned_court_ids)
+      ? res.assigned_court_ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+
     const nextSession: RefSession = {
       tournamentId: res.tournament_id,
       label: res.label ?? 'Trọng tài',
       pin: pin.trim(),
+      refereeSessionId: res.referee_session_id,
+      assignedCourtIds: nextAssigned,
     };
+    sessionRef.current = nextSession;
     sessionStorage.setItem(`referee_session_${token}`, JSON.stringify(nextSession));
     setSession(nextSession);
+    setSelectedCourtId(nextAssigned.length === 1 ? nextAssigned[0] : 'all');
     loadTournamentData(nextSession.tournamentId);
   };
 
@@ -689,13 +781,21 @@ export default function RefereeScoringPage() {
   const courtMap = new Map(courts.map((c) => [c.id, c.name]));
   const catMap = new Map(categories.map((c) => [c.id, c]));
 
+  const assignedCourtIds = session.assignedCourtIds ?? [];
+  const assignedCourtSet = new Set(assignedCourtIds.filter(Boolean));
+  const visibleCourts = resolveRefereeVisibleCourts(courts, assignedCourtIds, matches);
+
   const activeMatch = matches.find((m) => m.id === activeMatchId);
-  const filteredMatches = matches.filter(
-    (m) =>
-      m.team1_id &&
-      m.team2_id &&
-      (selectedCourtId === 'all' || m.court_id === selectedCourtId),
-  );
+  const filteredMatches = matches.filter((m) => {
+    if (!m.team1_id || !m.team2_id) return false;
+    if (selectedCourtId !== 'all') {
+      return m.court_id === selectedCourtId;
+    }
+    if (assignedCourtSet.size > 0) {
+      return Boolean(m.court_id && assignedCourtSet.has(m.court_id));
+    }
+    return true;
+  });
 
   return (
     <div className="min-h-screen bg-gray-950 text-white flex flex-col">
@@ -745,6 +845,77 @@ export default function RefereeScoringPage() {
       {syncMsg && (
         <div className="bg-[#0F3D2E] border-b border-[#C9A227]/40 px-4 py-2 text-xs text-emerald-100 text-center">
           {syncMsg}
+        </div>
+      )}
+
+      {reassignmentToast && (
+        <div
+          role="status"
+          data-testid="referee-reassignment-toast"
+          className="bg-amber-500 text-slate-950 px-4 py-2.5 text-xs font-bold flex items-center justify-between gap-2 shadow-md"
+        >
+          <span>🔄 {reassignmentToast}</span>
+          <button
+            type="button"
+            onClick={() => setReassignmentToast(null)}
+            aria-label="Đóng thông báo"
+            className="rounded-full bg-black/10 p-1 hover:bg-black/20 shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {visibleCourts.length >= 2 && (
+        <div
+          data-testid="referee-multicourt-bar"
+          className="sticky top-[61px] z-10 bg-gray-900/95 backdrop-blur border-b border-gray-800 px-4 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMatchId(null);
+              setSelectedCourtId('all');
+            }}
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition shrink-0 ${
+              selectedCourtId === 'all'
+                ? 'bg-[#0F3D2E] text-white border border-[#C9A227]/70'
+                : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+            }`}
+          >
+            Tất cả ({visibleCourts.length} sân)
+          </button>
+          {visibleCourts.map((c) => {
+            const courtMatches = matches.filter((m) => m.court_id === c.id && m.team1_id && m.team2_id);
+            const hasLive = courtMatches.some((m) => m.status === 'in_progress');
+            const hasCalling = courtMatches.some((m) => m.status === 'calling');
+            const statusText = hasLive ? 'Đang đấu' : hasCalling ? 'Chờ gọi' : `${courtMatches.length} trận`;
+            const isSelected = selectedCourtId === c.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => {
+                  setActiveMatchId(null);
+                  setSelectedCourtId(c.id);
+                }}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition shrink-0 ${
+                  isSelected
+                    ? 'bg-[#0F3D2E] text-white border border-[#C9A227]/70 shadow-sm'
+                    : 'bg-gray-800 text-gray-200 hover:bg-gray-700'
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full shrink-0 ${
+                    hasLive ? 'bg-emerald-400 animate-pulse' : hasCalling ? 'bg-amber-400' : 'bg-slate-500'
+                  }`}
+                />
+                <span>
+                  {c.name} • {statusText}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -806,38 +977,20 @@ export default function RefereeScoringPage() {
         )}
         {!activeMatch ? (
           <div className="space-y-4">
-            {/* Court Filter */}
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              <button
-                onClick={() => setSelectedCourtId('all')}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${
-                  selectedCourtId === 'all'
-                    ? 'bg-green-600 text-white'
-                    : 'bg-gray-800 text-gray-300'
-                }`}
-              >
-                Tất cả sân
-              </button>
-              {courts
-                .filter(
-                  (c) =>
-                    (c.is_active !== false && c.status !== 'maintenance' && c.status !== 'disabled') ||
-                    matches.some((m) => m.court_id === c.id),
-                )
-                .map((c) => (
-                <button
-                  key={c.id}
-                  onClick={() => setSelectedCourtId(c.id)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${
-                    selectedCourtId === c.id
-                      ? 'bg-green-600 text-white'
-                      : 'bg-gray-800 text-gray-300'
-                  }`}
-                >
-                  {c.name}
-                </button>
-              ))}
-            </div>
+            {/* Single-court pill indicator if only 1 court is visible */}
+            {visibleCourts.length <= 1 && (
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {visibleCourts.length === 1 ? (
+                  <span className="px-3.5 py-2 rounded-full text-xs font-bold bg-[#0F3D2E] text-white border border-[#C9A227]/60">
+                    Phụ trách: {visibleCourts[0].name}
+                  </span>
+                ) : (
+                  <span className="px-3.5 py-2 rounded-full text-xs font-medium bg-gray-800 text-gray-300">
+                    Chưa có sân đang hoạt động
+                  </span>
+                )}
+              </div>
+            )}
 
             {filteredMatches.length === 0 ? (
               <div className="py-12 text-center text-gray-400 text-sm">

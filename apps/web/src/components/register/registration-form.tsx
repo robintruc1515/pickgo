@@ -43,6 +43,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { RegistrationPaymentCard } from '@/components/register/registration-payment-card';
+import { VenueChangeBanner } from '@/components/tournaments/venue-change-banner';
 import { TeamBattleSquadRegistrationForm } from '@/components/register/team-battle-squad-form';
 import {
   formatVietnameseDate,
@@ -66,6 +67,11 @@ interface RegisterTournament {
   startDate: string;
   endDate: string | null;
   location: string;
+  venueName?: string | null;
+  venueMapsUrl?: string | null;
+  venueChangedAt?: string | null;
+  previousLocation?: string | null;
+  venueChangeNote?: string | null;
   clubName: string;
   logoUrl?: string | null;
   clubLogoUrl?: string | null;
@@ -183,6 +189,57 @@ export function RegistrationForm({
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
   const [failedLogoUrls, setFailedLogoUrls] = useState<string[]>([]);
+  const [liveLocation, setLiveLocation] = useState<string>(
+    (tournament.venueName?.trim() || tournament.location || '').trim(),
+  );
+  const [liveVenueMapsUrl, setLiveVenueMapsUrl] = useState<string | null>(
+    tournament.venueMapsUrl ?? null,
+  );
+  const [liveVenueChangedAt, setLiveVenueChangedAt] = useState<string | null>(
+    tournament.venueChangedAt ?? null,
+  );
+  const [livePreviousLocation, setLivePreviousLocation] = useState<string | null>(
+    tournament.previousLocation ?? null,
+  );
+  const [liveVenueChangeNote, setLiveVenueChangeNote] = useState<string | null>(
+    tournament.venueChangeNote ?? null,
+  );
+
+  useEffect(() => {
+    const channel = supabase
+      .channel(`register_tournament_venue_${tournament.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'tournaments',
+          filter: `id=eq.${tournament.id}`,
+        },
+        (payload) => {
+          const row = payload.new as {
+            location?: string | null;
+            venue_name?: string | null;
+            venue_maps_url?: string | null;
+            venue_changed_at?: string | null;
+            previous_location?: string | null;
+            venue_change_note?: string | null;
+          } | null;
+          if (!row) return;
+          const nextName = (row.venue_name?.trim() || row.location?.trim() || '').trim();
+          if (nextName) setLiveLocation(nextName);
+          if ('venue_maps_url' in row) setLiveVenueMapsUrl(row.venue_maps_url ?? null);
+          if ('venue_changed_at' in row) setLiveVenueChangedAt(row.venue_changed_at ?? null);
+          if ('previous_location' in row) setLivePreviousLocation(row.previous_location ?? null);
+          if ('venue_change_note' in row) setLiveVenueChangeNote(row.venue_change_note ?? null);
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [supabase, tournament.id]);
 
   const activeBannerLogoUrl = useMemo(() => {
     const candidates = [
@@ -919,15 +976,23 @@ export function RegistrationForm({
                 {formatVietnameseDate(tournament.startDate)}
                 {tournament.endDate ? ` → ${formatVietnameseDate(tournament.endDate)}` : ''}
               </span>
-              {tournament.location && (
+              {liveLocation && (
                 <span className="inline-flex items-center gap-1.5">
                   <MapPin className="w-4 h-4 text-[#C9A227]" />
-                  {tournament.location}
+                  {liveLocation}
                 </span>
               )}
             </CardDescription>
           </CardHeader>
         </Card>
+
+        <VenueChangeBanner
+          venueName={liveLocation}
+          previousLocation={livePreviousLocation}
+          venueMapsUrl={liveVenueMapsUrl}
+          venueChangeNote={liveVenueChangeNote}
+          venueChangedAt={liveVenueChangedAt}
+        />
 
         {!isRegistrationOpen ? (
           <Card className="border-amber-200 bg-amber-50/40">

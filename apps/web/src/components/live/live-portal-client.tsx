@@ -68,6 +68,7 @@ import {
   ChristmasFairyLights,
   FestiveHeaderRibbon,
 } from '@/components/festive/christmas-decorations';
+import { VenueChangeBanner } from '@/components/tournaments/venue-change-banner';
 
 interface LiveTournament {
   id: string;
@@ -80,6 +81,10 @@ interface LiveTournament {
   location: string;
   venueName?: string | null;
   venueAddress?: string | null;
+  venueMapsUrl?: string | null;
+  venueChangedAt?: string | null;
+  previousLocation?: string | null;
+  venueChangeNote?: string | null;
   clubName: string;
   logoUrl?: string | null;
   clubLogoUrl?: string | null;
@@ -321,6 +326,18 @@ export function LivePortalClient({
   );
   const [venueAddressState, setVenueAddressState] = useState<string | null>(
     tournament.venueAddress ?? null,
+  );
+  const [venueMapsUrlState, setVenueMapsUrlState] = useState<string | null>(
+    tournament.venueMapsUrl ?? null,
+  );
+  const [venueChangedAtState, setVenueChangedAtState] = useState<string | null>(
+    tournament.venueChangedAt ?? null,
+  );
+  const [previousLocationState, setPreviousLocationState] = useState<string | null>(
+    tournament.previousLocation ?? null,
+  );
+  const [venueChangeNoteState, setVenueChangeNoteState] = useState<string | null>(
+    tournament.venueChangeNote ?? null,
   );
   const [charterTextState, setCharterTextState] = useState<string | null>(
     tournament.charterText ?? null,
@@ -717,9 +734,39 @@ export function LivePortalClient({
     [activeOperationalCourts.length, remainingLiveQueueCount],
   );
 
+  const refetchTournamentVenue = useCallback(async () => {
+    const { data } = await supabase
+      .from('tournaments')
+      .select('location, venue_name, venue_address, venue_maps_url, venue_changed_at, previous_location, venue_change_note')
+      .eq('id', tournament.id)
+      .maybeSingle();
+    if (data) {
+      const row = data as unknown as {
+        location?: string | null;
+        venue_name?: string | null;
+        venue_address?: string | null;
+        venue_maps_url?: string | null;
+        venue_changed_at?: string | null;
+        previous_location?: string | null;
+        venue_change_note?: string | null;
+      };
+      setVenueNameState(row.venue_name ?? (row.location?.trim() || null));
+      setVenueAddressState(row.venue_address ?? null);
+      setVenueMapsUrlState(row.venue_maps_url ?? null);
+      setVenueChangedAtState(row.venue_changed_at ?? null);
+      setPreviousLocationState(row.previous_location ?? null);
+      setVenueChangeNoteState(row.venue_change_note ?? null);
+    }
+  }, [supabase, tournament.id]);
+
   const refetchLiveData = useCallback(async () => {
-    await Promise.all([refetchMatches(), refetchSubMatches(), refetchCourts()]);
-  }, [refetchMatches, refetchSubMatches, refetchCourts]);
+    await Promise.all([
+      refetchMatches(),
+      refetchSubMatches(),
+      refetchCourts(),
+      refetchTournamentVenue(),
+    ]);
+  }, [refetchMatches, refetchSubMatches, refetchCourts, refetchTournamentVenue]);
 
   useRealtimeResync(
     `live-portal-${tournament.id}`,
@@ -729,12 +776,43 @@ export function LivePortalClient({
       { event: '*', table: 'team_sub_matches', filter: `tournament_id=eq.${tournament.id}` },
       { event: '*', table: 'game_scores' },
       { event: '*', table: 'courts', filter: `tournament_id=eq.${tournament.id}` },
+      { event: 'UPDATE', table: 'tournaments', filter: `id=eq.${tournament.id}` },
     ],
   );
 
   useEffect(() => {
     const channel = supabase
       .channel(`live_tournament_${tournament.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'tournaments',
+          filter: `id=eq.${tournament.id}`,
+        },
+        (payload) => {
+          const row = payload.new as {
+            location?: string | null;
+            venue_name?: string | null;
+            venue_address?: string | null;
+            venue_maps_url?: string | null;
+            venue_changed_at?: string | null;
+            previous_location?: string | null;
+            venue_change_note?: string | null;
+          } | null;
+          if (row) {
+            setVenueNameState(row.venue_name ?? (row.location?.trim() || null));
+            setVenueAddressState(row.venue_address ?? null);
+            setVenueMapsUrlState(row.venue_maps_url ?? null);
+            setVenueChangedAtState(row.venue_changed_at ?? null);
+            setPreviousLocationState(row.previous_location ?? null);
+            setVenueChangeNoteState(row.venue_change_note ?? null);
+          } else {
+            void refetchTournamentVenue();
+          }
+        },
+      )
       .on(
         'postgres_changes',
         {
@@ -961,6 +1039,13 @@ export function LivePortalClient({
         </header>
 
         <div className={hasTvKoTree ? 'space-y-6 flex-1' : 'flex-1'}>
+          <VenueChangeBanner
+            venueName={venueNameState}
+            previousLocation={previousLocationState}
+            venueMapsUrl={venueMapsUrlState ?? venueAddressState}
+            venueChangeNote={venueChangeNoteState}
+            venueChangedAt={venueChangedAtState}
+          />
           {/* 1. Live Court Board (Dynamic Active Courts) */}
           <section className="space-y-3" data-testid="tv-live-court-board">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1301,9 +1386,9 @@ export function LivePortalClient({
                 {venueNameState && (
                   <span>
                     • 📍{' '}
-                    {venueAddressState && /^https?:\/\//i.test(venueAddressState) ? (
+                    {venueMapsUrlState || (venueAddressState && /^https?:\/\//i.test(venueAddressState)) ? (
                       <a
-                        href={venueAddressState}
+                        href={venueMapsUrlState || venueAddressState || '#'}
                         target="_blank"
                         rel="noreferrer"
                         className="underline decoration-dotted text-[#0F3D2E]"
@@ -1382,6 +1467,13 @@ export function LivePortalClient({
       </header>
 
       <main className="max-w-4xl mx-auto p-4 pb-6 space-y-6">
+        <VenueChangeBanner
+          venueName={venueNameState}
+          previousLocation={previousLocationState}
+          venueMapsUrl={venueMapsUrlState ?? venueAddressState}
+          venueChangeNote={venueChangeNoteState}
+          venueChangedAt={venueChangedAtState}
+        />
         {rosterState.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs">
             <div className="flex items-center gap-2 min-w-0">

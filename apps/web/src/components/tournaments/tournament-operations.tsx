@@ -29,6 +29,8 @@ import {
   UserCheck,
   UserPlus,
   Video,
+  ArrowLeftRight,
+  Layers,
 } from 'lucide-react';
 import { buildPublicAppUrl, getPublicAppUrl } from '@/lib/app-url';
 import { isMlbMlpCategory, isTeamBattle4Category } from '@/lib/utils';
@@ -2978,29 +2980,228 @@ export function RegistrationsPanel({
 /* ------------------------------------------------------------------ */
 /* 4. Referee Tokens Panel                                             */
 /* ------------------------------------------------------------------ */
+/*  Referee Tokens & Multi-Court Assignment Panel                      */
+/* ------------------------------------------------------------------ */
+
+export interface RefereeCourtAssignmentRow {
+  id: string;
+  referee_session_id: string;
+  court_id: string;
+  assigned_at?: string | null;
+}
 
 export function RefereeTokensPanel({
   tournamentId,
   tokens,
+  courts = [],
+  assignments = [],
 }: {
   tournamentId: string;
   tokens: OpRefereeToken[];
+  courts?: Array<{ id: string; name: string; is_active?: boolean; status?: string | null }>;
+  assignments?: RefereeCourtAssignmentRow[];
 }) {
   const router = useRouter();
   const supabase = createClient();
 
   const [label, setLabel] = useState('Trọng tài Sân 1');
+  const [createCourtIds, setCreateCourtIds] = useState<string[]>([]);
   const [creating, setCreating] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [assignmentsState, setAssignmentsState] = useState<RefereeCourtAssignmentRow[]>(assignments);
+  const [opNotice, setOpNotice] = useState<string | null>(null);
+  const [opError, setOpError] = useState<string | null>(null);
+
+  // Edit / Reassign modal state
+  const [editingToken, setEditingToken] = useState<OpRefereeToken | null>(null);
+  const [draftCourtIds, setDraftCourtIds] = useState<string[]>([]);
+  const [draftReason, setDraftReason] = useState('');
+  const [savingAssign, setSavingAssign] = useState(false);
+
+  // Quick merge modal state
+  const [mergeSource, setMergeSource] = useState<OpRefereeToken | null>(null);
+  const [mergeTargetId, setMergeTargetId] = useState<string>('');
+  const [merging, setMerging] = useState(false);
+
+  useEffect(() => {
+    setAssignmentsState(assignments);
+  }, [assignments]);
+
+  const operationalCourts = useMemo(
+    () =>
+      courts.filter(
+        (c) => c.is_active !== false && c.status !== 'maintenance' && c.status !== 'disabled',
+      ),
+    [courts],
+  );
+
+  const courtNameMap = useMemo(
+    () => new Map(courts.map((c) => [c.id, c.name])),
+    [courts],
+  );
+
+  const courtIdsBySession = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const row of assignmentsState) {
+      const list = map.get(row.referee_session_id) ?? [];
+      if (!list.includes(row.court_id)) list.push(row.court_id);
+      map.set(row.referee_session_id, list);
+    }
+    return map;
+  }, [assignmentsState]);
+
+  const toggleCreateCourt = (courtId: string) => {
+    setCreateCourtIds((prev) =>
+      prev.includes(courtId) ? prev.filter((id) => id !== courtId) : [...prev, courtId],
+    );
+  };
+
+  const toggleDraftCourt = (courtId: string) => {
+    setDraftCourtIds((prev) =>
+      prev.includes(courtId) ? prev.filter((id) => id !== courtId) : [...prev, courtId],
+    );
+  };
 
   const handleCreateToken = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreating(true);
-    await supabase.from('referee_tokens').insert({
-      tournament_id: tournamentId,
-      label: label.trim() || 'Trọng tài',
-    });
+    setOpError(null);
+    setOpNotice(null);
+    const { data: created, error: createErr } = await supabase
+      .from('referee_tokens')
+      .insert({
+        tournament_id: tournamentId,
+        label: label.trim() || 'Trọng tài',
+        court_id: createCourtIds[0] ?? null,
+      })
+      .select('id')
+      .single();
+
+    if (createErr) {
+      setOpError(createErr.message);
+      setCreating(false);
+      return;
+    }
+
+    if (created?.id && createCourtIds.length > 0) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error: rpcErr } = await (supabase as any).rpc('reassign_referee_courts', {
+        p_tournament_id: tournamentId,
+        p_referee_session_id: created.id,
+        p_court_ids: createCourtIds,
+        p_reason: 'Phân sân khi tạo mã trọng tài',
+      });
+      if (rpcErr) {
+        setOpError(rpcErr.message);
+      } else {
+        setAssignmentsState((prev) => [
+          ...prev,
+          ...createCourtIds.map((cid) => ({
+            id: `local-${created.id}-${cid}`,
+            referee_session_id: created.id,
+            court_id: cid,
+          })),
+        ]);
+      }
+    }
+
+    setCreateCourtIds([]);
     setCreating(false);
+    setOpNotice('Đã tạo mã trọng tài mới.');
+    router.refresh();
+  };
+
+  const openReassignSheet = (tok: OpRefereeToken) => {
+    const current = courtIdsBySession.get(tok.id) ?? [];
+    setEditingToken(tok);
+    setDraftCourtIds(current);
+    setDraftReason('');
+    setOpError(null);
+  };
+
+  const handleSaveReassign = async () => {
+    if (!editingToken) return;
+    setSavingAssign(true);
+    setOpError(null);
+    setOpNotice(null);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any).rpc('reassign_referee_courts', {
+      p_tournament_id: tournamentId,
+      p_referee_session_id: editingToken.id,
+      p_court_ids: draftCourtIds,
+      p_reason: draftReason.trim() || null,
+    });
+
+    setSavingAssign(false);
+    if (error) {
+      setOpError(error.message || 'Không thể cập nhật phân sân trọng tài.');
+      return;
+    }
+
+    setAssignmentsState((prev) => [
+      ...prev.filter((r) => r.referee_session_id !== editingToken.id),
+      ...draftCourtIds.map((cid) => ({
+        id: `local-${editingToken.id}-${cid}`,
+        referee_session_id: editingToken.id,
+        court_id: cid,
+      })),
+    ]);
+    const assignedLabel =
+      draftCourtIds.length > 0
+        ? draftCourtIds.map((id) => courtNameMap.get(id) ?? 'Sân').join(', ')
+        : 'Tất cả sân';
+    setOpNotice(`Đã cập nhật sân phụ trách cho ${editingToken.label}: ${assignedLabel}. Link & PIN giữ nguyên.`);
+    setEditingToken(null);
+    router.refresh();
+  };
+
+  const openMergeModal = (tok: OpRefereeToken) => {
+    const firstTarget = tokens.find((other) => other.id !== tok.id);
+    setMergeSource(tok);
+    setMergeTargetId(firstTarget?.id ?? '');
+    setOpError(null);
+  };
+
+  const handleConfirmMerge = async () => {
+    if (!mergeSource || !mergeTargetId) return;
+    setMerging(true);
+    setOpError(null);
+    setOpNotice(null);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any).rpc('merge_referee_courts', {
+      p_tournament_id: tournamentId,
+      p_from_referee_session_id: mergeSource.id,
+      p_to_referee_session_id: mergeTargetId,
+      p_reason: 'Gộp sân sang trọng tài khác',
+    });
+
+    setMerging(false);
+    if (error) {
+      setOpError(error.message || 'Không thể gộp sân.');
+      return;
+    }
+
+    const movedCourtIds = courtIdsBySession.get(mergeSource.id) ?? [];
+    setAssignmentsState((prev) => {
+      const remaining = prev.filter((r) => r.referee_session_id !== mergeSource.id);
+      const existingTargetSet = new Set(
+        remaining.filter((r) => r.referee_session_id === mergeTargetId).map((r) => r.court_id),
+      );
+      const added = movedCourtIds
+        .filter((cid) => !existingTargetSet.has(cid))
+        .map((cid) => ({
+          id: `local-${mergeTargetId}-${cid}`,
+          referee_session_id: mergeTargetId,
+          court_id: cid,
+        }));
+      return [...remaining, ...added];
+    });
+
+    const targetLabel = tokens.find((t) => t.id === mergeTargetId)?.label ?? 'trọng tài kia';
+    setOpNotice(`Đã gộp toàn bộ sân của ${mergeSource.label} sang ${targetLabel} mà không làm mất phiên chấm điểm.`);
+    setMergeSource(null);
     router.refresh();
   };
 
@@ -3019,6 +3220,24 @@ export function RefereeTokensPanel({
   return (
     <div className="space-y-6">
       <TournamentOrganizerManager tournamentId={tournamentId} />
+
+      {opNotice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-[#0F3D2E] flex items-center justify-between gap-2">
+          <span>✓ {opNotice}</span>
+          <button type="button" onClick={() => setOpNotice(null)} className="text-emerald-700 hover:text-emerald-900">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+      {opError && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700 flex items-center justify-between gap-2">
+          <span>{opError}</span>
+          <button type="button" onClick={() => setOpError(null)} className="text-red-700 hover:text-red-900">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
@@ -3026,21 +3245,50 @@ export function RefereeTokensPanel({
             Cấp mã truy cập Trọng tài (PIN / Link)
           </CardTitle>
           <CardDescription>
-            Trọng tài mở link và nhập mã PIN 6 số để chấm điểm 1 chạm, không cần tài khoản.
+            Trọng tài mở link và nhập mã PIN 6 số để chấm điểm 1 chạm, hỗ trợ phụ trách 1 hoặc nhiều sân cùng lúc.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleCreateToken} className="flex flex-col sm:flex-row gap-3">
-            <Input
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="Nhãn (VD: Trọng tài Sân 1-2)"
-              className="flex-1"
-            />
-            <Button type="submit" disabled={creating}>
-              {creating && <Loader2 className="w-4 h-4 animate-spin" />}
-              Tạo mã trọng tài
-            </Button>
+          <form onSubmit={handleCreateToken} className="space-y-3">
+            <div className="flex flex-col sm:flex-row gap-3">
+              <Input
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="Nhãn (VD: Trọng tài Sân 1-2)"
+                className="flex-1 h-11 text-base"
+              />
+              <Button type="submit" disabled={creating} className="min-h-[44px]">
+                {creating && <Loader2 className="w-4 h-4 animate-spin" />}
+                Tạo mã trọng tài
+              </Button>
+            </div>
+            {operationalCourts.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-slate-600">
+                  Chọn nhanh sân phụ trách (bỏ trống = xem được tất cả sân):
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {operationalCourts.map((c) => {
+                    const selected = createCourtIds.includes(c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => toggleCreateCourt(c.id)}
+                        className={`min-h-[36px] rounded-full border px-3 py-1 text-xs font-bold transition ${
+                          selected
+                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-[#0F3D2E]/40'
+                        }`}
+                      >
+                        {selected ? '✓ ' : ''}
+                        {c.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </form>
         </CardContent>
       </Card>
@@ -3053,33 +3301,218 @@ export function RefereeTokensPanel({
           {tokens.length === 0 ? (
             <p className="py-6 text-center text-sm text-gray-500">Chưa có mã trọng tài nào.</p>
           ) : (
-            tokens.map((t) => (
-              <div key={t.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm">
-                <div>
-                  <p className="font-semibold text-gray-900">{t.label}</p>
-                  <p className="text-xs text-gray-500 font-mono">
-                    PIN: <strong className="text-[#0F3D2E] text-sm">{t.pin}</strong> • /referee/{t.token.slice(0, 12)}...
-                  </p>
+            tokens.map((t) => {
+              const assignedIds = courtIdsBySession.get(t.id) ?? [];
+              const assignedNames = assignedIds.map((id) => courtNameMap.get(id)).filter(Boolean) as string[];
+              return (
+                <div key={t.id} className="py-3.5 flex flex-col gap-3 text-sm">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-semibold text-gray-900">{t.label}</p>
+                        {assignedNames.length > 0 ? (
+                          assignedNames.map((name) => (
+                            <span
+                              key={name}
+                              className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-[#0F3D2E]"
+                            >
+                              {name}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                            Tất cả sân
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-500 font-mono">
+                        PIN: <strong className="text-[#0F3D2E] text-sm">{t.pin}</strong> • /referee/{t.token.slice(0, 12)}...
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {operationalCourts.length > 0 && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="min-h-[44px] border-[#0F3D2E]/30 text-[#0F3D2E] hover:bg-emerald-50 font-semibold"
+                          onClick={() => openReassignSheet(t)}
+                        >
+                          <ArrowLeftRight className="w-3.5 h-3.5" />
+                          Đổi / Gộp sân
+                        </Button>
+                      )}
+                      {tokens.length >= 2 && assignedIds.length >= 1 && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="min-h-[44px] border-[#C9A227]/60 text-amber-900 bg-amber-50/70 hover:bg-amber-100 font-semibold"
+                          onClick={() => openMergeModal(t)}
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                          Gộp nhanh
+                        </Button>
+                      )}
+                      <Button size="sm" variant="outline" className="min-h-[44px]" onClick={() => copyLink(t)}>
+                        <Copy className="w-3.5 h-3.5" />
+                        {copiedId === t.id ? 'Đã copy!' : 'Copy Link & PIN'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="min-h-[44px] text-[#C81E3A] hover:bg-[#C81E3A]/10"
+                        onClick={() => handleDeleteToken(t.id)}
+                      >
+                        Thu hồi
+                      </Button>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button size="sm" variant="outline" className="min-h-[44px]" onClick={() => copyLink(t)}>
-                    <Copy className="w-3.5 h-3.5" />
-                    {copiedId === t.id ? 'Đã copy!' : 'Copy Link & PIN'}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="min-h-[44px] text-[#C81E3A] hover:bg-[#C81E3A]/10"
-                    onClick={() => handleDeleteToken(t.id)}
-                  >
-                    Thu hồi
-                  </Button>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </CardContent>
       </Card>
+
+      {/* Modal: Reassign / Multi-Court */}
+      {editingToken && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-[#C9A227]/30 overflow-hidden">
+            <div className="flex items-center justify-between bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-4 py-3.5 text-white">
+              <div>
+                <h3 className="text-base font-bold">Đổi / Gộp sân phụ trách</h3>
+                <p className="text-xs text-emerald-100">{editingToken.label} • Giữ nguyên Link & PIN</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingToken(null)}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-4 space-y-4">
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-slate-700">
+                  Chọn 1 hoặc nhiều sân trọng tài này phụ trách (bỏ chọn hết = xem tất cả sân):
+                </p>
+                <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto">
+                  {operationalCourts.map((c) => {
+                    const checked = draftCourtIds.includes(c.id);
+                    return (
+                      <label
+                        key={c.id}
+                        className={`flex items-center gap-2 rounded-xl border p-3 text-sm font-semibold cursor-pointer min-h-[44px] ${
+                          checked
+                            ? 'border-[#0F3D2E] bg-emerald-50 text-[#0F3D2E]'
+                            : 'border-slate-200 bg-white text-slate-700'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleDraftCourt(c.id)}
+                          className="h-4 w-4 accent-[#0F3D2E]"
+                        />
+                        <span className="truncate">{c.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">Lý do điều phối (ghi Audit Log)</label>
+                <Input
+                  value={draftReason}
+                  onChange={(e) => setDraftReason(e.target.value)}
+                  placeholder="VD: Gộp sân cuối buổi, điều trọng tài sang Sân 3"
+                  className="h-11 text-base"
+                />
+              </div>
+
+              <div className="flex items-center gap-2 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditingToken(null)}
+                  disabled={savingAssign}
+                  className="min-h-[48px] px-4 rounded-xl"
+                >
+                  Hủy
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleSaveReassign}
+                  disabled={savingAssign}
+                  className="flex-1 min-h-[48px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-bold"
+                >
+                  {savingAssign && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
+                  Lưu phân sân ({draftCourtIds.length} sân)
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Quick Merge into Another Referee */}
+      {mergeSource && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4">
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl border border-[#C9A227]/30 overflow-hidden">
+            <div className="flex items-center justify-between bg-[#0F3D2E] px-4 py-3.5 text-white">
+              <div>
+                <h3 className="text-base font-bold">Gộp nhanh sang trọng tài khác</h3>
+                <p className="text-xs text-emerald-100">Chuyển toàn bộ sân của {mergeSource.label}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMergeSource(null)}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-4 space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">Chọn trọng tài nhận sân:</label>
+                <select
+                  value={mergeTargetId}
+                  onChange={(e) => setMergeTargetId(e.target.value)}
+                  className="w-full h-11 rounded-xl border border-slate-300 bg-white px-3 text-base font-medium text-slate-900"
+                >
+                  {tokens
+                    .filter((other) => other.id !== mergeSource.id)
+                    .map((other) => (
+                      <option key={other.id} value={other.id}>
+                        {other.label} (PIN: {other.pin})
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-2 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setMergeSource(null)}
+                  disabled={merging}
+                  className="min-h-[48px] px-4 rounded-xl"
+                >
+                  Hủy
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleConfirmMerge}
+                  disabled={merging || !mergeTargetId}
+                  className="flex-1 min-h-[48px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-bold"
+                >
+                  {merging && <Loader2 className="w-4 h-4 animate-spin mr-1.5" />}
+                  Xác nhận gộp sân
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

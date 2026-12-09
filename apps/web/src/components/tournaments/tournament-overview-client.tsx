@@ -45,6 +45,7 @@ import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { resolveEntitlements, type EntitlementStatus } from '@/lib/saas/entitlements';
 import { QuickOperatorPanel } from './hot-swap-and-override';
+import { ChangeVenueSheet } from './change-venue-sheet';
 import { hasTeamBattleFormat, isTeamBattle4Category } from '@/lib/utils';
 import { TeamBattleMatchCenter } from './team-battle-match-center';
 import type { TeamBattleSubMatchRow } from './team-battle-standings-grid';
@@ -162,6 +163,11 @@ interface TournamentData {
   location: string;
   venueName?: string | null;
   venueAddress?: string | null;
+  venueId?: string | null;
+  venueMapsUrl?: string | null;
+  venueChangedAt?: string | null;
+  previousLocation?: string | null;
+  venueChangeNote?: string | null;
   courtCount: number;
   logoUrl: string | null;
   clubLogoUrl: string | null;
@@ -205,6 +211,7 @@ export function TournamentOverviewClient({
   teamSubMatches = [],
   registrations,
   refereeTokens,
+  refereeAssignments = [],
   standingsSnapshots = [],
 }: {
   tournament: TournamentData;
@@ -219,6 +226,12 @@ export function TournamentOverviewClient({
   teamSubMatches?: TeamBattleSubMatchRow[];
   registrations: OpRegistration[];
   refereeTokens: OpRefereeToken[];
+  refereeAssignments?: Array<{
+    id: string;
+    referee_session_id: string;
+    court_id: string;
+    assigned_at?: string | null;
+  }>;
   standingsSnapshots?: OpStandingsSnapshot[];
 }) {
   const effectiveEntitlement = entitlement ?? resolveEntitlements({});
@@ -271,6 +284,7 @@ export function TournamentOverviewClient({
   const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
   const [utilitiesOpen, setUtilitiesOpen] = useState(false);
   const [btcSettingsOpen, setBtcSettingsOpen] = useState(false);
+  const [changeVenueOpen, setChangeVenueOpen] = useState(false);
   const [btcSettingsSection, setBtcSettingsSection] = useState<
     'all' | 'logo' | 'rules' | 'payment'
   >('all');
@@ -309,6 +323,15 @@ export function TournamentOverviewClient({
   );
   const [venueAddressState, setVenueAddressState] = useState<string | null>(
     tournament.venueAddress ?? null,
+  );
+  const [venueMapsUrlState, setVenueMapsUrlState] = useState<string | null>(
+    tournament.venueMapsUrl ??
+      (tournament.venueAddress && /^https?:\/\//i.test(tournament.venueAddress)
+        ? tournament.venueAddress
+        : null),
+  );
+  const [venueChangeNoteState, setVenueChangeNoteState] = useState<string | null>(
+    tournament.venueChangeNote ?? null,
   );
   const [charterTextState, setCharterTextState] = useState<string | null>(
     tournament.charterText ?? null,
@@ -625,26 +648,37 @@ export function TournamentOverviewClient({
                 : ''}
               {startTimeState ? ` • ⏰ ${startTimeState}` : ''}
             </p>
-            <p className="text-[12.5px] text-slate-600 truncate mt-0.5 tabular-nums">
-              📍{' '}
-              {venueNameState ? (
-                venueAddressState && /^https?:\/\//i.test(venueAddressState) ? (
-                  <a
-                    href={venueAddressState}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline decoration-dotted hover:text-[#0F3D2E]"
-                  >
-                    {venueNameState}
-                  </a>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+              <p className="text-[12.5px] text-slate-600 truncate tabular-nums">
+                📍{' '}
+                {venueNameState ? (
+                  venueMapsUrlState || (venueAddressState && /^https?:\/\//i.test(venueAddressState)) ? (
+                    <a
+                      href={venueMapsUrlState || venueAddressState || '#'}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline decoration-dotted hover:text-[#0F3D2E]"
+                    >
+                      {venueNameState}
+                    </a>
+                  ) : (
+                    venueNameState
+                  )
                 ) : (
-                  venueNameState
-                )
-              ) : (
-                'Chưa cập nhật sân'
+                  'Chưa cập nhật sân'
+                )}
+                {` • ${courts.length} sân`}
+              </p>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setChangeVenueOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#0F3D2E]/25 bg-emerald-50/80 px-2.5 py-1 text-[11px] font-bold text-[#0F3D2E] hover:bg-emerald-100 min-h-[28px]"
+                >
+                  📍 Đổi địa điểm cụm sân
+                </button>
               )}
-              {` • ${courts.length} sân`}
-            </p>
+            </div>
           </div>
         </div>
 
@@ -1567,7 +1601,12 @@ export function TournamentOverviewClient({
           {/* Tab 9: BTC & Trọng tài + Cài đặt & Thể lệ giải đấu */}
           {tab === 'referee' && isAdmin && (
             <div className="space-y-6">
-              <RefereeTokensPanel tournamentId={tournament.id} tokens={refereeTokens} />
+              <RefereeTokensPanel
+                tournamentId={tournament.id}
+                tokens={refereeTokens}
+                courts={courts}
+                assignments={refereeAssignments}
+              />
               <TournamentBtcInlineSettings
                 tournamentId={tournament.id}
                 tournamentName={tournament.name}
@@ -1754,6 +1793,25 @@ export function TournamentOverviewClient({
             setVenueAddressState(next.venueAddress);
           }}
           onPaymentUpdated={(next) => setPaymentConfigState(next)}
+        />
+      )}
+      {isAdmin && (
+        <ChangeVenueSheet
+          open={changeVenueOpen}
+          onClose={() => setChangeVenueOpen(false)}
+          tournamentId={tournament.id}
+          tournamentName={tournament.name}
+          tournamentSlug={tournament.slug}
+          currentVenueName={venueNameState ?? tournament.location ?? ''}
+          currentMapsUrl={venueMapsUrlState}
+          currentNote={venueChangeNoteState}
+          onUpdated={(next) => {
+            setVenueNameState(next.venueName);
+            setVenueMapsUrlState(next.venueMapsUrl);
+            if (next.venueMapsUrl) setVenueAddressState(next.venueMapsUrl);
+            setVenueChangeNoteState(next.venueChangeNote);
+            router.refresh();
+          }}
         />
       )}
       {isAdmin && (

@@ -19,7 +19,7 @@ export default async function TournamentPage({
       supabase
         .from('tournaments')
         .select(
-          'id, club_id, organizer_type, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, court_count, logo_url, player_score_mode, charter_text, charter_updated_at, payment_enabled, payment_bank_name, payment_bank_bin, payment_account_number, payment_account_holder, payment_fee_amount, payment_memo_template, payment_qr_url, payment_note, payment_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
+          'id, club_id, organizer_type, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, venue_id, venue_maps_url, venue_changed_at, previous_location, venue_change_note, court_count, logo_url, player_score_mode, charter_text, charter_updated_at, payment_enabled, payment_bank_name, payment_bank_bin, payment_account_number, payment_account_holder, payment_fee_amount, payment_memo_template, payment_qr_url, payment_note, payment_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
         )
         .eq('id', tournamentId)
         .maybeSingle(),
@@ -44,6 +44,7 @@ export default async function TournamentPage({
     { data: matches },
     { data: registrations },
     { data: refereeTokens },
+    { data: refereeAssignments },
     { data: rawSnapshots },
     { data: rawTeamSubMatches },
   ] = await Promise.all([
@@ -105,6 +106,16 @@ export default async function TournamentPage({
               .select('id, token, pin, label, is_active, created_at')
               .eq('tournament_id', tournamentId)
               .order('created_at', { ascending: false }),
+          [],
+        )
+      : Promise.resolve({ data: [] }),
+    isAdmin
+      ? safeSupabaseQuery(
+          () =>
+            supabase
+              .from('referee_court_assignments')
+              .select('id, referee_session_id, court_id, assigned_at')
+              .eq('tournament_id', tournamentId),
           [],
         )
       : Promise.resolve({ data: [] }),
@@ -465,6 +476,11 @@ export default async function TournamentPage({
         location: tournament.location,
         venueName: (tournament as unknown as { venue_name?: string | null }).venue_name ?? null,
         venueAddress: (tournament as unknown as { venue_address?: string | null }).venue_address ?? null,
+        venueId: (tournament as unknown as { venue_id?: string | null }).venue_id ?? null,
+        venueMapsUrl: (tournament as unknown as { venue_maps_url?: string | null }).venue_maps_url ?? null,
+        venueChangedAt: (tournament as unknown as { venue_changed_at?: string | null }).venue_changed_at ?? null,
+        previousLocation: (tournament as unknown as { previous_location?: string | null }).previous_location ?? null,
+        venueChangeNote: (tournament as unknown as { venue_change_note?: string | null }).venue_change_note ?? null,
         courtCount: tournament.court_count,
         logoUrl: tournament.logo_url ?? null,
         clubLogoUrl: (tournament.clubs as unknown as { name?: string; logo_url?: string | null } | null)?.logo_url ?? null,
@@ -502,6 +518,7 @@ export default async function TournamentPage({
       teamSubMatches={(rawTeamSubMatches ?? []) as TeamBattleSubMatchRow[]}
       registrations={safeRegistrations}
       refereeTokens={refereeTokens ?? []}
+      refereeAssignments={refereeAssignments ?? []}
       standingsSnapshots={standingsSnapshots}
     />
   );

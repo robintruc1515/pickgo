@@ -1455,6 +1455,11 @@ export type Database = {
           location: string;
           venue_name: string | null;
           venue_address: string | null;
+          venue_id: string | null;
+          venue_maps_url: string | null;
+          venue_changed_at: string | null;
+          previous_location: string | null;
+          venue_change_note: string | null;
           court_count: number;
           template_type: string | null;
           meta: Json;
@@ -1493,6 +1498,11 @@ export type Database = {
           location?: string;
           venue_name?: string | null;
           venue_address?: string | null;
+          venue_id?: string | null;
+          venue_maps_url?: string | null;
+          venue_changed_at?: string | null;
+          previous_location?: string | null;
+          venue_change_note?: string | null;
           court_count?: number;
           template_type?: string | null;
           meta?: Json;
@@ -1526,6 +1536,11 @@ export type Database = {
           location?: string;
           venue_name?: string | null;
           venue_address?: string | null;
+          venue_id?: string | null;
+          venue_maps_url?: string | null;
+          venue_changed_at?: string | null;
+          previous_location?: string | null;
+          venue_change_note?: string | null;
           court_count?: number;
           template_type?: string | null;
           meta?: Json;
@@ -2006,6 +2021,7 @@ export type Database = {
           token: string;
           pin: string;
           label: string;
+          court_id: string | null;
           is_active: boolean;
           expires_at: string | null;
           created_at: string;
@@ -2016,13 +2032,37 @@ export type Database = {
           token?: string;
           pin?: string;
           label?: string;
+          court_id?: string | null;
           is_active?: boolean;
           expires_at?: string | null;
         };
         Update: {
           label?: string;
+          court_id?: string | null;
           is_active?: boolean;
           expires_at?: string | null;
+        };
+        Relationships: [];
+      };
+      referee_court_assignments: {
+        Row: {
+          id: string;
+          tournament_id: string;
+          referee_session_id: string;
+          court_id: string;
+          assigned_at: string;
+          assigned_by: string | null;
+        };
+        Insert: {
+          id?: string;
+          tournament_id: string;
+          referee_session_id: string;
+          court_id: string;
+          assigned_at?: string;
+          assigned_by?: string | null;
+        };
+        Update: {
+          court_id?: string;
         };
         Relationships: [];
       };
