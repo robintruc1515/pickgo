@@ -35,7 +35,10 @@ import { CourtReassignSheet } from '@/components/tournaments/court-reassign-shee
 import { isCourtOperational, type DynamicCourtItem } from '@/lib/tournaments/dynamic-courts';
 import { formatMatchResultClubPost } from '@/lib/social/club-post-share';
 import {
+  buildCourtFilterOptions,
   filterMatchesSafely,
+  formatScheduleZaloHeader,
+  type MatchCourtFilter,
   type MatchStatusFilter,
 } from '@/lib/tournaments/match-filter';
 import {
@@ -188,6 +191,7 @@ export function MatchListSection({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [roundFilter, setRoundFilter] = useState<number | 'all'>('all');
+  const [courtFilter, setCourtFilter] = useState<MatchCourtFilter>('all');
   const [onlyMine, setOnlyMine] = useState(false);
   const [copiedZalo, setCopiedZalo] = useState(false);
   const filterBoxRef = useRef<HTMLDivElement | null>(null);
@@ -264,6 +268,11 @@ export function MatchListSection({
     return { matchNumberMap: numMap, slotNumberMap: sMap, consecutiveMatchIds: consec };
   }, [orderedMatches]);
 
+  const courtOptions = useMemo(
+    () => buildCourtFilterOptions(orderedMatches, courts, courtMap),
+    [orderedMatches, courts, courtMap],
+  );
+
   const myMatchesCount = useMemo(() => {
     if (!myTeamIds || myTeamIds.size === 0) return 0;
     return orderedMatches.filter(
@@ -277,6 +286,7 @@ export function MatchListSection({
         search,
         statusFilter,
         roundFilter,
+        courtFilter,
         onlyMine,
         myTeamIds,
         teamMap,
@@ -289,6 +299,7 @@ export function MatchListSection({
       orderedMatches,
       roundFilter,
       statusFilter,
+      courtFilter,
       search,
       onlyMine,
       myTeamIds,
@@ -304,12 +315,14 @@ export function MatchListSection({
     Boolean(search.trim()) ||
     statusFilter !== 'all' ||
     roundFilter !== 'all' ||
+    courtFilter !== 'all' ||
     onlyMine;
 
   const clearAllFilters = () => {
     setSearch('');
     setStatusFilter('all');
     setRoundFilter('all');
+    setCourtFilter('all');
     setOnlyMine(false);
   };
 
@@ -322,7 +335,21 @@ export function MatchListSection({
       byRound.set(rKey, arr);
     }
 
-    const lines: string[] = [`🎾 LỊCH THI ĐẤU (${filteredMatches.length} TRẬN)`];
+    const activeCourtLabel =
+      courtFilter === 'all'
+        ? null
+        : (courtOptions.find((c) => c.id === courtFilter)?.name ?? null);
+    const lines: string[] = [
+      formatScheduleZaloHeader({
+        tournamentName,
+        matchCount: filteredMatches.length,
+        courtLabel: activeCourtLabel,
+        roundFilter,
+        statusFilter,
+        search,
+        onlyMine,
+      }),
+    ];
     for (const r of Array.from(byRound.keys()).sort((a, b) => a - b)) {
       lines.push(`\n📌 VÒNG ${r}`);
       for (const m of byRound.get(r) ?? []) {
@@ -453,7 +480,7 @@ export function MatchListSection({
   return (
     <>
       <Card className="border-slate-200 shadow-xs overflow-hidden">
-        <CardHeader className="pb-3 space-y-3">
+        <CardHeader className="pb-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-base font-bold text-[#0F172A]">
               {title ?? `Danh sách trận đấu (${safeMatches.length} trận)`}
@@ -476,7 +503,7 @@ export function MatchListSection({
           </div>
 
           {safeMatches.length > 0 && (
-            <div ref={filterBoxRef} className="space-y-2.5 scroll-mt-20">
+            <div ref={filterBoxRef} className="space-y-2 scroll-mt-20">
               {/* Search by player or pair name */}
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -499,7 +526,7 @@ export function MatchListSection({
                   }}
                   placeholder="Lọc trận theo tên VĐV hoặc cặp đấu..."
                   data-testid="match-search-input"
-                  className="w-full min-h-[42px] pl-9 pr-10 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
+                  className="w-full min-h-[40px] pl-9 pr-10 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20 focus:border-[#0F3D2E]"
                 />
                 {search.length > 0 && (
                   <button
@@ -514,8 +541,8 @@ export function MatchListSection({
                 )}
               </div>
 
-              {/* Status filter pills */}
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap -mx-1 px-1 pb-0.5">
+              {/* Status filter pills + My matches chip */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap -mx-1 px-1">
                 {(
                   [
                     { key: 'all', label: 'Tất cả' },
@@ -530,7 +557,7 @@ export function MatchListSection({
                     onClick={() => setStatusFilter(st.key)}
                     data-testid={`match-status-filter-${st.key}`}
                     className={cn(
-                      'min-h-[34px] px-3 rounded-full text-xs font-semibold transition-colors shrink-0',
+                      'min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors shrink-0',
                       statusFilter === st.key
                         ? 'bg-[#0F3D2E] text-white'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
@@ -539,65 +566,121 @@ export function MatchListSection({
                     {st.label}
                   </button>
                 ))}
+                {myTeamIds && myTeamIds.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setOnlyMine((v) => !v)}
+                    data-testid="my-matches-filter-btn"
+                    className={cn(
+                      'min-h-[32px] px-3 rounded-full text-xs font-bold tabular-nums transition-colors shrink-0 border',
+                      onlyMine
+                        ? 'bg-[#C9A227] text-[#0F3D2E] border-[#C9A227]'
+                        : 'bg-amber-50 text-[#92400E] border-amber-300 hover:bg-amber-100',
+                    )}
+                  >
+                    ⭐ Trận của tôi ({myMatchesCount})
+                  </button>
+                )}
               </div>
 
-              {/* Round filter pills + My matches chip */}
-              {(rounds.length > 1 || (myTeamIds && myTeamIds.size > 0)) && (
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap -mx-1 px-1 pb-0.5">
-                  {rounds.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setRoundFilter('all')}
-                        data-testid="match-round-filter-all"
-                        className={cn(
-                          'min-h-[32px] px-3 rounded-full text-xs font-semibold transition-colors shrink-0',
-                          roundFilter === 'all'
-                            ? 'bg-[#0F3D2E] text-white'
-                            : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50',
-                        )}
-                      >
-                        Tất cả vòng
-                      </button>
-                      {rounds.map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          onClick={() => setRoundFilter(r)}
-                          data-testid={`match-round-filter-V${r}`}
-                          className={cn(
-                            'min-h-[32px] px-3 rounded-full text-xs font-semibold tabular-nums transition-colors shrink-0',
-                            roundFilter === r
-                              ? 'bg-[#0F3D2E] text-white'
-                              : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50',
-                          )}
-                        >
-                          V{r}
-                        </button>
-                      ))}
-                    </>
-                  )}
-                  {myTeamIds && myTeamIds.size > 0 && (
+              {/* Round filter pills */}
+              {rounds.length > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap -mx-1 px-1">
+                  <span className="text-[11px] font-bold text-slate-500 shrink-0 pr-0.5">
+                    Vòng:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRoundFilter('all')}
+                    data-testid="match-round-filter-all"
+                    className={cn(
+                      'min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold transition-colors shrink-0',
+                      roundFilter === 'all'
+                        ? 'bg-[#0F3D2E] text-white'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50',
+                    )}
+                  >
+                    Tất cả
+                  </button>
+                  {rounds.map((r) => (
                     <button
+                      key={r}
                       type="button"
-                      onClick={() => setOnlyMine((v) => !v)}
-                      data-testid="my-matches-filter-btn"
+                      onClick={() => setRoundFilter(r)}
+                      data-testid={`match-round-filter-V${r}`}
                       className={cn(
-                        'min-h-[32px] px-3 rounded-full text-xs font-bold tabular-nums transition-colors shrink-0 border',
-                        onlyMine
-                          ? 'bg-[#C9A227] text-[#0F3D2E] border-[#C9A227]'
-                          : 'bg-amber-50 text-[#92400E] border-amber-300 hover:bg-amber-100',
+                        'min-h-[30px] px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums transition-colors shrink-0',
+                        roundFilter === r
+                          ? 'bg-[#0F3D2E] text-white'
+                          : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50',
                       )}
                     >
-                      ⭐ Trận của tôi ({myMatchesCount})
+                      V{r}
                     </button>
-                  )}
+                  ))}
+                </div>
+              )}
+
+              {/* Court filter pills */}
+              {courtOptions.length > 0 && (
+                <div
+                  data-testid="match-court-filter-bar"
+                  className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap -mx-1 px-1"
+                >
+                  <span className="text-[11px] font-bold text-slate-500 shrink-0 pr-0.5">
+                    Sân:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCourtFilter('all')}
+                    data-testid="match-court-filter-all"
+                    className={cn(
+                      'min-h-[30px] px-3 py-1 rounded-full text-xs font-semibold border transition-colors shrink-0',
+                      courtFilter === 'all'
+                        ? 'bg-[#0F3D2E] border-[#0F3D2E] text-white'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50',
+                    )}
+                  >
+                    Tất cả sân
+                  </button>
+                  {courtOptions.map((opt) => {
+                    const active = courtFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setCourtFilter(opt.id)}
+                        data-testid={`match-court-filter-${opt.id}`}
+                        className={cn(
+                          'min-h-[30px] px-3 py-1 rounded-full text-xs font-semibold tabular-nums border inline-flex items-center gap-1.5 transition-colors shrink-0',
+                          active
+                            ? 'bg-[#0F3D2E] border-[#0F3D2E] text-white'
+                            : opt.isUnassigned
+                              ? 'bg-slate-50 border-dashed border-slate-300 text-slate-600 hover:bg-slate-100'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50',
+                        )}
+                      >
+                        {opt.hasLive && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                        )}
+                        <span>{opt.name}</span>
+                        <span
+                          className={cn(
+                            'text-[10px] font-bold',
+                            active ? 'text-emerald-200' : 'text-slate-400',
+                          )}
+                        >
+                          ({opt.matchCount})
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
               {hasActiveFilters && filteredMatches.length > 0 && (
                 <div className="flex items-center justify-between gap-2 text-xs text-slate-500 pt-0.5">
-                  <span className="tabular-nums">
+                  <span data-testid="match-filter-summary" className="tabular-nums">
                     Hiển thị <strong className="text-[#0F3D2E]">{filteredMatches.length}</strong> /{' '}
                     {safeMatches.length} trận
                   </span>
@@ -618,7 +701,7 @@ export function MatchListSection({
 
         <CardContent className="pt-0 pb-6 sm:pb-4">
           <SectionListErrorBoundary
-            resetKey={`${search}|${statusFilter}|${String(roundFilter)}|${String(onlyMine)}`}
+            resetKey={`${search}|${statusFilter}|${String(roundFilter)}|${String(courtFilter)}|${String(onlyMine)}`}
             message="Không thể hiển thị danh sách trận với bộ lọc hiện tại."
             onResetFilters={clearAllFilters}
           >
@@ -698,46 +781,77 @@ export function MatchListSection({
                       isMyMatch && 'border-[#C9A227] ring-1 ring-[#C9A227]/35',
                     )}
                   >
-                    {/* Top metadata row */}
-                    <div className="flex items-center justify-between gap-2 text-[12px] mb-2">
-                      <span className="font-semibold text-slate-600 truncate">
-                        V{m.round} •{' '}
-                        {slotNum ? `Lượt ${slotNum}` : `Trận #${String(matchNum).padStart(2, '0')}`} •{' '}
-                        {courtName
-                          ? `${courtName}${timeStr ? ` • ${timeStr}` : ''}`
-                          : 'Chưa xếp sân'}
-                        {catName && categoryMap && categoryMap.size > 1 ? ` • ${catName}` : ''}
-                      </span>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        {isAdmin && !meta.isFinished && courts.length > 0 && (
-                          <button
-                            type="button"
-                            data-testid={`match-reassign-btn-${m.id}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setReassignTarget(m);
-                            }}
-                            className="min-h-[28px] px-2 py-0.5 rounded-full border border-[#0F3D2E]/25 bg-[#ECFDF5] hover:bg-emerald-100 text-[10px] font-extrabold text-[#0F3D2E] inline-flex items-center gap-1"
-                          >
-                            <ArrowLeftRight className="w-3 h-3" />
-                            <span>Đổi sân</span>
-                          </button>
-                        )}
-                        {isConsec && (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                            Đánh liền lượt
+                    {/* Top metadata row — never truncate time */}
+                    <div className="mb-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="font-semibold text-slate-600 whitespace-nowrap tabular-nums">
+                            V{m.round} •{' '}
+                            {slotNum ? `Lượt ${slotNum}` : `Trận #${String(matchNum).padStart(2, '0')}`}
                           </span>
-                        )}
+                          {courtName ? (
+                            <span className="inline-flex items-center rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold text-[#0F3D2E] whitespace-nowrap">
+                              {courtName}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                              Chưa xếp sân
+                            </span>
+                          )}
+                          {timeStr && (
+                            <span
+                              data-testid={`match-time-${m.id}`}
+                              className="font-semibold text-slate-700 tabular-nums whitespace-nowrap"
+                            >
+                              {timeStr}
+                            </span>
+                          )}
+                        </div>
+
                         <span
+                          data-testid={`match-status-badge-${m.id}`}
                           className={cn(
-                            'text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0',
+                            'text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap',
                             meta.badgeClass,
                           )}
                         >
                           {meta.label}
                         </span>
                       </div>
+
+                      {(isConsec ||
+                        (catName && categoryMap && categoryMap.size > 1) ||
+                        (isAdmin && !meta.isFinished && courts.length > 0)) && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {isConsec && (
+                            <span
+                              data-testid={`match-consec-badge-${m.id}`}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap"
+                            >
+                              ⚠️ Đánh liền lượt
+                            </span>
+                          )}
+                          {catName && categoryMap && categoryMap.size > 1 && (
+                            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                              {catName}
+                            </span>
+                          )}
+                          {isAdmin && !meta.isFinished && courts.length > 0 && (
+                            <button
+                              type="button"
+                              data-testid={`match-reassign-btn-${m.id}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setReassignTarget(m);
+                              }}
+                              className="min-h-[28px] px-2.5 py-0.5 rounded-full border border-[#0F3D2E]/25 bg-[#ECFDF5] hover:bg-emerald-100 text-[11px] font-extrabold text-[#0F3D2E] inline-flex items-center gap-1"
+                            >
+                              <ArrowLeftRight className="w-3 h-3" />
+                              <span>Đổi sân</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Stacked 2-row team layout (2 separate player rows + individual mini avatars for doubles) */}

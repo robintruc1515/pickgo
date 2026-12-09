@@ -1380,12 +1380,14 @@ export function LivePortalClient({
               <h1 className="text-lg sm:text-xl font-extrabold text-[#0F172A] truncate">
                 {tournament.name}
               </h1>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-600 tabular-nums mt-0.5">
-                <span>📅 {formatDateVN(startDateState)}</span>
-                {startTimeState && <span>• ⏰ {startTimeState}</span>}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 tabular-nums mt-0.5">
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <span>📅 {formatDateVN(startDateState)}</span>
+                  {startTimeState && <span>• ⏰ {startTimeState}</span>}
+                </span>
                 {venueNameState && (
-                  <span>
-                    • 📍{' '}
+                  <span className="inline-flex items-center gap-1 min-w-0">
+                    <span aria-hidden="true">📍</span>
                     {venueMapsUrlState || (venueAddressState && /^https?:\/\//i.test(venueAddressState)) ? (
                       <a
                         href={venueMapsUrlState || venueAddressState || '#'}
@@ -1396,7 +1398,7 @@ export function LivePortalClient({
                         {venueNameState}
                       </a>
                     ) : (
-                      venueNameState
+                      <span>{venueNameState}</span>
                     )}
                   </span>
                 )}
@@ -1437,7 +1439,7 @@ export function LivePortalClient({
           </div>
         )}
 
-        <div className="max-w-4xl mx-auto px-4 flex gap-1 border-t border-slate-100 overflow-x-auto">
+        <div className="max-w-4xl mx-auto px-3 sm:px-4 flex gap-1 border-t border-slate-100 overflow-x-auto no-scrollbar">
           {[
             { id: 'live', label: `Trực tiếp (${liveActiveBadgeCount})`, icon: Radio },
             { id: 'standings', label: 'Bảng xếp hạng', icon: ListOrdered },
@@ -2315,7 +2317,8 @@ export function LivePortalClient({
                 title={`Lịch thi đấu (${matches.length} trận)`}
                 matches={matches}
                 teamMap={teamMap}
-                courtMap={new Map(courts.map((c) => [c.id, c.name]))}
+                courts={courtsState}
+                courtMap={new Map(courtsState.map((c) => [c.id, c.name]))}
                 categoryMap={new Map(categories.map((c) => [c.id, c.name]))}
                 rosterByTeam={
                   new Map(

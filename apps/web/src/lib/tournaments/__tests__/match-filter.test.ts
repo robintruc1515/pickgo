@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildCourtFilterOptions,
+  compareCourtNamesNaturally,
   filterMatchesSafely,
+  formatScheduleZaloHeader,
   matchesStatusFilter,
   safeNormalizeVi,
+  UNASSIGNED_COURT_FILTER,
   type MatchFilterableItem,
 } from '../match-filter';
 
@@ -191,5 +195,82 @@ describe('filterMatchesSafely', () => {
     expect(
       filterMatchesSafely(brokenMatches, { search: 'khong ton tai' }),
     ).toEqual([]);
+  });
+
+  it('filters by specific court or unassigned court combined with search/status/round (AND)', () => {
+    expect(
+      filterMatchesSafely(sampleMatches, { courtFilter: 'court-1', teamMap }).map((m) => m.id),
+    ).toEqual(['m1', 'm3']);
+
+    expect(
+      filterMatchesSafely(sampleMatches, {
+        courtFilter: 'court-1',
+        search: 'Thịnh',
+        statusFilter: 'completed',
+        roundFilter: 2,
+        teamMap,
+      }).map((m) => m.id),
+    ).toEqual(['m3']);
+
+    expect(
+      filterMatchesSafely(sampleMatches, {
+        courtFilter: UNASSIGNED_COURT_FILTER,
+        teamMap,
+      }).map((m) => m.id),
+    ).toEqual(['m4', 'm5']);
+  });
+});
+
+describe('court filter helpers and natural sorting', () => {
+  it('sorts court labels naturally (Sân 2 before Sân 10)', () => {
+    const unsorted = ['Sân 10', 'Sân 2', 'Sân 1', 'Sân 9', 'Sân 8'];
+    expect([...unsorted].sort(compareCourtNamesNaturally)).toEqual([
+      'Sân 1',
+      'Sân 2',
+      'Sân 8',
+      'Sân 9',
+      'Sân 10',
+    ]);
+  });
+
+  it('builds natural court filter options with counts, live flags, and conditional unassigned option', () => {
+    const options = buildCourtFilterOptions(
+      sampleMatches,
+      [
+        { id: 'c10', name: 'Sân 10', is_active: true, status: 'active' },
+        { id: 'court-2', name: 'Sân VIP', is_active: true, status: 'active' },
+        { id: 'court-1', name: 'Sân 1', is_active: true, status: 'active' },
+        { id: 'c-maint', name: 'Sân Bảo Trì', is_active: false, status: 'maintenance' },
+      ],
+      courtMap,
+    );
+
+    expect(options.map((o) => [o.name, o.matchCount, o.hasLive])).toEqual([
+      ['Sân 1', 2, false],
+      ['Sân 10', 0, false],
+      ['Sân VIP', 1, true],
+      ['Chưa xếp sân', 2, true],
+    ]);
+
+    const assignedOnly = sampleMatches.filter((m) => Boolean(m.court_id));
+    const noUnassigned = buildCourtFilterOptions(assignedOnly, [], courtMap);
+    expect(noUnassigned.some((o) => o.isUnassigned)).toBe(false);
+  });
+
+  it('formats filtered Zalo copy header clearly', () => {
+    expect(
+      formatScheduleZaloHeader({
+        tournamentName: 'Pick thách đấu',
+        matchCount: 4,
+        courtLabel: 'Sân 8',
+      }),
+    ).toBe('📍 Lịch thi đấu — Sân 8 (Pick thách đấu) • 4 trận');
+
+    expect(
+      formatScheduleZaloHeader({
+        tournamentName: 'Pick thách đấu',
+        matchCount: 28,
+      }),
+    ).toBe('🎾 LỊCH THI ĐẤU — Pick thách đấu (28 TRẬN)');
   });
 });
