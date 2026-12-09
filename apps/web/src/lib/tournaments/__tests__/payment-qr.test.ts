@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDefaultTeamBattleMemoTemplate,
   computeRegistrationFeeSummary,
+  computeTeamBattleFeeSummary,
   findBankByBin,
   formatVietnameseDate,
   hasDisplayableTournamentPaymentInfo,
@@ -82,6 +83,43 @@ describe('Tournament Fee Payment & QR Helpers', () => {
       unitAmount: 300000,
       multiplier: 2,
       totalAmount: 600000,
+    });
+  });
+
+  it('computes Team Battle 4-player fee as per-player fee x rosterSize (200k x 4 = 800k)', () => {
+    expect(
+      computeTeamBattleFeeSummary({
+        perPlayerFeeAmount: 200000,
+        rosterSize: 4,
+      }),
+    ).toEqual({
+      rosterSize: 4,
+      perPlayerFee: 200000,
+      teamFee: 800000,
+    });
+
+    expect(
+      computeTeamBattleFeeSummary({
+        perPlayerFeeAmount: 250000,
+        configFeePerPlayer: 200000,
+        configFeePerTeam: 800000,
+        rosterSize: 4,
+      }),
+    ).toEqual({
+      rosterSize: 4,
+      perPlayerFee: 250000,
+      teamFee: 1000000,
+    });
+
+    expect(
+      computeTeamBattleFeeSummary({
+        perPlayerFeeAmount: null,
+        rosterSize: 4,
+      }),
+    ).toEqual({
+      rosterSize: 4,
+      perPlayerFee: 200000,
+      teamFee: 800000,
     });
   });
 

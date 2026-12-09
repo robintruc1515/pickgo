@@ -31,6 +31,7 @@ import { Label } from '@/components/ui/label';
 import { RegistrationPaymentCard } from '@/components/register/registration-payment-card';
 import {
   buildDefaultTeamBattleMemoTemplate,
+  computeTeamBattleFeeSummary,
   renderPaymentMemoTemplate,
   type TournamentPaymentConfig,
 } from '@/lib/tournaments/payment-qr';
@@ -108,8 +109,24 @@ export function TeamBattleSquadRegistrationForm({
   const reqMale = config.required_male ?? 2;
   const reqFemale = config.required_female ?? 2;
   const maxTeams = config.max_teams ?? 12;
-  const feePerPlayer = config.fee_per_player ?? 200_000;
-  const feePerTeam = config.fee_per_team ?? feePerPlayer * rosterSize;
+
+  const teamFeeSummary = useMemo(
+    () =>
+      computeTeamBattleFeeSummary({
+        perPlayerFeeAmount: tournament.paymentConfig?.paymentFeeAmount,
+        configFeePerPlayer: config.fee_per_player,
+        configFeePerTeam: config.fee_per_team,
+        rosterSize,
+      }),
+    [
+      config.fee_per_player,
+      config.fee_per_team,
+      rosterSize,
+      tournament.paymentConfig?.paymentFeeAmount,
+    ],
+  );
+  const effectiveFeePerPlayer = teamFeeSummary.perPlayerFee;
+  const effectiveFeePerTeam = teamFeeSummary.teamFee;
 
   const [clubPlayers, setClubPlayers] = useState<SquadClubPlayer[]>([]);
   const [takenPlayers, setTakenPlayers] = useState<TakenSquadPlayer[]>([]);
@@ -338,11 +355,6 @@ export function TeamBattleSquadRegistrationForm({
     genderSummary.isGenderValid &&
     !intraSquadDuplicateError;
 
-  const rawPaymentFee = Number(tournament.paymentConfig?.paymentFeeAmount ?? 0);
-  const effectiveFeePerTeam =
-    Number.isFinite(rawPaymentFee) && rawPaymentFee > 0 ? Math.round(rawPaymentFee) : feePerTeam;
-  const effectiveFeePerPlayer = Math.round(effectiveFeePerTeam / rosterSize);
-
   const effectiveMemoTemplate = useMemo(() => {
     const rawTpl = tournament.paymentConfig?.paymentMemoTemplate?.trim();
     if (!rawTpl || rawTpl === 'DK {ten_vdv}') {
@@ -492,7 +504,10 @@ export function TeamBattleSquadRegistrationForm({
 
     setSubmittedResult({
       teamName: res.team_name ?? teamName.trim(),
-      feeAmount: res.fee_amount ?? feePerTeam,
+      feeAmount:
+        res.fee_amount && res.fee_amount >= effectiveFeePerTeam
+          ? res.fee_amount
+          : effectiveFeePerTeam,
       claimLinks: res.claim_links ?? [],
     });
   };

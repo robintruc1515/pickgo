@@ -72,7 +72,7 @@ export default async function LivePortalPage({
   const { data: tournament } = await supabase
     .from('tournaments')
     .select(
-      'id, club_id, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, logo_url, player_score_mode, charter_text, charter_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
+      'id, club_id, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, logo_url, player_score_mode, charter_text, charter_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
     )
     .eq('slug', slug)
     .order('created_at', { ascending: false })
@@ -227,8 +227,14 @@ export default async function LivePortalPage({
     role: r.role ?? 'member',
   }));
 
+  const clubRow = tournament.clubs as unknown as {
+    name?: string | null;
+    logo_url?: string | null;
+  } | null;
   const clubName =
-    (tournament.clubs as unknown as { name: string } | null)?.name ?? 'CLB';
+    clubRow?.name?.trim() ||
+    (tournament as unknown as { organizer_name?: string | null }).organizer_name?.trim() ||
+    'Giải đấu PickGo';
 
   const latestSnapshotByCat = new Map<
     string,

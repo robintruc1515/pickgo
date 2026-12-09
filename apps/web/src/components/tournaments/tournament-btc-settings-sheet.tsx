@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { cropAndCompressClubLogo } from '@/lib/image-compress';
-import { deleteMediaAsset, uploadMediaToR2 } from '@/lib/media/storage-adapter';
+import { deleteMediaAsset, resolveMediaUrl, uploadMediaToR2 } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 import { cn, formatDateVN } from '@/lib/utils';
 import { EventScoringRulesEditor } from '@/components/tournaments/event-scoring-rules-editor';
@@ -175,7 +175,8 @@ export function TournamentBtcSettingsSheet({
 
   if (!open) return null;
 
-  const effectivePreview = previewUrl ?? currentLogoUrl ?? clubLogoUrl ?? null;
+  const effectivePreview =
+    previewUrl ?? resolveMediaUrl(currentLogoUrl) ?? resolveMediaUrl(clubLogoUrl) ?? null;
 
   const handleFileChange = async (file: File) => {
     setStatusMsg(null);

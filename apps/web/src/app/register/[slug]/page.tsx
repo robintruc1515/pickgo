@@ -52,7 +52,7 @@ export default async function PublicRegisterPage({
   const { data: tournament } = await supabase
     .from('tournaments')
     .select(
-      'id, club_id, name, slug, status, start_date, end_date, location, payment_enabled, payment_bank_name, payment_bank_bin, payment_account_number, payment_account_holder, payment_fee_amount, payment_memo_template, payment_qr_url, payment_note, clubs!tournaments_club_id_fkey(name)',
+      'id, club_id, organizer_name, name, slug, status, start_date, end_date, location, logo_url, payment_enabled, payment_bank_name, payment_bank_bin, payment_account_number, payment_account_holder, payment_fee_amount, payment_memo_template, payment_qr_url, payment_note, clubs!tournaments_club_id_fkey(name, logo_url)',
     )
     .eq('slug', slug)
     .order('created_at', { ascending: false })
@@ -113,8 +113,15 @@ export default async function PublicRegisterPage({
     .eq('tournament_id', tournament.id)
     .order('created_at', { ascending: true });
 
+  const clubRow = tournament.clubs as unknown as {
+    name?: string | null;
+    logo_url?: string | null;
+  } | null;
   const clubName =
-    (tournament.clubs as unknown as { name: string } | null)?.name ?? 'CLB';
+    clubRow?.name?.trim() ||
+    tournament.organizer_name?.trim() ||
+    'Giải đấu PickGo';
+  const clubLogoUrl = clubRow?.logo_url ?? null;
 
   const {
     data: { user },
@@ -167,6 +174,8 @@ export default async function PublicRegisterPage({
           endDate: tournament.end_date,
           location: tournament.location,
           clubName,
+          logoUrl: tournament.logo_url ?? null,
+          clubLogoUrl,
           canManageTournament,
           paymentConfig,
         }}

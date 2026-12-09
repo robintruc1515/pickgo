@@ -226,6 +226,59 @@ export function computeRegistrationFeeSummary(params: {
 }
 
 /**
+ * Computes Team Battle squad fee (`teamFee = perPlayerFee * rosterSize`) from
+ * `tournaments.payment_fee_amount` (which stores per-player entry fee) or category config.
+ */
+export function computeTeamBattleFeeSummary(params: {
+  perPlayerFeeAmount: number | null | undefined;
+  configFeePerPlayer?: number | null | undefined;
+  configFeePerTeam?: number | null | undefined;
+  rosterSize?: number | null | undefined;
+}): {
+  rosterSize: number;
+  perPlayerFee: number;
+  teamFee: number;
+} {
+  const rosterSize = Math.max(1, Math.round(Number(params.rosterSize ?? 4) || 4));
+  const rawPerPlayer = Number(params.perPlayerFeeAmount ?? 0);
+  if (Number.isFinite(rawPerPlayer) && rawPerPlayer > 0) {
+    const perPlayerFee = Math.round(rawPerPlayer);
+    return {
+      rosterSize,
+      perPlayerFee,
+      teamFee: perPlayerFee * rosterSize,
+    };
+  }
+
+  const rawCfgPerPlayer = Number(params.configFeePerPlayer ?? 0);
+  if (Number.isFinite(rawCfgPerPlayer) && rawCfgPerPlayer > 0) {
+    const perPlayerFee = Math.round(rawCfgPerPlayer);
+    return {
+      rosterSize,
+      perPlayerFee,
+      teamFee: perPlayerFee * rosterSize,
+    };
+  }
+
+  const rawCfgPerTeam = Number(params.configFeePerTeam ?? 0);
+  if (Number.isFinite(rawCfgPerTeam) && rawCfgPerTeam > 0) {
+    const teamFee = Math.round(rawCfgPerTeam);
+    return {
+      rosterSize,
+      perPlayerFee: Math.round(teamFee / rosterSize),
+      teamFee,
+    };
+  }
+
+  const defaultPerPlayer = 200_000;
+  return {
+    rosterSize,
+    perPlayerFee: defaultPerPlayer,
+    teamFee: defaultPerPlayer * rosterSize,
+  };
+}
+
+/**
  * Resolves the QR image URL to display:
  * 1. Uploaded custom QR image (`paymentQrUrl`) if present
  * 2. Auto-generated Napas VietQR (`img.vietqr.io`) if bank BIN + account number are present

@@ -35,6 +35,7 @@ import {
   type PartnerEligibilityResult,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { CATEGORY_TYPE_LABELS, FORMAT_LABELS, isTeamBattle4Category } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -66,6 +67,8 @@ interface RegisterTournament {
   endDate: string | null;
   location: string;
   clubName: string;
+  logoUrl?: string | null;
+  clubLogoUrl?: string | null;
   canManageTournament?: boolean;
   paymentConfig?: TournamentPaymentConfig | null;
 }
@@ -179,6 +182,15 @@ export function RegistrationForm({
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
+  const [failedLogoUrls, setFailedLogoUrls] = useState<string[]>([]);
+
+  const activeBannerLogoUrl = useMemo(() => {
+    const candidates = [
+      resolveMediaUrl(tournament.logoUrl),
+      resolveMediaUrl(tournament.clubLogoUrl),
+    ].filter((u): u is string => Boolean(u));
+    return candidates.find((u) => !failedLogoUrls.includes(u)) ?? null;
+  }, [failedLogoUrls, tournament.clubLogoUrl, tournament.logoUrl]);
 
   useEffect(() => {
     const prefillLoggedInUser = async () => {
@@ -872,8 +884,25 @@ export function RegistrationForm({
         <Card className="border-slate-200 shadow-xs overflow-hidden">
           <CardHeader className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white">
             <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-white/15 border border-[#C9A227]/40 text-[#C9A227] flex items-center justify-center shrink-0">
-                <Trophy className="w-6 h-6" />
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl overflow-hidden bg-white/10 border border-[#C9A227]/40 text-[#C9A227] flex items-center justify-center shrink-0">
+                {activeBannerLogoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={activeBannerLogoUrl}
+                    alt={tournament.name}
+                    data-testid="register-tournament-logo"
+                    onError={() =>
+                      setFailedLogoUrls((prev) =>
+                        prev.includes(activeBannerLogoUrl)
+                          ? prev
+                          : [...prev, activeBannerLogoUrl],
+                      )
+                    }
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <Trophy className="w-6 h-6" data-testid="register-tournament-logo-fallback" />
+                )}
               </div>
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-[#C9A227] uppercase tracking-wider truncate">

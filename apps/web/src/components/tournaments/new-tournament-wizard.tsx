@@ -547,8 +547,8 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         template_type: selectedTemplate,
         ...(selectedTemplate === 'team_battle_4'
           ? {
-              payment_fee_amount: 800000,
-              payment_memo_template: '[5H-S2] {ten_vdv}',
+              payment_fee_amount: 200000,
+              payment_memo_template: '[5H-S2] {ten_doi}',
             }
           : {}),
         created_by: user.id,
