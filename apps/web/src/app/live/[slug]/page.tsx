@@ -110,7 +110,7 @@ export default async function LivePortalPage({
     supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, resolution_note, bracket_meta, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournament.id)
       .order('round', { ascending: true })
@@ -265,6 +265,15 @@ export default async function LivePortalPage({
     scheduled_time: m.scheduled_time,
     walkover: m.walkover,
     live_court_state: (m as unknown as { live_court_state?: unknown }).live_court_state ?? null,
+    lineup_state:
+      (m as unknown as { lineup_state?: Record<string, unknown> | null }).lineup_state ?? null,
+    standings_points_a:
+      (m as unknown as { standings_points_a?: number | null }).standings_points_a ?? null,
+    standings_points_b:
+      (m as unknown as { standings_points_b?: number | null }).standings_points_b ?? null,
+    resolved_by_dreambreaker: Boolean(
+      (m as unknown as { resolved_by_dreambreaker?: boolean }).resolved_by_dreambreaker,
+    ),
     resolution_note: (m as unknown as { resolution_note?: string | null }).resolution_note ?? null,
     bracket_meta:
       (m as unknown as { bracket_meta?: Record<string, unknown> | null }).bracket_meta ?? null,

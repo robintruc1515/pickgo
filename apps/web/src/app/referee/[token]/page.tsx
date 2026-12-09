@@ -22,6 +22,8 @@ import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
 import {
   validateMatchScore,
   validateTeamBattleSubMatchScore,
+  validateMlbSubMatchScore,
+  parseMlbMlpConfig,
   isMatchComplete,
   determineMatchWinner,
   parseScoringRules,
@@ -53,6 +55,7 @@ interface RefMatch {
   id: string;
   parent_match_id?: string | null;
   sub_match_id?: string | null;
+  sub_code?: string | null;
   sub_label?: string | null;
   is_tiebreaker?: boolean;
   round: number;
@@ -64,6 +67,8 @@ interface RefMatch {
   team2_players?: PickleballCourtPlayer[];
   squad_roster_a?: Array<PickleballCourtPlayer & { gender?: string | null }>;
   squad_roster_b?: Array<PickleballCourtPlayer & { gender?: string | null }>;
+  dreambreaker_order_a?: PickleballCourtPlayer[];
+  dreambreaker_order_b?: PickleballCourtPlayer[];
   court_id: string | null;
   scheduled_time: string | null;
   category_id: string;
@@ -171,7 +176,7 @@ export default function RefereeScoringPage() {
         supabase
           .from('matches')
           .select(
-            'id, round, match_index, status, team1_id, team2_id, court_id, scheduled_time, category_id, version, live_court_state, game_scores(game_number, team1_score, team2_score)',
+            'id, round, match_index, status, team1_id, team2_id, court_id, scheduled_time, category_id, version, live_court_state, lineup_state, game_scores(game_number, team1_score, team2_score)',
           )
           .eq('tournament_id', tournamentId)
           .in('status', ['pending', 'scheduled', 'calling', 'in_progress'])
@@ -272,6 +277,7 @@ export default function RefereeScoringPage() {
           parent_match_id: string;
           event_id: string;
           slot_order: number;
+          sub_code: string;
           sub_label: string;
           is_tiebreaker: boolean;
           team_a_player_ids: string[];
@@ -291,22 +297,46 @@ export default function RefereeScoringPage() {
           const rA = rosterByTeam.get(parent.team1_id) ?? [];
           const rB = rosterByTeam.get(parent.team2_id) ?? [];
           const pA =
-            sm.team_a_player_ids.length >= 2
+            sm.team_a_player_ids.length >= (sm.sub_code === 'DREAMBREAKER' ? 4 : 2)
               ? sm.team_a_player_ids.map(
                   (pid) => playerById.get(pid) ?? { id: pid, name: 'VĐV A' },
                 )
-              : rA.slice(0, 2);
+              : rA.slice(0, sm.sub_code === 'DREAMBREAKER' ? 4 : 2);
           const pB =
-            sm.team_b_player_ids.length >= 2
+            sm.team_b_player_ids.length >= (sm.sub_code === 'DREAMBREAKER' ? 4 : 2)
               ? sm.team_b_player_ids.map(
                   (pid) => playerById.get(pid) ?? { id: pid, name: 'VĐV B' },
                 )
-              : rB.slice(0, 2);
+              : rB.slice(0, sm.sub_code === 'DREAMBREAKER' ? 4 : 2);
+
+          const lineupState =
+            parent && typeof (parent as { lineup_state?: unknown }).lineup_state === 'object'
+              ? ((parent as { lineup_state?: Record<string, unknown> }).lineup_state ?? null)
+              : null;
+          const dbOrderAIds =
+            sm.team_a_player_ids.length === 4
+              ? sm.team_a_player_ids
+              : Array.isArray((lineupState?.side_a as Record<string, unknown> | undefined)?.dreambreaker_order)
+                ? ((lineupState?.side_a as Record<string, unknown>).dreambreaker_order as string[])
+                : [];
+          const dbOrderBIds =
+            sm.team_b_player_ids.length === 4
+              ? sm.team_b_player_ids
+              : Array.isArray((lineupState?.side_b as Record<string, unknown> | undefined)?.dreambreaker_order)
+                ? ((lineupState?.side_b as Record<string, unknown>).dreambreaker_order as string[])
+                : [];
+          const dbOrderA = dbOrderAIds.map(
+            (pid) => playerById.get(pid) ?? { id: pid, name: 'VĐV A' },
+          );
+          const dbOrderB = dbOrderBIds.map(
+            (pid) => playerById.get(pid) ?? { id: pid, name: 'VĐV B' },
+          );
 
           return {
             id: sm.id,
             parent_match_id: parent.id,
             sub_match_id: sm.id,
+            sub_code: sm.sub_code,
             sub_label: sm.sub_label,
             is_tiebreaker: sm.is_tiebreaker,
             round: parent.round,
@@ -318,6 +348,10 @@ export default function RefereeScoringPage() {
             team2_players: pB,
             squad_roster_a: rA,
             squad_roster_b: rB,
+            dreambreaker_order_a:
+              sm.sub_code === 'DREAMBREAKER' && dbOrderA.length > 0 ? dbOrderA : undefined,
+            dreambreaker_order_b:
+              sm.sub_code === 'DREAMBREAKER' && dbOrderB.length > 0 ? dbOrderB : undefined,
             court_id: sm.court_id ?? parent.court_id,
             scheduled_time: sm.scheduled_at ?? parent.scheduled_time,
             category_id: sm.event_id,
@@ -496,10 +530,19 @@ export default function RefereeScoringPage() {
       const s1 = games[0]?.s1 ?? 0;
       const s2 = games[0]?.s2 ?? 0;
       if (finishMatch) {
-        const subCheck = validateTeamBattleSubMatchScore(s1, s2, {
-          targetScore: 11,
-          winByTwo: false,
-        });
+        const subCat = catMap.get(activeMatch.category_id);
+        const mlbCfg = parseMlbMlpConfig(subCat?.team_battle_config);
+        const subCheck = mlbCfg
+          ? validateMlbSubMatchScore(
+              activeMatch.sub_code ?? (activeMatch.is_tiebreaker ? 'DREAMBREAKER' : 'WD'),
+              s1,
+              s2,
+              mlbCfg,
+            )
+          : validateTeamBattleSubMatchScore(s1, s2, {
+              targetScore: 11,
+              winByTwo: false,
+            });
         if (!subCheck.valid) {
           setScoreError(subCheck.error ?? 'Tỷ số trận con không hợp lệ.');
           return;
@@ -1017,6 +1060,33 @@ export default function RefereeScoringPage() {
       {(() => {
         const landMatch = matches.find((m) => m.id === landscapeMatchId) ?? null;
         const landCat = landMatch ? catMap.get(landMatch.category_id) : null;
+        const landMlbCfg = parseMlbMlpConfig(landCat?.team_battle_config);
+        const landSubRule = landMlbCfg
+          ? landMatch?.sub_code === 'DREAMBREAKER' || landMatch?.is_tiebreaker
+            ? {
+                pointsToWin: landMlbCfg.tiebreaker_2_2.target_score,
+                mustWinByTwo: landMlbCfg.tiebreaker_2_2.win_by_two,
+                maxPointCap: landMlbCfg.tiebreaker_2_2.cap_score ?? undefined,
+                gamesPerMatch: 1,
+                format: 'singles',
+                scoringMode: landMlbCfg.tiebreaker_2_2.scoring_mode,
+              }
+            : (() => {
+                const slot = landMlbCfg.sub_matches.find((s) => s.code === landMatch?.sub_code);
+                return {
+                  pointsToWin: slot?.target_score ?? 11,
+                  mustWinByTwo: slot?.win_by_two ?? true,
+                  maxPointCap: slot?.cap_score ?? undefined,
+                  gamesPerMatch: 1,
+                  format: 'doubles',
+                  scoringMode: slot?.scoring_mode ?? 'side_out',
+                };
+              })()
+          : landMatch?.is_tiebreaker
+            ? { pointsToWin: 11, mustWinByTwo: false, gamesPerMatch: 1 }
+            : landCat?.scoring_rules && typeof landCat.scoring_rules === 'object'
+              ? (landCat.scoring_rules as Record<string, unknown>)
+              : null;
         return (
           <TournamentLandscapeRefereeModal
             open={Boolean(landMatch)}
@@ -1025,6 +1095,7 @@ export default function RefereeScoringPage() {
                 ? {
                     id: landMatch.parent_match_id ?? landMatch.id,
                     sub_match_id: landMatch.sub_match_id ?? null,
+                    sub_code: landMatch.sub_code ?? null,
                     sub_label: landMatch.sub_label ?? null,
                     category_id: landMatch.category_id,
                     round: landMatch.round,
@@ -1037,13 +1108,13 @@ export default function RefereeScoringPage() {
                     team2_players: landMatch.team2_players,
                     squad_roster_a: landMatch.squad_roster_a,
                     squad_roster_b: landMatch.squad_roster_b,
+                    dreambreaker_order_a: landMatch.dreambreaker_order_a,
+                    dreambreaker_order_b: landMatch.dreambreaker_order_b,
+                    dreambreaker_rotate_every: landMlbCfg?.tiebreaker_2_2.rotate_every_points,
+                    dreambreaker_switch_ends_at: landMlbCfg?.tiebreaker_2_2.switch_ends_at,
                     court_name: landMatch.court_id ? courtMap.get(landMatch.court_id) : undefined,
                     version: landMatch.version,
-                    scoring_rules: landMatch.is_tiebreaker
-                      ? { pointsToWin: 11, mustWinByTwo: false, gamesPerMatch: 1 }
-                      : landCat?.scoring_rules && typeof landCat.scoring_rules === 'object'
-                        ? (landCat.scoring_rules as Record<string, unknown>)
-                        : null,
+                    scoring_rules: landSubRule,
                     live_court_state: landMatch.live_court_state,
                     scores: landMatch.scores,
                   }

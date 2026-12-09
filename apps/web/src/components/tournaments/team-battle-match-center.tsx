@@ -19,14 +19,21 @@ import {
 } from 'lucide-react';
 import {
   evaluateTeamMatchResult,
+  parseMlbMlpConfig,
+  type MlbMlpConfig,
   type PickleballCourtPlayer,
   type PickleballLiveStateJson,
   type TeamBattleSubMatchInput,
 } from '@tournament-os/engine';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import {
+  MlbLineupSheet,
+  type MlbSideLineupSnapshot,
+} from '@/components/tournaments/mlb-lineup-sheet';
 import {
   TournamentLandscapeRefereeModal,
   type TournamentRefereeMatchInput,
@@ -53,6 +60,10 @@ export interface TeamBattleParentMatchCardItem {
   winner_id: string | null;
   status: string;
   resolution_note?: string | null;
+  lineup_state?: Record<string, unknown> | null;
+  standings_points_a?: number | null;
+  standings_points_b?: number | null;
+  resolved_by_dreambreaker?: boolean;
   bracket_meta?: Record<string, unknown> | null;
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
 }
@@ -63,6 +74,7 @@ export interface TeamBattleMatchCenterProps {
   isAdmin: boolean;
   currentUserId?: string | null;
   scoringRules?: Record<string, unknown> | null;
+  teamBattleConfig?: unknown;
   lateForfeitMinutes?: number;
   courts: Array<{ id: string; name: string }>;
   groups: Array<{ id: string; name: string }>;
@@ -90,6 +102,7 @@ export function TeamBattleMatchCenter({
   isAdmin,
   currentUserId = null,
   scoringRules = null,
+  teamBattleConfig = null,
   lateForfeitMinutes = 5,
   courts,
   groups,
@@ -99,11 +112,24 @@ export function TeamBattleMatchCenter({
   onRefreshParent,
 }: TeamBattleMatchCenterProps) {
   const supabase = useMemo(() => createClient(), []);
+  const mlbConfig: MlbMlpConfig | null = useMemo(
+    () => parseMlbMlpConfig(teamBattleConfig),
+    [teamBattleConfig],
+  );
+  const isMlb = Boolean(mlbConfig);
   const [subMatches, setSubMatches] = useState<TeamBattleSubMatchRow[]>(initialSubMatches ?? []);
   const [loadingSubs, setLoadingSubs] = useState(!initialSubMatches);
   const [stageFilter, setStageFilter] = useState<'all' | 'group' | 'knockout'>('all');
   const [collapsedParents, setCollapsedParents] = useState<Set<string>>(() => new Set());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  // Pro MLB Lineup Sheet & Team Roster Sheet
+  const [mlbSheetTarget, setMlbSheetTarget] = useState<{
+    parent: TeamBattleParentMatchCardItem;
+    mode: 'full' | 'dreambreaker_only';
+    initialSide?: 'a' | 'b';
+  } | null>(null);
+  const [rosterSheetTeamId, setRosterSheetTeamId] = useState<string | null>(null);
 
   // Quick score inline modal/drawer state
   const [quickEditSub, setQuickEditSub] = useState<TeamBattleSubMatchRow | null>(null);
@@ -381,6 +407,9 @@ export function TeamBattleMatchCenter({
     } else if (sub.score_a > 0 || sub.score_b > 0) {
       setQuickA(String(sub.score_a));
       setQuickB(String(sub.score_b));
+    } else if (isMlb && (sub.is_tiebreaker || sub.sub_code === 'DREAMBREAKER')) {
+      setQuickA('21');
+      setQuickB('18');
     } else {
       setQuickA('11');
       setQuickB('8');
@@ -452,7 +481,9 @@ export function TeamBattleMatchCenter({
     setBanner({
       type: 'ok',
       text: res.final_battle_spawned
-        ? `💥 Đã chốt ${label} • Hòa tuyệt đối 2–2 (HS 0) — Hệ thống đã tự động mở trận FINAL BATTLE chạm 11!`
+        ? isMlb
+          ? `🔥 Đã chốt ${label} • Hòa 2–2 — Hệ thống đã mở trận DREAMBREAKER™ đơn luân phiên 4 điểm chạm 21!`
+          : `💥 Đã chốt ${label} • Hòa tuyệt đối 2–2 (HS 0) — Hệ thống đã tự động mở trận FINAL BATTLE chạm 11!`
         : res.parent_completed
           ? `🏆 Đã chốt ${label} • Kết quả chung cuộc đội: ${res.team_score_a ?? 0}–${res.team_score_b ?? 0} (${res.resolution_note ?? ''})`
           : `✓ Đã chốt ${label} (${sA}–${sB}) • Tổng điểm đội hiện tại: ${res.team_score_a ?? 0}–${res.team_score_b ?? 0}`,
@@ -484,8 +515,48 @@ export function TeamBattleMatchCenter({
         gender: m.gender,
       }));
 
-    const onCourtA: PickleballCourtPlayer[] =
-      sub.team_a_player_ids.length >= 2
+    const isMlbDreambreaker = isMlb && (sub.is_tiebreaker || sub.sub_code === 'DREAMBREAKER');
+
+    const mapOrderedPlayers = (
+      ids: string[],
+      fallbackRoster: typeof rosterA,
+      fbLabel: string,
+      limit: number,
+    ): PickleballCourtPlayer[] => {
+      if (ids.length >= limit) {
+        return ids.slice(0, limit).map((pid) => ({
+          id: pid,
+          name: playerInfoById.get(pid)?.name ?? fbLabel,
+          avatarUrl: playerInfoById.get(pid)?.avatar_url ?? null,
+        }));
+      }
+      return fallbackRoster.slice(0, limit);
+    };
+
+    const lineupState = parent.lineup_state as
+      | { side_a?: MlbSideLineupSnapshot; side_b?: MlbSideLineupSnapshot }
+      | null
+      | undefined;
+
+    const dbIdsA =
+      sub.team_a_player_ids.length >= 4
+        ? sub.team_a_player_ids
+        : (lineupState?.side_a?.dreambreaker_order ?? []);
+    const dbIdsB =
+      sub.team_b_player_ids.length >= 4
+        ? sub.team_b_player_ids
+        : (lineupState?.side_b?.dreambreaker_order ?? []);
+
+    const dreambreakerOrderA = isMlbDreambreaker
+      ? mapOrderedPlayers(dbIdsA, rosterA, 'VĐV A', 4)
+      : undefined;
+    const dreambreakerOrderB = isMlbDreambreaker
+      ? mapOrderedPlayers(dbIdsB, rosterB, 'VĐV B', 4)
+      : undefined;
+
+    const onCourtA: PickleballCourtPlayer[] = isMlbDreambreaker
+      ? (dreambreakerOrderA?.slice(0, 1) ?? rosterA.slice(0, 1))
+      : sub.team_a_player_ids.length >= 2
         ? sub.team_a_player_ids.map((pid) => ({
             id: pid,
             name: playerInfoById.get(pid)?.name ?? 'VĐV A',
@@ -493,8 +564,9 @@ export function TeamBattleMatchCenter({
           }))
         : rosterA.slice(0, 2);
 
-    const onCourtB: PickleballCourtPlayer[] =
-      sub.team_b_player_ids.length >= 2
+    const onCourtB: PickleballCourtPlayer[] = isMlbDreambreaker
+      ? (dreambreakerOrderB?.slice(0, 1) ?? rosterB.slice(0, 1))
+      : sub.team_b_player_ids.length >= 2
         ? sub.team_b_player_ids.map((pid) => ({
             id: pid,
             name: playerInfoById.get(pid)?.name ?? 'VĐV B',
@@ -502,13 +574,34 @@ export function TeamBattleMatchCenter({
           }))
         : rosterB.slice(0, 2);
 
-    const effectiveRules: Record<string, unknown> = sub.is_tiebreaker
-      ? { pointsToWin: 11, mustWinByTwo: false, gamesPerMatch: 1 }
-      : (scoringRules ?? { pointsToWin: 11, mustWinByTwo: false, gamesPerMatch: 1 });
+    let effectiveRules: Record<string, unknown>;
+    if (isMlbDreambreaker && mlbConfig) {
+      effectiveRules = {
+        scoring_mode: 'rally',
+        pointsToWin: mlbConfig.tiebreaker_2_2.target_score,
+        mustWinByTwo: mlbConfig.tiebreaker_2_2.win_by_two,
+        maxPoints: mlbConfig.tiebreaker_2_2.cap_score,
+        gamesPerMatch: 1,
+      };
+    } else if (isMlb && mlbConfig) {
+      const slotCfg = mlbConfig.sub_matches.find((s) => s.code === sub.sub_code);
+      effectiveRules = {
+        scoring_mode: slotCfg?.scoring_mode ?? 'side_out',
+        pointsToWin: slotCfg?.target_score ?? 11,
+        mustWinByTwo: slotCfg?.win_by_two ?? true,
+        maxPoints: slotCfg?.cap_score ?? null,
+        gamesPerMatch: 1,
+      };
+    } else {
+      effectiveRules = sub.is_tiebreaker
+        ? { pointsToWin: 11, mustWinByTwo: false, gamesPerMatch: 1 }
+        : (scoringRules ?? { pointsToWin: 11, mustWinByTwo: false, gamesPerMatch: 1 });
+    }
 
     setRefereeTarget({
       id: parent.id,
       sub_match_id: sub.id,
+      sub_code: sub.sub_code,
       sub_label: sub.sub_label,
       category_id: parent.category_id,
       round: parent.round,
@@ -521,6 +614,10 @@ export function TeamBattleMatchCenter({
       team2_players: onCourtB,
       squad_roster_a: rosterA,
       squad_roster_b: rosterB,
+      dreambreaker_order_a: dreambreakerOrderA,
+      dreambreaker_order_b: dreambreakerOrderB,
+      dreambreaker_rotate_every: mlbConfig?.tiebreaker_2_2.rotate_every_points ?? 4,
+      dreambreaker_switch_ends_at: mlbConfig?.tiebreaker_2_2.switch_ends_at ?? 11,
       court_name: sub.court_id ? courtNameMap.get(sub.court_id) : undefined,
       version: sub.version,
       scoring_rules: effectiveRules,
@@ -646,10 +743,14 @@ export function TeamBattleMatchCenter({
             }));
 
             const evaluated = evaluateTeamMatchResult(
-              isGroup && !isGroupTiebreaker ? 'group' : 'knockout',
+              isMlb
+                ? 'knockout'
+                : isGroup && !isGroupTiebreaker
+                  ? 'group'
+                  : 'knockout',
               evalInput,
               {
-                expectedGroupSubMatches: 3,
+                expectedGroupSubMatches: isMlb ? 4 : 3,
                 expectedKnockoutSubMatches: isGroupTiebreaker ? 1 : 4,
               },
             );
@@ -663,11 +764,37 @@ export function TeamBattleMatchCenter({
                 : `${metaRoundName ?? `Vòng ${pm.round}`}${metaCode ? ` • ${metaCode}` : ''}`;
 
             const isCollapsed = collapsedParents.has(pm.id);
-            const isKoTiedTwoTwo =
+            const isMlbTiedTwoTwo =
+              isMlb &&
+              !isGroupTiebreaker &&
+              evaluated.teamScoreA === 2 &&
+              evaluated.teamScoreB === 2 &&
+              evaluated.regularCompletedCount >= 4 &&
+              !(pSubs.some((s) => s.is_tiebreaker && (s.status === 'confirmed' || s.status === 'walkover')));
+            const isLegacyKoTiedTwoTwo =
+              !isMlb &&
               !isGroup &&
               evaluated.teamScoreA === 2 &&
               evaluated.teamScoreB === 2 &&
               evaluated.regularCompletedCount >= 4;
+
+            const dbSub = pSubs.find((s) => s.is_tiebreaker || s.sub_code === 'DREAMBREAKER');
+            const canEditMlbDreambreaker =
+              Boolean(isMlb && teamA && teamB) &&
+              (isAdmin ||
+                (pm.team1_id ? captainTeamIds.has(pm.team1_id) : false) ||
+                (pm.team2_id ? captainTeamIds.has(pm.team2_id) : false)) &&
+              (!dbSub || dbSub.status === 'scheduled' || dbSub.status === 'calling');
+
+            const canEditMlbLineup =
+              Boolean(isMlb && teamA && teamB) &&
+              (isAdmin ||
+                (pm.team1_id ? captainTeamIds.has(pm.team1_id) : false) ||
+                (pm.team2_id ? captainTeamIds.has(pm.team2_id) : false)) &&
+              pm.status !== 'completed';
+
+            const ptsA = pm.standings_points_a;
+            const ptsB = pm.standings_points_b;
 
             return (
               <div
@@ -723,15 +850,28 @@ export function TeamBattleMatchCenter({
 
                   <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                     <div className="min-w-0">
-                      <p
-                        className={`text-sm sm:text-base font-extrabold truncate ${
-                          pm.winner_id && pm.winner_id === pm.team1_id
-                            ? 'text-[#FDE68A]'
-                            : 'text-white'
-                        }`}
-                      >
-                        {teamA?.name ?? sourceA}
-                      </p>
+                      {teamA ? (
+                        <button
+                          type="button"
+                          onClick={() => setRosterSheetTeamId(teamA.id)}
+                          className={`text-left w-full text-sm sm:text-base font-extrabold truncate hover:underline ${
+                            pm.winner_id && pm.winner_id === pm.team1_id
+                              ? 'text-[#FDE68A]'
+                              : 'text-white'
+                          }`}
+                        >
+                          {teamA.name}
+                        </button>
+                      ) : (
+                        <p className="text-sm sm:text-base font-extrabold truncate text-white">
+                          {sourceA}
+                        </p>
+                      )}
+                      {isMlb && pm.status === 'completed' && typeof ptsA === 'number' && (
+                        <span className="inline-block mt-0.5 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#FDE68A] tabular-nums">
+                          +{ptsA}đ BXH
+                        </span>
+                      )}
                       {teamA?.dress_code_note && (
                         <p className="text-[10px] text-emerald-200/85 truncate">
                           🎄 {teamA.dress_code_note}
@@ -744,18 +884,36 @@ export function TeamBattleMatchCenter({
                       className="rounded-xl border border-[#C9A227]/55 bg-black/30 px-3 py-1 text-center text-xl sm:text-2xl font-black tracking-tight text-[#FACC15] tabular-nums"
                     >
                       {evaluated.teamScoreA} – {evaluated.teamScoreB}
+                      {pm.resolved_by_dreambreaker && (
+                        <span className="ml-1 text-[10px] font-black text-rose-300 align-middle">
+                          DB
+                        </span>
+                      )}
                     </div>
 
                     <div className="min-w-0 text-right">
-                      <p
-                        className={`text-sm sm:text-base font-extrabold truncate ${
-                          pm.winner_id && pm.winner_id === pm.team2_id
-                            ? 'text-[#FDE68A]'
-                            : 'text-white'
-                        }`}
-                      >
-                        {teamB?.name ?? sourceB}
-                      </p>
+                      {teamB ? (
+                        <button
+                          type="button"
+                          onClick={() => setRosterSheetTeamId(teamB.id)}
+                          className={`text-right w-full text-sm sm:text-base font-extrabold truncate hover:underline ${
+                            pm.winner_id && pm.winner_id === pm.team2_id
+                              ? 'text-[#FDE68A]'
+                              : 'text-white'
+                          }`}
+                        >
+                          {teamB.name}
+                        </button>
+                      ) : (
+                        <p className="text-sm sm:text-base font-extrabold truncate text-white">
+                          {sourceB}
+                        </p>
+                      )}
+                      {isMlb && pm.status === 'completed' && typeof ptsB === 'number' && (
+                        <span className="inline-block mt-0.5 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-black text-[#FDE68A] tabular-nums">
+                          +{ptsB}đ BXH
+                        </span>
+                      )}
                       {teamB?.dress_code_note && (
                         <p className="text-[10px] text-emerald-200/85 truncate">
                           🎄 {teamB.dress_code_note}
@@ -764,8 +922,103 @@ export function TeamBattleMatchCenter({
                     </div>
                   </div>
 
-                  {/* Knockout 2-2 Tiebreak Direct Resolution Strip */}
-                  {isKoTiedTwoTwo && (
+                  {/* MLB 5 Status Chips (WD, MD, XD1, XD2, DB) */}
+                  {isMlb && !isGroupTiebreaker && (
+                    <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+                      {(['WD', 'MD', 'XD1', 'XD2', 'DREAMBREAKER'] as const).map((code) => {
+                        const sub = pSubs.find(
+                          (s) => s.sub_code === code || (code === 'DREAMBREAKER' && s.is_tiebreaker),
+                        );
+                        const chipLabel = code === 'DREAMBREAKER' ? '🔥 DB' : code;
+                        const isDoneChip =
+                          sub && (sub.status === 'confirmed' || sub.status === 'walkover');
+                        const isLiveChip =
+                          sub && (sub.status === 'in_progress' || sub.status === 'calling');
+                        return (
+                          <span
+                            key={code}
+                            data-testid={`mlb-chip-${pm.id}-${code}`}
+                            className={`px-2 py-0.5 rounded-full text-[10.5px] font-extrabold tabular-nums border ${
+                              code === 'DREAMBREAKER' && sub
+                                ? 'border-[#FACC15] bg-[#C81E3A] text-[#FDE68A]'
+                                : isDoneChip
+                                  ? 'border-emerald-300/60 bg-emerald-400/20 text-white'
+                                  : isLiveChip
+                                    ? 'border-[#C9A227] bg-[#C9A227] text-[#0F3D2E]'
+                                    : 'border-white/20 bg-white/10 text-emerald-100/80'
+                            }`}
+                          >
+                            {chipLabel}
+                            {sub && (isDoneChip || isLiveChip || sub.score_a > 0 || sub.score_b > 0)
+                              ? ` ${sub.score_a}-${sub.score_b}`
+                              : ''}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* MLB Tactical Lineup & 2-2 Dreambreaker Order Bar */}
+                  {isMlb && (canEditMlbLineup || isMlbTiedTwoTwo) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      {isMlbTiedTwoTwo ? (
+                        <span
+                          data-testid={`mlb-tied-dreambreaker-badge-${pm.id}`}
+                          className="rounded-xl border border-[#FACC15] bg-[#C81E3A] px-2.5 py-1 text-[11px] font-black text-[#FDE68A]"
+                        >
+                          🔥 HÒA 2–2 • MỞ DREAMBREAKER™
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-emerald-100/90">
+                          Lineup 4 trận đôi &amp; thứ tự đơn
+                        </span>
+                      )}
+
+                      <div className="flex items-center gap-1.5 ml-auto">
+                        {isMlbTiedTwoTwo && canEditMlbDreambreaker && (
+                          <button
+                            type="button"
+                            data-testid={`edit-mlb-dreambreaker-btn-${pm.id}`}
+                            onClick={() =>
+                              setMlbSheetTarget({
+                                parent: pm,
+                                mode: 'dreambreaker_only',
+                                initialSide:
+                                  !isAdmin && pm.team2_id && captainTeamIds.has(pm.team2_id)
+                                    ? 'b'
+                                    : 'a',
+                              })
+                            }
+                            className="min-h-[38px] px-3 rounded-xl bg-[#C9A227] hover:bg-amber-400 text-[#0F3D2E] text-xs font-black shadow-xs"
+                          >
+                            ⚡ Chốt / Đổi thứ tự 4 VĐV
+                          </button>
+                        )}
+                        {canEditMlbLineup && (
+                          <button
+                            type="button"
+                            data-testid={`open-mlb-lineup-btn-${pm.id}`}
+                            onClick={() =>
+                              setMlbSheetTarget({
+                                parent: pm,
+                                mode: 'full',
+                                initialSide:
+                                  !isAdmin && pm.team2_id && captainTeamIds.has(pm.team2_id)
+                                    ? 'b'
+                                    : 'a',
+                              })
+                            }
+                            className="min-h-[38px] px-3 rounded-xl border border-white/25 bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold"
+                          >
+                            📋 Chốt đội hình MLB
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Legacy Team Battle 4 Knockout 2-2 Tiebreak Direct Resolution Strip */}
+                  {isLegacyKoTiedTwoTwo && (
                     evaluated.totalPointDiffA === 0 ? (
                       <div
                         data-testid={`ko-final-battle-banner-${pm.id}`}
@@ -791,7 +1044,7 @@ export function TeamBattleMatchCenter({
                     )
                   )}
 
-                  {pm.resolution_note && !isKoTiedTwoTwo && (
+                  {pm.resolution_note && !isLegacyKoTiedTwoTwo && !isMlbTiedTwoTwo && (
                     <p className="text-[11px] font-semibold text-emerald-100/95 text-center">
                       {pm.resolution_note}
                     </p>
@@ -1210,7 +1463,12 @@ export function TeamBattleMatchCenter({
               <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
                 <div>
                   <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#C9A227]">
-                    {quickEditSub.sub_label} • 1 game chạm 11 (Không cách 2)
+                    {quickEditSub.sub_label} •{' '}
+                    {isMlb && (quickEditSub.is_tiebreaker || quickEditSub.sub_code === 'DREAMBREAKER')
+                      ? '1 game • Rally chạm 21 (Cách 2)'
+                      : isMlb && mlbConfig?.sub_matches[0]?.win_by_two !== false
+                        ? '1 game • Quốc tế 11 (Cách 2)'
+                        : '1 game chạm 11 (Không cách 2)'}
                   </p>
                   <h4 className="text-sm font-extrabold text-[#0F3D2E]">
                     {nameA} vs {nameB}
@@ -1258,15 +1516,30 @@ export function TeamBattleMatchCenter({
                 </div>
               </div>
 
-              {/* Quick preset pills (11-10, 11-9, 11-8, Walkover) */}
+              {/* Quick preset pills */}
               <div className="flex flex-wrap gap-1.5">
-                {[
-                  [11, 10],
-                  [11, 8],
-                  [11, 6],
-                  [10, 11],
-                  [8, 11],
-                ].map(([a, b]) => (
+                {(isMlb && (quickEditSub.is_tiebreaker || quickEditSub.sub_code === 'DREAMBREAKER')
+                  ? [
+                      [21, 19],
+                      [21, 17],
+                      [21, 15],
+                      [19, 21],
+                    ]
+                  : isMlb && mlbConfig?.sub_matches[0]?.win_by_two !== false
+                    ? [
+                        [11, 9],
+                        [11, 6],
+                        [12, 10],
+                        [9, 11],
+                      ]
+                    : [
+                        [11, 10],
+                        [11, 8],
+                        [11, 6],
+                        [10, 11],
+                        [8, 11],
+                      ]
+                ).map(([a, b]) => (
                   <button
                     key={`${a}-${b}`}
                     type="button"
@@ -1348,6 +1621,153 @@ export function TeamBattleMatchCenter({
                 </Button>
               </div>
             </form>
+          </div>
+        );
+      })()}
+
+      {/* Pro MLB Lineup Sheet Modal */}
+      {mlbSheetTarget && (() => {
+        const p = mlbSheetTarget.parent;
+        const ls = p.lineup_state as
+          | { side_a?: MlbSideLineupSnapshot; side_b?: MlbSideLineupSnapshot }
+          | null
+          | undefined;
+        const tA = p.team1_id ? teamMap.get(p.team1_id) : null;
+        const tB = p.team2_id ? teamMap.get(p.team2_id) : null;
+        return (
+          <MlbLineupSheet
+            open
+            mode={mlbSheetTarget.mode}
+            parentMatchId={p.id}
+            mlbConfig={mlbConfig}
+            isAdmin={isAdmin}
+            captainTeamIds={captainTeamIds}
+            initialSide={mlbSheetTarget.initialSide}
+            teamA={
+              tA
+                ? {
+                    id: tA.id,
+                    name: tA.name,
+                    members: (tA.members ?? []).map((m) => ({
+                      player_id: m.player_id,
+                      profile_id: m.profile_id,
+                      name: m.name,
+                      gender: m.gender,
+                      role: m.role,
+                    })),
+                    initialLineup: ls?.side_a ?? null,
+                  }
+                : null
+            }
+            teamB={
+              tB
+                ? {
+                    id: tB.id,
+                    name: tB.name,
+                    members: (tB.members ?? []).map((m) => ({
+                      player_id: m.player_id,
+                      profile_id: m.profile_id,
+                      name: m.name,
+                      gender: m.gender,
+                      role: m.role,
+                    })),
+                    initialLineup: ls?.side_b ?? null,
+                  }
+                : null
+            }
+            onClose={() => setMlbSheetTarget(null)}
+            onSaved={(msg) => {
+              setMlbSheetTarget(null);
+              setBanner({ type: 'ok', text: msg });
+              void fetchSubMatches();
+              onRefreshParent?.();
+            }}
+          />
+        );
+      })()}
+
+      {/* Team Roster Bottom Sheet */}
+      {rosterSheetTeamId && (() => {
+        const team = teamMap.get(rosterSheetTeamId);
+        if (!team) return null;
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            data-testid="mlb-team-roster-sheet"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4"
+            onClick={() => setRosterSheetTeamId(null)}
+          >
+            <div
+              className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-4 space-y-3 shadow-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <div>
+                  <p className="text-[11px] font-black uppercase tracking-wider text-[#C9A227]">
+                    Đội hình đăng ký ({(team.members ?? []).length} VĐV)
+                  </p>
+                  <h4 className="text-base font-extrabold text-[#0F3D2E]">{team.name}</h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRosterSheetTeamId(null)}
+                  className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="space-y-1.5 max-h-[60dvh] overflow-y-auto">
+                {(team.members ?? []).map((mb, i) => {
+                  const badge =
+                    mb.role === 'captain'
+                      ? { label: 'Đội trưởng', cls: 'bg-[#0F3D2E] text-[#FDE68A]' }
+                      : mb.role === 'substitute'
+                        ? { label: 'Dự bị', cls: 'bg-amber-100 text-amber-900' }
+                        : null;
+                  const inner = (
+                    <div className="w-full min-h-[46px] rounded-xl border border-slate-200 px-3 py-2 flex items-center justify-between gap-2 hover:bg-slate-50">
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-black shrink-0 ${
+                            mb.gender === 'female'
+                              ? 'bg-rose-100 text-[#C81E3A]'
+                              : 'bg-emerald-100 text-[#0F3D2E]'
+                          }`}
+                        >
+                          {mb.gender === 'female' ? '♀ Nữ' : '♂ Nam'}
+                        </span>
+                        <span className="text-sm font-bold text-slate-900 truncate">
+                          {mb.name}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {badge && (
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                        )}
+                        {mb.profile_id && (
+                          <span className="text-[11px] font-bold text-[#165B43]">Hồ sơ →</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                  return mb.profile_id ? (
+                    <Link
+                      key={mb.player_id ?? i}
+                      href={`/members/${mb.profile_id}`}
+                      onClick={() => setRosterSheetTeamId(null)}
+                      className="block"
+                    >
+                      {inner}
+                    </Link>
+                  ) : (
+                    <div key={mb.player_id ?? i}>{inner}</div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         );
       })()}

@@ -1806,6 +1806,10 @@ export type Database = {
           feeder_match1_slot: Database['public']['Enums']['feeder_slot'];
           feeder_match2_slot: Database['public']['Enums']['feeder_slot'];
           live_court_state: Json | null;
+          lineup_state: Json | null;
+          standings_points_a: number | null;
+          standings_points_b: number | null;
+          resolved_by_dreambreaker: boolean;
           resolution_note: string | null;
           bracket_meta: Json | null;
           version: number;
@@ -1846,6 +1850,10 @@ export type Database = {
           feeder_match1_slot?: Database['public']['Enums']['feeder_slot'];
           feeder_match2_slot?: Database['public']['Enums']['feeder_slot'];
           live_court_state?: Json | null;
+          lineup_state?: Json | null;
+          standings_points_a?: number | null;
+          standings_points_b?: number | null;
+          resolved_by_dreambreaker?: boolean;
           resolution_note?: string | null;
           bracket_meta?: Json | null;
         };
@@ -1863,6 +1871,10 @@ export type Database = {
           walkover?: boolean;
           walkover_winner_id?: string | null;
           live_court_state?: Json | null;
+          lineup_state?: Json | null;
+          standings_points_a?: number | null;
+          standings_points_b?: number | null;
+          resolved_by_dreambreaker?: boolean;
           resolution_note?: string | null;
           bracket_meta?: Json | null;
           livestream_url?: string | null;

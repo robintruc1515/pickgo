@@ -22,6 +22,7 @@ import {
   checkPickleballSetStatus,
   determineWaterMatchWinner,
   extractPickleballLiveStateJson,
+  getDreambreakerActivePlayers,
   getPickleballCallout,
   getPickleballCourtTokens,
   getPickleballServeCurve,
@@ -51,6 +52,13 @@ export interface LandscapeRefereeCourtProps {
   teamB: PickleballCourtPlayer[];
   squadRosterA?: Array<PickleballCourtPlayer & { gender?: string | null }>;
   squadRosterB?: Array<PickleballCourtPlayer & { gender?: string | null }>;
+  dreambreakerConfig?: {
+    enabled: boolean;
+    orderA: PickleballCourtPlayer[];
+    orderB: PickleballCourtPlayer[];
+    rotateEveryPoints?: number;
+    switchEndsAt?: number;
+  } | null;
   refereeName?: string | null;
   drinkSummaryText?: string | null;
   finalizeLabel?: string;
@@ -119,6 +127,33 @@ function computeCanonicalStateSig(
   ]);
 }
 
+function playDreambreakerChime() {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.24);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.25);
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 350);
+  } catch {
+    // Ignore audio context autoplay blocks
+  }
+}
+
 export function LandscapeRefereeCourt({
   open,
   matchKey,
@@ -131,6 +166,7 @@ export function LandscapeRefereeCourt({
   teamB,
   squadRosterA,
   squadRosterB,
+  dreambreakerConfig = null,
   refereeName,
   drinkSummaryText,
   finalizeLabel = 'Chốt kết quả',
@@ -150,9 +186,11 @@ export function LandscapeRefereeCourt({
   const prevIncomingSigRef = useRef<string>('');
   const lastLocalSigRef = useRef<string>('');
 
+  const effectiveFormat: WaterMatchFormat = dreambreakerConfig?.enabled ? 'singles' : format;
+
   const [state, setState] = useState<PickleballServeState>(() =>
     initPickleballServeState({
-      format,
+      format: effectiveFormat,
       scoringRules,
       teamA,
       teamB,
@@ -162,6 +200,10 @@ export function LandscapeRefereeCourt({
   );
   const stateRef = useRef<PickleballServeState>(state);
   stateRef.current = state;
+
+  const [dreambreakerAlert, setDreambreakerAlert] = useState<string | null>(null);
+  const prevDbTotalPtsRef = useRef<number>(-1);
+  const shownSwitch11Ref = useRef<boolean>(false);
 
   const [overlay, setOverlay] = useState<OverlayKind>(null);
   const [draftRule, setDraftRule] = useState<{
@@ -242,8 +284,11 @@ export function LandscapeRefereeCourt({
       prevMatchKeyRef.current = matchKey;
       prevIncomingSigRef.current = remoteSig;
       lastLocalSigRef.current = remoteSig;
+      prevDbTotalPtsRef.current = -1;
+      shownSwitch11Ref.current = false;
+      setDreambreakerAlert(null);
       const fresh = initPickleballServeState({
-        format,
+        format: effectiveFormat,
         scoringRules,
         teamA,
         teamB,
@@ -269,7 +314,7 @@ export function LandscapeRefereeCourt({
     lastLocalSigRef.current = remoteSig;
     const prev = stateRef.current;
     const nextHydrated = initPickleballServeState({
-      format,
+      format: effectiveFormat,
       scoringRules,
       teamA,
       teamB,
@@ -288,7 +333,7 @@ export function LandscapeRefereeCourt({
     open,
     matchKey,
     remoteSig,
-    format,
+    effectiveFormat,
     scoringRules,
     teamA,
     teamB,
@@ -320,6 +365,73 @@ export function LandscapeRefereeCourt({
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
+
+  const currentSet = state.sets[state.activeSetIdx] ?? {
+    set_number: 1,
+    score_a: 0,
+    score_b: 0,
+  };
+
+  const dbRotation = useMemo(() => {
+    if (!dreambreakerConfig?.enabled) return null;
+    return getDreambreakerActivePlayers({
+      scoreA: currentSet.score_a,
+      scoreB: currentSet.score_b,
+      orderA: dreambreakerConfig.orderA,
+      orderB: dreambreakerConfig.orderB,
+      rotateEveryPoints: dreambreakerConfig.rotateEveryPoints ?? 4,
+      switchEndsAt: dreambreakerConfig.switchEndsAt ?? 11,
+    });
+  }, [
+    currentSet.score_a,
+    currentSet.score_b,
+    dreambreakerConfig,
+  ]);
+
+  useEffect(() => {
+    if (!open || !dbRotation) return;
+    const prevTotal = prevDbTotalPtsRef.current;
+    prevDbTotalPtsRef.current = dbRotation.totalPoints;
+
+    // Initial hydration (prevTotal === -1) -> do not play audio alert
+    if (prevTotal === -1) {
+      if (Math.max(currentSet.score_a, currentSet.score_b) >= (dreambreakerConfig?.switchEndsAt ?? 11)) {
+        shownSwitch11Ref.current = true;
+      }
+      return;
+    }
+
+    // Score moved UP (not UNDO)
+    if (dbRotation.totalPoints > prevTotal) {
+      if (dbRotation.isSwitchEndsPoint && !shownSwitch11Ref.current) {
+        shownSwitch11Ref.current = true;
+        playDreambreakerChime();
+        const msg = `⇄ ĐỔI SÂN (MỐC ${dreambreakerConfig?.switchEndsAt ?? 11} ĐIỂM)`;
+        setDreambreakerAlert(msg);
+        window.setTimeout(() => {
+          setDreambreakerAlert((cur) => (cur === msg ? null : cur));
+        }, 3500);
+      } else if (dbRotation.isRotationBoundary) {
+        playDreambreakerChime();
+        const msg = `⚡ ĐỔI NGƯỜI ĐÁNH ĐƠN (#${dbRotation.rotationSlotNumber} VÀO SÂN)`;
+        setDreambreakerAlert(msg);
+        window.setTimeout(() => {
+          setDreambreakerAlert((cur) => (cur === msg ? null : cur));
+        }, 3000);
+      }
+    } else if (dbRotation.totalPoints < prevTotal) {
+      setDreambreakerAlert(null);
+      if (Math.max(currentSet.score_a, currentSet.score_b) < (dreambreakerConfig?.switchEndsAt ?? 11)) {
+        shownSwitch11Ref.current = false;
+      }
+    }
+  }, [
+    currentSet.score_a,
+    currentSet.score_b,
+    dbRotation,
+    dreambreakerConfig?.switchEndsAt,
+    open,
+  ]);
 
   if (!open) return null;
 
@@ -377,13 +489,20 @@ export function LandscapeRefereeCourt({
   const theme = PICKLEBALL_COURT_THEMES[state.courtTheme] ?? PICKLEBALL_COURT_THEMES.us_open_blue;
   const callout = getPickleballCallout(state);
   const setStatus = checkPickleballSetStatus(state);
-  const tokens = getPickleballCourtTokens(state);
+  const rawTokens = getPickleballCourtTokens(state);
+  const tokens = dbRotation
+    ? rawTokens.map((tk) => {
+        const dbPlayer =
+          tk.logicalSide === 'a' ? dbRotation.activePlayerAId : dbRotation.activePlayerBId;
+        if (!dbPlayer) return tk;
+        return {
+          ...tk,
+          playerId: dbPlayer.id,
+          name: dbPlayer.name,
+        };
+      })
+    : rawTokens;
   const serveCurve = getPickleballServeCurve(tokens);
-  const currentSet = state.sets[state.activeSetIdx] ?? {
-    set_number: 1,
-    score_a: 0,
-    score_b: 0,
-  };
   const computedWinner = determineWaterMatchWinner(state.sets, state.bestOfSets);
   const isSuddenDeathDeciderPoint =
     !state.winByTwo &&
@@ -401,7 +520,12 @@ export function LandscapeRefereeCourt({
     const roster = side === 'a' ? (squadRosterA ?? []) : (squadRosterB ?? []);
     const onCourtIds = new Set(currentOnCourt.map((p) => p.id));
     const firstOut = currentOnCourt[0]?.id ?? '';
-    const firstBench = roster.find((p) => !onCourtIds.has(p.id))?.id ?? '';
+    const firstOutGender = roster.find((p) => p.id === firstOut)?.gender ?? null;
+    const bench = roster.filter((p) => !onCourtIds.has(p.id));
+    const firstBench =
+      bench.find((p) => !firstOutGender || !p.gender || p.gender === firstOutGender)?.id ??
+      bench[0]?.id ??
+      '';
     setSubSide(side);
     setSubOutId(firstOut);
     setSubInId(firstBench);
@@ -426,17 +550,32 @@ export function LandscapeRefereeCourt({
   const getPName = (id: string | null, fb = 'VĐV') =>
     (id && playerMap.get(id)?.name) || fb;
 
-  const winTeamNames =
-    computedWinner === 'a'
+  const winTeamNames = dbRotation
+    ? computedWinner === 'a'
+      ? (dreambreakerConfig?.orderA.map((p) => p.name).join(' · ') || 'Đội A')
+      : (dreambreakerConfig?.orderB.map((p) => p.name).join(' · ') || 'Đội B')
+    : computedWinner === 'a'
       ? state.teamA.map((p) => p.name).join(' – ')
       : state.teamB.map((p) => p.name).join(' – ');
-  const loseTeamNames =
-    computedWinner === 'a'
+  const loseTeamNames = dbRotation
+    ? computedWinner === 'a'
+      ? (dreambreakerConfig?.orderB.map((p) => p.name).join(' · ') || 'Đội B')
+      : (dreambreakerConfig?.orderA.map((p) => p.name).join(' · ') || 'Đội A')
+    : computedWinner === 'a'
       ? state.teamB.map((p) => p.name).join(' – ')
       : state.teamA.map((p) => p.name).join(' – ');
 
   const renderThumbRail = (logicalSide: WaterSide, posLabel: 'TRÁI' | 'PHẢI') => {
-    const teamArr = logicalSide === 'a' ? state.teamA : state.teamB;
+    const dbActivePlayer = dbRotation
+      ? logicalSide === 'a'
+        ? dbRotation.activePlayerAId
+        : dbRotation.activePlayerBId
+      : null;
+    const teamArr = dbActivePlayer
+      ? [dbActivePlayer]
+      : logicalSide === 'a'
+        ? state.teamA
+        : state.teamB;
     const score = logicalSide === 'a' ? currentSet.score_a : currentSet.score_b;
     const isServing = state.servingSide === logicalSide;
     const oppSide: WaterSide = logicalSide === 'a' ? 'b' : 'a';
@@ -737,6 +876,32 @@ export function LandscapeRefereeCourt({
         </div>
       </header>
 
+      {/* Fixed Dreambreaker Rotation Bar */}
+      {dbRotation && (
+        <div
+          data-testid="dreambreaker-rotation-bar"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C9A227]/40 bg-gradient-to-r from-[#165B43] via-[#0F3D2E] to-[#165B43] px-3 py-1 text-[11px] font-bold text-white"
+        >
+          <div className="min-w-0 truncate">
+            <span className="text-[#FACC15] font-black">
+              🔄 Lượt #{dbRotation.rotationSlotNumber} (Pha {dbRotation.pointsInCurrentRotation}/
+              {dreambreakerConfig?.rotateEveryPoints ?? 4})
+            </span>{' '}
+            <span>• Trên sân: </span>
+            <strong className="text-white" data-testid="dreambreaker-active-pair">
+              {dbRotation.activePlayerAId?.name ?? 'VĐV A'} vs{' '}
+              {dbRotation.activePlayerBId?.name ?? 'VĐV B'}
+            </strong>
+          </div>
+          <div className="hidden md:block shrink-0 text-[10.5px] text-emerald-100/90">
+            Tiếp theo:{' '}
+            <strong className="text-[#FDE68A]">
+              {dbRotation.nextPlayerAId?.name ?? 'A'} vs {dbRotation.nextPlayerBId?.name ?? 'B'}
+            </strong>
+          </div>
+        </div>
+      )}
+
       {/* Multi-set Bo3 Bar */}
       {state.bestOfSets > 1 && (
         <div className="flex shrink-0 items-center justify-center gap-1.5 border-b border-white/10 bg-[#0A291F] px-3 py-1.5">
@@ -784,9 +949,22 @@ export function LandscapeRefereeCourt({
             </div>
           )}
 
-          {!errorMsg && setStatus.showMidSwap && (
+          {dreambreakerAlert && !errorMsg && (
+            <div
+              data-testid="dreambreaker-rotation-banner"
+              className="absolute top-2 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full border-2 border-white bg-[#C9A227] px-4 py-1 text-xs font-black text-[#0F3D2E] shadow-xl animate-bounce"
+            >
+              {dreambreakerAlert}
+            </div>
+          )}
+
+          {!errorMsg && !dreambreakerAlert && setStatus.showMidSwap && (
             <div className="absolute top-1.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border border-white/50 bg-[#C9A227] px-3 py-1 text-[11px] font-extrabold text-[#0F3D2E] shadow-lg">
-              <span>🔄 Chạm nửa trận ({setStatus.halfMark}đ) — Đổi sân?</span>
+              <span>
+                {dbRotation
+                  ? `⇄ ĐỔI SÂN (MỐC ${setStatus.halfMark} ĐIỂM)`
+                  : `🔄 Chạm nửa trận (${setStatus.halfMark}đ) — Đổi sân?`}
+              </span>
               <button
                 type="button"
                 onClick={() => void dispatchAction({ type: 'TOGGLE_COURT_SWAP' })}
@@ -1351,6 +1529,8 @@ export function LandscapeRefereeCourt({
         const fullRoster = subSide === 'a' ? (squadRosterA ?? []) : (squadRosterB ?? []);
         const onCourtIds = new Set(currentCourtPlayers.map((p) => p.id));
         const benchPlayers = fullRoster.filter((p) => !onCourtIds.has(p.id));
+        const selectedOutGender =
+          fullRoster.find((p) => p.id === subOutId)?.gender ?? null;
 
         return (
           <div
@@ -1426,7 +1606,16 @@ export function LandscapeRefereeCourt({
                         key={p.id}
                         type="button"
                         data-testid={`sub-out-${p.id}`}
-                        onClick={() => setSubOutId(p.id)}
+                        onClick={() => {
+                          setSubOutId(p.id);
+                          const gOut = fullRoster.find((r) => r.id === p.id)?.gender ?? null;
+                          const curIn = benchPlayers.find((b) => b.id === subInId);
+                          if (gOut && curIn?.gender && curIn.gender !== gOut) {
+                            const matching = benchPlayers.find((b) => !b.gender || b.gender === gOut);
+                            setSubInId(matching?.id ?? '');
+                          }
+                          setSubError(null);
+                        }}
                         className={`w-full min-h-[44px] rounded-xl border px-3 py-1.5 text-left text-xs font-bold transition ${
                           subOutId === p.id
                             ? 'border-[#C81E3A] bg-rose-50 text-[#C81E3A]'
@@ -1440,29 +1629,38 @@ export function LandscapeRefereeCourt({
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="text-xs font-bold text-slate-500">3. VĐV vào sân (Dự bị đội)</div>
+                  <div className="text-xs font-bold text-slate-500">3. VĐV vào sân (Dự bị cùng giới)</div>
                   {benchPlayers.length === 0 ? (
                     <p className="rounded-xl bg-slate-50 p-2.5 text-xs text-slate-500">
-                      Không còn VĐV dự bị trong danh sách 4 VĐV của đội này.
+                      Không còn VĐV dự bị trong danh sách đội này.
                     </p>
                   ) : (
                     <div className="space-y-1.5">
-                      {benchPlayers.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          data-testid={`sub-in-${p.id}`}
-                          onClick={() => setSubInId(p.id)}
-                          className={`w-full min-h-[44px] rounded-xl border px-3 py-1.5 text-left text-xs font-bold transition ${
-                            subInId === p.id
-                              ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
-                              : 'border-slate-200 bg-white text-slate-800'
-                          }`}
-                        >
-                          ↑ {p.name}
-                          {p.gender === 'female' ? ' (Nữ)' : p.gender === 'male' ? ' (Nam)' : ''}
-                        </button>
-                      ))}
+                      {benchPlayers.map((p) => {
+                        const wrongGender = Boolean(
+                          selectedOutGender && p.gender && p.gender !== selectedOutGender,
+                        );
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            disabled={wrongGender}
+                            data-testid={`sub-in-${p.id}`}
+                            onClick={() => setSubInId(p.id)}
+                            className={`w-full min-h-[44px] rounded-xl border px-3 py-1.5 text-left text-xs font-bold transition ${
+                              wrongGender
+                                ? 'border-slate-100 bg-slate-100 text-slate-400 cursor-not-allowed'
+                                : subInId === p.id
+                                  ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
+                                  : 'border-slate-200 bg-white text-slate-800'
+                            }`}
+                          >
+                            ↑ {p.name}
+                            {p.gender === 'female' ? ' (Nữ)' : p.gender === 'male' ? ' (Nam)' : ''}
+                            {wrongGender ? ' • Khác giới tính' : ''}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

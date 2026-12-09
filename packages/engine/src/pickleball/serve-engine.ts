@@ -492,7 +492,7 @@ export function checkPickleballSetStatus(
       (state.winByTwo &&
         high >= state.targetScore - 1 &&
         (diff >= 1 || (state.capScore !== null && high === state.capScore - 1))));
-  const halfMark = state.targetScore === 15 ? 8 : 6;
+  const halfMark = state.targetScore >= 21 ? 11 : state.targetScore >= 15 ? 8 : 6;
   const showMidSwap =
     !state.courtSwapped &&
     !state.midBannerDismissed &&

@@ -152,6 +152,23 @@ describe('International Pickleball Serve Engine', () => {
     const status = checkPickleballSetStatus(midState);
     expect(status.showMidSwap).toBe(true);
     expect(status.halfMark).toBe(6);
+
+    // 21-point game (e.g. MLB Dreambreaker) swaps at 11, not at 6
+    let s21 = initPickleballServeState({
+      format: 'singles',
+      scoringRules: { scoring_mode: 'rally', target_score: 21, win_by_two: true, best_of_sets: 1 },
+      teamA,
+      teamB,
+    });
+    for (let i = 0; i < 6; i += 1) {
+      s21 = applyPickleballServeAction(s21, { type: 'RALLY_POINT', side: 'a' });
+    }
+    expect(checkPickleballSetStatus(s21).halfMark).toBe(11);
+    expect(checkPickleballSetStatus(s21).showMidSwap).toBe(false);
+    for (let i = 0; i < 5; i += 1) {
+      s21 = applyPickleballServeAction(s21, { type: 'RALLY_POINT', side: 'a' });
+    }
+    expect(checkPickleballSetStatus(s21).showMidSwap).toBe(true);
   });
 
   it('reconfigures scoringMode, targetScore, winByTwo, capScore, and bestOfSets via UPDATE_RULE and parseScoringRules', () => {

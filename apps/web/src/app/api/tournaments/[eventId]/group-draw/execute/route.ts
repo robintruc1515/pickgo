@@ -5,6 +5,7 @@ import {
   circleMethodRounds,
   generateGroupDraw,
   generateTeamBattleGroupSchedule,
+  parseMlbMlpConfig,
   parseTeamBattleConfig,
   type GroupDrawRule,
   type GroupDrawTeamInput,
@@ -125,11 +126,15 @@ export async function POST(
       return NextResponse.json({ error: teamsErr.message }, { status: 400 });
     }
 
-    const tbConfig = parseTeamBattleConfig(
-      (cat as unknown as { team_battle_config?: unknown }).team_battle_config,
-    );
-    const isTeamBattle = Boolean(tbConfig?.enabled);
-    const requiredRosterSize = isTeamBattle ? (tbConfig?.roster_size ?? 4) : 2;
+    const rawTbCfg = (cat as unknown as { team_battle_config?: unknown }).team_battle_config;
+    const mlbConfig = parseMlbMlpConfig(rawTbCfg);
+    const tbConfig = mlbConfig ? null : parseTeamBattleConfig(rawTbCfg);
+    const isTeamBattle = Boolean(mlbConfig?.enabled || tbConfig?.enabled);
+    const requiredRosterSize = mlbConfig
+      ? mlbConfig.min_roster_size
+      : isTeamBattle
+        ? (tbConfig?.roster_size ?? 4)
+        : 2;
 
     const isDoublesOrSquadCategory =
       isTeamBattle ||
@@ -145,9 +150,11 @@ export async function POST(
     if (isDoublesOrSquadCategory && unpairedCount > 0) {
       return NextResponse.json(
         {
-          error: isTeamBattle
-            ? `Còn ${unpairedCount} đội chưa đủ ${requiredRosterSize} VĐV (2 Nam – 2 Nữ). Vui lòng kiểm tra đội hình trước khi quay chia bảng.`
-            : `Nội dung Đôi còn ${unpairedCount} đội chưa ghép đủ 2 VĐV. Vui lòng ghép cặp trước khi quay chia bảng.`,
+          error: mlbConfig
+            ? `Còn ${unpairedCount} đội MLB chưa đủ tối thiểu ${requiredRosterSize} VĐV (2 Nam – 2 Nữ). Vui lòng kiểm tra đội hình trước khi quay chia bảng.`
+            : isTeamBattle
+              ? `Còn ${unpairedCount} đội chưa đủ ${requiredRosterSize} VĐV (2 Nam – 2 Nữ). Vui lòng kiểm tra đội hình trước khi quay chia bảng.`
+              : `Nội dung Đôi còn ${unpairedCount} đội chưa ghép đủ 2 VĐV. Vui lòng ghép cặp trước khi quay chia bảng.`,
         },
         { status: 400 },
       );

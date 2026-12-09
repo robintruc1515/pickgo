@@ -4,6 +4,9 @@ import { useMemo, useState } from 'react';
 import { AlertTriangle, Flame, Loader2, Trophy } from 'lucide-react';
 import {
   calculateTeamBattleGroupStandings,
+  calculateMlbStandings,
+  parseMlbMlpConfig,
+  type MlbStandingRow,
   type TeamBattleGroupStandingRow,
   type TeamBattleParentMatchInput,
   type TeamBattleSubMatchInput,
@@ -45,6 +48,8 @@ export interface TeamBattleStandingsGridProps {
   eventId: string;
   advancingPerGroup?: number;
   isAdmin?: boolean;
+  teamBattleConfig?: unknown;
+  onSelectTeam?: (teamId: string) => void;
   groups: Array<{
     id: string;
     name: string;
@@ -62,6 +67,9 @@ export interface TeamBattleStandingsGridProps {
     team2_id: string | null;
     winner_id: string | null;
     status: string;
+    standings_points_a?: number | null;
+    standings_points_b?: number | null;
+    resolved_by_dreambreaker?: boolean;
     bracket_meta?: Record<string, unknown> | null;
   }>;
   subMatches: TeamBattleSubMatchRow[];
@@ -72,6 +80,8 @@ export function TeamBattleStandingsGrid({
   eventId,
   advancingPerGroup = 2,
   isAdmin = false,
+  teamBattleConfig,
+  onSelectTeam,
   groups,
   teams,
   parentMatches,
@@ -82,7 +92,67 @@ export function TeamBattleStandingsGrid({
   const [spawningGroupId, setSpawningGroupId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  const mlbConfig = useMemo(() => parseMlbMlpConfig(teamBattleConfig), [teamBattleConfig]);
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
+
+  const effectiveGroups = useMemo(() => {
+    if (groups.length > 0) return groups;
+    if (mlbConfig && teams.length > 0) {
+      return [
+        {
+          id: 'mlb-single-table',
+          name: 'Bảng xếp hạng MLB / MLP',
+          teamIds: teams.map((t) => t.id),
+        },
+      ];
+    }
+    return [];
+  }, [groups, mlbConfig, teams]);
+
+  const mlbGroupTables = useMemo(() => {
+    if (!mlbConfig) return [];
+    return effectiveGroups.map((g) => {
+      const gTeams = g.teamIds
+        .map((tid) => teamById.get(tid))
+        .filter((t): t is { id: string; name: string; seed?: number | null } => Boolean(t));
+
+      const gParents = parentMatches
+        .filter((m) => (g.id === 'mlb-single-table' ? !m.group_id : m.group_id === g.id))
+        .map((m) => ({
+          id: m.id,
+          groupId: m.group_id,
+          team1Id: m.team1_id,
+          team2Id: m.team2_id,
+          winnerId: m.winner_id,
+          status: m.status,
+          standingsPointsA: m.standings_points_a ?? null,
+          standingsPointsB: m.standings_points_b ?? null,
+          resolvedByDreambreaker: Boolean(m.resolved_by_dreambreaker),
+          isGroupTiebreaker: Boolean(m.bracket_meta?.is_group_tiebreaker),
+        }));
+
+      const parentSet = new Set(gParents.map((p) => p.id));
+      const gSubs = subMatches
+        .filter((s) => s.parent_match_id && parentSet.has(s.parent_match_id))
+        .map((sm) => ({
+          id: sm.id,
+          parentMatchId: sm.parent_match_id,
+          slotOrder: sm.slot_order,
+          subCode: sm.sub_code,
+          isTiebreaker: sm.is_tiebreaker,
+          status: sm.status,
+          scoreA: sm.score_a,
+          scoreB: sm.score_b,
+          winnerSide: sm.winner_side,
+        }));
+
+      const rows: MlbStandingRow[] = calculateMlbStandings(gTeams, gParents, gSubs, mlbConfig);
+      return {
+        group: g,
+        rows,
+      };
+    });
+  }, [effectiveGroups, mlbConfig, parentMatches, subMatches, teamById]);
 
   const groupTables = useMemo(() => {
     const engineSubs: TeamBattleSubMatchInput[] = subMatches.map((sm) => ({
@@ -155,13 +225,162 @@ export function TeamBattleStandingsGrid({
     onChanged?.();
   };
 
-  if (groups.length === 0) {
+  if (effectiveGroups.length === 0) {
     return (
       <Card>
         <CardContent className="py-10 text-center text-sm text-slate-500">
-          Chưa có bảng đấu nào được chốt cho nội dung Đồng đội 4 VĐV.
+          {mlbConfig
+            ? 'Chưa có đội hoặc bảng đấu nào cho nội dung MLB / MLP.'
+            : 'Chưa có bảng đấu nào được chốt cho nội dung Đồng đội 4 VĐV.'}
         </CardContent>
       </Card>
+    );
+  }
+
+  if (mlbConfig) {
+    const playoffSpots =
+      effectiveGroups.length === 1 && mlbConfig.stage_structure === 'round_robin'
+        ? 1
+        : advancingPerGroup;
+
+    return (
+      <div data-testid="mlb-standings-grid" className="space-y-3">
+        <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            <strong className="text-[#0F3D2E]">BXH 3-2-1-0 •</strong> 1. Điểm → 2. Trận thắng → 3.
+            HS Trận con → 4. HS Điểm → 5. Đối đầu
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-bold text-[#0F3D2E]">
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#0F3D2E]" />
+            {effectiveGroups.length === 1 && mlbConfig.stage_structure === 'round_robin'
+              ? 'Vô địch BXH'
+              : `Top ${playoffSpots} vào Playoff`}
+          </span>
+        </div>
+
+        <div className={`grid grid-cols-1 gap-4 ${effectiveGroups.length > 1 ? 'md:grid-cols-2' : ''}`}>
+          {mlbGroupTables.map(({ group, rows }) => (
+            <Card
+              key={group.id}
+              data-testid={`mlb-group-card-${group.name}`}
+              className="overflow-hidden border-slate-200 bg-white shadow-2xs"
+            >
+              <CardHeader className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-3.5 py-2.5 text-white flex flex-row items-center justify-between space-y-0">
+                <CardTitle className="text-sm font-extrabold flex items-center gap-1.5 text-white">
+                  <Trophy className="w-4 h-4 text-[#C9A227]" />
+                  <span>{group.name}</span>
+                </CardTitle>
+                <span className="text-[11px] font-bold text-[#FDE68A]">
+                  {effectiveGroups.length === 1 && mlbConfig.stage_structure === 'round_robin'
+                    ? 'Vòng tròn 3-2-1-0'
+                    : `Top ${playoffSpots} đi tiếp`}
+                </span>
+              </CardHeader>
+
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-100 bg-slate-50 text-[11px] font-extrabold text-slate-600">
+                        <th className="py-2 pl-3 pr-1 text-left w-8">#</th>
+                        <th className="py-2 px-1.5 text-left">Đội</th>
+                        <th className="py-2 px-1 text-center" title="Số trận đã đấu">
+                          Tr
+                        </th>
+                        <th className="py-2 px-1 text-center" title="Thắng-Bại (Thắng-Bại Dreambreaker)">
+                          T-B (DB)
+                        </th>
+                        <th className="py-2 px-1 text-center" title="Hiệu số trận con">
+                          HSG
+                        </th>
+                        <th className="py-2 pl-1 pr-3 text-center" title="Điểm BXH MLB (3-2-1-0)">
+                          Đ
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row, idx) => {
+                        const isAdvancing = row.rank <= playoffSpots;
+                        const isCutLine = idx === playoffSpots - 1 && idx < rows.length - 1;
+                        const dbPlayed = row.dreambreakerWins + row.dreambreakerLosses;
+                        return (
+                          <tr
+                            key={row.teamId}
+                            className={`${
+                              isCutLine
+                                ? 'border-b-2 border-dashed border-emerald-500'
+                                : 'border-b border-slate-100 last:border-b-0'
+                            } ${
+                              isAdvancing
+                                ? 'bg-emerald-50/35 border-l-[3px] border-l-[#0F3D2E]'
+                                : 'bg-white'
+                            }`}
+                          >
+                            <td className="py-2.5 pl-2.5 pr-1 font-extrabold tabular-nums">
+                              <span
+                                className={`inline-flex w-5 h-5 items-center justify-center rounded-full text-[11px] ${
+                                  isAdvancing
+                                    ? 'bg-[#0F3D2E] text-[#FDE68A]'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {row.rank}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-1.5 font-bold text-[#0F172A]">
+                              <div className="flex items-center gap-1 flex-wrap">
+                                {onSelectTeam ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectTeam(row.teamId)}
+                                    className="text-left hover:underline truncate max-w-[125px] sm:max-w-[170px]"
+                                  >
+                                    {row.teamName}
+                                  </button>
+                                ) : (
+                                  <span className="truncate max-w-[125px] sm:max-w-[170px]">
+                                    {row.teamName}
+                                  </span>
+                                )}
+                                {row.needsPlayoffOrDraw && (
+                                  <span className="rounded bg-amber-100 px-1 py-0.5 text-[9px] font-extrabold text-amber-900">
+                                    ⚡ Tie
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-1 text-center font-semibold text-slate-600 tabular-nums">
+                              {row.matchesPlayed}
+                            </td>
+                            <td className="py-2.5 px-1 text-center font-bold text-slate-700 tabular-nums whitespace-nowrap">
+                              <span>
+                                {row.matchesWon}-{row.matchesLost}
+                              </span>
+                              {dbPlayed > 0 && (
+                                <span className="ml-1 text-[10px] font-extrabold text-[#C9A227]">
+                                  ({row.dreambreakerWins}-{row.dreambreakerLosses})
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-1 text-center font-bold text-slate-700 tabular-nums">
+                              {row.gameDiff > 0 ? `+${row.gameDiff}` : row.gameDiff}
+                            </td>
+                            <td className="py-2.5 pl-1 pr-3 text-center tabular-nums">
+                              <span className="inline-flex min-w-[26px] h-6 items-center justify-center rounded-md bg-[#0F3D2E] px-1.5 text-xs font-black text-white">
+                                {row.standingsPoints}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
     );
   }
 

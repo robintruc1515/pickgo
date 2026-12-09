@@ -15,6 +15,7 @@ import { LandscapeRefereeCourt } from '@/components/court/landscape-referee-cour
 export interface TournamentRefereeMatchInput {
   id: string;
   sub_match_id?: string | null;
+  sub_code?: string | null;
   sub_label?: string | null;
   category_id?: string | null;
   round: number;
@@ -27,6 +28,10 @@ export interface TournamentRefereeMatchInput {
   team2_players?: PickleballCourtPlayer[];
   squad_roster_a?: Array<PickleballCourtPlayer & { gender?: string | null }>;
   squad_roster_b?: Array<PickleballCourtPlayer & { gender?: string | null }>;
+  dreambreaker_order_a?: PickleballCourtPlayer[];
+  dreambreaker_order_b?: PickleballCourtPlayer[];
+  dreambreaker_rotate_every?: number;
+  dreambreaker_switch_ends_at?: number;
   court_name?: string;
   version?: number;
   scoring_rules?: Record<string, unknown> | null;
@@ -220,20 +225,41 @@ export function TournamentLandscapeRefereeModal({
 
   if (!open || !match) return null;
 
-  const teamAPlayers = buildPlayersFromNames(
-    match.team1_id ?? 't1',
-    match.team1_name,
-    match.team1_players,
-  );
-  const teamBPlayers = buildPlayersFromNames(
-    match.team2_id ?? 't2',
-    match.team2_name,
-    match.team2_players,
-  );
-  const format: WaterMatchFormat =
-    teamAPlayers.length >= 2 || teamBPlayers.length >= 2 ? 'doubles' : 'singles';
+  const isMlbDreambreaker =
+    match.sub_code === 'DREAMBREAKER' &&
+    Boolean(match.dreambreaker_order_a?.length && match.dreambreaker_order_b?.length);
 
-  const courtRules = mapCategoryRulesToCourtRules(localRulesOverride ?? match.scoring_rules);
+  const teamAPlayers = isMlbDreambreaker
+    ? match.dreambreaker_order_a!.slice(0, 1)
+    : buildPlayersFromNames(match.team1_id ?? 't1', match.team1_name, match.team1_players);
+  const teamBPlayers = isMlbDreambreaker
+    ? match.dreambreaker_order_b!.slice(0, 1)
+    : buildPlayersFromNames(match.team2_id ?? 't2', match.team2_name, match.team2_players);
+  const format: WaterMatchFormat = isMlbDreambreaker
+    ? 'singles'
+    : teamAPlayers.length >= 2 || teamBPlayers.length >= 2
+      ? 'doubles'
+      : 'singles';
+
+  const courtRules: Partial<WaterScoringRules> = isMlbDreambreaker
+    ? {
+        scoring_mode: 'rally',
+        rally_scoring: true,
+        best_of_sets: 1,
+        target_score:
+          typeof match.scoring_rules?.pointsToWin === 'number'
+            ? match.scoring_rules.pointsToWin
+            : 21,
+        win_by_two:
+          typeof match.scoring_rules?.mustWinByTwo === 'boolean'
+            ? match.scoring_rules.mustWinByTwo
+            : true,
+        cap_score:
+          typeof match.scoring_rules?.maxPoints === 'number'
+            ? match.scoring_rules.maxPoints
+            : null,
+      }
+    : mapCategoryRulesToCourtRules(localRulesOverride ?? match.scoring_rules);
 
   const handleApplyRules = async (nextRules: WaterScoringRules) => {
     if (!match.category_id) {
@@ -515,6 +541,17 @@ export function TournamentLandscapeRefereeModal({
       teamB={teamBPlayers}
       squadRosterA={match.squad_roster_a}
       squadRosterB={match.squad_roster_b}
+      dreambreakerConfig={
+        isMlbDreambreaker
+          ? {
+              enabled: true,
+              orderA: match.dreambreaker_order_a!,
+              orderB: match.dreambreaker_order_b!,
+              rotateEveryPoints: match.dreambreaker_rotate_every ?? 4,
+              switchEndsAt: match.dreambreaker_switch_ends_at ?? 11,
+            }
+          : null
+      }
       refereeName={refereeName}
       finalizeLabel={match.sub_match_id ? '✓ Chốt điểm trận con' : '✓ Chốt & Xác nhận trận'}
       allowRuleEdit={Boolean(canEditRules && match.category_id && !match.sub_match_id)}

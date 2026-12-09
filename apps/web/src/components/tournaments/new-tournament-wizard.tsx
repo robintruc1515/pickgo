@@ -17,8 +17,13 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
+  DEFAULT_MLB_MLP_PRO_CONFIG,
+  DEFAULT_MLB_MLP_STANDARD_4_CONFIG,
   DEFAULT_TIE_BREAKERS,
   HEAD_TO_HEAD_FIRST_TIE_BREAKERS,
+  isMlbMlpConfig,
+  parseMlbMlpConfig,
+  type MlbMlpConfig,
   type RoundRobinVariant,
   type TeamBattleConfig,
 } from '@tournament-os/engine';
@@ -68,7 +73,7 @@ interface DraftCategory {
   blacklistLastNSeasons: number;
   deadlockFallbackPolicy: 'block_and_ask' | 'relax_oldest_season' | 'allow_open_pair';
   teamBattleEnabled?: boolean;
-  teamBattleConfig?: TeamBattleConfig | null;
+  teamBattleConfig?: TeamBattleConfig | MlbMlpConfig | null;
 }
 
 type TournamentTemplateId =
@@ -77,7 +82,8 @@ type TournamentTemplateId =
   | 'kings_court'
   | 'club_dual_meet'
   | 'team_round_robin'
-  | 'team_battle_4';
+  | 'team_battle_4'
+  | 'mlb_mlp';
 
 const TOURNAMENT_TEMPLATES: Array<{
   id: TournamentTemplateId;
@@ -121,6 +127,13 @@ const TOURNAMENT_TEMPLATES: Array<{
     subtitle:
       '12 đội (2 Nam – 2 Nữ), 4 bảng, Vòng bảng 3 nội dung / Knockout 4 nội dung + Final Battle chạm 11',
     badge: '5H Dawn Cup',
+  },
+  {
+    id: 'mlb_mlp',
+    title: '🏆 MLB / MLP Team Format',
+    subtitle:
+      'Chuyên nghiệp 4–6 VĐV/đội (dự bị xoay tua) • 4 trận đôi + DREAMBREAKER™ luân phiên 4 điểm • BXH 3-2-1-0',
+    badge: 'Pro Team',
   },
 ];
 
@@ -402,6 +415,35 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         },
       ]);
       handleCourtCountChange(8);
+    } else if (tpl === 'mlb_mlp') {
+      setCategories([
+        {
+          id: crypto.randomUUID(),
+          name: 'Đồng Đội MLB / MLP (4–6 VĐV)',
+          type: 'mixed_doubles',
+          format: 'round_robin_knockout',
+          groupCount: 2,
+          advancingPerGroup: 2,
+          pointsToWin: 11,
+          mustWinByTwo: true,
+          maxPoints: null,
+          gamesPerMatch: 1,
+          winPoints: 3,
+          tieBreakerMode: 'head_to_head_first',
+          walkoverPolicy: 'default_score',
+          teamFormationMode: 'self_register',
+          rrVariant: 'choose_partner',
+          enforceBlacklist: false,
+          blacklistSeriesKey: '',
+          blacklistTopN: 3,
+          blacklistScope: 'permanent',
+          blacklistLastNSeasons: 3,
+          deadlockFallbackPolicy: 'block_and_ask',
+          teamBattleEnabled: true,
+          teamBattleConfig: parseMlbMlpConfig(DEFAULT_MLB_MLP_PRO_CONFIG),
+        },
+      ]);
+      handleCourtCountChange(4);
     }
   };
 
@@ -550,7 +592,12 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
               payment_fee_amount: 200000,
               payment_memo_template: '[5H-S2] {ten_doi}',
             }
-          : {}),
+          : selectedTemplate === 'mlb_mlp'
+            ? {
+                payment_fee_amount: 250000,
+                payment_memo_template: '[MLB] {ten_doi}',
+              }
+            : {}),
         created_by: user.id,
       })
       .select('id')
@@ -571,19 +618,24 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
 
     // 2. Create categories
     const catRows = categories.map((c) => {
-      const isTb4 = Boolean(c.teamBattleEnabled && c.teamBattleConfig?.enabled);
-      const tbCfg = isTb4
-        ? {
-            ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
-            ...c.teamBattleConfig,
-            enabled: true,
-          }
-        : null;
-      const teamSize = isTb4
-        ? tbCfg!.roster_size
-        : c.type === 'mens_singles' || c.type === 'womens_singles'
-          ? 1
-          : 2;
+      const mlbCfg = c.teamBattleEnabled ? parseMlbMlpConfig(c.teamBattleConfig) : null;
+      const isTb4 = Boolean(c.teamBattleEnabled && c.teamBattleConfig?.enabled && !mlbCfg);
+      const tbCfg = mlbCfg
+        ? mlbCfg
+        : isTb4
+          ? {
+              ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
+              ...(c.teamBattleConfig as TeamBattleConfig),
+              enabled: true,
+            }
+          : null;
+      const teamSize = mlbCfg
+        ? mlbCfg.min_roster_size
+        : isTb4
+          ? (tbCfg as TeamBattleConfig).roster_size
+          : c.type === 'mens_singles' || c.type === 'womens_singles'
+            ? 1
+            : 2;
 
       return {
         tournament_id: tournament.id,
@@ -927,13 +979,29 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
       {step === 2 && (
         <div className="space-y-4">
           {categories.map((cat, idx) => {
-            const isTeamBattle4 = Boolean(cat.teamBattleEnabled && cat.teamBattleConfig?.enabled);
+            const mlbCfg = cat.teamBattleEnabled ? parseMlbMlpConfig(cat.teamBattleConfig) : null;
+            const isMlbMlp = Boolean(mlbCfg?.enabled);
+            const isTeamBattle4 = Boolean(
+              !isMlbMlp && cat.teamBattleEnabled && cat.teamBattleConfig?.enabled,
+            );
+            const isAnyTeamBattle = isMlbMlp || isTeamBattle4;
             const isLegacySpecialFormat =
-              !isTeamBattle4 &&
+              !isAnyTeamBattle &&
               (cat.format === 'kings_court' ||
                 cat.format === 'club_dual_meet' ||
                 cat.format === 'team_round_robin');
             const showGroupSettings = cat.format === 'round_robin_knockout';
+
+            const updateMlbCfg = (
+              nextCfg: MlbMlpConfig,
+              patch: Partial<DraftCategory> = {},
+            ) => {
+              updateCategory(cat.id, {
+                ...patch,
+                teamBattleEnabled: true,
+                teamBattleConfig: nextCfg,
+              });
+            };
 
             return (
               <Card key={cat.id}>
@@ -981,7 +1049,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                           })
                         }
                         className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
-                          !isTeamBattle4 && cat.format === 'round_robin'
+                          !isAnyTeamBattle && cat.format === 'round_robin'
                             ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
                             : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
                         }`}
@@ -1001,7 +1069,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                           })
                         }
                         className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
-                          !isTeamBattle4 && cat.format === 'knockout'
+                          !isAnyTeamBattle && cat.format === 'knockout'
                             ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
                             : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
                         }`}
@@ -1024,7 +1092,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                           })
                         }
                         className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
-                          !isTeamBattle4 && cat.format === 'round_robin_knockout'
+                          !isAnyTeamBattle && cat.format === 'round_robin_knockout'
                             ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
                             : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
                         }`}
@@ -1073,6 +1141,43 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                         ⚔️ Đồng đội 4 VĐV
                       </button>
 
+                      <button
+                        type="button"
+                        data-testid="format-pill-mlb_mlp"
+                        onClick={() => {
+                          const freshMlb = parseMlbMlpConfig(DEFAULT_MLB_MLP_PRO_CONFIG)!;
+                          updateCategory(cat.id, {
+                            name:
+                              cat.name === 'Đôi Nam Phong Trào' || !cat.name.trim()
+                                ? 'Đồng Đội MLB / MLP (4–6 VĐV)'
+                                : cat.name,
+                            format: 'round_robin_knockout',
+                            type: 'mixed_doubles',
+                            groupCount: 2,
+                            advancingPerGroup: 2,
+                            pointsToWin: 11,
+                            mustWinByTwo: true,
+                            maxPoints: null,
+                            gamesPerMatch: 1,
+                            winPoints: 3,
+                            tieBreakerMode: 'head_to_head_first',
+                            teamFormationMode: 'self_register',
+                            rrVariant: 'choose_partner',
+                            enforceBlacklist: false,
+                            teamBattleEnabled: true,
+                            teamBattleConfig: freshMlb,
+                          });
+                          setSelectedTemplate('mlb_mlp');
+                        }}
+                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                          isMlbMlp
+                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                        }`}
+                      >
+                        🏆 MLB / MLP Team Format
+                      </button>
+
                       {isLegacySpecialFormat && (
                         <button
                           type="button"
@@ -1091,12 +1196,226 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                         4 VĐV/đội (2 Nam – 2 Nữ) • Vòng bảng 3 ND (Nam, Nữ, Nam Nữ) • Knockout 4 ND (Hòa 2–2: Hiệu số → Final Battle chạm 11)
                       </div>
                     )}
+
+                    {isMlbMlp && mlbCfg && (
+                      <div
+                        data-testid="mlb-mlp-config-panel"
+                        className="rounded-2xl border border-[#0F3D2E]/20 bg-[#ECFDF5]/70 p-3.5 space-y-3"
+                      >
+                        {/* 1. Quy mô đội hình */}
+                        <div className="space-y-1.5">
+                          <Label className="text-xs font-bold text-[#0F3D2E]">
+                            Quy mô đội hình
+                          </Label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              data-testid="mlb-roster-pro-pill"
+                              onClick={() =>
+                                updateMlbCfg({
+                                  ...mlbCfg,
+                                  ...DEFAULT_MLB_MLP_PRO_CONFIG,
+                                  stage_structure: mlbCfg.stage_structure,
+                                  sub_matches: mlbCfg.sub_matches,
+                                })
+                              }
+                              className={`min-h-[44px] px-3 rounded-xl border text-xs font-extrabold transition ${
+                                mlbCfg.roster_mode === 'pro_4_to_6'
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-[#FDE68A] shadow-xs'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              ⭐ Chuyên nghiệp (4–6 VĐV)
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="mlb-roster-std4-pill"
+                              onClick={() =>
+                                updateMlbCfg({
+                                  ...mlbCfg,
+                                  ...DEFAULT_MLB_MLP_STANDARD_4_CONFIG,
+                                  stage_structure: mlbCfg.stage_structure,
+                                  sub_matches: mlbCfg.sub_matches,
+                                })
+                              }
+                              className={`min-h-[44px] px-3 rounded-xl border text-xs font-extrabold transition ${
+                                mlbCfg.roster_mode === 'standard_4'
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-[#FDE68A] shadow-xs'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              Gọn (4 VĐV)
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 2. Cấu trúc giải */}
+                        <div className="space-y-1.5">
+                          <Label className="text-xs font-bold text-[#0F3D2E]">
+                            Cấu trúc giải
+                          </Label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              data-testid="mlb-stage-playoffs-pill"
+                              onClick={() =>
+                                updateMlbCfg(
+                                  { ...mlbCfg, stage_structure: 'group_to_playoffs' },
+                                  {
+                                    format: 'round_robin_knockout',
+                                    groupCount: cat.groupCount === 4 ? 4 : 2,
+                                    advancingPerGroup: cat.advancingPerGroup || 2,
+                                  },
+                                )
+                              }
+                              className={`min-h-[44px] px-3 rounded-xl border text-xs font-extrabold transition ${
+                                mlbCfg.stage_structure === 'group_to_playoffs'
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              Chia bảng → Playoffs
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="mlb-stage-rr-pill"
+                              onClick={() =>
+                                updateMlbCfg(
+                                  { ...mlbCfg, stage_structure: 'round_robin' },
+                                  {
+                                    format: 'round_robin',
+                                    groupCount: 1,
+                                  },
+                                )
+                              }
+                              className={`min-h-[44px] px-3 rounded-xl border text-xs font-extrabold transition ${
+                                mlbCfg.stage_structure === 'round_robin'
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              Vòng tròn tính điểm 3-2-1-0
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 3. Luật 4 trận đôi */}
+                        <div className="space-y-1.5">
+                          <Label className="text-xs font-bold text-[#0F3D2E]">
+                            Luật 4 trận đôi (WD, MD, XD1, XD2)
+                          </Label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              data-testid="mlb-doubles-winby2-pill"
+                              onClick={() =>
+                                updateMlbCfg(
+                                  {
+                                    ...mlbCfg,
+                                    sub_matches: mlbCfg.sub_matches.map((sm) => ({
+                                      ...sm,
+                                      win_by_two: true,
+                                    })),
+                                  },
+                                  { mustWinByTwo: true, pointsToWin: 11 },
+                                )
+                              }
+                              className={`min-h-[44px] px-3 rounded-xl border text-xs font-extrabold transition ${
+                                mlbCfg.sub_matches[0]?.win_by_two !== false
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              Quốc tế • Chạm 11 (Cách 2)
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="mlb-doubles-touch11-pill"
+                              onClick={() =>
+                                updateMlbCfg(
+                                  {
+                                    ...mlbCfg,
+                                    sub_matches: mlbCfg.sub_matches.map((sm) => ({
+                                      ...sm,
+                                      win_by_two: false,
+                                      cap_score: null,
+                                    })),
+                                  },
+                                  { mustWinByTwo: false, pointsToWin: 11, maxPoints: 11 },
+                                )
+                              }
+                              className={`min-h-[44px] px-3 rounded-xl border text-xs font-extrabold transition ${
+                                mlbCfg.sub_matches[0]?.win_by_two === false
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              Chạm 11 (Không cách 2)
+                            </button>
+                          </div>
+
+                          {mlbCfg.sub_matches[0]?.win_by_two !== false && (
+                            <div className="flex items-center gap-2 pt-1">
+                              <span className="text-[11px] font-bold text-[#0F3D2E]">
+                                Điểm trần (Cap):
+                              </span>
+                              {([null, 13, 15] as const).map((cap) => {
+                                const active = (mlbCfg.sub_matches[0]?.cap_score ?? null) === cap;
+                                return (
+                                  <button
+                                    key={cap ?? 'none'}
+                                    type="button"
+                                    data-testid={`mlb-cap-pill-${cap ?? 'none'}`}
+                                    onClick={() =>
+                                      updateMlbCfg(
+                                        {
+                                          ...mlbCfg,
+                                          sub_matches: mlbCfg.sub_matches.map((sm) => ({
+                                            ...sm,
+                                            cap_score: cap,
+                                          })),
+                                        },
+                                        { maxPoints: cap },
+                                      )
+                                    }
+                                    className={`min-h-[34px] px-3 rounded-lg border text-xs font-bold transition ${
+                                      active
+                                        ? 'border-[#C9A227] bg-[#C9A227] text-[#0F3D2E]'
+                                        : 'border-slate-200 bg-white text-slate-600'
+                                    }`}
+                                  >
+                                    {cap === null ? 'Không' : `${cap}đ`}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Tóm tắt trực quan 3 dòng */}
+                        <div className="rounded-xl bg-white border border-[#0F3D2E]/15 p-3 text-xs text-[#0F3D2E] space-y-1 font-semibold">
+                          <p>
+                            ✓ Đội hình{' '}
+                            {mlbCfg.roster_mode === 'pro_4_to_6'
+                              ? '4–6 VĐV (2–3 Nam, 2–3 Nữ)'
+                              : '4 VĐV (2 Nam, 2 Nữ)'}{' '}
+                            • Tối đa 2 trận đôi/VĐV
+                          </p>
+                          <p>
+                            ✓ 4 trận đôi (WD, MD, XD1, XD2) • Hòa 2–2 đánh DREAMBREAKER™ đơn luân phiên 4 điểm chạm 21
+                          </p>
+                          <p>
+                            ✓ BXH chuẩn 3 – 2 – 1 – 0 (Thắng thường 3đ • Thắng DB 2đ • Thua DB 1đ)
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  {/* Tên nội dung & Thể loại (ẩn Thể loại khi chọn Đồng đội 4 VĐV) */}
+                  {/* Tên nội dung & Thể loại (ẩn Thể loại khi chọn Đồng đội) */}
                   <div
                     className={
-                      isTeamBattle4
+                      isAnyTeamBattle
                         ? 'grid grid-cols-1 gap-4'
                         : 'grid grid-cols-1 sm:grid-cols-2 gap-4'
                     }
@@ -1112,7 +1431,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                       />
                     </div>
 
-                    {!isTeamBattle4 && (
+                    {!isAnyTeamBattle && (
                       <div className="space-y-1.5">
                         <Label>Thể loại</Label>
                         <select
@@ -1180,7 +1499,8 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                     </div>
                   )}
 
-                  {/* Luật điểm: 3 Segmented Pills gọn gàng */}
+                  {/* Luật điểm: 3 Segmented Pills gọn gàng (ẩn khi MLB/MLP vì đã có cụm pill riêng) */}
+                  {!isMlbMlp && (
                   <div className="pt-3 border-t border-slate-100 space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1.5">
@@ -1277,6 +1597,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                       </div>
                     </div>
                   </div>
+                  )}
 
                   <CollapsibleCard
                     title="Tùy chọn nâng cao (Bỏ cuộc, BXH & tie-breaker)"
@@ -1341,7 +1662,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                   </CollapsibleCard>
 
                   {/* Hình thức lập đội Round Robin — 3 Radio Cards trực quan */}
-                  {cat.format === 'round_robin' && (
+                  {cat.format === 'round_robin' && !isMlbMlp && (
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-3.5 space-y-3">
                       <Label className="text-xs font-bold uppercase tracking-wide text-[#0F3D2E] block">
                         Hình thức lập đội Round Robin

@@ -51,7 +51,7 @@ import {
 } from '@/components/tournaments/tournament-player-profile-sheet';
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
-import { formatDateVN, isTeamBattle4Category, STATUS_LABELS } from '@/lib/utils';
+import { formatDateVN, isMlbMlpCategory, isTeamBattle4Category, STATUS_LABELS } from '@/lib/utils';
 import {
   TeamBattleStandingsGrid,
   type TeamBattleSubMatchRow,
@@ -154,6 +154,10 @@ interface LiveMatch {
     callout_text?: string;
     call_text?: string;
   } | null;
+  lineup_state?: Record<string, unknown> | null;
+  standings_points_a?: number | null;
+  standings_points_b?: number | null;
+  resolved_by_dreambreaker?: boolean;
   resolution_note?: string | null;
   bracket_meta?: Record<string, unknown> | null;
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
@@ -249,6 +253,7 @@ export function LivePortalClient({
   const [rosterState, setRosterState] = useState<LiveRosterMember[]>(roster);
   const [claimSheetOpen, setClaimSheetOpen] = useState(false);
   const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
+  const [selectedMlbTeamId, setSelectedMlbTeamId] = useState<string | null>(null);
   const [snapshotsState, setSnapshotsState] = useState(standingsSnapshots);
   const [shareStandingsPayload, setShareStandingsPayload] = useState<{
     title: string;
@@ -521,7 +526,7 @@ export function LivePortalClient({
     const { data } = await supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, resolution_note, bracket_meta, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournament.id)
       .order('round', { ascending: true })
@@ -543,6 +548,16 @@ export function LivePortalClient({
           scheduled_time: m.scheduled_time,
           walkover: m.walkover,
           live_court_state: (m as unknown as { live_court_state?: LiveMatch['live_court_state'] }).live_court_state ?? null,
+          lineup_state:
+            (m as unknown as { lineup_state?: Record<string, unknown> | null }).lineup_state ??
+            null,
+          standings_points_a:
+            (m as unknown as { standings_points_a?: number | null }).standings_points_a ?? null,
+          standings_points_b:
+            (m as unknown as { standings_points_b?: number | null }).standings_points_b ?? null,
+          resolved_by_dreambreaker: Boolean(
+            (m as unknown as { resolved_by_dreambreaker?: boolean }).resolved_by_dreambreaker,
+          ),
           resolution_note:
             (m as unknown as { resolution_note?: string | null }).resolution_note ?? null,
           bracket_meta:
@@ -1720,7 +1735,7 @@ export function LivePortalClient({
             </div>
 
             {selectedCategory && isTeamBattle4Category(selectedCategory) ? (
-              selectedGroups.length === 0 ? (
+              selectedGroups.length === 0 && !isMlbMlpCategory(selectedCategory) ? (
                 <Card>
                   <CardContent className="py-10 text-center text-sm text-slate-500">
                     Ban Tổ Chức chưa thực hiện bốc thăm chia bảng cho nội dung này.
@@ -1731,6 +1746,8 @@ export function LivePortalClient({
                   eventId={selectedCategory.id}
                   advancingPerGroup={selectedCategory.advancing_per_group ?? 2}
                   isAdmin={false}
+                  teamBattleConfig={selectedCategory.team_battle_config ?? null}
+                  onSelectTeam={(tid) => setSelectedMlbTeamId(tid)}
                   groups={selectedGroups.map((g) => ({
                     id: g.id,
                     name: g.name,
@@ -1748,6 +1765,9 @@ export function LivePortalClient({
                     team2_id: m.team2_id,
                     winner_id: m.winner_id,
                     status: m.status,
+                    standings_points_a: m.standings_points_a ?? null,
+                    standings_points_b: m.standings_points_b ?? null,
+                    resolved_by_dreambreaker: Boolean(m.resolved_by_dreambreaker),
                     bracket_meta: m.bracket_meta ?? null,
                   }))}
                   subMatches={subMatches.filter((sm) => sm.event_id === selectedCategory.id)}
@@ -1979,6 +1999,7 @@ export function LivePortalClient({
                 eventId={selectedCategory.id}
                 isAdmin={false}
                 currentUserId={currentUserId}
+                teamBattleConfig={selectedCategory.team_battle_config ?? null}
                 scoringRules={
                   selectedCategory.scoring_rules &&
                   typeof selectedCategory.scoring_rules === 'object'
@@ -2012,6 +2033,10 @@ export function LivePortalClient({
                     team2_id: m.team2_id,
                     winner_id: m.winner_id,
                     status: m.status,
+                    lineup_state: m.lineup_state ?? null,
+                    standings_points_a: m.standings_points_a ?? null,
+                    standings_points_b: m.standings_points_b ?? null,
+                    resolved_by_dreambreaker: Boolean(m.resolved_by_dreambreaker),
                     resolution_note: m.resolution_note ?? null,
                     bracket_meta: m.bracket_meta ?? null,
                     scores: m.scores,
@@ -2115,6 +2140,99 @@ export function LivePortalClient({
         onClose={() => setClaimSheetOpen(false)}
         onClaimChanged={() => void refetchRoster()}
       />
+
+      {selectedMlbTeamId && (() => {
+        const teamName = teamMap.get(selectedMlbTeamId) ?? 'Đội thi đấu';
+        const members = rosterByTeam.get(selectedMlbTeamId) ?? [];
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setSelectedMlbTeamId(null)}
+          >
+            <div
+              className="w-full max-w-md rounded-t-3xl sm:rounded-2xl bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 shadow-xl max-h-[80dvh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#165B43]">
+                    Danh sách VĐV đội (Zero PII)
+                  </p>
+                  <h3 className="text-base font-black text-[#0F172A]">{teamName}</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMlbTeamId(null)}
+                  className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
+                >
+                  Đóng
+                </button>
+              </div>
+              <div className="space-y-2">
+                {members.length === 0 ? (
+                  <p className="text-sm text-slate-500 py-4 text-center">
+                    Đội chưa cập nhật danh sách thành viên.
+                  </p>
+                ) : (
+                  members.map((mb, idx) => {
+                    const isSub = mb.role === 'substitute';
+                    const isCap = mb.role === 'captain';
+                    const hasProfile = Boolean(mb.profile_id || mb.player_id);
+                    return (
+                      <button
+                        key={`${mb.player_id ?? mb.player_name}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedMlbTeamId(null);
+                          if (mb.profile_id || mb.player_id) {
+                            setTappedPlayer({
+                              tournamentId: tournament.id,
+                              teamId: selectedMlbTeamId,
+                              teamName,
+                              name: mb.player_name,
+                              playerId: mb.player_id ?? null,
+                              profileId: mb.profile_id ?? null,
+                            });
+                          } else {
+                            setClaimSheetOpen(true);
+                          }
+                        }}
+                        className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-emerald-50/50 px-3 py-2 flex items-center justify-between gap-2 text-left"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-[#0F172A] truncate">
+                            {mb.player_name}
+                          </p>
+                          <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <span className="text-[11px] font-semibold text-slate-500">
+                              {mb.gender === 'female' ? 'Nữ' : 'Nam'}
+                            </span>
+                            {isCap && (
+                              <span className="rounded bg-[#C9A227]/20 px-1.5 py-0.5 text-[10px] font-extrabold text-[#0F3D2E]">
+                                Đội trưởng
+                              </span>
+                            )}
+                            {isSub && (
+                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900">
+                                Dự bị
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <span className="text-[11px] font-bold text-[#0F3D2E] shrink-0">
+                          {hasProfile ? 'Hồ sơ →' : 'Nhận hồ sơ →'}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       <TournamentPlayerProfileSheet
         target={tappedPlayer}

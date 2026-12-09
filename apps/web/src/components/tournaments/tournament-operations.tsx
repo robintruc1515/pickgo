@@ -31,7 +31,7 @@ import {
   Video,
 } from 'lucide-react';
 import { buildPublicAppUrl, getPublicAppUrl } from '@/lib/app-url';
-import { isTeamBattle4Category } from '@/lib/utils';
+import { isMlbMlpCategory, isTeamBattle4Category } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import {
   TeamBattleStandingsGrid,
@@ -47,6 +47,7 @@ import {
   generateTeamRoundRobin,
   computeStandings,
   scheduleMatches,
+  parseMlbMlpConfig,
   parseScoringRules,
   parseDrawRules,
   type UUID,
@@ -186,6 +187,10 @@ export interface OpMatch {
   feeder_match1_slot: 'winner' | 'loser';
   feeder_match2_slot: 'winner' | 'loser';
   live_court_state?: unknown;
+  lineup_state?: Record<string, unknown> | null;
+  standings_points_a?: number | null;
+  standings_points_b?: number | null;
+  resolved_by_dreambreaker?: boolean;
   resolution_note?: string | null;
   bracket_meta?: Record<string, unknown> | null;
   version?: number;
@@ -406,11 +411,33 @@ export function DrawAndStandingsPanel({
     const teamMemberCounts: Record<string, number> = Object.fromEntries(
       catTeams.map((t) => [t.id, getTeamMemberCount(t)]),
     );
+    const mlbCfg = parseMlbMlpConfig(category.team_battle_config);
+    const isSquadFormat = Boolean(mlbCfg || isTeamBattle4Category(category));
 
-    const isSpecialSquadFormat = ['team_round_robin', 'club_dual_meet', 'kings_court'].includes(
-      category.format,
-    );
-    if (isDoubles && !isSpecialSquadFormat) {
+    const isSpecialSquadFormat = [
+      'team_round_robin',
+      'club_dual_meet',
+      'kings_court',
+    ].includes(category.format);
+    if (mlbCfg) {
+      const underSizedCount = catTeams.filter(
+        (t) => teamMemberCounts[t.id] < mlbCfg.min_roster_size,
+      ).length;
+      if (underSizedCount > 0) {
+        setError(
+          `Hiện có ${underSizedCount} đội MLB chưa đủ tối thiểu ${mlbCfg.min_roster_size} VĐV (2 Nam – 2 Nữ). Vui lòng kiểm tra đội hình trước khi tạo lịch.`,
+        );
+        return;
+      }
+    } else if (isSquadFormat) {
+      const underSizedCount = catTeams.filter((t) => teamMemberCounts[t.id] < 4).length;
+      if (underSizedCount > 0) {
+        setError(
+          `Hiện có ${underSizedCount} đội chưa đủ 4 VĐV (2 Nam – 2 Nữ). Vui lòng kiểm tra đội hình trước khi tạo lịch.`,
+        );
+        return;
+      }
+    } else if (isDoubles && !isSpecialSquadFormat) {
       const unpairedCount = catTeams.filter((t) => teamMemberCounts[t.id] !== 2).length;
       if (unpairedCount > 0) {
         setError(
@@ -482,7 +509,7 @@ export function DrawAndStandingsPanel({
           tournamentId as UUID,
           rules,
           {
-            teamSize: isDoubles ? 2 : 1,
+            teamSize: isDoubles || isSquadFormat || Boolean(mlbCfg) ? 2 : 1,
             teamMemberCounts,
           },
         );
@@ -502,6 +529,17 @@ export function DrawAndStandingsPanel({
             })),
           );
           if (mErr) throw mErr;
+
+          if (isSquadFormat) {
+            await Promise.all(
+              allMatches.map((m) =>
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                (supabase as any).rpc('spawn_mlb_sub_matches', {
+                  p_parent_match_id: m.id,
+                }),
+              ),
+            );
+          }
         }
       } else if (category.format === 'kings_court') {
         const courtCount = Math.max(1, courts.length || Math.floor(catTeams.length / 2));
@@ -950,15 +988,16 @@ export function DrawAndStandingsPanel({
         );
       })()}
 
-      {/* Team Battle 4-Player Group Standings (4 metrics + Final Battle tiebreaker) */}
+      {/* Team Battle 4-Player / MLB Standings */}
       {viewMode !== 'draw' &&
         category &&
         isTeamBattle4Category(category) &&
-        catGroups.length > 0 && (
+        (catGroups.length > 0 || isMlbMlpCategory(category)) && (
           <TeamBattleStandingsGrid
             eventId={category.id}
             advancingPerGroup={category.advancing_per_group || 2}
             isAdmin={isAdmin}
+            teamBattleConfig={category.team_battle_config ?? null}
             groups={catGroups.map((g) => ({
               id: g.id,
               name: g.name,
@@ -976,6 +1015,9 @@ export function DrawAndStandingsPanel({
               team2_id: m.team2_id,
               winner_id: m.winner_id,
               status: m.status,
+              standings_points_a: m.standings_points_a ?? null,
+              standings_points_b: m.standings_points_b ?? null,
+              resolved_by_dreambreaker: Boolean(m.resolved_by_dreambreaker),
               bracket_meta: m.bracket_meta ?? null,
             }))}
             subMatches={teamSubMatches.filter((sm) => sm.event_id === category.id)}

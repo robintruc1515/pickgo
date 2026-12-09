@@ -1335,6 +1335,7 @@ export function TournamentOverviewClient({
                 eventId={activeTeamBattleCat.id}
                 isAdmin={isAdmin}
                 currentUserId={currentUserId}
+                teamBattleConfig={activeTeamBattleCat.team_battle_config ?? null}
                 scoringRules={
                   activeTeamBattleCat.scoring_rules &&
                   typeof activeTeamBattleCat.scoring_rules === 'object'
@@ -1381,6 +1382,10 @@ export function TournamentOverviewClient({
                     team2_id: m.team2_id,
                     winner_id: m.winner_id,
                     status: m.status,
+                    lineup_state: m.lineup_state ?? null,
+                    standings_points_a: m.standings_points_a ?? null,
+                    standings_points_b: m.standings_points_b ?? null,
+                    resolved_by_dreambreaker: Boolean(m.resolved_by_dreambreaker),
                     resolution_note: m.resolution_note ?? null,
                     bracket_meta: m.bracket_meta ?? null,
                     scores: m.scores,

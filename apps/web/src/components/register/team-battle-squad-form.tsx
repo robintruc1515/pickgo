@@ -20,7 +20,10 @@ import {
 import {
   DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
   normalizeVietnameseForMatch,
+  parseMlbMlpConfig,
   parseTeamBattleConfig,
+  validateMlbRoster,
+  type MlbMlpConfig,
   type TeamBattleConfig,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
@@ -59,6 +62,7 @@ interface SquadMemberDraft {
   profileId: string | null;
   name: string;
   gender: '' | 'male' | 'female';
+  role?: 'captain' | 'member' | 'substitute';
   search: string;
 }
 
@@ -68,7 +72,7 @@ interface GeneratedClaimLink {
   player_id: string;
   player_name: string;
   gender: 'male' | 'female';
-  role: 'captain' | 'member';
+  role: 'captain' | 'member' | 'substitute';
   token: string;
 }
 
@@ -98,6 +102,11 @@ export function TeamBattleSquadRegistrationForm({
 }: TeamBattleSquadRegistrationFormProps) {
   const supabase = createClient();
 
+  const mlbConfig: MlbMlpConfig | null = useMemo(
+    () => parseMlbMlpConfig(category.team_battle_config),
+    [category.team_battle_config],
+  );
+  const isMlb = Boolean(mlbConfig);
   const config: TeamBattleConfig = useMemo(
     () =>
       parseTeamBattleConfig(category.team_battle_config) ??
@@ -105,23 +114,34 @@ export function TeamBattleSquadRegistrationForm({
     [category.team_battle_config],
   );
 
-  const rosterSize = config.roster_size || 4;
-  const reqMale = config.required_male ?? 2;
-  const reqFemale = config.required_female ?? 2;
-  const maxTeams = config.max_teams ?? 12;
+  const minRosterSize = mlbConfig ? mlbConfig.min_roster_size : (config.roster_size || 4);
+  const maxRosterSize = mlbConfig ? mlbConfig.max_roster_size : minRosterSize;
+  const minMale = mlbConfig ? mlbConfig.min_male : (config.required_male ?? 2);
+  const maxMale = mlbConfig ? mlbConfig.max_male : minMale;
+  const minFemale = mlbConfig ? mlbConfig.min_female : (config.required_female ?? 2);
+  const maxFemale = mlbConfig ? mlbConfig.max_female : minFemale;
+  const rosterSize = membersLengthFallback(minRosterSize);
+  const reqMale = minMale;
+  const reqFemale = minFemale;
+  const maxTeams = mlbConfig ? mlbConfig.max_teams : (config.max_teams ?? 12);
+
+  function membersLengthFallback(base: number) {
+    return base;
+  }
 
   const teamFeeSummary = useMemo(
     () =>
       computeTeamBattleFeeSummary({
         perPlayerFeeAmount: tournament.paymentConfig?.paymentFeeAmount,
-        configFeePerPlayer: config.fee_per_player,
-        configFeePerTeam: config.fee_per_team,
-        rosterSize,
+        configFeePerPlayer: mlbConfig ? mlbConfig.fee_per_player : config.fee_per_player,
+        configFeePerTeam: mlbConfig ? mlbConfig.fee_per_team : config.fee_per_team,
+        rosterSize: minRosterSize,
       }),
     [
       config.fee_per_player,
       config.fee_per_team,
-      rosterSize,
+      minRosterSize,
+      mlbConfig,
       tournament.paymentConfig?.paymentFeeAmount,
     ],
   );
@@ -133,6 +153,7 @@ export function TeamBattleSquadRegistrationForm({
   const [existingTeams, setExistingTeams] = useState<Array<{ id: string; name: string }>>([]);
   const [teamCount, setTeamCount] = useState(0);
   const [loadingDir, setLoadingDir] = useState(true);
+  const [benchOpen, setBenchOpen] = useState(false);
 
   const [teamName, setTeamName] = useState('');
   const [dressCodeNote, setDressCodeNote] = useState('');
@@ -140,10 +161,10 @@ export function TeamBattleSquadRegistrationForm({
   const [billFile, setBillFile] = useState<File | null>(null);
 
   const [members, setMembers] = useState<SquadMemberDraft[]>(() => [
-    { mode: 'ghost', playerId: '', profileId: null, name: '', gender: 'male', search: '' },
-    { mode: 'directory', playerId: '', profileId: null, name: '', gender: 'male', search: '' },
-    { mode: 'directory', playerId: '', profileId: null, name: '', gender: 'female', search: '' },
-    { mode: 'directory', playerId: '', profileId: null, name: '', gender: 'female', search: '' },
+    { mode: 'ghost', playerId: '', profileId: null, name: '', gender: 'male', role: 'captain', search: '' },
+    { mode: 'directory', playerId: '', profileId: null, name: '', gender: 'male', role: 'member', search: '' },
+    { mode: 'directory', playerId: '', profileId: null, name: '', gender: 'female', role: 'member', search: '' },
+    { mode: 'directory', playerId: '', profileId: null, name: '', gender: 'female', role: 'member', search: '' },
   ]);
 
   const [activeSlotPicker, setActiveSlotPicker] = useState<number | null>(null);
@@ -279,14 +300,33 @@ export function TeamBattleSquadRegistrationForm({
         else if (m.gender === 'female') female += 1;
       }
     }
+    if (mlbConfig) {
+      const check = validateMlbRoster(
+        members.map((m) => ({
+          playerId: m.playerId || null,
+          profileId: m.profileId,
+          name: m.name,
+          gender: m.gender,
+          role: m.role,
+        })),
+        mlbConfig,
+      );
+      return {
+        male,
+        female,
+        isGenderValid: check.valid,
+        mlbErrors: check.errors,
+      };
+    }
     return {
       male,
       female,
       isGenderValid: male === reqMale && female === reqFemale,
+      mlbErrors: [] as string[],
     };
-  }, [members, reqFemale, reqMale]);
+  }, [members, mlbConfig, reqFemale, reqMale]);
 
-  // Compute dynamic slot labels (Captain, Nam #2, Nữ #1, Nữ #2)
+  // Compute dynamic slot labels (Captain, Nam #2, Nữ #1, Nữ #2, Dự bị)
   const slotBadges = useMemo(() => {
     let mIdx = 0;
     let fIdx = 0;
@@ -296,11 +336,40 @@ export function TeamBattleSquadRegistrationForm({
       if (idx === 0) {
         return `Đội trưởng (Captain${m.gender === 'female' ? ' • Nữ #1' : ' • Nam #1'})`;
       }
+      if (m.role === 'substitute') {
+        return `Dự bị chiến thuật • ${m.gender === 'female' ? `Nữ #${fIdx}` : `Nam #${mIdx}`}`;
+      }
       if (m.gender === 'male') return `VĐV #${idx + 1} • Nam #${mIdx}`;
       if (m.gender === 'female') return `VĐV #${idx + 1} • Nữ #${fIdx}`;
       return `VĐV #${idx + 1}`;
     });
   }, [members]);
+
+  const addBenchSlot = (gender: 'male' | 'female') => {
+    if (!mlbConfig || members.length >= maxRosterSize) return;
+    const sameGenderCount = members.filter((m) => m.gender === gender).length;
+    const maxAllowed = gender === 'male' ? maxMale : maxFemale;
+    if (sameGenderCount >= maxAllowed) return;
+    setMembers((prev) => [
+      ...prev,
+      {
+        mode: clubPlayers.length > 0 ? 'directory' : 'ghost',
+        playerId: '',
+        profileId: null,
+        name: '',
+        gender,
+        role: 'substitute',
+        search: '',
+      },
+    ]);
+    setBenchOpen(true);
+  };
+
+  const removeBenchSlot = (idx: number) => {
+    if (idx < minRosterSize) return;
+    setMembers((prev) => prev.filter((_, i) => i !== idx));
+    if (activeSlotPicker === idx) setActiveSlotPicker(null);
+  };
 
   const updateSlot = (idx: number, patch: Partial<SquadMemberDraft>) => {
     setMembers((prev) => prev.map((m, i) => (i === idx ? { ...m, ...patch } : m)));
@@ -398,10 +467,17 @@ export function TeamBattleSquadRegistrationForm({
       return 'Tên đội này đã được đội khác đăng ký. Vui lòng chọn tên đội khác.';
     }
     if (raw.includes('INVALID_GENDER_COMPOSITION')) {
-      return `Đội hình bắt buộc đủ đúng ${reqMale} Nam và ${reqFemale} Nữ.`;
+      return isMlb
+        ? `Đội hình MLB bắt buộc ${minMale}–${maxMale} Nam và ${minFemale}–${maxFemale} Nữ.`
+        : `Đội hình bắt buộc đủ đúng ${reqMale} Nam và ${reqFemale} Nữ.`;
+    }
+    if (raw.includes('INVALID_ROSTER_SIZE')) {
+      return isMlb
+        ? `Quân số đội MLB phải từ ${minRosterSize} đến ${maxRosterSize} VĐV.`
+        : `Đội hình bắt buộc đúng ${rosterSize} VĐV.`;
     }
     if (raw.includes('DUPLICATE_PLAYER_IN_SQUAD')) {
-      return 'Có VĐV bị trùng lặp trong danh sách 4 người của đội.';
+      return `Có VĐV bị trùng lặp trong danh sách ${members.length} người của đội.`;
     }
     if (raw.includes('PLAYER_ALREADY_IN_EVENT')) {
       const pName = raw.split('PLAYER_ALREADY_IN_EVENT:')[1] || 'Một VĐV trong đội';
@@ -473,12 +549,12 @@ export function TeamBattleSquadRegistrationForm({
       profile_id: m.profileId ?? null,
       name: m.name.trim(),
       gender: m.gender,
-      role: idx === 0 ? 'captain' : 'member',
+      role: idx === 0 ? 'captain' : m.role === 'substitute' ? 'substitute' : 'member',
     }));
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error: rpcErr } = await (supabase as any).rpc(
-      'register_team_battle_squad',
+      isMlb ? 'register_mlb_team_squad' : 'register_team_battle_squad',
       {
         p_event_id: category.id,
         p_team_name: teamName.trim(),
@@ -545,7 +621,7 @@ export function TeamBattleSquadRegistrationForm({
             Đã gửi đăng ký đội &ldquo;{submittedResult.teamName}&rdquo;!
           </h3>
           <p className="text-xs sm:text-sm text-slate-600">
-            Đội hình đủ <strong>{reqMale} Nam – {reqFemale} Nữ</strong> • Lệ phí đội{' '}
+            Đội hình đủ <strong>{genderSummary.male} Nam – {genderSummary.female} Nữ</strong> • Lệ phí đội{' '}
             <strong>{formatVnd(submittedResult.feeAmount)}</strong>. BTC sẽ kiểm tra bill và duyệt 1 chạm.
           </p>
         </div>
@@ -622,7 +698,9 @@ export function TeamBattleSquadRegistrationForm({
             ) : (
               <>
                 <Copy className="w-4 h-4 text-[#C9A227]" />
-                <span>🔗 Copy link mời 3 đồng đội nhận tên</span>
+                <span>
+                  🔗 Copy link mời {teammateLinks.length > 0 ? `${teammateLinks.length} ` : ''}đồng đội nhận tên
+                </span>
               </>
             )}
           </button>
@@ -652,19 +730,26 @@ export function TeamBattleSquadRegistrationForm({
       data-testid="team-battle-squad-form"
       className="space-y-4 pt-1"
     >
-      {/* Header tóm tắt thể thức Team Battle 4 VĐV */}
+      {/* Header tóm tắt thể thức đồng đội */}
       <div className="rounded-2xl border border-[#C9A227]/45 bg-gradient-to-r from-[#0F3D2E] to-[#165B43] p-3.5 text-white space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#FDE68A] uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5" />
-            Đăng ký theo đội ({rosterSize} VĐV)
+            {isMlb && maxRosterSize > minRosterSize
+              ? `Đăng ký MLB / MLP Pro (${minRosterSize}–${maxRosterSize} VĐV)`
+              : `Đăng ký theo đội (${rosterSize} VĐV)`}
           </span>
           <span className="px-2.5 py-0.5 rounded-full bg-white/15 border border-white/20 text-[11px] font-extrabold tabular-nums">
             Số đội: {teamCount}/{maxTeams}
           </span>
         </div>
         <p className="text-xs text-emerald-100/95 leading-relaxed">
-          Đội trưởng đăng ký trọn đội hình <strong>{reqMale} Nam – {reqFemale} Nữ</strong> • Lệ phí đội{' '}
+          Đội trưởng đăng ký đội hình{' '}
+          <strong>
+            {minMale === maxMale ? `${minMale}` : `${minMale}–${maxMale}`} Nam –{' '}
+            {minFemale === maxFemale ? `${minFemale}` : `${minFemale}–${maxFemale}`} Nữ
+          </strong>{' '}
+          • Lệ phí đội{' '}
           <strong className="text-[#FDE68A]">
             {formatVnd(effectiveFeePerTeam)} ({formatVnd(effectiveFeePerPlayer)}/VĐV)
           </strong>
@@ -746,7 +831,9 @@ export function TeamBattleSquadRegistrationForm({
           <div className="flex items-center gap-1.5">
             <Users className="w-4 h-4 text-[#0F3D2E]" />
             <span className="text-sm font-extrabold text-[#0F3D2E]">
-              2. Đội hình {rosterSize} VĐV ({reqMale} Nam – {reqFemale} Nữ) *
+              2. Đội hình {members.length} VĐV (
+              {minMale === maxMale ? minMale : `${minMale}–${maxMale}`} Nam –{' '}
+              {minFemale === maxFemale ? minFemale : `${minFemale}–${maxFemale}`} Nữ) *
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -758,8 +845,10 @@ export function TeamBattleSquadRegistrationForm({
                   : 'bg-amber-50 border-amber-300 text-amber-900'
               }`}
             >
-              Nam: {genderSummary.male}/{reqMale} {genderSummary.male === reqMale ? '✓' : ''} • Nữ:{' '}
-              {genderSummary.female}/{reqFemale} {genderSummary.female === reqFemale ? '✓' : ''}
+              Nam: {genderSummary.male}/{minMale === maxMale ? reqMale : `${minMale}-${maxMale}`}{' '}
+              {genderSummary.male >= minMale && genderSummary.male <= maxMale ? '✓' : ''} • Nữ:{' '}
+              {genderSummary.female}/{minFemale === maxFemale ? reqFemale : `${minFemale}-${maxFemale}`}{' '}
+              {genderSummary.female >= minFemale && genderSummary.female <= maxFemale ? '✓' : ''}
             </span>
             <button
               type="button"
@@ -804,44 +893,57 @@ export function TeamBattleSquadRegistrationForm({
                     {slotBadges[idx]}
                   </span>
 
-                  {/* Segmented mode switch: Danh bạ CLB vs Tạo nhanh Ghost */}
-                  {clubPlayers.length > 0 && (
-                    <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-bold">
+                  <div className="flex items-center gap-1.5">
+                    {idx >= minRosterSize && (
                       <button
                         type="button"
-                        onClick={() =>
-                          updateSlot(idx, {
-                            mode: 'directory',
-                          })
-                        }
-                        className={`min-h-[32px] px-2.5 rounded-lg transition ${
-                          slot.mode === 'directory'
-                            ? 'bg-[#0F3D2E] text-white shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                        data-testid={`remove-bench-slot-${idx}`}
+                        onClick={() => removeBenchSlot(idx)}
+                        className="min-h-[32px] px-2.5 rounded-lg border border-rose-200 bg-rose-50 text-[11px] font-bold text-[#C81E3A] hover:bg-rose-100"
                       >
-                        Danh bạ CLB
+                        Xóa dự bị
                       </button>
-                      <button
-                        type="button"
-                        data-testid={`squad-slot-ghost-tab-${idx}`}
-                        onClick={() =>
-                          updateSlot(idx, {
-                            mode: 'ghost',
-                            playerId: '',
-                            profileId: null,
-                          })
-                        }
-                        className={`min-h-[32px] px-2.5 rounded-lg transition ${
-                          slot.mode === 'ghost'
-                            ? 'bg-[#0F3D2E] text-white shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
-                      >
-                        Nhập tên mới
-                      </button>
-                    </div>
-                  )}
+                    )}
+
+                    {/* Segmented mode switch: Danh bạ CLB vs Tạo nhanh Ghost */}
+                    {clubPlayers.length > 0 && (
+                      <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-bold">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSlot(idx, {
+                              mode: 'directory',
+                            })
+                          }
+                          className={`min-h-[32px] px-2.5 rounded-lg transition ${
+                            slot.mode === 'directory'
+                              ? 'bg-[#0F3D2E] text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Danh bạ CLB
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`squad-slot-ghost-tab-${idx}`}
+                          onClick={() =>
+                            updateSlot(idx, {
+                              mode: 'ghost',
+                              playerId: '',
+                              profileId: null,
+                            })
+                          }
+                          className={`min-h-[32px] px-2.5 rounded-lg transition ${
+                            slot.mode === 'ghost'
+                              ? 'bg-[#0F3D2E] text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Nhập tên mới
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-2">
@@ -1026,14 +1128,55 @@ export function TeamBattleSquadRegistrationForm({
           })}
         </div>
 
+        {/* Collapsible tactical reserve slots (Pro 4-6 MLB/MLP) */}
+        {isMlb && mlbConfig?.roster_mode === 'pro_4_to_6' && (
+          <div className="rounded-2xl border border-dashed border-[#0F3D2E]/35 bg-[#ECFDF5]/40 p-3 space-y-2.5">
+            <button
+              type="button"
+              data-testid="toggle-mlb-bench-btn"
+              onClick={() => setBenchOpen((o) => !o)}
+              className="w-full min-h-[40px] flex items-center justify-between gap-2 text-left text-xs font-extrabold text-[#0F3D2E]"
+            >
+              <span>+ Thêm VĐV Dự bị chiến thuật (tối đa 1 Nam, 1 Nữ)</span>
+              <span className="rounded-full bg-[#0F3D2E] text-[#FDE68A] px-2 py-0.5 text-[10px]">
+                {members.length}/{maxRosterSize} VĐV
+              </span>
+            </button>
+
+            {(benchOpen || members.length > minRosterSize) && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="add-bench-male-btn"
+                  disabled={genderSummary.male >= maxMale || members.length >= maxRosterSize}
+                  onClick={() => addBenchSlot('male')}
+                  className="min-h-[44px] rounded-xl border border-[#0F3D2E]/30 bg-white hover:bg-emerald-50 text-xs font-extrabold text-[#0F3D2E] disabled:opacity-40"
+                >
+                  + Thêm Nam dự bị
+                </button>
+                <button
+                  type="button"
+                  data-testid="add-bench-female-btn"
+                  disabled={genderSummary.female >= maxFemale || members.length >= maxRosterSize}
+                  onClick={() => addBenchSlot('female')}
+                  className="min-h-[44px] rounded-xl border border-[#C81E3A]/30 bg-white hover:bg-rose-50 text-xs font-extrabold text-[#C81E3A] disabled:opacity-40"
+                >
+                  + Thêm Nữ dự bị
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Real-time gender / duplicate validation alert */}
         {allSlotsNamed && !genderSummary.isGenderValid && (
           <div
             data-testid="squad-gender-error"
             className="rounded-xl border border-[#C81E3A]/35 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-[#C81E3A]"
           >
-            ⚠️ Sai cơ cấu giới tính: Đội đang có {genderSummary.male} Nam – {genderSummary.female} Nữ. Thể lệ bắt buộc đúng{' '}
-            {reqMale} Nam – {reqFemale} Nữ.
+            ⚠️ Sai cơ cấu giới tính: Đội đang có {genderSummary.male} Nam – {genderSummary.female} Nữ. Thể lệ bắt buộc{' '}
+            {minMale === maxMale ? minMale : `${minMale}–${maxMale}`} Nam –{' '}
+            {minFemale === maxFemale ? minFemale : `${minFemale}–${maxFemale}`} Nữ.
           </div>
         )}
         {intraSquadDuplicateError && (
@@ -1130,7 +1273,7 @@ export function TeamBattleSquadRegistrationForm({
             <span>Đang gửi đăng ký đội...</span>
           </>
         ) : (
-          <span>⚔️ Gửi đăng ký đội ({rosterSize} VĐV)</span>
+          <span>⚔️ Gửi đăng ký đội ({members.length} VĐV)</span>
         )}
       </Button>
     </form>

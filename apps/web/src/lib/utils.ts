@@ -54,6 +54,16 @@ export const ROLE_LABELS: Record<string, string> = {
   member: 'Thành viên',
 };
 
+export function isMlbMlpCategory(
+  cat?: { team_battle_config?: unknown } | null,
+): boolean {
+  if (!cat || !cat.team_battle_config || typeof cat.team_battle_config !== 'object') {
+    return false;
+  }
+  const cfg = cat.team_battle_config as { enabled?: unknown; format_preset?: unknown };
+  return cfg.enabled === true && cfg.format_preset === 'mlb_mlp';
+}
+
 export function isTeamBattle4Category(
   cat?: { team_battle_config?: unknown } | null,
 ): boolean {
@@ -72,11 +82,18 @@ export function hasTeamBattleFormat(
   }> | null,
 ): boolean {
   const tpl = tournament?.template_type?.toLowerCase() ?? '';
-  if (tpl === 'club_dual_meet' || tpl === 'team_battle' || tpl === 'team_battle_4') return true;
+  if (
+    tpl === 'club_dual_meet' ||
+    tpl === 'team_battle' ||
+    tpl === 'team_battle_4' ||
+    tpl === 'mlb_mlp'
+  ) {
+    return true;
+  }
   return (events ?? []).some((e) => {
     if (isTeamBattle4Category(e)) return true;
     const fmt = (e.format_type ?? e.format ?? '').toLowerCase();
-    return fmt === 'team_battle' || fmt === 'club_dual_meet';
+    return fmt === 'team_battle' || fmt === 'club_dual_meet' || fmt === 'mlb_mlp';
   });
 }
 
