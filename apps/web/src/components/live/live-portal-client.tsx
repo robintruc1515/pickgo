@@ -2,7 +2,9 @@
 
 import { Fragment, Suspense, useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
+  ArrowLeft,
   Tv,
   Smartphone,
   Trophy,
@@ -214,7 +216,85 @@ export function LivePortalClient({
   initialSubMatches?: TeamBattleSubMatchRow[];
   standingsSnapshots?: Array<{ category_id: string; version: number; finalized_at: string }>;
 }) {
+  const router = useRouter();
   const supabase = createClient();
+  const [resolvedUserId, setResolvedUserId] = useState<string | null>(
+    bottomNavUser?.userId ?? currentUserId ?? null,
+  );
+  const [resolvedClubId, setResolvedClubId] = useState<string | null>(
+    bottomNavUser?.activeClubId ?? tournament.clubId ?? null,
+  );
+  const [resolvedAvatar, setResolvedAvatar] = useState<string | null>(
+    bottomNavUser?.userAvatar ?? null,
+  );
+  const [resolvedUserName, setResolvedUserName] = useState<string | null>(
+    bottomNavUser?.userName ?? null,
+  );
+
+  useEffect(() => {
+    let active = true;
+    const syncAuthSession = async (uid: string | null) => {
+      if (!active) return;
+      setResolvedUserId(uid);
+      if (!uid) {
+        setResolvedAvatar(null);
+        setResolvedUserName(null);
+        return;
+      }
+      if (!resolvedUserName || !resolvedAvatar || !resolvedClubId) {
+        const [profRes, memRes] = await Promise.all([
+          supabase
+            .from('profiles')
+            .select('display_name, full_name, name, avatar_url')
+            .eq('id', uid)
+            .maybeSingle(),
+          supabase
+            .from('club_members')
+            .select('club_id')
+            .eq('user_id', uid)
+            .eq('status', 'active')
+            .limit(1)
+            .maybeSingle(),
+        ]);
+        if (!active) return;
+        const prof = profRes.data as {
+          display_name?: string | null;
+          full_name?: string | null;
+          name?: string | null;
+          avatar_url?: string | null;
+        } | null;
+        if (prof) {
+          setResolvedAvatar(prof.avatar_url ?? null);
+          setResolvedUserName(prof.display_name || prof.full_name || prof.name || null);
+        }
+        const memClubId = (memRes.data as { club_id?: string | null } | null)?.club_id ?? null;
+        if (memClubId) setResolvedClubId(memClubId);
+      }
+    };
+
+    void supabase.auth.getSession().then(({ data }) => {
+      const uid = data.session?.user?.id ?? bottomNavUser?.userId ?? currentUserId ?? null;
+      void syncAuthSession(uid);
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      void syncAuthSession(session?.user?.id ?? null);
+    });
+
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [supabase, bottomNavUser?.userId, currentUserId, resolvedUserName, resolvedAvatar, resolvedClubId]);
+
+  const handleBack = useCallback(() => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      router.back();
+      return;
+    }
+    router.push(resolvedUserId ? '/tournaments' : '/');
+  }, [router, resolvedUserId]);
+
   const [matches, setMatches] = useState<LiveMatch[]>(initialMatches);
   const [subMatches, setSubMatches] = useState<TeamBattleSubMatchRow[]>(initialSubMatches);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -1128,13 +1208,23 @@ export function LivePortalClient({
   const switchTabQuery = tab === 'schedule' ? 'matches' : tab;
 
   return (
+    <>
     <div className="bg-[#F8F9FA] overflow-x-clip">
       <header className="relative overflow-hidden bg-white border-b border-[#C9A227]/35 sticky top-0 z-20">
         <FestiveHeaderRibbon />
         <ChristmasFairyLights compact wireTone="pine" className="top-[3px]" />
-        <div className="max-w-4xl mx-auto px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl border border-slate-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
+        <div className="max-w-4xl mx-auto px-3 sm:px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={handleBack}
+              aria-label="Quay lại"
+              data-testid="live-header-back-btn"
+              className="min-w-[44px] min-h-[44px] -ml-1.5 rounded-full flex items-center justify-center text-[#0F3D2E] hover:bg-slate-100 active:bg-slate-200/80 transition shrink-0"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-slate-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
               {(logoUrl ?? tournament.clubLogoUrl) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -1186,7 +1276,7 @@ export function LivePortalClient({
             variant="outline"
             size="sm"
             onClick={() => setTvMode(true)}
-            className="shrink-0 border-[#0F3D2E]/25 text-[#0F3D2E] hover:bg-[#ECFDF5]"
+            className="px-2.5 sm:px-3 shrink-0 border-[#0F3D2E]/25 text-[#0F3D2E] hover:bg-[#ECFDF5]"
           >
             <Tv className="w-4 h-4" />
             TV Board
@@ -2304,16 +2394,6 @@ export function LivePortalClient({
         />
       )}
 
-      <Suspense fallback={null}>
-        <ZaloBottomNav
-          activeClubId={bottomNavUser?.activeClubId ?? null}
-          userId={bottomNavUser?.userId ?? currentUserId ?? null}
-          userAvatar={bottomNavUser?.userAvatar ?? null}
-          userName={bottomNavUser?.userName ?? null}
-          hidden={bracketTvMode || (drawOverlayOpen && drawOverlayTvMode)}
-        />
-      </Suspense>
-
       <ShareToClubFeedModal
         open={Boolean(shareStandingsPayload)}
         onClose={() => setShareStandingsPayload(null)}
@@ -2362,5 +2442,17 @@ export function LivePortalClient({
         );
       })()}
     </div>
+    {resolvedUserId && (
+      <Suspense fallback={null}>
+        <ZaloBottomNav
+          activeClubId={resolvedClubId}
+          userId={resolvedUserId}
+          userAvatar={resolvedAvatar}
+          userName={resolvedUserName}
+          hidden={bracketTvMode || (drawOverlayOpen && drawOverlayTvMode)}
+        />
+      </Suspense>
+    )}
+    </>
   );
 }

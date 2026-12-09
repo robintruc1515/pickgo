@@ -365,7 +365,7 @@ export default async function LivePortalPage({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-h-[100dvh] bg-[#F8F9FA] space-y-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-10">
       <InAppBrowserGuard />
       <LivePortalClient
         tournament={{
@@ -409,7 +409,7 @@ export default async function LivePortalPage({
         standingsSnapshots={standingsSnapshots}
       />
 
-      <div className="max-w-6xl mx-auto px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-10 space-y-6">
+      <div className="max-w-6xl mx-auto px-4 space-y-6">
         {sponsors && sponsors.length > 0 && (
           <div className="rounded-xl border bg-white p-4 shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-3">
@@ -437,7 +437,7 @@ export default async function LivePortalPage({
           championTeamId={computedChampionTeamId}
         />
       </div>
-      <PwaInstallGuide offsetForBottomNav />
+      <PwaInstallGuide offsetForBottomNav={Boolean(user)} />
     </div>
   );
 }
