@@ -7,6 +7,7 @@ import {
   isOtpComplete,
   isRequestSecure,
   isRetryableSupabaseAuthError,
+  isSamePathnameRedirect,
   resolvePostLoginRedirect,
   sanitizeNextPath,
   withPersistentSessionCookieOptions,
@@ -68,7 +69,7 @@ describe('applyOtpInput & isOtpComplete', () => {
   });
 });
 
-describe('resolvePostLoginRedirect', () => {
+describe('resolvePostLoginRedirect & isSamePathnameRedirect', () => {
   it('blocks looping back to / or /login and keeps deep links', () => {
     expect(resolvePostLoginRedirect('/')).toBe('/dashboard');
     expect(resolvePostLoginRedirect('/login')).toBe('/dashboard');
@@ -77,6 +78,14 @@ describe('resolvePostLoginRedirect', () => {
     expect(resolvePostLoginRedirect('/claim-player/abc')).toBe('/claim-player/abc');
     expect(resolvePostLoginRedirect('/register/pick-nu')).toBe('/register/pick-nu');
     expect(resolvePostLoginRedirect('/join/ABC')).toBe('/join/ABC');
+  });
+
+  it('detects self-redirects across identical pathnames with query strings or trailing slashes', () => {
+    expect(isSamePathnameRedirect('/login', '/login?next=/clubs')).toBe(true);
+    expect(isSamePathnameRedirect('/dashboard/', '/dashboard')).toBe(true);
+    expect(isSamePathnameRedirect('/clubs', 'https://www.pickgo.live/clubs?tab=my')).toBe(true);
+    expect(isSamePathnameRedirect('/', '/dashboard')).toBe(false);
+    expect(isSamePathnameRedirect('/login', '/dashboard')).toBe(false);
   });
 });
 

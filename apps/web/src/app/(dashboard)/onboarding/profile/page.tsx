@@ -107,7 +107,7 @@ export default function OnboardingProfilePage() {
           data: { session: retrySession },
         } = await supabase.auth.getSession();
         if (!retrySession?.user) {
-          router.replace('/login?next=/onboarding/profile');
+          router.replace('/login?reauth=1&next=/onboarding/profile');
           return;
         }
         resolvedUser = retrySession.user;

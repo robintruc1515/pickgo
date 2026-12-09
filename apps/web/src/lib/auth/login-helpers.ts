@@ -39,6 +39,34 @@ export function resolvePostLoginRedirect(
 }
 
 /**
+ * Extracts normalized pathname (without trailing slash except `/`) and prevents
+ * redirecting a request back onto its own current pathname.
+ */
+export function isSamePathnameRedirect(
+  currentPathname: string,
+  targetPathOrUrl: string,
+): boolean {
+  const normalizePath = (p: string): string => {
+    const clean = p.split('?')[0]?.split('#')[0]?.trim() || '/';
+    if (clean.length > 1 && clean.endsWith('/')) {
+      return clean.replace(/\/+$/, '');
+    }
+    return clean;
+  };
+
+  let targetPathname = targetPathOrUrl;
+  if (targetPathOrUrl.includes('://')) {
+    try {
+      targetPathname = new URL(targetPathOrUrl).pathname;
+    } catch {
+      targetPathname = targetPathOrUrl;
+    }
+  }
+
+  return normalizePath(currentPathname) === normalizePath(targetPathname);
+}
+
+/**
  * Normalizes Supabase auth cookies to persist for 400 days across Safari/PWA reloads,
  * while preserving cookie deletions (`value === ''` or `maxAge === 0`).
  */
@@ -55,11 +83,15 @@ export function withPersistentSessionCookieOptions<
   value: string,
   options: T | undefined,
   isProduction: boolean,
-): T & { maxAge: number; sameSite: 'lax'; path: string; secure?: boolean } {
+): T & { maxAge: number; sameSite: 'lax'; path: string; httpOnly?: boolean; secure?: boolean } {
   const isDeletion = value === '' || options?.maxAge === 0;
+  const explicitHttpOnly =
+    typeof options?.httpOnly === 'boolean' ? { httpOnly: options.httpOnly } : { httpOnly: false };
+
   if (isDeletion) {
     return {
       ...(options ?? ({} as T)),
+      ...explicitHttpOnly,
       maxAge: 0,
       sameSite: 'lax' as const,
       path: '/',
@@ -69,6 +101,7 @@ export function withPersistentSessionCookieOptions<
 
   return {
     ...(options ?? ({} as T)),
+    ...explicitHttpOnly,
     maxAge: SESSION_COOKIE_MAX_AGE_SECONDS,
     sameSite: 'lax' as const,
     path: '/',

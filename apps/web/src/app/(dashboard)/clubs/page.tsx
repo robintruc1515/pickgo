@@ -12,7 +12,7 @@ export default async function ClubsHubPage() {
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
 
   if (!ctx) {
-    redirect('/login');
+    redirect('/login?reauth=1');
   }
 
   const { user, profile, clubs } = ctx;

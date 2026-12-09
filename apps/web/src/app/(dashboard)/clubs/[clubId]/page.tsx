@@ -37,7 +37,7 @@ export default async function ClubDetailPage({
     getCachedUserContext(),
   ]);
 
-  if (!ctx) redirect('/login');
+  if (!ctx) redirect('/login?reauth=1');
   const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
   const baseClubQuery = supabase

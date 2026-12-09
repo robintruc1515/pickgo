@@ -21,7 +21,7 @@ export default async function DashboardLayout({
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
 
   if (!ctx) {
-    redirect('/login');
+    redirect('/login?reauth=1');
   }
 
   const { user, profile, clubs, activeClubId, staffClubIds, userName, isPlatformAdmin } = ctx;

@@ -6,6 +6,7 @@ import {
   getLegacyHostRedirectUrl,
   getPublicAppUrl,
   isLocalhostHostname,
+  isPickgoLiveHostname,
   isVercelAppHostname,
 } from '../src/lib/app-url';
 
@@ -106,7 +107,11 @@ describe('Canonical Public App URL & Legacy Redirect Helpers', () => {
     ).toBe('https://pickgo.live/tournaments/123?tab=standings');
   });
 
-  it('redirects pickgo-eight.vercel.app and www.pickgo.live permanently while keeping localhost and pickgo.live untouched', () => {
+  it('redirects pickgo-eight.vercel.app while NEVER redirecting www.pickgo.live or pickgo.live (preventing Vercel domain 308 ping-pong loops)', () => {
+    expect(isPickgoLiveHostname('pickgo.live')).toBe(true);
+    expect(isPickgoLiveHostname('www.pickgo.live')).toBe(true);
+    expect(isPickgoLiveHostname('pickgo-eight.vercel.app')).toBe(false);
+
     expect(
       getLegacyHostRedirectUrl(
         'pickgo-eight.vercel.app',
@@ -115,19 +120,24 @@ describe('Canonical Public App URL & Legacy Redirect Helpers', () => {
       ),
     ).toBe('https://pickgo.live/register/pick-thach-dau?ref=zalo');
 
+    // www.pickgo.live MUST return null so Next.js middleware never loops against Vercel's apex->www 308 redirect
+    expect(getLegacyHostRedirectUrl('www.pickgo.live', '/clubs', '')).toBeNull();
+    expect(getLegacyHostRedirectUrl('pickgo.live', '/clubs', '')).toBeNull();
+
+    // Active window origin on either www.pickgo.live or pickgo.live is preserved for same-host OAuth PKCE cookies
     expect(
-      getLegacyHostRedirectUrl(
-        'www.pickgo.live',
-        '/clubs',
-        '',
-      ),
-    ).toBe('https://pickgo.live/clubs');
+      getPublicAppUrl({
+        envUrl: 'https://pickgo.live',
+        windowHostname: 'www.pickgo.live',
+        windowOrigin: 'https://www.pickgo.live',
+      }),
+    ).toBe('https://www.pickgo.live');
 
     expect(
       getPublicAppUrl({
         envUrl: 'https://www.pickgo.live',
-        windowHostname: 'www.pickgo.live',
-        windowOrigin: 'https://www.pickgo.live',
+        windowHostname: 'pickgo.live',
+        windowOrigin: 'https://pickgo.live',
       }),
     ).toBe('https://pickgo.live');
 

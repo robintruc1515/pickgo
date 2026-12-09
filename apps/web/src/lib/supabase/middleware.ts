@@ -5,6 +5,7 @@ import {
   hasSupabaseSessionCookie,
   isRequestSecure,
   isRetryableSupabaseAuthError,
+  isSamePathnameRedirect,
   resolvePostLoginRedirect,
   withPersistentSessionCookieOptions,
 } from '@/lib/auth/login-helpers';
@@ -25,15 +26,43 @@ function copySupabaseCookies(
 }
 
 /**
+ * Purges invalid/corrupted/revoked `sb-*` session cookies (preserving any active PKCE
+ * `code-verifier` cookie) so Safari iOS never gets stuck re-sending broken auth chunks.
+ */
+function clearInvalidSupabaseAuthCookies(
+  request: NextRequest,
+  target: NextResponse,
+  isSecure: boolean,
+): void {
+  for (const cookie of request.cookies.getAll()) {
+    if (!cookie.name.startsWith('sb-') || cookie.name.includes('code-verifier')) {
+      continue;
+    }
+    request.cookies.delete(cookie.name);
+    target.cookies.set(
+      cookie.name,
+      '',
+      withPersistentSessionCookieOptions('', { maxAge: 0, httpOnly: false }, isSecure),
+    );
+  }
+}
+
+/**
  * Supabase Auth middleware:
  * - Refreshes session cookies (`path: '/'`, `sameSite: 'lax'`, `maxAge: 400 days`) on every request
  *   so Server Components (`/clubs`, `/feed`, `/dashboard`, `/tournaments`) always receive fresh tokens.
- * - Redirects authenticated visitors on `/` or `/login` to `/dashboard` (or `?redirect`/`?next`).
- * - Never logs authenticated users out when `getUser()` encounters a transient `AuthRetryableFetchError`.
- * - Copies all `supabaseResponse.cookies` onto every `NextResponse.redirect`.
+ * - Redirects authenticated visitors on `/` or `/login` to `/dashboard` (or `?redirect`/`?next`),
+ *   unless `?reauth=1` was set by a downstream guard to break any Server/Edge session mismatch loop.
+ * - Immediately clears broken/revoked `sb-*` auth cookies instead of bouncing between routes.
+ * - Never redirects to the same `pathname`, and never logs authenticated users out on transient `AuthRetryableFetchError`.
  */
 export async function updateSession(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+
+  // Let `/auth/*` (such as `/auth/callback`) exchange PKCE codes directly without middleware interference
+  if (pathname === '/auth' || pathname.startsWith('/auth/')) {
+    return NextResponse.next({ request });
+  }
 
   // Public routes — anonymous visitors allowed (webhooks authenticate via secret headers)
   const publicPaths = [
@@ -86,9 +115,13 @@ export async function updateSession(request: NextRequest) {
           return request.cookies.getAll();
         },
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) =>
-            request.cookies.set(name, value),
-          );
+          cookiesToSet.forEach(({ name, value, options }) => {
+            if (value === '' || options?.maxAge === 0) {
+              request.cookies.delete(name);
+            } else {
+              request.cookies.set(name, value);
+            }
+          });
           supabaseResponse = NextResponse.next({ request });
           cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(
@@ -103,30 +136,47 @@ export async function updateSession(request: NextRequest) {
   );
 
   // Entry auth pages (`/` and `/login`) with existing `sb-*` cookies:
-  // verify user with Auth server so expired cookies don't bounce into redirect loops.
+  // verify user with Auth server and purge broken cookies so expired tokens never bounce into loops.
   if (isEntryAuthRoute) {
+    const forceReauth =
+      pathname === '/login' && request.nextUrl.searchParams.get('reauth') === '1';
+
     const {
       data: { user },
+      error: entryError,
     } = await supabase.auth.getUser();
 
-    if (user) {
+    if (!user && hasSessionCookie && !isRetryableSupabaseAuthError(entryError)) {
+      clearInvalidSupabaseAuthCookies(request, supabaseResponse, isSecure);
+      return supabaseResponse;
+    }
+
+    if (user && !forceReauth) {
       const rawRedirect =
         request.nextUrl.searchParams.get('redirect') ??
         request.nextUrl.searchParams.get('next');
       const targetPath = resolvePostLoginRedirect(rawRedirect, '/dashboard');
-      const redirectResponse = NextResponse.redirect(new URL(targetPath, request.url));
-      copySupabaseCookies(supabaseResponse, redirectResponse, isSecure);
-      return redirectResponse;
+      if (!isSamePathnameRedirect(pathname, targetPath)) {
+        const redirectResponse = NextResponse.redirect(new URL(targetPath, request.url));
+        copySupabaseCookies(supabaseResponse, redirectResponse, isSecure);
+        return redirectResponse;
+      }
     }
 
     return supabaseResponse;
   }
 
   // Public non-entry pages (`/live`, `/register`, `/news`, etc.):
-  // refresh session if present without ever blocking access.
+  // refresh session if present without ever blocking access, and clean up dead cookies.
   if (isPublic) {
     if (hasSessionCookie) {
-      await supabase.auth.getUser();
+      const {
+        data: { user },
+        error: publicAuthError,
+      } = await supabase.auth.getUser();
+      if (!user && !isRetryableSupabaseAuthError(publicAuthError)) {
+        clearInvalidSupabaseAuthCookies(request, supabaseResponse, isSecure);
+      }
     }
     return supabaseResponse;
   }
@@ -144,14 +194,19 @@ export async function updateSession(request: NextRequest) {
   }
 
   // Transient network / upstream AuthRetryableFetchError resilience:
-  // NEVER bounce an authenticated user to `/login` on temporary network hiccups.
+  // Only pass through when a valid parseable session user exists (matching Server Component `getServerUser()`).
   if (isRetryableSupabaseAuthError(userError)) {
     const {
       data: { session },
     } = await supabase.auth.getSession();
-    if (session?.user || hasSessionCookie) {
+    if (session?.user) {
       return supabaseResponse;
     }
+  }
+
+  if (isSamePathnameRedirect(pathname, '/login')) {
+    clearInvalidSupabaseAuthCookies(request, supabaseResponse, isSecure);
+    return supabaseResponse;
   }
 
   const loginUrl = request.nextUrl.clone();
@@ -162,5 +217,8 @@ export async function updateSession(request: NextRequest) {
 
   const redirectResponse = NextResponse.redirect(loginUrl);
   copySupabaseCookies(supabaseResponse, redirectResponse, isSecure);
+  if (hasAnySbCookie && !isRetryableSupabaseAuthError(userError)) {
+    clearInvalidSupabaseAuthCookies(request, redirectResponse, isSecure);
+  }
   return redirectResponse;
 }

@@ -32,7 +32,7 @@ export default async function MyProfilePage({
   const rawOpenCard = resolvedSearchParams.openCard;
   const openCard = typeof rawOpenCard === 'string' ? rawOpenCard : null;
 
-  if (!user) redirect('/login');
+  if (!user) redirect('/login?reauth=1');
 
   const [
     { data: profile },

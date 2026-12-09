@@ -23,7 +23,7 @@ export default async function TournamentsHubPage({
   ]);
 
   if (!ctx) {
-    redirect('/login');
+    redirect('/login?reauth=1');
   }
 
   const { user, staffClubIds: cachedStaffClubIds } = ctx;

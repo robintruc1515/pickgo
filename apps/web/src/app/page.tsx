@@ -1,19 +1,16 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Users, Calendar, Wifi } from 'lucide-react';
-import { createClient } from '@/lib/supabase/server';
+import { getServerUser } from '@/lib/supabase/server';
 import { BRAND_NAME, BRAND_TAGLINE } from '@/lib/brand';
 import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
 import { HomeOneTapLogin } from '@/components/auth/HomeOneTapLogin';
 
 export default async function HomePage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getServerUser();
 
   if (user) {
-    redirect('/dashboard');
+    redirect('/clubs');
   }
 
   return (

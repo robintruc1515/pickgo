@@ -1,7 +1,13 @@
 export const CANONICAL_APP_URL = 'https://pickgo.live';
+/**
+ * Only redirect legacy `*.vercel.app` production aliases in Next.js middleware.
+ * IMPORTANT: Never include `www.pickgo.live` or `pickgo.live` here — apex <-> www
+ * redirection is managed at Vercel's Edge Domain Router, and redirecting `www.pickgo.live`
+ * in middleware creates an infinite 308 ping-pong loop on Safari iOS when Vercel routes
+ * `pickgo.live` -> `www.pickgo.live`.
+ */
 export const LEGACY_REDIRECT_HOSTS = new Set<string>([
   'pickgo-eight.vercel.app',
-  'www.pickgo.live',
 ]);
 
 export interface AppUrlOverrides {
@@ -34,6 +40,11 @@ export function isLocalhostHostname(hostname?: string | null): boolean {
   return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
 }
 
+export function isPickgoLiveHostname(hostname?: string | null): boolean {
+  const host = normalizeHostname(hostname);
+  return host === 'pickgo.live' || host === 'www.pickgo.live';
+}
+
 function sanitizeConfiguredOrigin(rawUrl: string | null | undefined): string | null {
   const trimmed = rawUrl?.trim().replace(/\/+$/, '') ?? '';
   if (!trimmed) return null;
@@ -42,9 +53,6 @@ function sanitizeConfiguredOrigin(rawUrl: string | null | undefined): string | n
     const host = normalizeHostname(parsed.hostname);
     if (isVercelAppHostname(host)) {
       return null;
-    }
-    if (host === 'www.pickgo.live') {
-      return CANONICAL_APP_URL;
     }
     return parsed.origin.replace(/\/+$/, '');
   } catch {
@@ -72,14 +80,20 @@ export function getPublicAppUrl(overrides?: AppUrlOverrides): string {
     return winOrigin;
   }
 
+  // Keep the active official production host (`pickgo.live` or `www.pickgo.live`)
+  // so OAuth PKCE cookies and callbacks never split across apex vs www.
+  if (isPickgoLiveHostname(winHost) && winOrigin.startsWith('https://')) {
+    return winOrigin;
+  }
+
   const rawEnv =
     overrides && 'envUrl' in overrides
       ? overrides.envUrl
       : process.env.NEXT_PUBLIC_APP_URL;
   const configuredOrigin = sanitizeConfiguredOrigin(rawEnv);
 
-  // Never trust window.location.origin on any *.vercel.app deployment or legacy www host
-  if (isVercelAppHostname(winHost) || winHost === 'www.pickgo.live') {
+  // Never trust window.location.origin on any *.vercel.app deployment
+  if (isVercelAppHostname(winHost)) {
     return configuredOrigin ?? CANONICAL_APP_URL;
   }
 
@@ -114,7 +128,11 @@ export function getLegacyHostRedirectUrl(
   search = '',
 ): string | null {
   const host = normalizeHostname(rawHost);
-  if (!LEGACY_REDIRECT_HOSTS.has(host)) {
+  if (!host || !LEGACY_REDIRECT_HOSTS.has(host)) {
+    return null;
+  }
+  const canonicalHost = normalizeHostname(new URL(CANONICAL_APP_URL).hostname);
+  if (host === canonicalHost) {
     return null;
   }
   const normalizedPath = pathname.startsWith('/') ? pathname : `/${pathname}`;

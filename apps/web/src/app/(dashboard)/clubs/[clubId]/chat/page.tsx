@@ -18,7 +18,7 @@ export default async function ClubChatPage({
   const { clubId } = await params;
   const { channel } = await searchParams;
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
-  if (!ctx) redirect('/login');
+  if (!ctx) redirect('/login?reauth=1');
   const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
   const [

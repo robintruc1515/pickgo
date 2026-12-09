@@ -8,7 +8,7 @@ export default async function FeedPage({
   searchParams: Promise<{ club?: string; compose?: string }>;
 }) {
   const [{ club, compose }, ctx] = await Promise.all([searchParams, getCachedUserContext()]);
-  if (!ctx) redirect('/login');
+  if (!ctx) redirect('/login?reauth=1');
 
   const clubs = ctx.clubs.map((c) => ({
     id: c.id,

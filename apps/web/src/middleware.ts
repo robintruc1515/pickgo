@@ -13,7 +13,11 @@ export async function middleware(request: NextRequest) {
     request.nextUrl.search,
   );
   if (legacyRedirectUrl) {
-    return NextResponse.redirect(legacyRedirectUrl, 308);
+    const target = new URL(legacyRedirectUrl);
+    const currentHost = (requestHost || '').split(',')[0]?.trim().toLowerCase().replace(/:\d+$/, '');
+    if (target.hostname.toLowerCase() !== currentHost) {
+      return NextResponse.redirect(legacyRedirectUrl, 308);
+    }
   }
 
   return await updateSession(request);

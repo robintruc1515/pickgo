@@ -6,7 +6,7 @@ import { ChatClubRedirector } from '@/components/social/chat-club-redirector';
 
 export default async function ChatRedirectPage() {
   const ctx = await getCachedUserContext();
-  if (!ctx) redirect('/login');
+  if (!ctx) redirect('/login?reauth=1');
 
   const activeClubs = ctx.clubs.map((c) => ({
     id: c.id,
