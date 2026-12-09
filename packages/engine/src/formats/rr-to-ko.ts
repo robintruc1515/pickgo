@@ -48,11 +48,14 @@ export interface RrToKoBracketSpec {
   matches: ProBracketMatchSpec[];
 }
 
+export type RrToKoCrossPairMode = 'opposite_wings' | 'adjacent_ab_cd';
+
 export interface BuildRrToKoOptions {
   hasThirdPlace?: boolean;
   bestThirdPlaces?: number;
   format?: 'rr_to_ko' | 'knockout';
   knockoutTeams?: GroupDrawTeamInput[];
+  crossPairMode?: RrToKoCrossPairMode;
 }
 
 export function getRoundPrefix(totalRounds: number, roundNumber: number): string {
@@ -87,6 +90,7 @@ function buildGroupQualifierSlots(
   groups: GroupDrawGroup[],
   advancePerGroup: number,
   bestThirdPlaces = 0,
+  crossPairMode: RrToKoCrossPairMode = 'opposite_wings',
 ): { bracketSize: number; totalQualifiers: number; slots: QualifierSlotSpec[] } {
   const groupCount = groups.length;
   const totalQualifiers = groupCount * advancePerGroup + bestThirdPlaces;
@@ -108,9 +112,29 @@ function buildGroupQualifierSlots(
     };
   }
 
-  // Standard 4-group Top 2 (8 teams -> Left: 1A vs 2B, 1C vs 2D; Right: 1B vs 2A, 1D vs 2C)
+  // 4-group Top 2 (8 teams)
   if (groupCount === 4 && advancePerGroup === 2 && bestThirdPlaces === 0) {
     const [gA, gB, gC, gD] = groups.map((g) => g.code) as [string, string, string, string];
+    if (crossPairMode === 'adjacent_ab_cd') {
+      // 5H Dawn Cup Team Battle rulebook:
+      // TK1: 1A vs 2B, TK2: 1B vs 2A -> BK1: W(TK1) vs W(TK2)
+      // TK3: 1C vs 2D, TK4: 1D vs 2C -> BK2: W(TK3) vs W(TK4)
+      return {
+        bracketSize: 8,
+        totalQualifiers: 8,
+        slots: [
+          { seedPosition: 1, teamId: null, teamName: null, sourceLabel: `Nhất Bảng ${gA}`, sourceGroupCode: gA, sourceRank: 1, isBye: false },
+          { seedPosition: 2, teamId: null, teamName: null, sourceLabel: `Nhì Bảng ${gB}`, sourceGroupCode: gB, sourceRank: 2, isBye: false },
+          { seedPosition: 3, teamId: null, teamName: null, sourceLabel: `Nhất Bảng ${gB}`, sourceGroupCode: gB, sourceRank: 1, isBye: false },
+          { seedPosition: 4, teamId: null, teamName: null, sourceLabel: `Nhì Bảng ${gA}`, sourceGroupCode: gA, sourceRank: 2, isBye: false },
+          { seedPosition: 5, teamId: null, teamName: null, sourceLabel: `Nhất Bảng ${gC}`, sourceGroupCode: gC, sourceRank: 1, isBye: false },
+          { seedPosition: 6, teamId: null, teamName: null, sourceLabel: `Nhì Bảng ${gD}`, sourceGroupCode: gD, sourceRank: 2, isBye: false },
+          { seedPosition: 7, teamId: null, teamName: null, sourceLabel: `Nhất Bảng ${gD}`, sourceGroupCode: gD, sourceRank: 1, isBye: false },
+          { seedPosition: 8, teamId: null, teamName: null, sourceLabel: `Nhì Bảng ${gC}`, sourceGroupCode: gC, sourceRank: 2, isBye: false },
+        ],
+      };
+    }
+    // Standard opposite wings: Left: 1A vs 2B, 1C vs 2D; Right: 1B vs 2A, 1D vs 2C
     return {
       bracketSize: 8,
       totalQualifiers: 8,
@@ -218,7 +242,12 @@ export function buildRrToKoBracketSpec(
   const { bracketSize, totalQualifiers, slots } =
     format === 'knockout'
       ? buildKnockoutOnlySlots(options.knockoutTeams ?? [])
-      : buildGroupQualifierSlots(groups, advancePerGroup, options.bestThirdPlaces ?? 0);
+      : buildGroupQualifierSlots(
+          groups,
+          advancePerGroup,
+          options.bestThirdPlaces ?? 0,
+          options.crossPairMode ?? 'opposite_wings',
+        );
 
   const totalRounds = Math.log2(bracketSize);
   const matchesByRound: ProBracketMatchSpec[][] = [];

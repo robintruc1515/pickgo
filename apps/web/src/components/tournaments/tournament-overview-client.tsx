@@ -34,6 +34,7 @@ import {
   Tv,
   Camera,
   Settings,
+  Swords,
   Lock,
   Unlock,
 } from 'lucide-react';
@@ -44,7 +45,9 @@ import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { resolveEntitlements, type EntitlementStatus } from '@/lib/saas/entitlements';
 import { QuickOperatorPanel } from './hot-swap-and-override';
-import { hasTeamBattleFormat } from '@/lib/utils';
+import { hasTeamBattleFormat, isTeamBattle4Category } from '@/lib/utils';
+import { TeamBattleMatchCenter } from './team-battle-match-center';
+import type { TeamBattleSubMatchRow } from './team-battle-standings-grid';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -172,6 +175,7 @@ type DashboardTab =
   | 'overview'
   | 'registrations'
   | 'draw'
+  | 'team_battle'
   | 'schedule'
   | 'operator'
   | 'standings'
@@ -191,24 +195,28 @@ const STATUS_SELECT_OPTIONS: Array<{ value: string; label: string }> = [
 export function TournamentOverviewClient({
   tournament,
   isAdmin,
+  currentUserId = null,
   entitlement,
   categories,
   courts,
   teams,
   groups,
   matches,
+  teamSubMatches = [],
   registrations,
   refereeTokens,
   standingsSnapshots = [],
 }: {
   tournament: TournamentData;
   isAdmin: boolean;
+  currentUserId?: string | null;
   entitlement?: EntitlementStatus;
   categories: OpCategory[];
   courts: OpCourt[];
   teams: OpTeam[];
   groups: OpGroup[];
   matches: OpMatch[];
+  teamSubMatches?: TeamBattleSubMatchRow[];
   registrations: OpRegistration[];
   refereeTokens: OpRefereeToken[];
   standingsSnapshots?: OpStandingsSnapshot[];
@@ -226,6 +234,7 @@ export function TournamentOverviewClient({
       { event: 'UPDATE', table: 'tournaments', filter: `id=eq.${tournament.id}` },
       { event: '*', table: 'courts', filter: `tournament_id=eq.${tournament.id}` },
       { event: '*', table: 'matches', filter: `tournament_id=eq.${tournament.id}` },
+      { event: '*', table: 'team_sub_matches', filter: `tournament_id=eq.${tournament.id}` },
       { event: '*', table: 'game_scores' },
       { event: '*', table: 'standings_snapshots', filter: `tournament_id=eq.${tournament.id}` },
     ],
@@ -463,6 +472,22 @@ export function TournamentOverviewClient({
       ? `${teams.length}/${effectiveEntitlement.maxTeamsPerTournament}`
       : `${teams.length}`;
 
+  const isTeamBattleTournament = useMemo(
+    () => hasTeamBattleFormat(null, categoriesState),
+    [categoriesState],
+  );
+  const teamBattleCategories = useMemo(
+    () => categoriesState.filter((c) => isTeamBattle4Category(c)),
+    [categoriesState],
+  );
+  const activeTeamBattleCat = useMemo(
+    () =>
+      teamBattleCategories.find((c) => c.id === selectedCatId) ??
+      teamBattleCategories[0] ??
+      null,
+    [teamBattleCategories, selectedCatId],
+  );
+
   const commandGridTabs: Array<{
     id: DashboardTab;
     label: string;
@@ -481,6 +506,9 @@ export function TournamentOverviewClient({
       badgeAlert: pendingRegCount > 0 ? String(pendingRegCount) : undefined,
     },
     { id: 'draw', label: 'Bốc thăm', icon: Shuffle },
+    ...(isTeamBattleTournament
+      ? [{ id: 'team_battle' as const, label: '⚔️ Team Battle', icon: Swords }]
+      : []),
     { id: 'schedule', label: 'Lịch & Sân', icon: CalendarClock },
     {
       id: 'operator',
@@ -1072,6 +1100,18 @@ export function TournamentOverviewClient({
 
                           {/* Middle: Individual Tappable Player Names (Line 1) + Single Compact Status (Line 2) */}
                           <div className="flex-1 min-w-0 space-y-0.5">
+                            {(displayPlayers.length > 2 || t.dress_code_note) && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[13px] font-extrabold text-[#0F3D2E] truncate">
+                                  ⚔️ {safeTeamName}
+                                </span>
+                                {t.dress_code_note && (
+                                  <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 border border-[#C9A227]/50 text-amber-900 truncate max-w-[180px]">
+                                    🎄 {t.dress_code_note}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[14.5px] font-bold text-[#0F172A] leading-snug">
                               {displayPlayers.map((mb, pIdx) => (
                                 <span key={`${t.id}-p-${pIdx}`} className="inline-flex items-center">
@@ -1247,6 +1287,7 @@ export function TournamentOverviewClient({
               teams={teams}
               groups={groups}
               matches={matches}
+              teamSubMatches={teamSubMatches}
               registrations={registrations}
               standingsSnapshots={standingsSnapshots}
               viewMode="draw"
@@ -1254,38 +1295,204 @@ export function TournamentOverviewClient({
             />
           )}
 
+          {/* Tab 3b: Team Battle Match Center (only present when hasTeamBattleFormat is true) */}
+          {tab === 'team_battle' && activeTeamBattleCat && (
+            <div className="space-y-3" data-testid="tournament-team-battle-panel">
+              {teamBattleCategories.length >= 2 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {teamBattleCategories.map((cat) => {
+                    const active = cat.id === activeTeamBattleCat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setSelectedCatId(cat.id)}
+                        className={cn(
+                          'min-h-[38px] px-3.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-colors shrink-0',
+                          active
+                            ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50',
+                        )}
+                      >
+                        ⚔️ {cat.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <TeamBattleMatchCenter
+                tournamentId={tournament.id}
+                eventId={activeTeamBattleCat.id}
+                isAdmin={isAdmin}
+                currentUserId={currentUserId}
+                scoringRules={
+                  activeTeamBattleCat.scoring_rules &&
+                  typeof activeTeamBattleCat.scoring_rules === 'object'
+                    ? (activeTeamBattleCat.scoring_rules as Record<string, unknown>)
+                    : null
+                }
+                lateForfeitMinutes={
+                  activeTeamBattleCat.team_battle_config &&
+                  typeof activeTeamBattleCat.team_battle_config === 'object' &&
+                  typeof (activeTeamBattleCat.team_battle_config as Record<string, unknown>)
+                    .late_forfeit_minutes === 'number'
+                    ? ((activeTeamBattleCat.team_battle_config as Record<string, unknown>)
+                        .late_forfeit_minutes as number)
+                    : 5
+                }
+                courts={courts.map((c) => ({ id: c.id, name: c.name }))}
+                groups={groups
+                  .filter((g) => g.category_id === activeTeamBattleCat.id)
+                  .map((g) => ({ id: g.id, name: g.name }))}
+                teams={teams
+                  .filter((t) => t.category_id === activeTeamBattleCat.id && !t.withdrawn)
+                  .map((t) => ({
+                    id: t.id,
+                    name: t.name,
+                    dress_code_note: t.dress_code_note ?? null,
+                    members: (t.members ?? []).map((mb) => ({
+                      player_id: mb.player_id ?? null,
+                      profile_id: mb.profile_id ?? null,
+                      name: mb.name,
+                      gender: mb.gender,
+                      role: mb.role ?? null,
+                      avatar_url: mb.avatar_url,
+                    })),
+                  }))}
+                parentMatches={matches
+                  .filter((m) => m.category_id === activeTeamBattleCat.id)
+                  .map((m) => ({
+                    id: m.id,
+                    category_id: m.category_id,
+                    group_id: m.group_id,
+                    round: m.round,
+                    match_index: m.match_index,
+                    team1_id: m.team1_id,
+                    team2_id: m.team2_id,
+                    winner_id: m.winner_id,
+                    status: m.status,
+                    resolution_note: m.resolution_note ?? null,
+                    bracket_meta: m.bracket_meta ?? null,
+                    scores: m.scores,
+                  }))}
+                initialSubMatches={teamSubMatches.filter(
+                  (sm) => sm.event_id === activeTeamBattleCat.id,
+                )}
+                onRefreshParent={() => router.refresh()}
+              />
+            </div>
+          )}
+
           {/* Tab 4: Schedule */}
           {tab === 'schedule' && (
-            <SchedulerPanel
-              tournamentId={tournament.id}
-              tournamentName={tournament.name}
-              tournamentSlug={tournament.slug}
-              tournamentClubId={tournament.clubId}
-              startDate={tournament.startDate}
-              isAdmin={isAdmin}
-              categories={categoriesState}
-              courts={courts}
-              matches={matches}
-              teams={teams}
-              onGoToDraw={() => setTab('draw')}
-              onCategoryRulesUpdated={handleCategoryRulesUpdated}
-            />
+            <div className="space-y-3">
+              {isTeamBattleTournament && activeTeamBattleCat && (
+                <div className="rounded-2xl border border-[#C9A227]/45 bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-3.5 py-3 text-white flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-[#FDE68A]">
+                      ⚔️ Điều hành trận con Đồng đội 4 VĐV (Sân 1–6 &amp; Gọi sân 05:00)
+                    </p>
+                    <p className="text-[11px] text-emerald-100/90">
+                      Gán sân từng nội dung (Đôi nam, Đôi nữ, Đôi nam nữ), gọi sân đếm ngược 5 phút và mở Bàn Trọng tài Sân Ngang.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('team_battle')}
+                    className="min-h-[42px] px-3.5 rounded-xl bg-[#C9A227] text-[#071D15] text-xs font-extrabold shrink-0"
+                  >
+                    Mở ⚔️ Team Battle
+                  </button>
+                </div>
+              )}
+              <SchedulerPanel
+                tournamentId={tournament.id}
+                tournamentName={tournament.name}
+                tournamentSlug={tournament.slug}
+                tournamentClubId={tournament.clubId}
+                startDate={tournament.startDate}
+                isAdmin={isAdmin}
+                categories={categoriesState}
+                courts={courts}
+                matches={matches}
+                teams={teams}
+                onGoToDraw={() => setTab('draw')}
+                onCategoryRulesUpdated={handleCategoryRulesUpdated}
+              />
+            </div>
           )}
 
           {/* Tab 5: Quick Score Operator */}
           {tab === 'operator' && (
-            <QuickOperatorPanel
-              tournamentId={tournament.id}
-              isAdmin={isAdmin}
-              matches={matches}
-              teams={teams}
-              categories={categoriesState}
-              hasTeamBattle={hasTeamBattleFormat(null, categoriesState)}
-              onOpenRulesSettings={() => {
-                setBtcSettingsSection('rules');
-                setBtcSettingsOpen(true);
-              }}
-            />
+            <div className="space-y-3">
+              {isTeamBattleTournament && activeTeamBattleCat && (
+                <TeamBattleMatchCenter
+                  tournamentId={tournament.id}
+                  eventId={activeTeamBattleCat.id}
+                  isAdmin={isAdmin}
+                  currentUserId={currentUserId}
+                  scoringRules={
+                    activeTeamBattleCat.scoring_rules &&
+                    typeof activeTeamBattleCat.scoring_rules === 'object'
+                      ? (activeTeamBattleCat.scoring_rules as Record<string, unknown>)
+                      : null
+                  }
+                  lateForfeitMinutes={5}
+                  courts={courts.map((c) => ({ id: c.id, name: c.name }))}
+                  groups={groups
+                    .filter((g) => g.category_id === activeTeamBattleCat.id)
+                    .map((g) => ({ id: g.id, name: g.name }))}
+                  teams={teams
+                    .filter((t) => t.category_id === activeTeamBattleCat.id && !t.withdrawn)
+                    .map((t) => ({
+                      id: t.id,
+                      name: t.name,
+                      dress_code_note: t.dress_code_note ?? null,
+                      members: (t.members ?? []).map((mb) => ({
+                        player_id: mb.player_id ?? null,
+                        profile_id: mb.profile_id ?? null,
+                        name: mb.name,
+                        gender: mb.gender,
+                        role: mb.role ?? null,
+                        avatar_url: mb.avatar_url,
+                      })),
+                    }))}
+                  parentMatches={matches
+                    .filter((m) => m.category_id === activeTeamBattleCat.id)
+                    .map((m) => ({
+                      id: m.id,
+                      category_id: m.category_id,
+                      group_id: m.group_id,
+                      round: m.round,
+                      match_index: m.match_index,
+                      team1_id: m.team1_id,
+                      team2_id: m.team2_id,
+                      winner_id: m.winner_id,
+                      status: m.status,
+                      resolution_note: m.resolution_note ?? null,
+                      bracket_meta: m.bracket_meta ?? null,
+                      scores: m.scores,
+                    }))}
+                  initialSubMatches={teamSubMatches.filter(
+                    (sm) => sm.event_id === activeTeamBattleCat.id,
+                  )}
+                  onRefreshParent={() => router.refresh()}
+                />
+              )}
+              <QuickOperatorPanel
+                tournamentId={tournament.id}
+                isAdmin={isAdmin}
+                matches={matches}
+                teams={teams}
+                categories={categoriesState}
+                hasTeamBattle={hasTeamBattleFormat(null, categoriesState)}
+                onOpenRulesSettings={() => {
+                  setBtcSettingsSection('rules');
+                  setBtcSettingsOpen(true);
+                }}
+              />
+            </div>
           )}
 
           {/* Tab 6: Standings */}
@@ -1304,11 +1511,12 @@ export function TournamentOverviewClient({
               teams={teams}
               groups={groups}
               matches={matches}
+              teamSubMatches={teamSubMatches}
               registrations={registrations}
               standingsSnapshots={standingsSnapshots}
               viewMode="standings"
               onCategoryRulesUpdated={handleCategoryRulesUpdated}
-              onGoToOperator={() => setTab('operator')}
+              onGoToOperator={() => setTab(isTeamBattleTournament ? 'team_battle' : 'operator')}
               onTournamentStatusChanged={(nextStatus) => {
                 setTournamentStatus(nextStatus);
                 if (nextStatus === 'completed') {

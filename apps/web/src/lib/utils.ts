@@ -54,13 +54,27 @@ export const ROLE_LABELS: Record<string, string> = {
   member: 'Thành viên',
 };
 
+export function isTeamBattle4Category(
+  cat?: { team_battle_config?: unknown } | null,
+): boolean {
+  if (!cat || !cat.team_battle_config || typeof cat.team_battle_config !== 'object') {
+    return false;
+  }
+  return (cat.team_battle_config as { enabled?: unknown }).enabled === true;
+}
+
 export function hasTeamBattleFormat(
   tournament?: { template_type?: string | null; meta?: unknown } | null,
-  events?: Array<{ format?: string | null; format_type?: string | null }> | null,
+  events?: Array<{
+    format?: string | null;
+    format_type?: string | null;
+    team_battle_config?: unknown;
+  }> | null,
 ): boolean {
   const tpl = tournament?.template_type?.toLowerCase() ?? '';
-  if (tpl === 'club_dual_meet' || tpl === 'team_battle') return true;
+  if (tpl === 'club_dual_meet' || tpl === 'team_battle' || tpl === 'team_battle_4') return true;
   return (events ?? []).some((e) => {
+    if (isTeamBattle4Category(e)) return true;
     const fmt = (e.format_type ?? e.format ?? '').toLowerCase();
     return fmt === 'team_battle' || fmt === 'club_dual_meet';
   });

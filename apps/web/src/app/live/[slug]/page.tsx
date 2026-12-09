@@ -8,6 +8,7 @@ import {
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/server';
 import { LivePortalClient } from '@/components/live/live-portal-client';
+import type { TeamBattleSubMatchRow } from '@/components/tournaments/team-battle-standings-grid';
 import { ChampionVoteWidget } from '@/components/live/champion-vote-widget';
 import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
 import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
@@ -90,10 +91,11 @@ export default async function LivePortalPage({
     { data: sponsors },
     { data: clubSeasonRows },
     { data: rawSnapshots },
+    { data: rawTeamSubMatches },
   ] = await Promise.all([
     supabase
       .from('categories')
-      .select('id, name, type, format, scoring_rules')
+      .select('id, name, type, format, team_size, team_battle_config, group_count, advancing_per_group, scoring_rules')
       .eq('tournament_id', tournament.id)
       .order('created_at', { ascending: true }),
     supabase
@@ -103,12 +105,12 @@ export default async function LivePortalPage({
       .order('display_order', { ascending: true }),
     supabase
       .from('teams')
-      .select('id, category_id, name, seed, withdrawn')
+      .select('id, category_id, name, dress_code_note, seed, withdrawn')
       .eq('tournament_id', tournament.id),
     supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, resolution_note, bracket_meta, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournament.id)
       .order('round', { ascending: true })
@@ -132,6 +134,14 @@ export default async function LivePortalPage({
       .select('category_id, version, finalized_at')
       .eq('tournament_id', tournament.id)
       .order('version', { ascending: false }),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase as any)
+      .from('team_sub_matches')
+      .select(
+        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
+      )
+      .eq('tournament_id', tournament.id)
+      .order('slot_order', { ascending: true }),
   ]);
 
   const categoryIds = (categories ?? []).map((c) => c.id);
@@ -146,9 +156,10 @@ export default async function LivePortalPage({
           .order('display_order', { ascending: true })
       : Promise.resolve({ data: [] }),
     teamIds.length > 0
-      ? supabase
+      ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase as any)
           .from('team_roster')
-          .select('team_id, player_id, profile_id, player_name')
+          .select('team_id, player_id, profile_id, player_name, gender, role')
           .in('team_id', teamIds)
           .eq('is_active', true)
       : Promise.resolve({ data: [] }),
@@ -198,11 +209,22 @@ export default async function LivePortalPage({
     ),
   }));
 
-  const rosterData = (rosterRes.data ?? []).map((r) => ({
+  const rosterData = (
+    (rosterRes.data ?? []) as Array<{
+      team_id: string;
+      player_id: string | null;
+      profile_id: string | null;
+      player_name: string;
+      gender?: string | null;
+      role?: string | null;
+    }>
+  ).map((r) => ({
     team_id: r.team_id,
     player_id: r.player_id,
     profile_id: r.profile_id,
     player_name: r.player_name,
+    gender: r.gender ?? null,
+    role: r.role ?? 'member',
   }));
 
   const clubName =
@@ -237,6 +259,9 @@ export default async function LivePortalPage({
     scheduled_time: m.scheduled_time,
     walkover: m.walkover,
     live_court_state: (m as unknown as { live_court_state?: unknown }).live_court_state ?? null,
+    resolution_note: (m as unknown as { resolution_note?: string | null }).resolution_note ?? null,
+    bracket_meta:
+      (m as unknown as { bracket_meta?: Record<string, unknown> | null }).bracket_meta ?? null,
     scores: (
       (m.game_scores as unknown as Array<{
         game_number: number;
@@ -365,6 +390,7 @@ export default async function LivePortalPage({
         roster={rosterData}
         groups={groupsData}
         initialMatches={formattedMatches}
+        initialSubMatches={(rawTeamSubMatches ?? []) as TeamBattleSubMatchRow[]}
         standingsSnapshots={standingsSnapshots}
       />
 

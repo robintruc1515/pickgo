@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  CalendarClock,
   CheckCircle2,
   Copy,
   Loader2,
@@ -13,7 +14,7 @@ import {
   Star,
   Users,
 } from 'lucide-react';
-import type { GroupDrawRule, RevealPace } from '@tournament-os/engine';
+import { parseTeamBattleConfig, type GroupDrawRule, type RevealPace } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { publishClubPost } from '@/lib/social/club-post-share';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
@@ -45,7 +46,8 @@ export function LiveGroupDrawDirectorPanel({
   } = useLiveGroupDrawRoom({
     eventId,
     role: 'director',
-    enabled: format === 'rr_to_ko' || format === 'knockout',
+    enabled:
+      format === 'rr_to_ko' || format === 'round_robin_knockout' || format === 'knockout',
   });
 
   const [rule, setRule] = useState<GroupDrawRule>('pot_seeding');
@@ -54,7 +56,7 @@ export function LiveGroupDrawDirectorPanel({
   const [hasThirdPlace, setHasThirdPlace] = useState<boolean>(true);
   const [revealPace, setRevealPace] = useState<RevealPace>('dramatic_9_5s');
   const [seededIds, setSeededIds] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState<'lobby' | 'spin' | 'publish' | 'feed' | null>(null);
+  const [busy, setBusy] = useState<'lobby' | 'spin' | 'publish' | 'feed' | 'courts' | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [redrawModalOpen, setRedrawModalOpen] = useState(false);
@@ -64,13 +66,30 @@ export function LiveGroupDrawDirectorPanel({
   const teams = state?.teams ?? [];
   const activeDraw = state?.active_draw ?? null;
   const effectiveSnapshot = previewSnapshot ?? activeDraw?.result_snapshot ?? null;
+  const tbConfig = useMemo(
+    () => parseTeamBattleConfig(state?.event.team_battle_config),
+    [state?.event.team_battle_config],
+  );
+  const isTeamBattle = Boolean(tbConfig?.enabled);
+  const requiredRosterSize = isTeamBattle ? (tbConfig?.roster_size ?? 4) : 2;
+
+  useEffect(() => {
+    if (state?.event.group_count && state.event.group_count >= 2) {
+      setGroupCount(state.event.group_count);
+    }
+    if (state?.event.advancing_per_group && state.event.advancing_per_group >= 1) {
+      setAdvancePerGroup(state.event.advancing_per_group);
+    }
+  }, [state?.event.group_count, state?.event.advancing_per_group]);
 
   const isDoublesIncomplete = useMemo(
     () =>
-      state?.event.category_type !== 'singles' &&
+      !['singles', 'mens_singles', 'womens_singles'].includes(
+        state?.event.category_type ?? '',
+      ) &&
       teams.length > 0 &&
-      teams.some((t) => t.members.length < 2),
-    [state?.event.category_type, teams],
+      teams.some((t) => t.members.length < requiredRosterSize),
+    [requiredRosterSize, state?.event.category_type, teams],
   );
 
   const effectiveSeededIds = useMemo(() => {
@@ -194,7 +213,36 @@ export function LiveGroupDrawDirectorPanel({
     await sendBroadcast('group_draw_published', { drawId: activeDraw.id });
     await refreshState();
     setBusy(null);
-    setMsg('Đã chốt kết quả chia bảng & sinh Sơ đồ Cây Thi Đấu chính thức!');
+    setMsg(
+      isTeamBattle
+        ? 'Đã chốt Bảng A/B/C/D, sinh 6 lượt vòng bảng (36 trận con) + nhánh Tứ kết/Bán kết/Chung kết/Hạng 3!'
+        : 'Đã chốt kết quả chia bảng & sinh Sơ đồ Cây Thi Đấu chính thức!',
+    );
+    onPublished?.();
+  };
+
+  const handleAutoAssignPrimaryCourts = async () => {
+    setBusy('courts');
+    setErr(null);
+    setMsg(null);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error: assignErr } = await (supabase as any).rpc(
+      'assign_team_battle_courts_by_turn',
+      {
+        p_event_id: eventId,
+        p_primary_court_count: 6,
+      },
+    );
+    setBusy(null);
+    if (assignErr) {
+      setErr(assignErr.message);
+      return;
+    }
+    const res = (data ?? {}) as { assigned_sub_matches?: number; primary_courts_used?: number };
+    await refreshState();
+    setMsg(
+      `⚡ Đã gán tự động ${res.assigned_sub_matches ?? 0} trận con lên ${res.primary_courts_used ?? 6} sân chính (Sân 1–${res.primary_courts_used ?? 6}), giữ Sân 7–8 làm dự phòng!`,
+    );
     onPublished?.();
   };
 
@@ -284,10 +332,12 @@ export function LiveGroupDrawDirectorPanel({
         </div>
       </div>
 
-      {/* Doubles Pairing Guard */}
+      {/* Doubles / Team Battle Roster Guard */}
       {isDoublesIncomplete && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-900">
-          ⚠️ Nội dung Đôi còn đội chưa ghép đủ 2 VĐV. Vui lòng hoàn tất bước ghép cặp trước khi mở phòng chia bảng.
+          {isTeamBattle
+            ? `⚠️ Còn đội chưa đủ ${requiredRosterSize} VĐV (2 Nam – 2 Nữ). Vui lòng hoàn tất đội hình trước khi mở phòng chia bảng.`
+            : '⚠️ Nội dung Đôi còn đội chưa ghép đủ 2 VĐV. Vui lòng hoàn tất bước ghép cặp trước khi mở phòng chia bảng.'}
         </div>
       )}
 
@@ -478,6 +528,29 @@ export function LiveGroupDrawDirectorPanel({
           3. Chốt &amp; Sinh Sơ Đồ Cây Thi Đấu
         </button>
       </div>
+
+      {isTeamBattle && activeDraw?.reveal_status === 'published' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C9A227]/45 bg-[#FFFDF7] px-3.5 py-2.5">
+          <div className="text-xs text-slate-700">
+            <strong className="text-[#0F3D2E]">⚔️ Điều phối 8 sân theo từng lượt:</strong>{' '}
+            6 trận con mỗi lượt gán song song Sân 1–6 (Sân 7–8 làm dự phòng).
+          </div>
+          <button
+            type="button"
+            data-testid="auto-assign-6-courts-btn"
+            disabled={busy !== null}
+            onClick={() => void handleAutoAssignPrimaryCourts()}
+            className="min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] px-3.5 text-xs font-extrabold text-[#FDE68A] inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+          >
+            {busy === 'courts' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <CalendarClock className="h-3.5 w-3.5 text-[#C9A227]" />
+            )}
+            <span>⚡ Tự động gán 6 sân chính (Sân 1–6) theo từng lượt</span>
+          </button>
+        </div>
+      )}
 
       {err && (
         <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">

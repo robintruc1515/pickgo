@@ -14,6 +14,8 @@ import { LandscapeRefereeCourt } from '@/components/court/landscape-referee-cour
 
 export interface TournamentRefereeMatchInput {
   id: string;
+  sub_match_id?: string | null;
+  sub_label?: string | null;
   category_id?: string | null;
   round: number;
   match_index: number;
@@ -23,6 +25,8 @@ export interface TournamentRefereeMatchInput {
   team2_name: string;
   team1_players?: PickleballCourtPlayer[];
   team2_players?: PickleballCourtPlayer[];
+  squad_roster_a?: Array<PickleballCourtPlayer & { gender?: string | null }>;
+  squad_roster_b?: Array<PickleballCourtPlayer & { gender?: string | null }>;
   court_name?: string;
   version?: number;
   scoring_rules?: Record<string, unknown> | null;
@@ -149,14 +153,16 @@ export function TournamentLandscapeRefereeModal({
   );
   const [offlinePendingCount, setOfflinePendingCount] = useState(0);
 
-  const storageKey = match ? `pickgo_live_ref_${match.id}` : '';
+  const storageKey = match
+    ? `pickgo_live_ref_${match.sub_match_id ?? match.id}`
+    : '';
 
   useEffect(() => {
     if (!open || !match) return;
     versionRef.current = match.version ?? 1;
     setErrorMsg(null);
     setLocalRulesOverride(null);
-  }, [open, match?.id, match?.version]);
+  }, [open, match?.id, match?.sub_match_id, match?.version]);
 
   const flushOfflineSnapshot = useCallback(async () => {
     if (!match || !storageKey || typeof window === 'undefined') return;
@@ -164,16 +170,30 @@ export function TournamentLandscapeRefereeModal({
     if (!raw) return;
     try {
       const snap = JSON.parse(raw) as OfflineSnapshot;
-      const { data, error } = await supabase.rpc('sync_match_live_score', {
-        p_match_id: match.id,
-        p_sets: snap.sets as unknown as never,
-        p_live_court_state: snap.liveState as unknown as never,
-        p_expected_version: versionRef.current,
-        p_referee_token: refereeToken ?? undefined,
-        p_referee_pin: refereePin ?? undefined,
-      });
-      if (!error && data && typeof (data as { new_version?: number }).new_version === 'number') {
-        versionRef.current = (data as { new_version: number }).new_version;
+      const rpcRes = match.sub_match_id
+        ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          await (supabase as any).rpc('sync_team_sub_match_live_score', {
+            p_sub_match_id: match.sub_match_id,
+            p_score_a: snap.sets[0]?.score_a ?? 0,
+            p_score_b: snap.sets[0]?.score_b ?? 0,
+            p_live_state: snap.liveState,
+            p_expected_version: versionRef.current,
+            p_referee_token: refereeToken ?? null,
+            p_referee_pin: refereePin ?? null,
+          })
+        : await supabase.rpc('sync_match_live_score', {
+            p_match_id: match.id,
+            p_sets: snap.sets as unknown as never,
+            p_live_court_state: snap.liveState as unknown as never,
+            p_expected_version: versionRef.current,
+            p_referee_token: refereeToken ?? undefined,
+            p_referee_pin: refereePin ?? undefined,
+          });
+      const nextVer =
+        (rpcRes.data as { new_version?: number; version?: number } | null)?.new_version ??
+        (rpcRes.data as { new_version?: number; version?: number } | null)?.version;
+      if (!rpcRes.error && typeof nextVer === 'number') {
+        versionRef.current = nextVer;
         window.localStorage.removeItem(storageKey);
         setOfflinePendingCount(0);
         setErrorMsg(null);
@@ -276,14 +296,25 @@ export function TournamentLandscapeRefereeModal({
       }
 
       setErrorMsg(null);
-      const { data, error } = await supabase.rpc('sync_match_live_score', {
-        p_match_id: match.id,
-        p_sets: sets as unknown as never,
-        p_live_court_state: liveState as unknown as never,
-        p_expected_version: versionRef.current,
-        p_referee_token: refereeToken ?? undefined,
-        p_referee_pin: refereePin ?? undefined,
-      });
+      const { data, error } = match.sub_match_id
+        ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          await (supabase as any).rpc('sync_team_sub_match_live_score', {
+            p_sub_match_id: match.sub_match_id,
+            p_score_a: sets[0]?.score_a ?? 0,
+            p_score_b: sets[0]?.score_b ?? 0,
+            p_live_state: liveState,
+            p_expected_version: versionRef.current,
+            p_referee_token: refereeToken ?? null,
+            p_referee_pin: refereePin ?? null,
+          })
+        : await supabase.rpc('sync_match_live_score', {
+            p_match_id: match.id,
+            p_sets: sets as unknown as never,
+            p_live_court_state: liveState as unknown as never,
+            p_expected_version: versionRef.current,
+            p_referee_token: refereeToken ?? undefined,
+            p_referee_pin: refereePin ?? undefined,
+          });
 
       if (error) {
         if (error.message?.includes('VERSION_CONFLICT')) {
@@ -299,8 +330,11 @@ export function TournamentLandscapeRefereeModal({
         return;
       }
 
-      if (data && typeof (data as { new_version?: number }).new_version === 'number') {
-        versionRef.current = (data as { new_version: number }).new_version;
+      const nextVer =
+        (data as { new_version?: number; version?: number } | null)?.new_version ??
+        (data as { new_version?: number; version?: number } | null)?.version;
+      if (typeof nextVer === 'number') {
+        versionRef.current = nextVer;
       }
       if (typeof window !== 'undefined' && storageKey) {
         window.localStorage.removeItem(storageKey);
@@ -312,8 +346,42 @@ export function TournamentLandscapeRefereeModal({
     return persistQueueRef.current;
   };
 
+  const handleSubstitutePlayer = async ({
+    side,
+    playerOutId,
+    playerIn,
+    note,
+  }: {
+    side: 'a' | 'b';
+    playerOutId: string;
+    playerIn: PickleballCourtPlayer;
+    note: string;
+  }) => {
+    if (!match.sub_match_id) return;
+    await persistQueueRef.current;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (supabase as any).rpc('log_sub_match_substitution', {
+      p_sub_match_id: match.sub_match_id,
+      p_side: side,
+      p_player_out_id: playerOutId,
+      p_player_in_id: playerIn.id,
+      p_note: note || null,
+      p_referee_token: refereeToken ?? null,
+      p_referee_pin: refereePin ?? null,
+    });
+    if (error) {
+      throw new Error(error.message);
+    }
+    const nextVer = (data as { new_version?: number } | null)?.new_version;
+    if (typeof nextVer === 'number') {
+      versionRef.current = nextVer;
+    }
+    await onUpdated?.();
+  };
+
   const handleFinalize = async ({
     sets,
+    liveState,
     scoringRules,
   }: {
     sets: WaterSetScore[];
@@ -333,6 +401,65 @@ export function TournamentLandscapeRefereeModal({
 
       const winnerId = winnerSide === 'a' ? match.team1_id : match.team2_id;
       const winnerName = winnerSide === 'a' ? match.team1_name : match.team2_name;
+
+      if (match.sub_match_id) {
+        const sA = sets[0]?.score_a ?? 0;
+        const sB = sets[0]?.score_b ?? 0;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { data: subData, error: subErr } = await (supabase as any).rpc(
+          'submit_team_sub_match_score',
+          {
+            p_sub_match_id: match.sub_match_id,
+            p_score_a: sA,
+            p_score_b: sB,
+            p_expected_version: versionRef.current,
+            p_live_state: liveState,
+            p_is_walkover: false,
+            p_reason: null,
+            p_referee_token: refereeToken ?? null,
+            p_referee_pin: refereePin ?? null,
+          },
+        );
+        if (subErr) {
+          setErrorMsg(
+            subErr.message.includes('VERSION_CONFLICT')
+              ? 'Trận con vừa được cập nhật nơi khác. Đang tải lại...'
+              : subErr.message.includes('INVALID_SUB_MATCH_SCORE:')
+                ? subErr.message.split('INVALID_SUB_MATCH_SCORE:')[1] || subErr.message
+                : subErr.message || 'Không thể chốt trận con.',
+          );
+          if (subErr.message.includes('VERSION_CONFLICT')) {
+            await onUpdated?.();
+          }
+          return;
+        }
+        const subRes = (subData ?? {}) as {
+          team_score_a?: number;
+          team_score_b?: number;
+          final_battle_spawned?: boolean;
+          parent_completed?: boolean;
+          resolution_note?: string | null;
+        };
+        if (typeof window !== 'undefined' && storageKey) {
+          window.localStorage.removeItem(storageKey);
+        }
+        setOfflinePendingCount(0);
+        await onUpdated?.();
+
+        const label = match.sub_label || 'Trận con';
+        const summaryText = subRes.final_battle_spawned
+          ? `Đã chốt ${label} (${sA}–${sB}) • Hòa 2–2 & HS 0 — Đã mở trận FINAL BATTLE!`
+          : subRes.parent_completed
+            ? `Đã chốt ${label} (${sA}–${sB}) • Chung cuộc đội: ${subRes.team_score_a ?? 0}–${subRes.team_score_b ?? 0}`
+            : `Đã chốt ${label} (${sA}–${sB}) • Tổng điểm đội hiện tại: ${subRes.team_score_a ?? 0}–${subRes.team_score_b ?? 0}`;
+        onFinalized?.({
+          matchId: match.sub_match_id,
+          summaryText,
+          winnerName,
+        });
+        return;
+      }
+
       const rpcScores = sets.map((s) => ({
         game_number: s.set_number,
         team1_score: s.score_a,
@@ -373,21 +500,28 @@ export function TournamentLandscapeRefereeModal({
     }
   };
 
+  const titlePrefix = match.sub_label ? `${match.sub_label} • ` : '';
+
   return (
     <LandscapeRefereeCourt
       open={open}
-      matchKey={`${match.id}-${match.version ?? 1}`}
-      matchTitle={match.court_name || `V${match.round} • Trận #${match.match_index + 1}`}
+      matchKey={match.sub_match_id ?? match.id}
+      matchTitle={`${titlePrefix}${match.court_name || `V${match.round} • Trận #${match.match_index + 1}`}`}
       format={format}
       scoringRules={courtRules}
       sets={initialSets}
       initialLiveState={match.live_court_state}
       teamA={teamAPlayers}
       teamB={teamBPlayers}
+      squadRosterA={match.squad_roster_a}
+      squadRosterB={match.squad_roster_b}
       refereeName={refereeName}
-      finalizeLabel="✓ Chốt & Xác nhận trận"
-      allowRuleEdit={Boolean(canEditRules && match.category_id)}
-      onApplyRules={canEditRules && match.category_id ? handleApplyRules : undefined}
+      finalizeLabel={match.sub_match_id ? '✓ Chốt điểm trận con' : '✓ Chốt & Xác nhận trận'}
+      allowRuleEdit={Boolean(canEditRules && match.category_id && !match.sub_match_id)}
+      onApplyRules={
+        canEditRules && match.category_id && !match.sub_match_id ? handleApplyRules : undefined
+      }
+      onSubstitutePlayer={match.sub_match_id ? handleSubstitutePlayer : undefined}
       saving={saving}
       isOffline={isOffline}
       offlinePendingCount={offlinePendingCount}

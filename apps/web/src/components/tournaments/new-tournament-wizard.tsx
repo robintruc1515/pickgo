@@ -16,9 +16,11 @@ import {
   Trophy,
 } from 'lucide-react';
 import {
+  DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
   DEFAULT_TIE_BREAKERS,
   HEAD_TO_HEAD_FIRST_TIE_BREAKERS,
   type RoundRobinVariant,
+  type TeamBattleConfig,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -65,6 +67,8 @@ interface DraftCategory {
   blacklistScope: 'permanent' | 'last_n_seasons';
   blacklistLastNSeasons: number;
   deadlockFallbackPolicy: 'block_and_ask' | 'relax_oldest_season' | 'allow_open_pair';
+  teamBattleEnabled?: boolean;
+  teamBattleConfig?: TeamBattleConfig | null;
 }
 
 type TournamentTemplateId =
@@ -72,7 +76,8 @@ type TournamentTemplateId =
   | 'group_knockout'
   | 'kings_court'
   | 'club_dual_meet'
-  | 'team_round_robin';
+  | 'team_round_robin'
+  | 'team_battle_4';
 
 const TOURNAMENT_TEMPLATES: Array<{
   id: TournamentTemplateId;
@@ -109,6 +114,13 @@ const TOURNAMENT_TEMPLATES: Array<{
     title: '5. Đồng Đội Đa Nội Dung',
     subtitle: 'Đánh vòng tròn đồng đội Đôi Nam, Đôi Nữ, Đôi Nam Nữ (trọng số 2đ)',
     badge: 'Đồng đội',
+  },
+  {
+    id: 'team_battle_4',
+    title: '⚔️ Đồng đội 4 VĐV (Team Battle — Vòng bảng → Knockout)',
+    subtitle:
+      '12 đội (2 Nam – 2 Nữ), 4 bảng, Vòng bảng 3 nội dung / Knockout 4 nội dung + Final Battle chạm 11',
+    badge: '5H Dawn Cup',
   },
 ];
 
@@ -356,7 +368,69 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         },
       ]);
       handleCourtCountChange(4);
+    } else if (tpl === 'team_battle_4') {
+      setCategories([
+        {
+          id: crypto.randomUUID(),
+          name: 'Đồng Đội 4 VĐV (2 Nam – 2 Nữ)',
+          type: 'mixed_doubles',
+          format: 'round_robin_knockout',
+          groupCount: 4,
+          advancingPerGroup: 2,
+          pointsToWin: 11,
+          mustWinByTwo: false,
+          maxPoints: 11,
+          gamesPerMatch: 1,
+          winPoints: 1,
+          tieBreakerMode: 'head_to_head_first',
+          walkoverPolicy: 'default_score',
+          teamFormationMode: 'self_register',
+          rrVariant: 'choose_partner',
+          enforceBlacklist: false,
+          blacklistSeriesKey: '',
+          blacklistTopN: 3,
+          blacklistScope: 'permanent',
+          blacklistLastNSeasons: 3,
+          deadlockFallbackPolicy: 'block_and_ask',
+          teamBattleEnabled: true,
+          teamBattleConfig: { ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG },
+        },
+      ]);
+      handleCourtCountChange(8);
     }
+  };
+
+  const apply5hDawnCupPresetToCategory = (catId?: string) => {
+    setSelectedTemplate('team_battle_4');
+    handleCourtCountChange(8);
+    if (!name.trim()) {
+      handleNameChange('5H Dawn Cup – Season 2: Christmas Edition 2026');
+    }
+    setCategories((prev) =>
+      prev.map((c, idx) =>
+        (catId ? c.id === catId : idx === 0)
+          ? {
+              ...c,
+              name: 'Đồng Đội 4 VĐV (2 Nam – 2 Nữ)',
+              type: 'mixed_doubles',
+              format: 'round_robin_knockout',
+              groupCount: 4,
+              advancingPerGroup: 2,
+              pointsToWin: 11,
+              mustWinByTwo: false,
+              maxPoints: 11,
+              gamesPerMatch: 1,
+              winPoints: 1,
+              tieBreakerMode: 'head_to_head_first',
+              teamFormationMode: 'self_register',
+              rrVariant: 'choose_partner',
+              enforceBlacklist: false,
+              teamBattleEnabled: true,
+              teamBattleConfig: { ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG },
+            }
+          : c,
+      ),
+    );
   };
 
   const handleNameChange = (val: string) => {
@@ -464,6 +538,13 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         end_date: endDate || null,
         location: location.trim(),
         court_count: courtCount,
+        template_type: selectedTemplate,
+        ...(selectedTemplate === 'team_battle_4'
+          ? {
+              payment_fee_amount: 800000,
+              payment_memo_template: '[5H-S2] {ten_vdv}',
+            }
+          : {}),
         created_by: user.id,
       })
       .select('id')
@@ -483,54 +564,74 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
     }
 
     // 2. Create categories
-    const catRows = categories.map((c) => ({
-      tournament_id: tournament.id,
-      name: c.name.trim(),
-      type: c.type,
-      format: c.format,
-      group_count: c.format === 'knockout' ? 1 : c.groupCount,
-      advancing_per_group: c.advancingPerGroup,
-      scoring_rules: {
-        pointsToWin: c.pointsToWin,
-        mustWinByTwo: c.mustWinByTwo,
-        maxPoints: c.maxPoints,
-        gamesPerMatch: c.gamesPerMatch,
-        winPoints: c.winPoints,
-        win_points: c.winPoints,
-        lossPoints: 0,
-        loss_points: 0,
-        walkoverPolicy: c.walkoverPolicy,
-        walkoverScore: [c.pointsToWin, 0],
-        tie_breakers:
-          c.tieBreakerMode === 'head_to_head_first'
-            ? HEAD_TO_HEAD_FIRST_TIE_BREAKERS
-            : DEFAULT_TIE_BREAKERS,
-      },
-      draw_rules: {
-        rr_variant: c.rrVariant,
-        team_formation_mode:
-          c.rrVariant === 'random_partner' ? 'random_draw' : 'self_register',
-        enforce_blacklist:
-          c.rrVariant === 'choose_partner_blacklist'
-            ? true
-            : c.rrVariant === 'choose_partner'
-              ? false
-              : c.enforceBlacklist,
-        blacklist_series_key:
-          c.rrVariant === 'choose_partner_blacklist' ||
-          (c.rrVariant === 'random_partner' && c.enforceBlacklist)
-            ? (c.blacklistSeriesKey.trim().toLowerCase() ||
-                clubSeriesList[0]?.series_key ||
-                slugify(name) ||
-                null)
-            : null,
-        blacklist_top_n: c.blacklistTopN,
-        blacklist_scope: c.blacklistScope,
-        blacklist_last_n_seasons:
-          c.blacklistScope === 'last_n_seasons' ? c.blacklistLastNSeasons : null,
-        deadlock_fallback_policy: c.deadlockFallbackPolicy,
-      },
-    }));
+    const catRows = categories.map((c) => {
+      const isTb4 = Boolean(c.teamBattleEnabled && c.teamBattleConfig?.enabled);
+      const tbCfg = isTb4
+        ? {
+            ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
+            ...c.teamBattleConfig,
+            enabled: true,
+          }
+        : null;
+      const teamSize = isTb4
+        ? tbCfg!.roster_size
+        : c.type === 'mens_singles' || c.type === 'womens_singles'
+          ? 1
+          : 2;
+
+      return {
+        tournament_id: tournament.id,
+        name: c.name.trim(),
+        type: c.type,
+        format: c.format,
+        team_size: teamSize,
+        team_battle_config: tbCfg
+          ? (JSON.parse(JSON.stringify(tbCfg)) as import('@/lib/supabase/database.types').Json)
+          : null,
+        group_count: c.format === 'knockout' ? 1 : c.groupCount,
+        advancing_per_group: c.advancingPerGroup,
+        scoring_rules: {
+          pointsToWin: c.pointsToWin,
+          mustWinByTwo: c.mustWinByTwo,
+          maxPoints: c.maxPoints,
+          gamesPerMatch: c.gamesPerMatch,
+          winPoints: c.winPoints,
+          win_points: c.winPoints,
+          lossPoints: 0,
+          loss_points: 0,
+          walkoverPolicy: c.walkoverPolicy,
+          walkoverScore: [c.pointsToWin, 0],
+          tie_breakers:
+            c.tieBreakerMode === 'head_to_head_first'
+              ? HEAD_TO_HEAD_FIRST_TIE_BREAKERS
+              : DEFAULT_TIE_BREAKERS,
+        },
+        draw_rules: {
+          rr_variant: c.rrVariant,
+          team_formation_mode:
+            c.rrVariant === 'random_partner' ? 'random_draw' : 'self_register',
+          enforce_blacklist:
+            c.rrVariant === 'choose_partner_blacklist'
+              ? true
+              : c.rrVariant === 'choose_partner'
+                ? false
+                : c.enforceBlacklist,
+          blacklist_series_key:
+            c.rrVariant === 'choose_partner_blacklist' ||
+            (c.rrVariant === 'random_partner' && c.enforceBlacklist)
+              ? (c.blacklistSeriesKey.trim().toLowerCase() ||
+                  clubSeriesList[0]?.series_key ||
+                  slugify(name) ||
+                  null)
+              : null,
+          blacklist_top_n: c.blacklistTopN,
+          blacklist_scope: c.blacklistScope,
+          blacklist_last_n_seasons:
+            c.blacklistScope === 'last_n_seasons' ? c.blacklistLastNSeasons : null,
+          deadlock_fallback_policy: c.deadlockFallbackPolicy,
+        },
+      };
+    });
 
     const { error: catErr } = await supabase.from('categories').insert(catRows);
     if (catErr) {
@@ -645,6 +746,26 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                   );
                 })}
               </div>
+              {selectedTemplate === 'team_battle_4' && (
+                <div className="mt-3 rounded-xl border border-[#C9A227]/50 bg-gradient-to-r from-[#0F3D2E] to-[#165B43] p-3.5 text-white flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-extrabold text-[#FDE68A]">
+                      🎄 Cấu hình chuẩn 5H Dawn Cup – Season 2: Christmas Edition
+                    </p>
+                    <p className="text-[11px] text-emerald-100/90">
+                      12 đội × 4 VĐV (2 Nam – 2 Nữ) • 4 bảng A/B/C/D • Vòng bảng 3 nội dung / Knockout 4 nội dung • Chạm 11 không cách 2 • Hòa 2–2 xét HS điểm → Final Battle chạm 11 • 8 sân (6 chính + 2 dự phòng)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="load-5h-dawn-cup-preset-btn"
+                    onClick={() => apply5hDawnCupPresetToCategory()}
+                    className="min-h-[44px] px-3.5 rounded-xl bg-[#C9A227] hover:bg-[#d8b030] text-[#0F3D2E] text-xs font-extrabold shrink-0 transition"
+                  >
+                    ⚡ Nạp nhanh 5H Dawn Cup
+                  </button>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -897,6 +1018,73 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                           })
                         }
                       />
+                    </div>
+                  )}
+                </div>
+
+                {/* Cấu hình Team Battle 4 VĐV (2 Nam – 2 Nữ) */}
+                <div className="rounded-xl border border-[#C9A227]/45 bg-[#FFFDF7] p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#0F3D2E] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(cat.teamBattleEnabled)}
+                        onChange={(e) => {
+                          const enabled = e.target.checked;
+                          updateCategory(cat.id, {
+                            teamBattleEnabled: enabled,
+                            ...(enabled
+                              ? {
+                                  type: 'mixed_doubles',
+                                  format: 'round_robin_knockout',
+                                  groupCount: 4,
+                                  advancingPerGroup: 2,
+                                  pointsToWin: 11,
+                                  mustWinByTwo: false,
+                                  maxPoints: 11,
+                                  gamesPerMatch: 1,
+                                  teamBattleConfig: { ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG },
+                                }
+                              : {
+                                  teamBattleConfig: null,
+                                }),
+                          });
+                          if (enabled && courtCount < 8) {
+                            handleCourtCountChange(8);
+                          }
+                        }}
+                        className="h-4 w-4 rounded border-slate-300 text-[#0F3D2E]"
+                      />
+                      <span>⚔️ Đồng đội 4 VĐV (Team Battle — Vòng bảng → Knockout)</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => apply5hDawnCupPresetToCategory(cat.id)}
+                      className="min-h-[38px] px-3 rounded-lg bg-[#0F3D2E] hover:bg-[#165B43] text-[#FDE68A] text-xs font-bold transition"
+                    >
+                      🎄 Nạp chuẩn 5H Dawn Cup
+                    </button>
+                  </div>
+                  {cat.teamBattleEnabled && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] text-slate-700">
+                      <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                        <span className="text-slate-400 block">Đội hình</span>
+                        <strong className="text-[#0F3D2E]">4 VĐV (2 Nam – 2 Nữ)</strong>
+                      </div>
+                      <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                        <span className="text-slate-400 block">Số đội tối đa</span>
+                        <strong className="text-[#0F3D2E]">
+                          {cat.teamBattleConfig?.max_teams ?? 12} đội • 800.000đ
+                        </strong>
+                      </div>
+                      <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                        <span className="text-slate-400 block">Vòng bảng</span>
+                        <strong className="text-[#0F3D2E]">3 trận (MD • WD • XD)</strong>
+                      </div>
+                      <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                        <span className="text-slate-400 block">Knockout &amp; Hòa 2–2</span>
+                        <strong className="text-[#0F3D2E]">4 trận → HS điểm → Final Battle</strong>
+                      </div>
                     </div>
                   )}
                 </div>

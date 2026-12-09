@@ -48,24 +48,25 @@ export function LiveGroupDrawRoomOverlay({
 
   const assignment = useMemo(() => {
     if (!snapshot || !activeTeam) return null;
+    const decoys = snapshot.decoyGroupCodes ?? {};
     if (snapshot.format === 'knockout') {
-      const slot = snapshot.bracketSlots.find((s) => s.team?.id === activeTeam.id);
+      const slot = (snapshot.bracketSlots ?? []).find((s) => s.team?.id === activeTeam.id);
       if (!slot) return null;
       return {
         targetCode: slot.wing === 'left' ? 'NHÁNH TRÊN' : 'NHÁNH DƯỚI',
-        decoyCode: snapshot.decoyGroupCodes[activeTeam.id] ?? (slot.wing === 'left' ? 'NHÁNH DƯỚI' : 'NHÁNH TRÊN'),
+        decoyCode: decoys[activeTeam.id] ?? (slot.wing === 'left' ? 'NHÁNH DƯỚI' : 'NHÁNH TRÊN'),
         slotCode: slot.slotCode,
         group: null,
         wingLabel: slot.wing === 'left' ? 'Nhánh Trên (Trái)' : 'Nhánh Dưới (Phải)',
       };
     }
 
-    for (const g of snapshot.groups) {
-      const found = g.teams.find((t) => t.id === activeTeam.id);
+    for (const g of snapshot.groups ?? []) {
+      const found = (g.teams ?? []).find((t) => t.id === activeTeam.id);
       if (found) {
         return {
           targetCode: g.code,
-          decoyCode: snapshot.decoyGroupCodes[activeTeam.id] ?? g.code,
+          decoyCode: decoys[activeTeam.id] ?? g.code,
           slotCode: found.slotCode,
           group: g,
           wingLabel: null,
@@ -83,10 +84,10 @@ export function LiveGroupDrawRoomOverlay({
         { code: 'NHÁNH DƯỚI', label: 'NHÁNH DƯỚI', sublabel: 'Nửa phải sơ đồ cây' },
       ];
     }
-    return snapshot.groups.map((g) => ({
+    return (snapshot.groups ?? []).map((g) => ({
       code: g.code,
-      label: g.name.toUpperCase(),
-      sublabel: `${g.teams.length} đội thi đấu`,
+      label: (g.name ?? g.code).toUpperCase(),
+      sublabel: `${(g.teams ?? []).length} đội thi đấu`,
     }));
   }, [snapshot]);
 

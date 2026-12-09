@@ -33,6 +33,7 @@ export interface ProBracketViewerProps {
   isAdmin?: boolean;
   isOfflineCache?: boolean;
   tvMode?: boolean;
+  hideGroupStage?: boolean;
   onRefresh?: () => Promise<unknown> | void;
 }
 
@@ -63,6 +64,7 @@ export function ProBracketViewer({
   isAdmin = false,
   isOfflineCache = false,
   tvMode = false,
+  hideGroupStage = false,
   onRefresh,
 }: ProBracketViewerProps) {
   const supabase = createClient();
@@ -253,6 +255,13 @@ export function ProBracketViewer({
     const isDimmed = highlightedTeamId !== null && !highlightedMatchIds.has(m.id);
     const isFinal = m.bracket_meta?.match_code === 'CK';
     const isThird = Boolean(m.bracket_meta?.is_third_place);
+    const resolutionText =
+      (m.resolution_note ?? m.bracket_meta?.resolution_note ?? '').trim() || null;
+    const isTeamBattleEvent = Boolean(
+      state.event.team_battle_config &&
+        typeof state.event.team_battle_config === 'object' &&
+        (state.event.team_battle_config as Record<string, unknown>).enabled === true,
+    );
 
     return (
       <div
@@ -330,7 +339,13 @@ export function ProBracketViewer({
           <span className="shrink-0 font-bold tabular-nums">{s2}</span>
         </button>
 
-        {isAdmin && m.team1_id && m.team2_id && !m.bracket_meta?.is_bye && (
+        {resolutionText && (
+          <div className="mt-1.5 rounded-lg border border-[#C9A227]/60 bg-[#FFFDF2] px-2 py-1 text-[10px] font-bold text-[#92400E] leading-snug">
+            {resolutionText}
+          </div>
+        )}
+
+        {isAdmin && !isTeamBattleEvent && m.team1_id && m.team2_id && !m.bracket_meta?.is_bye && (
           <button
             type="button"
             onClick={() => {
@@ -429,8 +444,9 @@ export function ProBracketViewer({
         </div>
       </div>
 
-      {/* Layer 1: Group Stage Tables (only for rr_to_ko / round_robin_knockout) */}
-      {(state.event.format === 'rr_to_ko' || state.event.format === 'round_robin_knockout') &&
+      {/* Layer 1: Group Stage Tables (only for rr_to_ko / round_robin_knockout when not hidden) */}
+      {!hideGroupStage &&
+        (state.event.format === 'rr_to_ko' || state.event.format === 'round_robin_knockout') &&
         groupStandings.length > 0 && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

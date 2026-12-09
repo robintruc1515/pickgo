@@ -15,8 +15,12 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Sparkles,
   Trophy,
   Upload,
+  UserCheck,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -31,14 +35,24 @@ import {
   type PartnerEligibilityResult,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
-import { CATEGORY_TYPE_LABELS, FORMAT_LABELS } from '@/lib/utils';
+import { CATEGORY_TYPE_LABELS, FORMAT_LABELS, isTeamBattle4Category } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { RegistrationPaymentCard } from '@/components/register/registration-payment-card';
+import { TeamBattleSquadRegistrationForm } from '@/components/register/team-battle-squad-form';
 import type { TournamentPaymentConfig } from '@/lib/tournaments/payment-qr';
+import {
+  GUEST_PARTNER_SKILL_OPTIONS,
+  findFuzzyClubDirectoryMatches,
+  isFuzzyVietnameseNameMatch,
+  resolveAutoGuestPartnerGender,
+  validateGuestPartnerGender,
+  type GuestPartnerSkillLevel,
+  type PartnerGenderBinary,
+} from '@/lib/tournaments/guest-partner';
 
 interface RegisterTournament {
   id: string;
@@ -58,6 +72,8 @@ interface CategoryOption {
   type: string;
   format: string;
   draw_rules?: unknown;
+  team_size?: number;
+  team_battle_config?: unknown;
 }
 
 interface PublicClubPlayer {
@@ -124,7 +140,8 @@ export function RegistrationForm({
   const [phone, setPhone] = useState('');
   const [gender, setGender] = useState<'' | 'male' | 'female' | 'other'>('');
 
-  // Partner picker state (club directory only — no manual guest entry)
+  // Partner picker state (Club Directory tab + Guest Without PickGo App tab)
+  const [partnerEntryMode, setPartnerEntryMode] = useState<'directory' | 'guest'>('directory');
   const [feePaymentScope, setFeePaymentScope] = useState<'pair_combined' | 'individual'>(
     'pair_combined',
   );
@@ -135,6 +152,13 @@ export function RegistrationForm({
     entry: BlacklistPairEntry;
   } | null>(null);
   const [partnerName, setPartnerName] = useState('');
+
+  // Guest partner (without PickGo app) fields
+  const [guestPartnerName, setGuestPartnerName] = useState('');
+  const [guestPartnerGender, setGuestPartnerGender] = useState<'' | PartnerGenderBinary>('');
+  const [guestPartnerPhone, setGuestPartnerPhone] = useState('');
+  const [guestPartnerSkill, setGuestPartnerSkill] = useState<'' | GuestPartnerSkillLevel>('');
+
   const [notes, setNotes] = useState('');
   const [billFile, setBillFile] = useState<File | null>(null);
 
@@ -357,9 +381,9 @@ export function RegistrationForm({
   const isRegistrationOpen =
     tournament.status === 'registration' || tournament.status === 'draft';
 
-  const isSubmitBlocked = Boolean(
-    blockedAttempt || selectedPairCheck.blocked,
-  );
+  const isSubmitBlocked =
+    partnerEntryMode === 'directory' &&
+    Boolean(blockedAttempt || selectedPairCheck.blocked);
 
   const handleSelectSelfFromRoster = (pid: string) => {
     setSelectedPlayerId(pid);
@@ -415,6 +439,94 @@ export function RegistrationForm({
     gender === 'male' || gender === 'female' ? gender : null;
   const requiredPartnerGender = getRequiredPartnerGender(categoryType, effectiveSelfGender);
   const missingSelfGender = requiresGenderedCategory && !effectiveSelfGender;
+
+  // Auto-sync guest partner gender when category or primary player's gender changes
+  useEffect(() => {
+    const autoGender = resolveAutoGuestPartnerGender(categoryType, effectiveSelfGender);
+    if (autoGender) {
+      setGuestPartnerGender(autoGender);
+    } else if (categoryType === 'mixed_doubles' && !effectiveSelfGender) {
+      setGuestPartnerGender('');
+    }
+  }, [categoryType, effectiveSelfGender]);
+
+  const guestGenderValidation = useMemo(
+    () => validateGuestPartnerGender(categoryType, effectiveSelfGender, guestPartnerGender),
+    [categoryType, effectiveSelfGender, guestPartnerGender],
+  );
+
+  // Smart client-side duplicate suggestions from existing Club Directory
+  const guestDuplicateSuggestions = useMemo(() => {
+    if (partnerEntryMode !== 'guest' || guestPartnerName.trim().length < 2) {
+      return [];
+    }
+    const matches = findFuzzyClubDirectoryMatches(guestPartnerName, clubPlayers, {
+      excludePlayerId: selectedPlayerId || null,
+      limit: 3,
+    });
+    return matches.map((partner) => ({
+      partner,
+      eligibility: evaluatePartnerEligibility(
+        { id: selectedPlayerId || null, gender: effectiveSelfGender },
+        { id: partner.id, gender: partner.gender },
+        {
+          categoryType,
+          enforceBlacklist: showBlacklistUI,
+          blacklist: blacklistEntries,
+          scope: scopeConfig,
+          takenPartnerMap,
+        },
+      ),
+    }));
+  }, [
+    partnerEntryMode,
+    guestPartnerName,
+    clubPlayers,
+    selectedPlayerId,
+    effectiveSelfGender,
+    categoryType,
+    showBlacklistUI,
+    blacklistEntries,
+    scopeConfig,
+    takenPartnerMap,
+  ]);
+
+  // Client-side preview of Blacklist Top 3 fuzzy match for guest partner
+  const guestFuzzyBlacklistMatch = useMemo(() => {
+    if (
+      partnerEntryMode !== 'guest' ||
+      !showBlacklistUI ||
+      guestPartnerName.trim().length < 2
+    ) {
+      return null;
+    }
+    for (const entry of blacklistEntries) {
+      if (entry.status !== 'active') continue;
+      const selfMatchesA = selectedPlayerId
+        ? entry.playerAId === selectedPlayerId
+        : Boolean(playerName.trim()) &&
+          isFuzzyVietnameseNameMatch(playerName, entry.playerAName);
+      const selfMatchesB = selectedPlayerId
+        ? entry.playerBId === selectedPlayerId
+        : Boolean(playerName.trim()) &&
+          isFuzzyVietnameseNameMatch(playerName, entry.playerBName);
+
+      if (selfMatchesA && isFuzzyVietnameseNameMatch(guestPartnerName, entry.playerBName)) {
+        return { matchedName: entry.playerBName, entry };
+      }
+      if (selfMatchesB && isFuzzyVietnameseNameMatch(guestPartnerName, entry.playerAName)) {
+        return { matchedName: entry.playerAName, entry };
+      }
+    }
+    return null;
+  }, [
+    partnerEntryMode,
+    showBlacklistUI,
+    guestPartnerName,
+    blacklistEntries,
+    selectedPlayerId,
+    playerName,
+  ]);
 
   const sortedPartners = useMemo(() => {
     const normQuery = normalizeVietnameseForMatch(partnerSearch);
@@ -544,8 +656,16 @@ export function RegistrationForm({
     return `Đăng ký thất bại: ${rawMessage}`;
   };
 
+  const hasValidGuestPartner =
+    guestPartnerName.trim().length >= 2 &&
+    !missingSelfGender &&
+    guestGenderValidation.valid;
+
   const hasValidPartner =
-    !showPartnerPicker || (Boolean(selectedPartnerId) && !selectedPairCheck.blocked);
+    !showPartnerPicker ||
+    (partnerEntryMode === 'guest'
+      ? hasValidGuestPartner
+      : Boolean(selectedPartnerId) && !selectedPairCheck.blocked);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -559,7 +679,23 @@ export function RegistrationForm({
       setError('Cặp VĐV đang nằm trong danh sách Blacklist Top 3, vui lòng chọn đồng đội khác.');
       return;
     }
-    if (showPartnerPicker && !hasValidPartner) {
+    if (showPartnerPicker && partnerEntryMode === 'guest') {
+      if (missingSelfGender) {
+        setError('Vui lòng chọn giới tính của bạn ở phía trên trước khi đăng ký.');
+        return;
+      }
+      if (guestPartnerName.trim().length < 2) {
+        setError('Vui lòng nhập họ tên đồng đội.');
+        return;
+      }
+      if (!guestGenderValidation.valid) {
+        setError(
+          guestGenderValidation.errorMessage ||
+            'Vui lòng chọn giới tính đồng đội phù hợp với nội dung thi đấu.',
+        );
+        return;
+      }
+    } else if (showPartnerPicker && !hasValidPartner) {
       setError('Nội dung này bắt buộc đăng ký đủ cặp. Vui lòng chọn đồng đội trước khi nộp đơn.');
       return;
     }
@@ -582,7 +718,14 @@ export function RegistrationForm({
       billImageUrl = filePath;
     }
 
-    const reviewFlag = selectedPairCheck.status === 'waived' ? 'waived' : 'clear';
+    const isGuestSubmission = showPartnerPicker && partnerEntryMode === 'guest';
+    const reviewFlag = isGuestSubmission
+      ? guestFuzzyBlacklistMatch
+        ? 'fuzzy_warning'
+        : 'clear'
+      : selectedPairCheck.status === 'waived'
+        ? 'waived'
+        : 'clear';
 
     const { error: insertErr } = await supabase.rpc(
       'register_event_entry_with_blacklist_check',
@@ -595,9 +738,25 @@ export function RegistrationForm({
         p_phone: phone.trim() || null,
         p_pair_mode: 'pair',
         p_fee_payment_scope: showPartnerPicker ? feePaymentScope : 'individual',
-        p_partner_player_id: showPartnerPicker && selectedPartnerId ? selectedPartnerId : null,
-        p_partner_name: showPartnerPicker && partnerName.trim() ? partnerName.trim() : null,
-        p_partner_phone: null,
+        p_partner_player_id:
+          showPartnerPicker && !isGuestSubmission && selectedPartnerId
+            ? selectedPartnerId
+            : null,
+        p_partner_name: showPartnerPicker
+          ? isGuestSubmission
+            ? guestPartnerName.trim()
+            : partnerName.trim() || null
+          : null,
+        p_partner_phone:
+          isGuestSubmission && guestPartnerPhone.trim() ? guestPartnerPhone.trim() : null,
+        p_partner_is_guest: isGuestSubmission,
+        p_preferred_partner_name: isGuestSubmission ? guestPartnerName.trim() : null,
+        p_preferred_partner_gender:
+          isGuestSubmission && guestPartnerGender ? guestPartnerGender : null,
+        p_preferred_partner_phone:
+          isGuestSubmission && guestPartnerPhone.trim() ? guestPartnerPhone.trim() : null,
+        p_preferred_partner_skill_level:
+          isGuestSubmission && guestPartnerSkill ? guestPartnerSkill : null,
         p_blacklist_review_flag: reviewFlag,
         p_bill_image_url: billImageUrl,
         p_notes: notes.trim() || null,
@@ -666,7 +825,10 @@ export function RegistrationForm({
       <div className="min-h-screen bg-[#F8F9FA] pb-[calc(6rem+env(safe-area-inset-bottom))]">
         {stickyHeader}
         <div className="flex items-center justify-center p-4 pt-8">
-          <Card className="max-w-md w-full text-center border-slate-200 shadow-sm">
+          <Card
+            data-testid="register-success-card"
+            className="max-w-md w-full text-center border-slate-200 shadow-sm"
+          >
             <CardContent className="py-10 space-y-4">
               <CheckCircle2 className="w-14 h-14 text-[#0F3D2E] mx-auto" />
               <h2 className="text-xl font-bold text-gray-900">Đăng ký thành công!</h2>
@@ -681,6 +843,9 @@ export function RegistrationForm({
                   setSelectedPartnerId('');
                   setPartnerName('');
                   setPartnerSearch('');
+                  setGuestPartnerName('');
+                  setGuestPartnerPhone('');
+                  setGuestPartnerSkill('');
                   setBlockedAttempt(null);
                   setBillFile(null);
                   setNotes('');
@@ -696,7 +861,7 @@ export function RegistrationForm({
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] pb-[calc(7.5rem+env(safe-area-inset-bottom))]">
+    <div className="min-h-screen bg-[#F8F9FA] pb-[calc(9.5rem+env(safe-area-inset-bottom))]">
       {stickyHeader}
       <div className="max-w-xl mx-auto space-y-4 pt-4 px-3 sm:px-4">
         {/* Banner giải đấu — Nordic Sporty Christmas */}
@@ -744,6 +909,45 @@ export function RegistrationForm({
                   ? 'Ban Tổ Chức đã khóa danh sách đăng ký cho giải đấu này. Vui lòng liên hệ BTC nếu cần hỗ trợ.'
                   : 'Cổng đăng ký cho giải đấu này hiện đã đóng. Vui lòng liên hệ Ban Tổ Chức nếu cần hỗ trợ.'}
               </p>
+            </CardContent>
+          </Card>
+        ) : isTeamBattle4Category(selectedCategory) && selectedCategory ? (
+          <Card className="border-slate-200 shadow-xs">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base sm:text-lg text-[#0F3D2E]">
+                ⚔️ Phiếu đăng ký Đội hình Team Battle 4 VĐV
+              </CardTitle>
+              <CardDescription className="text-xs sm:text-sm">
+                Đội trưởng điền tên đội, đủ 4 VĐV (2 Nam – 2 Nữ) và đính kèm 1 ảnh chuyển khoản lệ phí chung.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {categories.length > 1 && (
+                <div className="space-y-2">
+                  <Label htmlFor="reg-category-tb">Nội dung thi đấu *</Label>
+                  <select
+                    id="reg-category-tb"
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)}
+                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-900"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({CATEGORY_TYPE_LABELS[c.type] ?? c.type} –{' '}
+                        {FORMAT_LABELS[c.format] ?? c.format})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <TeamBattleSquadRegistrationForm
+                tournament={tournament}
+                category={{
+                  id: selectedCategory.id,
+                  name: selectedCategory.name,
+                  team_battle_config: selectedCategory.team_battle_config,
+                }}
+              />
             </CardContent>
           </Card>
         ) : (
@@ -963,7 +1167,7 @@ export function RegistrationForm({
                 {!isRandomDrawOnly &&
                   showPartnerPicker &&
                   myActivePairReg &&
-                  myActivePairReg.partner_player_id && (
+                  (myActivePairReg.partner_player_id || myActivePairReg.partner_name) && (
                     <div
                       data-testid="existing-pair-banner"
                       className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs sm:text-sm text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
@@ -996,9 +1200,12 @@ export function RegistrationForm({
                   </div>
                 )}
 
-                {/* Chế độ Self-Register / Hybrid: Partner Picker CHỈ chọn từ danh bạ CLB */}
+                {/* Chế độ Self-Register / Hybrid: Partner Picker (Trong danh bạ CLB | Chưa có app PickGo) */}
                 {showPartnerPicker && (
-                  <div className="p-3.5 sm:p-4 rounded-xl bg-white border border-emerald-200 space-y-3 shadow-2xs">
+                  <div
+                    data-testid="partner-picker-section"
+                    className="p-3.5 sm:p-4 rounded-xl bg-white border border-emerald-200 space-y-3.5 shadow-2xs"
+                  >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2 flex-wrap">
                         <p className="text-xs font-bold text-[#0F3D2E] uppercase tracking-wide">
@@ -1006,130 +1213,440 @@ export function RegistrationForm({
                         </p>
                         {requiredPartnerGender && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-100 text-[#0F3D2E] text-[11px] font-bold">
-                            Đang lọc: VĐV {requiredPartnerGender === 'female' ? 'Nữ' : 'Nam'}
+                            {partnerEntryMode === 'guest'
+                              ? `Yêu cầu: ${requiredPartnerGender === 'female' ? 'Nữ' : 'Nam'}`
+                              : `Đang lọc: VĐV ${requiredPartnerGender === 'female' ? 'Nữ' : 'Nam'}`}
                           </span>
                         )}
                       </div>
+                      {partnerEntryMode === 'directory' && (
+                        <button
+                          type="button"
+                          onClick={handleRefreshDirectory}
+                          disabled={refreshingDirectory || submitting}
+                          className="inline-flex min-h-[40px] items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100 text-xs font-semibold text-[#0F3D2E] transition-colors shrink-0"
+                        >
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${refreshingDirectory ? 'animate-spin' : ''}`}
+                          />
+                          Tải lại ({sortedPartners.length})
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Segmented Tabs: Trong danh bạ CLB | Chưa có app PickGo */}
+                    <div
+                      role="tablist"
+                      aria-label="Chế độ chọn đồng đội"
+                      className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200"
+                    >
                       <button
                         type="button"
-                        onClick={handleRefreshDirectory}
-                        disabled={refreshingDirectory || submitting}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100 text-xs font-semibold text-[#0F3D2E] transition-colors shrink-0"
+                        role="tab"
+                        aria-selected={partnerEntryMode === 'directory'}
+                        data-testid="partner-mode-tab-directory"
+                        onClick={() => {
+                          setPartnerEntryMode('directory');
+                          setError('');
+                        }}
+                        disabled={submitting}
+                        className={`min-h-[44px] px-2.5 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all ${
+                          partnerEntryMode === 'directory'
+                            ? 'bg-[#0F3D2E] text-white shadow-xs'
+                            : 'text-slate-700 hover:bg-white/70'
+                        }`}
                       >
-                        <RefreshCw
-                          className={`w-3.5 h-3.5 ${refreshingDirectory ? 'animate-spin' : ''}`}
-                        />
-                        Tải lại danh sách CLB ({sortedPartners.length})
+                        <Users className="w-4 h-4 shrink-0" />
+                        <span className="truncate">
+                          Trong danh bạ CLB ({clubPlayers.length})
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={partnerEntryMode === 'guest'}
+                        data-testid="partner-mode-tab-guest"
+                        onClick={() => {
+                          setPartnerEntryMode('guest');
+                          setSelectedPartnerId('');
+                          setPartnerName('');
+                          setBlockedAttempt(null);
+                          setError('');
+                        }}
+                        disabled={submitting}
+                        className={`min-h-[44px] px-2.5 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all ${
+                          partnerEntryMode === 'guest'
+                            ? 'bg-[#0F3D2E] text-white shadow-xs'
+                            : 'text-slate-700 hover:bg-white/70'
+                        }`}
+                      >
+                        <UserPlus className="w-4 h-4 shrink-0 text-[#C9A227]" />
+                        <span className="truncate">Chưa có app PickGo</span>
                       </button>
                     </div>
 
-                    {/* Tìm kiếm nhanh không dấu tiếng Việt */}
-                    <div className="relative">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <Input
-                        value={partnerSearch}
-                        onChange={(e) => setPartnerSearch(e.target.value)}
-                        placeholder="Tìm nhanh tên đồng đội (hỗ trợ gõ không dấu)..."
-                        className="pl-9 min-h-[44px] text-base bg-slate-50/70"
-                        disabled={submitting}
-                      />
-                    </div>
+                    {partnerEntryMode === 'directory' ? (
+                      <>
+                        {/* Tìm kiếm nhanh không dấu tiếng Việt */}
+                        <div className="relative">
+                          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <Input
+                            value={partnerSearch}
+                            onChange={(e) => setPartnerSearch(e.target.value)}
+                            placeholder="Tìm nhanh tên đồng đội (hỗ trợ gõ không dấu)..."
+                            className="pl-9 min-h-[44px] text-base bg-slate-50/70"
+                            disabled={submitting}
+                          />
+                        </div>
 
-                    <div className="space-y-2">
-                      <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/40">
-                        {sortedPartners.length === 0 ? (
-                          <div className="p-4 text-center text-xs text-slate-500">
-                            Không tìm thấy VĐV phù hợp trong danh bạ CLB.
+                        <div className="space-y-2">
+                          <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/40">
+                            {sortedPartners.length === 0 ? (
+                              <div className="p-4 text-center space-y-2.5">
+                                <p className="text-xs text-slate-600">
+                                  {clubPlayers.length === 0
+                                    ? 'Danh bạ CLB hiện đang trống (0 VĐV).'
+                                    : 'Không tìm thấy VĐV phù hợp trong danh bạ CLB.'}
+                                </p>
+                                <button
+                                  type="button"
+                                  data-testid="switch-to-guest-partner-cta"
+                                  onClick={() => {
+                                    setPartnerEntryMode('guest');
+                                    if (partnerSearch.trim() && !guestPartnerName.trim()) {
+                                      setGuestPartnerName(partnerSearch.trim());
+                                    }
+                                    setSelectedPartnerId('');
+                                    setPartnerName('');
+                                    setBlockedAttempt(null);
+                                  }}
+                                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold shadow-2xs transition-colors"
+                                >
+                                  <UserPlus className="w-4 h-4 text-[#C9A227]" />
+                                  <span>Nhập đồng đội chưa có app PickGo</span>
+                                </button>
+                              </div>
+                            ) : (
+                              sortedPartners.map(({ partner, eligibility }) => {
+                                const isTaken = eligibility.status === 'blocked_already_paired';
+                                const isBlocked = eligibility.status === 'blocked_blacklist';
+                                const isNeedsVerify = eligibility.status === 'needs_gender_verify';
+                                const isWaived = Boolean(eligibility.wasWaived);
+                                const isSelected = selectedPartnerId === partner.id;
+                                const blEntry = eligibility.blacklistEntry;
+
+                                return (
+                                  <button
+                                    key={partner.id}
+                                    type="button"
+                                    disabled={isTaken}
+                                    aria-disabled={isTaken || isBlocked}
+                                    data-disabled={isTaken || isBlocked ? 'true' : undefined}
+                                    onClick={() => handlePickPartner(partner)}
+                                    className={`w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left text-sm transition-colors ${
+                                      isTaken
+                                        ? 'bg-slate-100/80 text-slate-400 cursor-not-allowed'
+                                        : isBlocked
+                                          ? 'bg-red-50/40 text-slate-400 cursor-not-allowed'
+                                          : isNeedsVerify
+                                            ? 'bg-slate-50/70 text-slate-500 hover:bg-slate-100'
+                                            : isSelected
+                                              ? 'bg-emerald-50 text-[#0F3D2E] font-semibold'
+                                              : 'bg-white hover:bg-slate-50 text-slate-800'
+                                    }`}
+                                  >
+                                    <span className="truncate">
+                                      {partner.name}
+                                      {partner.gender === 'male'
+                                        ? ' · Nam'
+                                        : partner.gender === 'female'
+                                          ? ' · Nữ'
+                                          : ''}
+                                    </span>
+                                    {isTaken && (
+                                      <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-semibold">
+                                        🔒 Đã ghép với {eligibility.pairedWithName}
+                                      </span>
+                                    )}
+                                    {isBlocked && blEntry && (
+                                      <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-semibold">
+                                        🚫 {rankLabel(blEntry.rank)} {blEntry.seasonLabel}
+                                      </span>
+                                    )}
+                                    {isNeedsVerify && !isSelected && (
+                                      <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold">
+                                        ⚠️ Chưa rõ giới tính
+                                      </span>
+                                    )}
+                                    {isWaived && !isSelected && !isTaken && !isBlocked && (
+                                      <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
+                                        <ShieldCheck className="w-3 h-3" />
+                                        Đã được BTC miễn trừ
+                                      </span>
+                                    )}
+                                    {!isBlocked && !isTaken && isSelected && (
+                                      <span className="shrink-0 text-xs font-bold text-[#0F3D2E]">
+                                        ✓ Đã chọn
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })
+                            )}
                           </div>
-                        ) : (
-                          sortedPartners.map(({ partner, eligibility }) => {
-                            const isTaken = eligibility.status === 'blocked_already_paired';
-                            const isBlocked = eligibility.status === 'blocked_blacklist';
-                            const isNeedsVerify = eligibility.status === 'needs_gender_verify';
-                            const isWaived = Boolean(eligibility.wasWaived);
-                            const isSelected = selectedPartnerId === partner.id;
-                            const blEntry = eligibility.blacklistEntry;
 
-                            return (
-                              <button
-                                key={partner.id}
-                                type="button"
-                                disabled={isTaken}
-                                aria-disabled={isTaken || isBlocked}
-                                data-disabled={isTaken || isBlocked ? 'true' : undefined}
-                                onClick={() => handlePickPartner(partner)}
-                                className={`w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left text-sm transition-colors ${
-                                  isTaken
-                                    ? 'bg-slate-100/80 text-slate-400 cursor-not-allowed'
-                                    : isBlocked
-                                      ? 'bg-red-50/40 text-slate-400 cursor-not-allowed'
-                                      : isNeedsVerify
-                                        ? 'bg-slate-50/70 text-slate-500 hover:bg-slate-100'
-                                        : isSelected
-                                          ? 'bg-emerald-50 text-[#0F3D2E] font-semibold'
-                                          : 'bg-white hover:bg-slate-50 text-slate-800'
-                                }`}
-                              >
-                                <span className="truncate">
-                                  {partner.name}
-                                  {partner.gender === 'male'
-                                    ? ' · Nam'
-                                    : partner.gender === 'female'
-                                      ? ' · Nữ'
-                                      : ''}
-                                </span>
-                                {isTaken && (
-                                  <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[11px] font-semibold">
-                                    🔒 Đã ghép với {eligibility.pairedWithName}
-                                  </span>
-                                )}
-                                {isBlocked && blEntry && (
-                                  <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-semibold">
-                                    🚫 {rankLabel(blEntry.rank)} {blEntry.seasonLabel}
-                                  </span>
-                                )}
-                                {isNeedsVerify && !isSelected && (
-                                  <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold">
-                                    ⚠️ Chưa rõ giới tính
-                                  </span>
-                                )}
-                                {isWaived && !isSelected && !isTaken && !isBlocked && (
-                                  <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
-                                    <ShieldCheck className="w-3 h-3" />
-                                    Đã được BTC miễn trừ
-                                  </span>
-                                )}
-                                {!isBlocked && !isTaken && isSelected && (
-                                  <span className="shrink-0 text-xs font-bold text-[#0F3D2E]">
-                                    ✓ Đã chọn
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-
-                      <p className="text-[11px] text-slate-500 leading-relaxed">
-                        Không thấy tên đồng đội? Nhờ đồng đội tham gia CLB trên PickGo hoặc báo BTC thêm nhanh vào danh bạ CLB.
-                      </p>
-
-                      {blockedAttempt && (
-                        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm space-y-1">
-                          <p className="font-bold flex items-center gap-1.5">
-                            <Ban className="w-4 h-4 shrink-0" />
-                            Không thể đăng ký cùng {blockedAttempt.partnerName}
+                          <p className="text-[11px] text-slate-500 leading-relaxed">
+                            Không thấy đồng đội trong danh bạ? Chuyển sang tab{' '}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPartnerEntryMode('guest');
+                                setSelectedPartnerId('');
+                                setPartnerName('');
+                                setBlockedAttempt(null);
+                              }}
+                              className="font-bold text-[#0F3D2E] underline underline-offset-2"
+                            >
+                              Chưa có app PickGo
+                            </button>{' '}
+                            để nhập tên đăng ký ngay.
                           </p>
-                          <p>
-                            Cặp đôi của bạn đã đạt{' '}
-                            <strong>
-                              {rankLabel(blockedAttempt.entry.rank)} {blockedAttempt.entry.seasonLabel}
-                            </strong>{' '}
-                            và nằm trong Blacklist Top {drawRules.blacklist_top_n}. Vui lòng chọn đồng đội khác hoặc liên hệ BTC nếu cần miễn trừ.
+
+                          {blockedAttempt && (
+                            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-800 text-xs sm:text-sm space-y-1">
+                              <p className="font-bold flex items-center gap-1.5">
+                                <Ban className="w-4 h-4 shrink-0" />
+                                Không thể đăng ký cùng {blockedAttempt.partnerName}
+                              </p>
+                              <p>
+                                Cặp đôi của bạn đã đạt{' '}
+                                <strong>
+                                  {rankLabel(blockedAttempt.entry.rank)}{' '}
+                                  {blockedAttempt.entry.seasonLabel}
+                                </strong>{' '}
+                                và nằm trong Blacklist Top {drawRules.blacklist_top_n}. Vui lòng
+                                chọn đồng đội khác hoặc liên hệ BTC nếu cần miễn trừ.
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      /* Form mini: Đồng đội chưa có app PickGo */
+                      <div
+                        data-testid="guest-partner-mini-form"
+                        className="space-y-3.5 rounded-xl border border-emerald-200/90 bg-emerald-50/35 p-3 sm:p-3.5"
+                      >
+                        <div className="space-y-1.5">
+                          <Label
+                            htmlFor="guest-partner-name"
+                            className="text-xs font-bold text-[#0F3D2E]"
+                          >
+                            Họ tên đồng đội *
+                          </Label>
+                          <Input
+                            id="guest-partner-name"
+                            data-testid="guest-partner-name-input"
+                            value={guestPartnerName}
+                            onChange={(e) => setGuestPartnerName(e.target.value)}
+                            placeholder="VD: Trần Thị Minh Anh"
+                            className="min-h-[44px] text-base bg-white"
+                            disabled={submitting}
+                          />
+
+                          {/* Cảnh báo gợi ý chống trùng thông minh với danh bạ CLB */}
+                          {guestDuplicateSuggestions.length > 0 && (
+                            <div
+                              data-testid="guest-partner-duplicate-suggestions"
+                              className="space-y-1.5 pt-1"
+                            >
+                              {guestDuplicateSuggestions.map(({ partner, eligibility }) => {
+                                const isBlocked = eligibility.status === 'blocked_blacklist';
+                                const isTaken = eligibility.status === 'blocked_already_paired';
+                                const isGenderMismatch =
+                                  eligibility.status === 'hidden_gender_mismatch';
+
+                                if (isBlocked || isTaken || isGenderMismatch) {
+                                  return (
+                                    <div
+                                      key={partner.id}
+                                      className="px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 text-xs text-amber-950"
+                                    >
+                                      CLB đã có hồ sơ <strong>{partner.name}</strong>
+                                      {isBlocked
+                                        ? ' (đang thuộc cặp Blacklist Top 3 cùng bạn — BTC sẽ đối chiếu khi duyệt).'
+                                        : isTaken
+                                          ? ` (đã ghép cặp cùng ${eligibility.pairedWithName}).`
+                                          : ' (khác giới tính yêu cầu của nội dung này).'}
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <button
+                                    key={partner.id}
+                                    type="button"
+                                    data-testid={`guest-duplicate-pick-${partner.id}`}
+                                    onClick={() => {
+                                      setPartnerEntryMode('directory');
+                                      handlePickPartner(partner);
+                                      setGuestPartnerName('');
+                                    }}
+                                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-[#C9A227] bg-[#FFFDF5] hover:bg-amber-50 text-left text-xs text-slate-800 flex items-center justify-between gap-2 transition-colors"
+                                  >
+                                    <span>
+                                      CLB đã có{' '}
+                                      <strong className="text-[#0F3D2E]">{partner.name}</strong> —
+                                      Bấm để chọn hồ sơ này thay vì tạo mới
+                                    </span>
+                                    <UserCheck className="w-4 h-4 text-[#0F3D2E] shrink-0" />
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {guestFuzzyBlacklistMatch && guestDuplicateSuggestions.length === 0 && (
+                            <div
+                              data-testid="guest-partner-blacklist-fuzzy-warning"
+                              className="px-3 py-2 rounded-xl border border-[#C81E3A]/30 bg-red-50 text-xs text-[#C81E3A]"
+                            >
+                              Lưu ý: Tên đồng đội gần giống{' '}
+                              <strong>{guestFuzzyBlacklistMatch.matchedName}</strong> trong
+                              Blacklist Top {drawRules.blacklist_top_n} (
+                              {guestFuzzyBlacklistMatch.entry.seasonLabel}). Đơn sẽ được gắn cờ để
+                              BTC kiểm tra khi duyệt.
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Giới tính đồng đội * */}
+                        <div className="space-y-1.5" data-testid="guest-partner-gender-group">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <Label className="text-xs font-bold text-[#0F3D2E]">
+                              Giới tính đồng đội *
+                            </Label>
+                            {guestGenderValidation.lockedGender && (
+                              <span
+                                data-testid="guest-partner-gender-auto-badge"
+                                className="text-[11px] font-semibold text-[#165B43]"
+                              >
+                                {categoryType === 'mixed_doubles'
+                                  ? `Tự động khớp Đôi Nam Nữ: ${guestGenderValidation.lockedGender === 'female' ? 'Nữ' : 'Nam'}`
+                                  : `Theo nội dung: bắt buộc ${guestGenderValidation.lockedGender === 'female' ? 'Nữ' : 'Nam'}`}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            {(
+                              [
+                                { value: 'male' as const, label: '👨 Nam' },
+                                { value: 'female' as const, label: '👩 Nữ' },
+                              ] as const
+                            ).map((opt) => {
+                              const isActive = guestPartnerGender === opt.value;
+                              const isLockedOut =
+                                guestGenderValidation.lockedGender !== null &&
+                                guestGenderValidation.lockedGender !== opt.value;
+
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  data-testid={`guest-partner-gender-${opt.value}`}
+                                  disabled={submitting || isLockedOut}
+                                  aria-pressed={isActive}
+                                  onClick={() => setGuestPartnerGender(opt.value)}
+                                  className={`min-h-[44px] rounded-xl border text-sm font-bold transition-all ${
+                                    isActive
+                                      ? 'bg-[#0F3D2E] border-[#0F3D2E] text-white shadow-2xs'
+                                      : isLockedOut
+                                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                                        : 'bg-white border-slate-300 text-slate-800 hover:border-[#0F3D2E]'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {guestGenderValidation.errorMessage && (
+                            <p className="text-xs font-medium text-[#C81E3A]">
+                              {guestGenderValidation.errorMessage}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Số điện thoại đồng đội (tùy chọn, zero public PII) */}
+                        <div className="space-y-1.5">
+                          <Label
+                            htmlFor="guest-partner-phone"
+                            className="text-xs font-bold text-[#0F3D2E]"
+                          >
+                            Số điện thoại đồng đội (tùy chọn)
+                          </Label>
+                          <Input
+                            id="guest-partner-phone"
+                            data-testid="guest-partner-phone-input"
+                            type="tel"
+                            inputMode="tel"
+                            value={guestPartnerPhone}
+                            onChange={(e) => setGuestPartnerPhone(e.target.value)}
+                            placeholder="0905123456"
+                            className="min-h-[44px] text-base bg-white"
+                            disabled={submitting}
+                          />
+                          <p className="text-[11px] text-slate-500">
+                            🔒 Chỉ BTC thấy để liên hệ & hỗ trợ nhận hồ sơ sau giải.
                           </p>
                         </div>
-                      )}
-                    </div>
+
+                        {/* Trình độ dự kiến (3 chip 1 chạm) */}
+                        <div className="space-y-1.5" data-testid="guest-partner-skill-group">
+                          <Label className="text-xs font-bold text-[#0F3D2E]">
+                            Trình độ dự kiến (tùy chọn)
+                          </Label>
+                          <div className="grid grid-cols-3 gap-2">
+                            {GUEST_PARTNER_SKILL_OPTIONS.map((opt) => {
+                              const isSelected = guestPartnerSkill === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  data-testid={`guest-partner-skill-${opt.value}`}
+                                  aria-pressed={isSelected}
+                                  disabled={submitting}
+                                  onClick={() =>
+                                    setGuestPartnerSkill((prev) =>
+                                      prev === opt.value ? '' : opt.value,
+                                    )
+                                  }
+                                  className={`min-h-[44px] px-2 rounded-xl border text-xs sm:text-sm font-semibold transition-all ${
+                                    isSelected
+                                      ? 'bg-[#165B43] border-[#165B43] text-white shadow-2xs'
+                                      : 'bg-white border-slate-300 text-slate-700 hover:border-[#0F3D2E]'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Dòng thông tin thân thiện về Ghost Player */}
+                        <div className="p-2.5 rounded-xl bg-white/90 border border-emerald-200/80 text-[11px] sm:text-xs text-slate-700 flex items-start gap-2 leading-relaxed">
+                          <Sparkles className="w-4 h-4 text-[#C9A227] shrink-0 mt-0.5" />
+                          <span>
+                            BTC sẽ tạo hồ sơ tạm (<strong>Ghost Player</strong>) để xếp lịch ngay.
+                            Sau này đồng đội tải PickGo có thể nhận lại toàn bộ lịch sử & cúp.
+                          </span>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Tùy chọn Lệ phí */}
                     <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1216,6 +1733,7 @@ export function RegistrationForm({
 
                 <Button
                   type="submit"
+                  data-testid="register-submit-btn"
                   className="w-full bg-[#0F3D2E] hover:bg-[#165B43] text-white"
                   size="lg"
                   disabled={

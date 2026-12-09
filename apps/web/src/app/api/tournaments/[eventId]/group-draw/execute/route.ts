@@ -4,6 +4,8 @@ import {
   buildRrToKoBracketSpec,
   circleMethodRounds,
   generateGroupDraw,
+  generateTeamBattleGroupSchedule,
+  parseTeamBattleConfig,
   type GroupDrawRule,
   type GroupDrawTeamInput,
   type RevealPace,
@@ -72,7 +74,9 @@ export async function POST(
 
     const { data: cat, error: catErr } = await supabase
       .from('categories')
-      .select('id, tournament_id, type, format, group_count, advancing_per_group, tournaments(club_id)')
+      .select(
+        'id, tournament_id, type, format, group_count, advancing_per_group, team_size, team_battle_config, tournaments(club_id)',
+      )
       .eq('id', eventId)
       .single();
 
@@ -110,7 +114,7 @@ export async function POST(
     const { data: teamRows, error: teamsErr } = await supabase
       .from('teams')
       .select(
-        'id, name, seed, withdrawn, team_roster(player_id, is_active), team_players(player_id, players(club_id, profile_id, profiles(avatar_url)))',
+        'id, name, seed, withdrawn, team_roster(player_id, profile_id, is_active, players(club_id), profiles(avatar_url)), team_players(player_id)',
       )
       .eq('category_id', eventId)
       .eq('withdrawn', false)
@@ -121,21 +125,29 @@ export async function POST(
       return NextResponse.json({ error: teamsErr.message }, { status: 400 });
     }
 
-    const isDoublesCategory = !['singles', 'mens_singles', 'womens_singles'].includes(
-      String(cat.type),
+    const tbConfig = parseTeamBattleConfig(
+      (cat as unknown as { team_battle_config?: unknown }).team_battle_config,
     );
+    const isTeamBattle = Boolean(tbConfig?.enabled);
+    const requiredRosterSize = isTeamBattle ? (tbConfig?.roster_size ?? 4) : 2;
+
+    const isDoublesOrSquadCategory =
+      isTeamBattle ||
+      !['singles', 'mens_singles', 'womens_singles'].includes(String(cat.type));
     const unpairedCount = (teamRows ?? []).filter((row) => {
-      const roster = ((row as unknown as { team_roster?: Array<{ is_active?: boolean }> }).team_roster ?? []).filter(
-        (r) => r.is_active !== false,
-      );
+      const roster = (
+        (row as unknown as { team_roster?: Array<{ is_active?: boolean }> }).team_roster ?? []
+      ).filter((r) => r.is_active !== false);
       const tPlayers = (row as unknown as { team_players?: unknown[] }).team_players ?? [];
-      return Math.max(roster.length, tPlayers.length) < 2;
+      return Math.max(roster.length, tPlayers.length) < requiredRosterSize;
     }).length;
 
-    if (isDoublesCategory && unpairedCount > 0) {
+    if (isDoublesOrSquadCategory && unpairedCount > 0) {
       return NextResponse.json(
         {
-          error: `Nội dung Đôi còn ${unpairedCount} đội chưa ghép đủ 2 VĐV. Vui lòng ghép cặp trước khi quay chia bảng.`,
+          error: isTeamBattle
+            ? `Còn ${unpairedCount} đội chưa đủ ${requiredRosterSize} VĐV (2 Nam – 2 Nữ). Vui lòng kiểm tra đội hình trước khi quay chia bảng.`
+            : `Nội dung Đôi còn ${unpairedCount} đội chưa ghép đủ 2 VĐV. Vui lòng ghép cặp trước khi quay chia bảng.`,
         },
         { status: 400 },
       );
@@ -143,15 +155,18 @@ export async function POST(
 
     const seededSet = new Set(body.seededTeamIds ?? []);
     const teams: GroupDrawTeamInput[] = (teamRows ?? []).map((row) => {
-      const members = ((row as unknown as { team_players?: unknown[] }).team_players ?? []) as Array<{
-        player_id: string;
-        players: {
-          club_id: string | null;
-          profiles: { avatar_url: string | null } | null;
-        } | null;
-      }>;
-      const firstClubId = members.find((m) => m.players?.club_id)?.players?.club_id ?? null;
-      const avatars = members.map((m) => m.players?.profiles?.avatar_url ?? null);
+      const rosterMembers = (
+        (row as unknown as {
+          team_roster?: Array<{
+            is_active?: boolean;
+            players?: { club_id?: string | null } | null;
+            profiles?: { avatar_url?: string | null } | null;
+          }>;
+        }).team_roster ?? []
+      ).filter((r) => r.is_active !== false);
+      const firstClubId =
+        rosterMembers.find((m) => m.players?.club_id)?.players?.club_id ?? clubId;
+      const avatars = rosterMembers.map((m) => m.profiles?.avatar_url ?? null);
       return {
         id: row.id,
         name: row.name,
@@ -187,24 +202,63 @@ export async function POST(
       rngSeed,
     });
 
-    let globalMatchIdx = 1;
-    const groupsWithMatches = drawOutput.groups.map((g) => {
-      const rounds = circleMethodRounds(g.teams.map((t) => t.id as UUID));
-      const matches: Array<{ round: number; matchIndex: number; team1Id: string; team2Id: string }> = [];
-      rounds.forEach((pairs, rIdx) => {
-        for (const [t1, t2] of pairs) {
-          if (t1 && t2) {
-            matches.push({
-              round: rIdx + 1,
-              matchIndex: globalMatchIdx++,
-              team1Id: t1,
-              team2Id: t2,
-            });
-          }
-        }
+    let groupsWithMatches: GroupDrawResultSnapshot['groups'];
+    if (isTeamBattle && drawOutput.groups.length > 0) {
+      const tbSchedule = generateTeamBattleGroupSchedule(drawOutput.groups, {
+        totalCourts: 8,
+        primaryCourtsPerTurn: 6,
+        subMatchSlots: tbConfig?.group_sub_matches,
       });
-      return { ...g, matches };
-    });
+      const matchesByGroupCode = new Map<
+        string,
+        Array<{
+          round: number;
+          matchIndex: number;
+          team1Id: string;
+          team2Id: string;
+          slotLabel?: string;
+        }>
+      >();
+      for (const sm of tbSchedule) {
+        const list = matchesByGroupCode.get(sm.groupCode) ?? [];
+        list.push({
+          round: sm.turn,
+          matchIndex: sm.matchIndex,
+          team1Id: sm.team1Id,
+          team2Id: sm.team2Id,
+          slotLabel: sm.slotLabel,
+        });
+        matchesByGroupCode.set(sm.groupCode, list);
+      }
+      groupsWithMatches = drawOutput.groups.map((g) => ({
+        ...g,
+        matches: matchesByGroupCode.get(g.code) ?? [],
+      }));
+    } else {
+      let globalMatchIdx = 1;
+      groupsWithMatches = drawOutput.groups.map((g) => {
+        const rounds = circleMethodRounds(g.teams.map((t) => t.id as UUID));
+        const matches: Array<{
+          round: number;
+          matchIndex: number;
+          team1Id: string;
+          team2Id: string;
+        }> = [];
+        rounds.forEach((pairs, rIdx) => {
+          for (const [t1, t2] of pairs) {
+            if (t1 && t2) {
+              matches.push({
+                round: rIdx + 1,
+                matchIndex: globalMatchIdx++,
+                team1Id: t1,
+                team2Id: t2,
+              });
+            }
+          }
+        });
+        return { ...g, matches };
+      });
+    }
 
     const koTeamsForSpec: GroupDrawTeamInput[] =
       format === 'knockout'
@@ -229,6 +283,7 @@ export async function POST(
         : buildRrToKoBracketSpec(drawOutput.groups, advancePerGroup, {
             format: 'rr_to_ko',
             hasThirdPlace,
+            crossPairMode: isTeamBattle ? 'adjacent_ab_cd' : 'opposite_wings',
           });
 
     // Preserve exact knockout bracket slot order when format === 'knockout'

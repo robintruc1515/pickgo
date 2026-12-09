@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import {
   Wifi,
@@ -21,9 +21,11 @@ import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
 import {
   validateMatchScore,
+  validateTeamBattleSubMatchScore,
   isMatchComplete,
   determineMatchWinner,
   parseScoringRules,
+  type PickleballCourtPlayer,
   type ScoringRules,
   type GameScore,
 } from '@tournament-os/engine';
@@ -49,11 +51,19 @@ interface RefSession {
 
 interface RefMatch {
   id: string;
+  parent_match_id?: string | null;
+  sub_match_id?: string | null;
+  sub_label?: string | null;
+  is_tiebreaker?: boolean;
   round: number;
   match_index: number;
   status: string;
   team1_id: string | null;
   team2_id: string | null;
+  team1_players?: PickleballCourtPlayer[];
+  team2_players?: PickleballCourtPlayer[];
+  squad_roster_a?: Array<PickleballCourtPlayer & { gender?: string | null }>;
+  squad_roster_b?: Array<PickleballCourtPlayer & { gender?: string | null }>;
   court_id: string | null;
   scheduled_time: string | null;
   category_id: string;
@@ -66,6 +76,7 @@ interface RefCategory {
   id: string;
   name: string;
   scoring_rules: unknown;
+  team_battle_config?: unknown;
 }
 
 interface RefCourt {
@@ -86,9 +97,13 @@ function parseRules(raw: unknown): ScoringRules {
 
 export default function RefereeScoringPage() {
   const { token } = useParams<{ token: string }>();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const [session, setSession] = useState<RefSession | null>(null);
+  const sessionRef = useRef<RefSession | null>(null);
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
   const [pin, setPin] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [authError, setAuthError] = useState('');
@@ -140,29 +155,95 @@ export default function RefereeScoringPage() {
 
   const loadTournamentData = useCallback(
     async (tournamentId: string) => {
-      const [{ data: tInfo }, { data: mData }, { data: cData }, { data: ctData }, { data: tData }] =
-        await Promise.all([
-          supabase
-            .from('tournaments')
-            .select('name, charter_text, charter_updated_at')
-            .eq('id', tournamentId)
-            .maybeSingle(),
-          supabase
-            .from('matches')
-            .select(
-              'id, round, match_index, status, team1_id, team2_id, court_id, scheduled_time, category_id, version, live_court_state, game_scores(game_number, team1_score, team2_score)',
-            )
-            .eq('tournament_id', tournamentId)
-            .in('status', ['pending', 'scheduled', 'calling', 'in_progress'])
-            .order('scheduled_time', { ascending: true, nullsFirst: false })
-            .order('round', { ascending: true }),
-          supabase.from('categories').select('id, name, scoring_rules').eq('tournament_id', tournamentId),
-          supabase.from('courts').select('id, name').eq('tournament_id', tournamentId).order('display_order'),
-          supabase.from('teams').select('id, name').eq('tournament_id', tournamentId),
-        ]);
+      const [
+        { data: tInfo },
+        { data: mData },
+        { data: cData },
+        { data: ctData },
+        { data: tData },
+        { data: subData },
+      ] = await Promise.all([
+        supabase
+          .from('tournaments')
+          .select('name, charter_text, charter_updated_at')
+          .eq('id', tournamentId)
+          .maybeSingle(),
+        supabase
+          .from('matches')
+          .select(
+            'id, round, match_index, status, team1_id, team2_id, court_id, scheduled_time, category_id, version, live_court_state, game_scores(game_number, team1_score, team2_score)',
+          )
+          .eq('tournament_id', tournamentId)
+          .in('status', ['pending', 'scheduled', 'calling', 'in_progress'])
+          .order('scheduled_time', { ascending: true, nullsFirst: false })
+          .order('round', { ascending: true }),
+        supabase
+          .from('categories')
+          .select('id, name, scoring_rules, team_battle_config')
+          .eq('tournament_id', tournamentId),
+        supabase
+          .from('courts')
+          .select('id, name')
+          .eq('tournament_id', tournamentId)
+          .order('display_order'),
+        supabase.from('teams').select('id, name').eq('tournament_id', tournamentId),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase as any)
+          .from('team_sub_matches')
+          .select(
+            'id, parent_match_id, event_id, slot_order, sub_code, sub_label, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, status, score_a, score_b, live_state, version',
+          )
+          .eq('tournament_id', tournamentId)
+          .in('status', ['scheduled', 'calling', 'in_progress', 'submitted'])
+          .order('slot_order', { ascending: true }),
+      ]);
 
-      setMatches(
-        (mData ?? []).map((m) => ({
+      const teamIds = (tData ?? []).map((t) => t.id);
+      const rosterByTeam = new Map<
+        string,
+        Array<PickleballCourtPlayer & { gender?: string | null }>
+      >();
+      const playerById = new Map<string, PickleballCourtPlayer & { gender?: string | null }>();
+
+      if (teamIds.length > 0) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { data: rRows } = await (supabase as any)
+          .from('team_roster')
+          .select('team_id, player_id, player_name, gender')
+          .in('team_id', teamIds)
+          .eq('is_active', true);
+
+        for (const r of (rRows ?? []) as Array<{
+          team_id: string;
+          player_id: string | null;
+          player_name: string;
+          gender: string | null;
+        }>) {
+          if (!r.player_id) continue;
+          const pObj = { id: r.player_id, name: r.player_name, gender: r.gender };
+          playerById.set(r.player_id, pObj);
+          const list = rosterByTeam.get(r.team_id) ?? [];
+          list.push(pObj);
+          rosterByTeam.set(r.team_id, list);
+        }
+      }
+
+      const tbCatIds = new Set(
+        (cData ?? [])
+          .filter(
+            (c) =>
+              c.team_battle_config &&
+              typeof c.team_battle_config === 'object' &&
+              (c.team_battle_config as { enabled?: boolean }).enabled === true,
+          )
+          .map((c) => c.id),
+      );
+
+      const parentById = new Map((mData ?? []).map((m) => [m.id, m]));
+
+      const regularMatches: RefMatch[] = (mData ?? [])
+        .filter((m) => !tbCatIds.has(m.category_id))
+        .map((m) => ({
           id: m.id,
           round: m.round,
           match_index: (m as unknown as { match_index?: number }).match_index ?? 0,
@@ -183,9 +264,72 @@ export default function RefereeScoringPage() {
               team2_score: number;
             }>) ?? []
           ).sort((a, b) => a.game_number - b.game_number),
-        })),
-      );
-      setCategories(cData ?? []);
+        }));
+
+      const subRefMatches: RefMatch[] = (
+        (subData ?? []) as Array<{
+          id: string;
+          parent_match_id: string;
+          event_id: string;
+          slot_order: number;
+          sub_label: string;
+          is_tiebreaker: boolean;
+          team_a_player_ids: string[];
+          team_b_player_ids: string[];
+          court_id: string | null;
+          scheduled_at: string | null;
+          status: string;
+          score_a: number;
+          score_b: number;
+          live_state: Partial<PickleballLiveStateJson> | null;
+          version: number;
+        }>
+      )
+        .map((sm): RefMatch | null => {
+          const parent = parentById.get(sm.parent_match_id);
+          if (!parent || !parent.team1_id || !parent.team2_id) return null;
+          const rA = rosterByTeam.get(parent.team1_id) ?? [];
+          const rB = rosterByTeam.get(parent.team2_id) ?? [];
+          const pA =
+            sm.team_a_player_ids.length >= 2
+              ? sm.team_a_player_ids.map(
+                  (pid) => playerById.get(pid) ?? { id: pid, name: 'VĐV A' },
+                )
+              : rA.slice(0, 2);
+          const pB =
+            sm.team_b_player_ids.length >= 2
+              ? sm.team_b_player_ids.map(
+                  (pid) => playerById.get(pid) ?? { id: pid, name: 'VĐV B' },
+                )
+              : rB.slice(0, 2);
+
+          return {
+            id: sm.id,
+            parent_match_id: parent.id,
+            sub_match_id: sm.id,
+            sub_label: sm.sub_label,
+            is_tiebreaker: sm.is_tiebreaker,
+            round: parent.round,
+            match_index: parent.match_index * 10 + sm.slot_order,
+            status: sm.status,
+            team1_id: parent.team1_id,
+            team2_id: parent.team2_id,
+            team1_players: pA,
+            team2_players: pB,
+            squad_roster_a: rA,
+            squad_roster_b: rB,
+            court_id: sm.court_id ?? parent.court_id,
+            scheduled_time: sm.scheduled_at ?? parent.scheduled_time,
+            category_id: sm.event_id,
+            version: sm.version ?? 1,
+            live_court_state: sm.live_state ?? null,
+            scores: [{ game_number: 1, team1_score: sm.score_a, team2_score: sm.score_b }],
+          };
+        })
+        .filter((x): x is RefMatch => x !== null);
+
+      setMatches([...regularMatches, ...subRefMatches]);
+      setCategories((cData ?? []) as RefCategory[]);
       setCourts(ctData ?? []);
       setTeams(tData ?? []);
       if (tInfo) {
@@ -208,39 +352,44 @@ export default function RefereeScoringPage() {
     await refreshPendingCount();
     setSyncing(false);
 
+    const activeSession = sessionRef.current;
     if (result.synced > 0) {
       setSyncMsg(`Đã đồng bộ ${result.synced} cập nhật điểm.`);
-      if (session) loadTournamentData(session.tournamentId);
+      if (activeSession) void loadTournamentData(activeSession.tournamentId);
     } else if (result.failed > 0) {
       const hasConflict = result.errors.some((e) => e.includes('VERSION_CONFLICT'));
       if (hasConflict) {
         setSyncMsg('Trận đấu vừa được người khác cập nhật, đang tải lại dữ liệu mới nhất...');
-        if (session) loadTournamentData(session.tournamentId);
+        if (activeSession) void loadTournamentData(activeSession.tournamentId);
       } else {
         setSyncMsg(`Còn ${result.failed} bản ghi lỗi chưa đồng bộ.`);
       }
     }
-  }, [supabase, refreshPendingCount, session, loadTournamentData]);
+  }, [supabase, refreshPendingCount, loadTournamentData]);
 
-  // Network listeners + restore sessionStorage
+  // Restore saved referee session once per token
   useEffect(() => {
     setIsOnline(navigator.onLine);
-    refreshPendingCount();
+    void refreshPendingCount();
 
     const saved = sessionStorage.getItem(`referee_session_${token}`);
     if (saved) {
       try {
         const parsed = JSON.parse(saved) as RefSession;
+        sessionRef.current = parsed;
         setSession(parsed);
-        loadTournamentData(parsed.tournamentId);
+        void loadTournamentData(parsed.tournamentId);
       } catch {
         // ignore corrupt storage
       }
     }
+  }, [token, refreshPendingCount, loadTournamentData]);
 
+  // Online / offline network listeners
+  useEffect(() => {
     const onOnline = () => {
       setIsOnline(true);
-      handleSync();
+      void handleSync();
     };
     const onOffline = () => setIsOnline(false);
 
@@ -250,22 +399,30 @@ export default function RefereeScoringPage() {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, [token, refreshPendingCount, loadTournamentData, handleSync]);
+  }, [handleSync]);
+
+  const realtimeSubs = useMemo(
+    () =>
+      session?.tournamentId
+        ? [
+            { event: '*' as const, table: 'matches', filter: `tournament_id=eq.${session.tournamentId}` },
+            { event: '*' as const, table: 'team_sub_matches', filter: `tournament_id=eq.${session.tournamentId}` },
+            { event: '*' as const, table: 'game_scores' },
+          ]
+        : undefined,
+    [session?.tournamentId],
+  );
 
   useRealtimeResync(
     `referee-resync-${token}`,
     () => {
-      if (session) {
-        void loadTournamentData(session.tournamentId);
+      const activeSession = sessionRef.current;
+      if (activeSession) {
+        void loadTournamentData(activeSession.tournamentId);
         void handleSync();
       }
     },
-    session
-      ? [
-          { event: '*', table: 'matches', filter: `tournament_id=eq.${session.tournamentId}` },
-          { event: '*', table: 'game_scores' },
-        ]
-      : undefined,
+    realtimeSubs,
   );
 
   const handleVerifyPin = async (e: React.FormEvent) => {
@@ -334,6 +491,54 @@ export default function RefereeScoringPage() {
   const handleSaveMatch = async (finishMatch: boolean) => {
     const activeMatch = matches.find((m) => m.id === activeMatchId);
     if (!activeMatch) return;
+
+    if (activeMatch.sub_match_id) {
+      const s1 = games[0]?.s1 ?? 0;
+      const s2 = games[0]?.s2 ?? 0;
+      if (finishMatch) {
+        const subCheck = validateTeamBattleSubMatchScore(s1, s2, {
+          targetScore: 11,
+          winByTwo: false,
+        });
+        if (!subCheck.valid) {
+          setScoreError(subCheck.error ?? 'Tỷ số trận con không hợp lệ.');
+          return;
+        }
+      }
+
+      setSaving(true);
+      setScoreError('');
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error: subRpcErr } = finishMatch
+        ? await (supabase as any).rpc('submit_team_sub_match_score', {
+            p_sub_match_id: activeMatch.sub_match_id,
+            p_score_a: s1,
+            p_score_b: s2,
+            p_expected_version: activeMatch.version ?? 1,
+            p_live_state: activeMatch.live_court_state,
+            p_is_walkover: false,
+            p_referee_token: token,
+            p_referee_pin: session?.pin ?? null,
+          })
+        : await (supabase as any).rpc('sync_team_sub_match_live_score', {
+            p_sub_match_id: activeMatch.sub_match_id,
+            p_score_a: s1,
+            p_score_b: s2,
+            p_live_state: activeMatch.live_court_state ?? {},
+            p_expected_version: activeMatch.version ?? 1,
+            p_referee_token: token,
+            p_referee_pin: session?.pin ?? null,
+          });
+      setSaving(false);
+
+      if (subRpcErr) {
+        setScoreError(subRpcErr.message);
+        return;
+      }
+      if (finishMatch) setActiveMatchId(null);
+      if (session) await loadTournamentData(session.tournamentId);
+      return;
+    }
 
     const category = categories.find((c) => c.id === activeMatch.category_id);
     const rules = parseRules(category?.scoring_rules);
@@ -601,7 +806,8 @@ export default function RefereeScoringPage() {
                     >
                       <div className="flex items-center justify-between text-xs text-gray-400">
                         <span>
-                          {catMap.get(m.category_id)?.name ?? 'Nội dung'} • Vòng {m.round}
+                          {catMap.get(m.category_id)?.name ?? 'Nội dung'} •{' '}
+                          {m.sub_label ? `${m.sub_label} (Lượt ${m.round})` : `Vòng ${m.round}`}
                         </span>
                         <Badge variant={m.status === 'in_progress' ? 'warning' : 'default'}>
                           {m.court_id ? courtMap.get(m.court_id) : 'Chưa gán sân'}
@@ -817,17 +1023,25 @@ export default function RefereeScoringPage() {
             match={
               landMatch
                 ? {
-                    id: landMatch.id,
+                    id: landMatch.parent_match_id ?? landMatch.id,
+                    sub_match_id: landMatch.sub_match_id ?? null,
+                    sub_label: landMatch.sub_label ?? null,
+                    category_id: landMatch.category_id,
                     round: landMatch.round,
                     match_index: landMatch.match_index,
                     team1_id: landMatch.team1_id,
                     team2_id: landMatch.team2_id,
                     team1_name: teamMap.get(landMatch.team1_id ?? '') ?? 'Đội 1',
                     team2_name: teamMap.get(landMatch.team2_id ?? '') ?? 'Đội 2',
+                    team1_players: landMatch.team1_players,
+                    team2_players: landMatch.team2_players,
+                    squad_roster_a: landMatch.squad_roster_a,
+                    squad_roster_b: landMatch.squad_roster_b,
                     court_name: landMatch.court_id ? courtMap.get(landMatch.court_id) : undefined,
                     version: landMatch.version,
-                    scoring_rules:
-                      landCat?.scoring_rules && typeof landCat.scoring_rules === 'object'
+                    scoring_rules: landMatch.is_tiebreaker
+                      ? { pointsToWin: 11, mustWinByTwo: false, gamesPerMatch: 1 }
+                      : landCat?.scoring_rules && typeof landCat.scoring_rules === 'object'
                         ? (landCat.scoring_rules as Record<string, unknown>)
                         : null,
                     live_court_state: landMatch.live_court_state,

@@ -87,6 +87,7 @@ export {
   type QualifierSlotSpec,
   type ProBracketMatchSpec,
   type RrToKoBracketSpec,
+  type RrToKoCrossPairMode,
   type BuildRrToKoOptions,
   type KnockoutSafetyCheckMatch,
   type KnockoutEditSafetyResult,
@@ -163,6 +164,35 @@ export {
   type TeamTie,
   type TeamRoundRobinStanding,
 } from './formats/team-round-robin.js';
+export {
+  DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
+  TEAM_BATTLE_FINAL_BATTLE_TIE_NOTE,
+  parseTeamBattleConfig,
+  validateTeamBattleSubMatchScore,
+  evaluateTeamMatchResult,
+  calculateTeamBattleGroupStandings,
+  generateTeamBattleGroupSchedule,
+  type TeamBattleStageType,
+  type TeamBattleSide,
+  type TeamBattleSubCategory,
+  type TeamBattleSubMatchStatus,
+  type TeamBattleSubMatchSlotConfig,
+  type TeamBattleFinalBattleRules,
+  type TeamBattleConfig,
+  type TeamBattleSubMatchScoreRule,
+  type TeamBattleScoreValidationResult,
+  type TeamBattleSubMatchInput,
+  type TeamBattleResolutionMethod,
+  type TeamBattleEvaluationRules,
+  type TeamBattleMatchEvaluation,
+  type TeamBattleStandingTeamInput,
+  type TeamBattleParentMatchInput,
+  type TeamBattleGroupStandingRow,
+  type TeamBattleScheduleGroupInput,
+  type TeamBattleScheduledSubMatch,
+  type TeamBattleScheduledTeamMatch,
+  type TeamBattleGroupScheduleOptions,
+} from './formats/team-battle.js';
 
 // M7: Finance & Gala Split + VietQR
 export {

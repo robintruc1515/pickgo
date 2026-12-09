@@ -1,6 +1,12 @@
 import { defaultCache } from '@serwist/next/worker';
 import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist';
-import { CacheFirst, CacheableResponsePlugin, ExpirationPlugin, Serwist } from 'serwist';
+import {
+  CacheFirst,
+  CacheableResponsePlugin,
+  ExpirationPlugin,
+  NetworkOnly,
+  Serwist,
+} from 'serwist';
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -13,12 +19,67 @@ declare global {
 
 declare const self: WorkerGlobalScope & Record<string, any>;
 
+const PROTECTED_OR_AUTH_PREFIXES = [
+  '/auth',
+  '/login',
+  '/api',
+  '/clubs',
+  '/dashboard',
+  '/feed',
+  '/tournaments',
+  '/profile',
+  '/notifications',
+  '/chat',
+  '/admin',
+  '/onboarding',
+  '/scar-sessions',
+];
+
+const safeDefaultCache = defaultCache.map((entry) => {
+  const origMatcher = entry.matcher;
+  if (typeof origMatcher !== 'function') return entry;
+  return {
+    ...entry,
+    matcher: (ctx: Parameters<typeof origMatcher>[0]) => {
+      // Never cache or intercept non-storage Supabase REST / RPC / Auth / Realtime calls in Service Worker
+      if (
+        ctx.url.hostname.endsWith('.supabase.co') &&
+        !ctx.url.pathname.startsWith('/storage/v1/object/')
+      ) {
+        return false;
+      }
+      return origMatcher(ctx);
+    },
+  };
+});
+
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
   skipWaiting: true,
   clientsClaim: true,
   navigationPreload: true,
   runtimeCaching: [
+    {
+      // Never cache Next.js RSC payloads or auth/protected HTML routes in Service Worker
+      // so unauthenticated prefetches (e.g. /clubs -> /login) can never poison post-login navigation.
+      matcher: ({ url, request, sameOrigin }) => {
+        if (!sameOrigin) return false;
+        if (
+          request.headers.get('RSC') === '1' ||
+          request.headers.get('Next-Router-Prefetch') === '1' ||
+          url.searchParams.has('_rsc')
+        ) {
+          return true;
+        }
+        if (url.pathname === '/') {
+          return true;
+        }
+        return PROTECTED_OR_AUTH_PREFIXES.some(
+          (prefix) => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`),
+        );
+      },
+      handler: new NetworkOnly(),
+    },
     {
       matcher: ({ url, request }) => {
         const isSupabaseImage =
@@ -56,7 +117,7 @@ const serwist = new Serwist({
         ],
       }),
     },
-    ...defaultCache,
+    ...safeDefaultCache,
   ],
 });
 

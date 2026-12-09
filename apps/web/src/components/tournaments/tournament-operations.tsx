@@ -17,14 +17,26 @@ import {
   AlertTriangle,
   ArrowRight,
   Clock,
+  Crown,
+  ExternalLink,
+  FileText,
   Minus,
   Plus,
   RotateCcw,
   Search,
+  Swords,
   Trash2,
+  UserCheck,
+  UserPlus,
   Video,
 } from 'lucide-react';
 import { buildPublicAppUrl, getPublicAppUrl } from '@/lib/app-url';
+import { isTeamBattle4Category } from '@/lib/utils';
+import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import {
+  TeamBattleStandingsGrid,
+  type TeamBattleSubMatchRow,
+} from '@/components/tournaments/team-battle-standings-grid';
 import {
   randomDraw,
   serpentineDraw,
@@ -62,6 +74,12 @@ import { CourtLivestreamSheet } from '@/components/tournaments/court-livestream-
 import type { LivestreamPlatform } from '@/lib/livestream-embed';
 import { splitDoublesTeamName } from '@/components/tournaments/team-players-stack';
 import {
+  formatGuestSkillLevelVi,
+  formatPartnerGenderVi,
+  isFuzzyVietnameseNameMatch,
+  normalizeVnNameForFuzzyMatch,
+} from '@/lib/tournaments/guest-partner';
+import {
   TournamentPlayerProfileSheet,
   type PlayerMatchSummary,
   type TappedPlayerTarget,
@@ -83,6 +101,8 @@ export interface OpCategory {
   name: string;
   type: string;
   format: string;
+  team_size?: number;
+  team_battle_config?: unknown;
   scoring_rules: unknown;
   draw_rules?: unknown;
   group_count: number;
@@ -102,6 +122,7 @@ export interface OpTeamMember {
   name: string;
   avatar_url: string | null;
   gender: string | null;
+  role?: string | null;
   roster_id?: string | null;
   player_id?: string | null;
   profile_id?: string | null;
@@ -111,6 +132,7 @@ export interface OpTeam {
   id: string;
   category_id: string;
   name: string;
+  dress_code_note?: string | null;
   seed: number | null;
   withdrawn: boolean;
   is_fixed_pair?: boolean;
@@ -164,6 +186,8 @@ export interface OpMatch {
   feeder_match1_slot: 'winner' | 'loser';
   feeder_match2_slot: 'winner' | 'loser';
   live_court_state?: unknown;
+  resolution_note?: string | null;
+  bracket_meta?: Record<string, unknown> | null;
   version?: number;
   is_confirmed?: boolean;
   submitted_by_user_id?: string | null;
@@ -174,14 +198,39 @@ export interface OpMatch {
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
 }
 
+export interface OpSquadMemberSummary {
+  slot?: number;
+  player_id?: string | null;
+  profile_id?: string | null;
+  name?: string;
+  gender?: string | null;
+  role?: string | null;
+  is_ghost?: boolean;
+}
+
+export interface OpSquadPayload {
+  team_name?: string;
+  dress_code_note?: string | null;
+  fee_amount?: number;
+  roster_size?: number;
+  members?: OpSquadMemberSummary[];
+}
+
 export interface OpRegistration {
   id: string;
   category_id: string | null;
   player_id?: string | null;
   partner_player_id?: string | null;
+  partner_is_guest?: boolean;
+  preferred_partner_name?: string | null;
+  preferred_partner_gender?: string | null;
+  preferred_partner_phone?: string | null;
+  preferred_partner_skill_level?: string | null;
   blacklist_review_flag?: 'clear' | 'fuzzy_warning' | 'waived' | null;
   pair_mode?: 'pair' | 'solo_looking' | null;
-  fee_payment_scope?: 'pair_combined' | 'individual' | null;
+  fee_payment_scope?: 'pair_combined' | 'individual' | 'team_combined' | null;
+  team_id?: string | null;
+  squad_payload?: Record<string, unknown> | OpSquadPayload | null;
   partner_disputed_at?: string | null;
   partner_dispute_reason?: string | null;
   merged_into_registration_id?: string | null;
@@ -262,6 +311,7 @@ export function DrawAndStandingsPanel({
   teams,
   groups,
   matches,
+  teamSubMatches = [],
   registrations = [],
   standingsSnapshots = [],
   viewMode = 'all',
@@ -282,6 +332,7 @@ export function DrawAndStandingsPanel({
   teams: OpTeam[];
   groups: OpGroup[];
   matches: OpMatch[];
+  teamSubMatches?: TeamBattleSubMatchRow[];
   registrations?: OpRegistration[];
   standingsSnapshots?: OpStandingsSnapshot[];
   viewMode?: 'all' | 'draw' | 'standings';
@@ -701,7 +752,8 @@ export function DrawAndStandingsPanel({
               </select>
             </div>
 
-            {category?.format !== 'knockout' &&
+            {!isTeamBattle4Category(category) &&
+              category?.format !== 'knockout' &&
               category?.format !== 'round_robin' &&
               category?.format !== 'kings_court' &&
               category?.format !== 'club_dual_meet' &&
@@ -717,7 +769,7 @@ export function DrawAndStandingsPanel({
               </label>
             )}
 
-            {isAdmin && (
+            {isAdmin && !isTeamBattle4Category(category) && (
               <Button
                 onClick={handleGenerateDraw}
                 disabled={running || !category}
@@ -792,7 +844,7 @@ export function DrawAndStandingsPanel({
             return null;
           })()}
 
-          {category && (
+          {category && !isTeamBattle4Category(category) && (
             <LiveDrawDirectorPanel
               eventId={category.id}
               isAdmin={isAdmin}
@@ -898,12 +950,49 @@ export function DrawAndStandingsPanel({
         );
       })()}
 
+      {/* Team Battle 4-Player Group Standings (4 metrics + Final Battle tiebreaker) */}
+      {viewMode !== 'draw' &&
+        category &&
+        isTeamBattle4Category(category) &&
+        catGroups.length > 0 && (
+          <TeamBattleStandingsGrid
+            eventId={category.id}
+            advancingPerGroup={category.advancing_per_group || 2}
+            isAdmin={isAdmin}
+            groups={catGroups.map((g) => ({
+              id: g.id,
+              name: g.name,
+              teamIds: g.teamIds,
+            }))}
+            teams={catTeams.map((t) => ({
+              id: t.id,
+              name: t.name,
+              seed: t.seed,
+            }))}
+            parentMatches={catMatches.map((m) => ({
+              id: m.id,
+              group_id: m.group_id,
+              team1_id: m.team1_id,
+              team2_id: m.team2_id,
+              winner_id: m.winner_id,
+              status: m.status,
+              bracket_meta: m.bracket_meta ?? null,
+            }))}
+            subMatches={teamSubMatches.filter((sm) => sm.event_id === category.id)}
+            onChanged={() => {
+              void refreshGroupBracket();
+              router.refresh();
+            }}
+          />
+        )}
+
       {/* Pro Bracket & Group Stage Viewer (only for rr_to_ko & knockout) */}
       {viewMode !== 'draw' && category && isGroupOrKoFormat && groupBracketState && (
         <ProBracketViewer
           state={groupBracketState}
           isAdmin={isAdmin}
           isOfflineCache={groupBracketOffline}
+          hideGroupStage={isTeamBattle4Category(category)}
           onRefresh={() => {
             void refreshGroupBracket();
             router.refresh();
@@ -911,8 +1000,12 @@ export function DrawAndStandingsPanel({
         />
       )}
 
-      {/* Bảng xếp hạng: Round Robin luôn 1 bảng chung (không hiện "Bảng A"); rr_to_ko hiện từng bảng */}
-      {viewMode !== 'draw' && category && (category.format === 'round_robin' ? catTeams.length > 0 : catGroups.length > 0) && (() => {
+      {/* Bảng xếp hạng: Round Robin luôn 1 bảng chung (không hiện "Bảng A"); rr_to_ko 2 người hiện từng bảng */}
+      {viewMode !== 'draw' &&
+        category &&
+        !isTeamBattle4Category(category) &&
+        (category.format === 'round_robin' ? catTeams.length > 0 : catGroups.length > 0) &&
+        (() => {
         const pendingDraftCount = catMatches.filter((m) => m.status === 'submitted').length;
         const incompleteMatchCount = catMatches.filter((m) =>
           ['pending', 'scheduled', 'calling', 'in_progress'].includes(m.status),
@@ -1961,8 +2054,19 @@ export function SchedulerPanel({
 /* 3. Registrations Approval Panel                                     */
 /* ------------------------------------------------------------------ */
 
+interface ClubPickerCandidate {
+  user_id: string | null;
+  player_id: string | null;
+  display_name: string;
+  avatar_url: string | null;
+  gender: string | null;
+  is_club_member: boolean;
+  is_ghost: boolean;
+  already_in_event: boolean;
+}
+
 export function RegistrationsPanel({
-  tournamentId,
+  tournamentId: _tournamentId,
   isAdmin,
   categories,
   registrations,
@@ -1976,24 +2080,100 @@ export function RegistrationsPanel({
   const supabase = createClient();
   const [processingIds, setProcessingIds] = useState<Set<string>>(() => new Set());
   const [statusOverrides, setStatusOverrides] = useState<Record<string, 'approved' | 'rejected'>>({});
+  const [partnerOverrides, setPartnerOverrides] = useState<
+    Record<string, { partnerPlayerId: string; partnerName: string; linkedExisting: boolean }>
+  >({});
   const [notice, setNotice] = useState<{ type: 'error' | 'info' | 'success'; text: string } | null>(null);
   const [regTab, setRegTab] = useState<'pairs' | 'review'>('pairs');
   const [regSearch, setRegSearch] = useState('');
   const [regStatusFilter, setRegStatusFilter] = useState<RegistrationStatusFilter>('all');
+
+  // Modal state for "Gắn vào VĐV có sẵn trong CLB"
+  const [linkingReg, setLinkingReg] = useState<OpRegistration | null>(null);
+  const [clubCandidates, setClubCandidates] = useState<ClubPickerCandidate[]>([]);
+  const [loadingCandidates, setLoadingCandidates] = useState(false);
+  const [candidateSearch, setCandidateSearch] = useState('');
+  const [selectedCandidateKey, setSelectedCandidateKey] = useState<string>('');
+
+  // Private payment bill preview modal state
+  const [billPreview, setBillPreview] = useState<{
+    teamLabel: string;
+    url: string | null;
+    loading: boolean;
+    error: string | null;
+  } | null>(null);
+
+  const handleOpenBillPreview = async (reg: OpRegistration, teamLabel: string) => {
+    const raw = (reg.bill_image_url ?? '').trim();
+    if (!raw) return;
+    setBillPreview({ teamLabel, url: null, loading: true, error: null });
+    try {
+      if (raw.startsWith('private-financials:')) {
+        const objectPath = raw.slice('private-financials:'.length);
+        const { data, error } = await supabase.storage
+          .from('private-financials')
+          .createSignedUrl(objectPath, 300);
+        if (error || !data?.signedUrl) {
+          throw new Error(error?.message || 'Không lấy được link ảnh biên lai bảo mật.');
+        }
+        setBillPreview({ teamLabel, url: data.signedUrl, loading: false, error: null });
+        return;
+      }
+      if (/^https?:\/\//i.test(raw)) {
+        setBillPreview({
+          teamLabel,
+          url: resolveMediaUrl(raw) ?? raw,
+          loading: false,
+          error: null,
+        });
+        return;
+      }
+      const { data, error } = await supabase.storage
+        .from('registration-bills')
+        .createSignedUrl(raw, 300);
+      if (!error && data?.signedUrl) {
+        setBillPreview({ teamLabel, url: data.signedUrl, loading: false, error: null });
+        return;
+      }
+      const resolved = resolveMediaUrl(raw);
+      setBillPreview({
+        teamLabel,
+        url: resolved,
+        loading: false,
+        error: resolved ? null : 'Không thể mở ảnh biên lai.',
+      });
+    } catch (err) {
+      setBillPreview({
+        teamLabel,
+        url: null,
+        loading: false,
+        error: err instanceof Error ? err.message : 'Lỗi tải ảnh biên lai.',
+      });
+    }
+  };
 
   const catMap = useMemo(
     () => new Map(categories.map((c) => [c.id, c.name])),
     [categories],
   );
 
-  const mergedRegistrations = registrations.map((r) => ({
-    ...r,
-    status: (statusOverrides[r.id] ?? r.status) as OpRegistration['status'],
-  }));
+  const mergedRegistrations = registrations.map((r) => {
+    const pOv = partnerOverrides[r.id];
+    return {
+      ...r,
+      status: (statusOverrides[r.id] ?? r.status) as OpRegistration['status'],
+      partner_player_id: pOv ? pOv.partnerPlayerId : r.partner_player_id,
+      partner_name: pOv ? pOv.partnerName : r.partner_name,
+      partner_is_guest: pOv?.linkedExisting ? false : r.partner_is_guest,
+    };
+  });
 
   const activeNonMerged = mergedRegistrations.filter((r) => !r.merged_into_registration_id);
   const reviewRegs = activeNonMerged.filter(
-    (r) => r.blacklist_review_flag === 'waived' || Boolean(r.partner_disputed_at),
+    (r) =>
+      r.blacklist_review_flag === 'waived' ||
+      r.blacklist_review_flag === 'fuzzy_warning' ||
+      Boolean(r.partner_disputed_at),
   );
   const pairRegs = activeNonMerged.filter((r) => !r.partner_disputed_at);
   const visibleRegs = regTab === 'review' ? reviewRegs : pairRegs;
@@ -2023,15 +2203,82 @@ export function RegistrationsPanel({
     });
   };
 
-  const handleApprove = async (reg: OpRegistration) => {
+  const handleOpenLinkClubModal = async (reg: OpRegistration) => {
+    if (!reg.category_id) return;
+    setNotice(null);
+    setLinkingReg(reg);
+    setCandidateSearch('');
+    setSelectedCandidateKey('');
+    setLoadingCandidates(true);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (supabase as any).rpc('list_club_members_for_event_picker', {
+      p_event_id: reg.category_id,
+    });
+
+    setLoadingCandidates(false);
+    if (error) {
+      setNotice({ type: 'error', text: `Không thể tải danh bạ CLB: ${error.message}` });
+      setLinkingReg(null);
+      return;
+    }
+
+    const payload = (data ?? {}) as { members?: ClubPickerCandidate[] };
+    const members = (payload.members ?? []).filter(
+      (m) => !(reg.player_id && m.player_id && m.player_id === reg.player_id),
+    );
+    setClubCandidates(members);
+
+    // Preselect best fuzzy match that is not already in the event
+    const guestLabel = reg.preferred_partner_name || reg.partner_name || '';
+    const autoMatch = members.find(
+      (m) => !m.already_in_event && isFuzzyVietnameseNameMatch(guestLabel, m.display_name),
+    );
+    if (autoMatch) {
+      setSelectedCandidateKey(autoMatch.player_id ?? `user:${autoMatch.user_id}`);
+    }
+  };
+
+  const filteredCandidates = useMemo(() => {
+    if (!linkingReg) return [];
+    const guestLabel = linkingReg.preferred_partner_name || linkingReg.partner_name || '';
+    const q = normalizeVnNameForFuzzyMatch(candidateSearch);
+
+    return clubCandidates
+      .filter((m) => {
+        if (!q) return true;
+        return normalizeVnNameForFuzzyMatch(m.display_name).includes(q);
+      })
+      .map((m) => ({
+        member: m,
+        isFuzzySuggested: Boolean(
+          guestLabel && isFuzzyVietnameseNameMatch(guestLabel, m.display_name),
+        ),
+      }))
+      .sort((a, b) => {
+        if (a.member.already_in_event !== b.member.already_in_event) {
+          return a.member.already_in_event ? 1 : -1;
+        }
+        if (a.isFuzzySuggested !== b.isFuzzySuggested) {
+          return a.isFuzzySuggested ? -1 : 1;
+        }
+        return a.member.display_name.localeCompare(b.member.display_name, 'vi');
+      });
+  }, [linkingReg, clubCandidates, candidateSearch]);
+
+  const handleApprove = async (
+    reg: OpRegistration,
+    linkTarget?: { playerId: string | null; userId: string | null; displayName: string },
+  ) => {
     if (!reg.category_id || processingIds.has(reg.id)) return;
     setNotice(null);
     setItemProcessing(reg.id, true);
 
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data, error } = await (supabase as any).rpc('approve_registration', {
+      const { data, error } = await supabase.rpc('approve_registration', {
         p_registration_id: reg.id,
+        p_existing_partner_player_id: linkTarget?.playerId ?? null,
+        p_existing_partner_user_id: linkTarget?.userId ?? null,
       });
 
       if (error) {
@@ -2039,7 +2286,16 @@ export function RegistrationsPanel({
         return;
       }
 
-      const res = (data ?? {}) as { status?: string; code?: string; message?: string };
+      const res = (data ?? {}) as {
+        status?: string;
+        code?: string;
+        message?: string;
+        partner_player_id?: string | null;
+        created_ghost_player_id?: string | null;
+        linked_existing_club_player?: boolean;
+        team_name?: string;
+      };
+
       if (res.code === 'PLAYER_ALREADY_IN_EVENT') {
         setNotice({
           type: 'info',
@@ -2048,13 +2304,50 @@ export function RegistrationsPanel({
         return;
       }
 
+      if (res.status === 'error') {
+        setNotice({
+          type: 'error',
+          text: res.message || `Không thể duyệt đơn (${res.code ?? 'ERROR'}).`,
+        });
+        return;
+      }
+
+      const resolvedPartnerName =
+        linkTarget?.displayName || reg.preferred_partner_name || reg.partner_name || '';
+
       setStatusOverrides((prev) => ({ ...prev, [reg.id]: 'approved' }));
+      if (res.partner_player_id) {
+        setPartnerOverrides((prev) => ({
+          ...prev,
+          [reg.id]: {
+            partnerPlayerId: res.partner_player_id as string,
+            partnerName: resolvedPartnerName,
+            linkedExisting: Boolean(res.linked_existing_club_player),
+          },
+        }));
+      }
+      setLinkingReg(null);
+
+      const isSquad =
+        Boolean(reg.squad_payload && typeof reg.squad_payload === 'object') ||
+        reg.fee_payment_scope === 'team_combined';
+      const squadLabel =
+        (reg.squad_payload as OpSquadPayload | null)?.team_name ||
+        res.team_name ||
+        reg.player_name;
+
       setNotice({
         type: 'success',
         text:
           res.status === 'already_approved'
             ? 'Đơn này đã được duyệt trước đó.'
-            : `Đã duyệt & thêm ${reg.player_name}${reg.partner_name ? ` - ${reg.partner_name}` : ''} vào giải.`,
+            : isSquad
+              ? `Đã duyệt đội ${squadLabel} (4 VĐV) vào danh sách thi đấu chính thức!`
+              : res.created_ghost_player_id
+                ? `Đã duyệt, tự tạo hồ sơ Ghost Player cho ${resolvedPartnerName} và thêm đội ${res.team_name ?? ''} vào giải!`
+                : res.linked_existing_club_player
+                  ? `Đã gắn đồng đội vào hồ sơ CLB ${resolvedPartnerName} và duyệt đội vào giải!`
+                  : `Đã duyệt & thêm ${reg.player_name}${resolvedPartnerName ? ` - ${resolvedPartnerName}` : ''} vào giải.`,
       });
       router.refresh();
     } finally {
@@ -2094,7 +2387,8 @@ export function RegistrationsPanel({
               key={t.id}
               type="button"
               onClick={() => setRegTab(t.id)}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+              data-testid={`registration-subtab-${t.id}`}
+              className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
                 regTab === t.id
                   ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
                   : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
@@ -2208,90 +2502,490 @@ export function RegistrationsPanel({
           </div>
         ) : (
           <div className="divide-y divide-gray-100">
-            {filteredRegs.map((r) => (
-              <div
-                key={r.id}
-                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
-              >
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold text-gray-900">
-                      {r.player_name ?? 'VĐV'}
-                      {r.partner_name ? ` & ${r.partner_name}` : ''}
-                    </span>
-                    <Badge
-                      variant={
-                        r.status === 'approved'
-                          ? 'success'
-                          : r.status === 'rejected'
-                            ? 'danger'
-                            : 'warning'
-                      }
-                    >
-                      {r.status === 'approved'
-                        ? 'Đã duyệt'
-                        : r.status === 'rejected'
-                          ? 'Từ chối'
-                          : 'Chờ duyệt'}
-                    </Badge>
-                    {r.blacklist_review_flag === 'waived' && (
-                      <Badge variant="success">✓ Đã miễn trừ</Badge>
-                    )}
-                    {r.partner_disputed_at && (
-                      <Badge variant="danger">
-                        ⚠️ Partner báo tách cặp
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-xs text-gray-500">
-                    Nội dung: {catMap.get(r.category_id ?? '') ?? 'Chưa chọn'}
-                    {isAdmin && r.phone ? (
-                      <>
-                        {' • '}
-                        <a
-                          href={`tel:${r.phone}`}
-                          className="font-semibold text-amber-800 hover:underline"
-                          title="Số điện thoại bảo mật (chỉ BTC Giải nhìn thấy)"
-                        >
-                          SĐT: {r.phone}
-                        </a>
-                      </>
-                    ) : null}
-                    {r.notes ? ` • Ghi chú: ${r.notes}` : ''}
-                  </p>
-                </div>
+            {filteredRegs.map((r) => {
+              const squadObj =
+                r.squad_payload && typeof r.squad_payload === 'object'
+                  ? (r.squad_payload as OpSquadPayload)
+                  : null;
+              const isSquadReg = Boolean(squadObj) || r.fee_payment_scope === 'team_combined';
+              const squadMembers = Array.isArray(squadObj?.members) ? squadObj!.members! : [];
+              const squadTeamName = (squadObj?.team_name ?? '').trim();
+              const squadDressNote = (squadObj?.dress_code_note ?? '').trim();
+              const squadFeeAmount =
+                typeof squadObj?.fee_amount === 'number' ? squadObj.fee_amount : null;
 
-                {isAdmin && r.status === 'pending' && (
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      disabled={processingIds.has(r.id)}
-                      onClick={() => handleApprove(r)}
-                      data-testid={`approve-reg-${r.id}`}
-                    >
-                      {processingIds.has(r.id) ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Check className="w-3.5 h-3.5" />
+              const isGuestUnlinked = Boolean(
+                !isSquadReg && r.partner_is_guest && !r.partner_player_id,
+              );
+              const isGuestApprovedGhost = Boolean(
+                !isSquadReg && r.partner_is_guest && r.partner_player_id,
+              );
+              const guestDisplayName = r.preferred_partner_name || r.partner_name;
+              const guestGenderLabel = formatPartnerGenderVi(r.preferred_partner_gender);
+              const guestSkillLabel = formatGuestSkillLevelVi(r.preferred_partner_skill_level);
+              const primaryLabel = isSquadReg
+                ? squadTeamName || r.player_name || 'Đội Team Battle'
+                : `${r.player_name ?? 'VĐV'}${guestDisplayName ? ` & ${guestDisplayName}` : ''}`;
+
+              return (
+                <div
+                  key={r.id}
+                  data-testid={`registration-row-${r.id}`}
+                  className="py-3.5 flex flex-col sm:flex-row sm:items-start justify-between gap-3 text-sm"
+                >
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-semibold text-gray-900">
+                        {isSquadReg ? `⚔️ ${primaryLabel}` : primaryLabel}
+                      </span>
+                      <Badge
+                        variant={
+                          r.status === 'approved'
+                            ? 'success'
+                            : r.status === 'rejected'
+                              ? 'danger'
+                              : 'warning'
+                        }
+                      >
+                        {r.status === 'approved'
+                          ? 'Đã duyệt'
+                          : r.status === 'rejected'
+                            ? 'Từ chối'
+                            : 'Chờ duyệt'}
+                      </Badge>
+                      {isSquadReg && (
+                        <span
+                          data-testid={`squad-badge-${r.id}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/25 text-[#0F3D2E] text-[11px] font-bold"
+                        >
+                          <Swords className="w-3 h-3" />
+                          Đội {squadObj?.roster_size ?? (squadMembers.length || 4)} VĐV
+                          {squadFeeAmount
+                            ? ` • ${squadFeeAmount.toLocaleString('vi-VN')}đ`
+                            : ''}
+                        </span>
                       )}
-                      {processingIds.has(r.id) ? 'Đang duyệt...' : 'Duyệt & Thêm đội'}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={processingIds.has(r.id)}
-                      onClick={() => handleReject(r.id)}
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      Từ chối
-                    </Button>
+                      {isGuestUnlinked && (
+                        <span
+                          data-testid={`guest-partner-badge-${r.id}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-[#C9A227]/60 text-amber-950 text-[11px] font-bold"
+                        >
+                          <UserPlus className="w-3 h-3 text-[#0F3D2E]" />
+                          Khách mới (Chưa có app)
+                        </span>
+                      )}
+                      {isGuestApprovedGhost && (
+                        <span
+                          data-testid={`ghost-created-badge-${r.id}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-200 text-[#0F3D2E] text-[11px] font-bold"
+                        >
+                          Ghost Player (Chưa có app)
+                        </span>
+                      )}
+                      {r.blacklist_review_flag === 'fuzzy_warning' && (
+                        <span
+                          data-testid={`fuzzy-blacklist-badge-${r.id}`}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#C81E3A] text-white text-[11px] font-bold"
+                        >
+                          <AlertTriangle className="w-3 h-3" />
+                          Nghi trùng Blacklist Top 3
+                        </span>
+                      )}
+                      {r.blacklist_review_flag === 'waived' && (
+                        <Badge variant="success">✓ Đã miễn trừ</Badge>
+                      )}
+                      {r.partner_disputed_at && (
+                        <Badge variant="danger">
+                          ⚠️ Partner báo tách cặp
+                        </Badge>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-gray-500">
+                      Nội dung: {catMap.get(r.category_id ?? '') ?? 'Chưa chọn'}
+                      {isAdmin && r.phone ? (
+                        <>
+                          {' • '}
+                          <a
+                            href={`tel:${r.phone}`}
+                            className="font-semibold text-amber-800 hover:underline"
+                            title="Số điện thoại bảo mật (chỉ BTC Giải nhìn thấy)"
+                          >
+                            SĐT Đội trưởng/VĐV: {r.phone}
+                          </a>
+                        </>
+                      ) : null}
+                      {r.notes && !isSquadReg ? ` • Ghi chú: ${r.notes}` : ''}
+                    </p>
+
+                    {/* Chi tiết đội hình 4 VĐV Team Battle */}
+                    {isSquadReg && (
+                      <div
+                        data-testid={`squad-details-${r.id}`}
+                        className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/90 space-y-2 text-xs"
+                      >
+                        {squadMembers.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {squadMembers.map((mb, idx) => {
+                              const isCapt = mb.role === 'captain' || idx === 0;
+                              const isFemale = mb.gender === 'female';
+                              return (
+                                <span
+                                  key={`${r.id}-sq-${idx}`}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 font-semibold text-slate-800"
+                                >
+                                  {isCapt && <Crown className="w-3 h-3 text-[#C9A227]" />}
+                                  <span>{mb.name || `VĐV ${idx + 1}`}</span>
+                                  <span
+                                    className={`text-[10.5px] font-bold ${
+                                      isFemale ? 'text-[#C81E3A]' : 'text-[#0F3D2E]'
+                                    }`}
+                                  >
+                                    {isFemale ? '♀ Nữ' : '♂ Nam'}
+                                  </span>
+                                  {mb.is_ghost && (
+                                    <span className="text-[10px] font-normal text-slate-400">
+                                      (Ghost)
+                                    </span>
+                                  )}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                        {(squadDressNote || r.notes) && (
+                          <p className="text-[11.5px] font-medium text-amber-900">
+                            🎄 Trang phục / Phụ kiện Noel:{' '}
+                            <strong>{squadDressNote || r.notes}</strong>
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Nút xem ảnh bill chuyển khoản cho BTC */}
+                    {isAdmin && r.bill_image_url && (
+                      <div className="pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenBillPreview(r, primaryLabel)}
+                          data-testid={`view-reg-bill-${r.id}`}
+                          className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-xl border border-[#C9A227]/55 bg-[#FFFDF7] hover:bg-amber-50 text-xs font-bold text-[#0F3D2E] transition-colors"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-[#C9A227]" />
+                          <span>🧾 Xem ảnh bill chuyển khoản</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Chi tiết đồng đội chưa có app PickGo */}
+                    {r.partner_is_guest && guestDisplayName && (
+                      <div
+                        data-testid={`guest-partner-details-${r.id}`}
+                        className="px-2.5 py-2 rounded-xl bg-amber-50/70 border border-amber-200/80 text-xs text-slate-700 flex flex-wrap items-center gap-x-2.5 gap-y-1"
+                      >
+                        <span>
+                          Đồng đội khách: <strong className="text-[#0F3D2E]">{guestDisplayName}</strong>
+                        </span>
+                        {guestGenderLabel && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 font-semibold text-slate-700">
+                            {guestGenderLabel}
+                          </span>
+                        )}
+                        {guestSkillLabel && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-100/80 text-[#0F3D2E] font-semibold">
+                            {guestSkillLabel}
+                          </span>
+                        )}
+                        {isAdmin && r.preferred_partner_phone && (
+                          <a
+                            href={`tel:${r.preferred_partner_phone}`}
+                            className="font-semibold text-amber-900 hover:underline"
+                          >
+                            SĐT ĐĐ: {r.preferred_partner_phone}
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Cảnh báo đỏ khi dính fuzzy_warning Blacklist */}
+                    {r.blacklist_review_flag === 'fuzzy_warning' && (
+                      <div
+                        data-testid={`fuzzy-blacklist-alert-${r.id}`}
+                        className="px-2.5 py-2 rounded-xl bg-red-50 border border-[#C81E3A]/30 text-xs text-[#C81E3A]"
+                      >
+                        <strong>Cảnh báo Blacklist:</strong> Tên đồng đội khách gần trùng với VĐV
+                        nằm trong danh sách Blacklist Top 3 cùng người đăng ký. Vui lòng đối chiếu
+                        hoặc gắn vào hồ sơ CLB trước khi duyệt.
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            ))}
+
+                  {isAdmin && r.status === 'pending' && (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        size="sm"
+                        disabled={processingIds.has(r.id)}
+                        onClick={() => handleApprove(r)}
+                        data-testid={`approve-reg-${r.id}`}
+                        className="min-h-[40px] bg-[#0F3D2E] hover:bg-[#165B43] text-white"
+                      >
+                        {processingIds.has(r.id) ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5" />
+                        )}
+                        {processingIds.has(r.id)
+                          ? 'Đang duyệt...'
+                          : isSquadReg
+                            ? 'Duyệt đội (4 VĐV)'
+                            : isGuestUnlinked
+                              ? 'Duyệt & Tạo Ghost Player'
+                              : 'Duyệt & Thêm đội'}
+                      </Button>
+
+                      {isGuestUnlinked && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={processingIds.has(r.id)}
+                          onClick={() => handleOpenLinkClubModal(r)}
+                          data-testid={`link-club-partner-btn-${r.id}`}
+                          className="min-h-[40px] border-[#0F3D2E]/30 text-[#0F3D2E] hover:bg-emerald-50"
+                        >
+                          <UserCheck className="w-3.5 h-3.5" />
+                          Gắn vào VĐV CLB
+                        </Button>
+                      )}
+
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={processingIds.has(r.id)}
+                        onClick={() => handleReject(r.id)}
+                        className="min-h-[40px]"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Từ chối
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
         </SectionListErrorBoundary>
+
+        {/* Modal gắn đồng đội khách vào hồ sơ VĐV có sẵn trong CLB */}
+        {linkingReg && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Gắn đồng đội vào VĐV có sẵn trong CLB"
+            data-testid="link-club-partner-modal"
+            className="fixed inset-0 z-50 bg-black/55 backdrop-blur-2xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          >
+            <div className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl border border-slate-200 overflow-hidden max-h-[85vh] flex flex-col">
+              <div className="px-4 py-3.5 bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-[#C9A227] uppercase tracking-wider">
+                    Chống trùng hồ sơ CLB
+                  </p>
+                  <h3 className="text-sm sm:text-base font-bold truncate">
+                    Gắn đồng đội cho {linkingReg.player_name}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLinkingReg(null)}
+                  aria-label="Đóng"
+                  className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 space-y-3 overflow-y-auto flex-1">
+                <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs text-slate-800">
+                  Tên khách khai báo:{' '}
+                  <strong className="text-[#0F3D2E]">
+                    {linkingReg.preferred_partner_name || linkingReg.partner_name}
+                  </strong>
+                  {linkingReg.preferred_partner_gender
+                    ? ` (${linkingReg.preferred_partner_gender === 'female' ? 'Nữ' : 'Nam'})`
+                    : ''}
+                </div>
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    value={candidateSearch}
+                    onChange={(e) => setCandidateSearch(e.target.value)}
+                    placeholder="Tìm nhanh VĐV trong danh bạ CLB..."
+                    className="pl-9 min-h-[44px] text-base"
+                  />
+                </div>
+
+                {loadingCandidates ? (
+                  <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#0F3D2E]" />
+                    <span>Đang tải danh bạ CLB...</span>
+                  </div>
+                ) : filteredCandidates.length === 0 ? (
+                  <div className="py-6 text-center text-xs text-slate-500">
+                    Không tìm thấy VĐV phù hợp trong danh bạ CLB. Bạn có thể đóng hộp thoại và bấm{' '}
+                    <strong>Duyệt & Tạo Ghost Player</strong>.
+                  </div>
+                ) : (
+                  <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
+                    {filteredCandidates.map(({ member, isFuzzySuggested }) => {
+                      const key = member.player_id ?? `user:${member.user_id}`;
+                      const isChosen = selectedCandidateKey === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          disabled={member.already_in_event}
+                          onClick={() => setSelectedCandidateKey(key)}
+                          className={`w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left text-xs sm:text-sm transition-colors ${
+                            member.already_in_event
+                              ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                              : isChosen
+                                ? 'bg-emerald-50 text-[#0F3D2E] font-bold'
+                                : 'bg-white hover:bg-slate-50 text-slate-800'
+                          }`}
+                        >
+                          <div className="min-w-0 truncate">
+                            <span>{member.display_name}</span>
+                            {member.gender === 'male'
+                              ? ' · Nam'
+                              : member.gender === 'female'
+                                ? ' · Nữ'
+                                : ''}
+                            {member.is_ghost && (
+                              <span className="ml-1.5 text-[10px] text-slate-500">(Ghost)</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {member.already_in_event ? (
+                              <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px] font-semibold">
+                                Đã có đội
+                              </span>
+                            ) : isFuzzySuggested ? (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
+                                Gợi ý trùng tên
+                              </span>
+                            ) : null}
+                            {isChosen && !member.already_in_event && (
+                              <Check className="w-4 h-4 text-[#0F3D2E]" />
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setLinkingReg(null)}
+                  className="min-h-[44px]"
+                >
+                  Hủy
+                </Button>
+                <Button
+                  type="button"
+                  data-testid="confirm-link-club-partner-btn"
+                  disabled={!selectedCandidateKey || processingIds.has(linkingReg.id)}
+                  onClick={() => {
+                    const picked = clubCandidates.find(
+                      (c) => (c.player_id ?? `user:${c.user_id}`) === selectedCandidateKey,
+                    );
+                    if (!picked) return;
+                    void handleApprove(linkingReg, {
+                      playerId: picked.player_id,
+                      userId: picked.user_id,
+                      displayName: picked.display_name,
+                    });
+                  }}
+                  className="min-h-[44px] bg-[#0F3D2E] hover:bg-[#165B43] text-white"
+                >
+                  {processingIds.has(linkingReg.id) && (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  )}
+                  Gắn hồ sơ & Duyệt đội
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+        {/* Modal xem ảnh biên lai chuyển khoản (Private Financials / Registration Bills) */}
+        {billPreview && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Ảnh biên lai chuyển khoản"
+            data-testid="registration-bill-preview-modal"
+            onClick={() => setBillPreview(null)}
+            className="fixed inset-0 z-50 bg-black/65 backdrop-blur-2xs flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+            >
+              <div className="px-4 py-3 bg-[#0F3D2E] text-white flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-[#FDE68A] uppercase">
+                    Biên lai đóng lệ phí
+                  </p>
+                  <p className="text-sm font-bold truncate">{billPreview.teamLabel}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBillPreview(null)}
+                  aria-label="Đóng"
+                  className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 flex flex-col items-center justify-center min-h-[240px] bg-slate-50">
+                {billPreview.loading ? (
+                  <div className="flex items-center gap-2 text-xs text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#0F3D2E]" />
+                    <span>Đang tạo đường dẫn bảo mật...</span>
+                  </div>
+                ) : billPreview.error ? (
+                  <p className="text-xs font-medium text-[#C81E3A] text-center">
+                    {billPreview.error}
+                  </p>
+                ) : billPreview.url ? (
+                  <div className="space-y-3 w-full flex flex-col items-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={billPreview.url}
+                      alt={`Bill ${billPreview.teamLabel}`}
+                      className="max-h-[65dvh] w-auto rounded-xl border border-slate-200 object-contain bg-white"
+                    />
+                    <a
+                      href={billPreview.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#0F3D2E] hover:underline"
+                    >
+                      <span>Mở ảnh kích thước gốc</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

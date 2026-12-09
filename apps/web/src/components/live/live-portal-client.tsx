@@ -10,6 +10,8 @@ import {
   CalendarClock,
   ListOrdered,
   Sparkles,
+  Swords,
+  Timer,
   UserCheck,
   ScrollText,
 } from 'lucide-react';
@@ -49,7 +51,12 @@ import {
 } from '@/components/tournaments/tournament-player-profile-sheet';
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
-import { formatDateVN, STATUS_LABELS } from '@/lib/utils';
+import { formatDateVN, isTeamBattle4Category, STATUS_LABELS } from '@/lib/utils';
+import {
+  TeamBattleStandingsGrid,
+  type TeamBattleSubMatchRow,
+} from '@/components/tournaments/team-battle-standings-grid';
+import { TeamBattleMatchCenter } from '@/components/tournaments/team-battle-match-center';
 import {
   ChristmasFairyLights,
   FestiveHeaderRibbon,
@@ -88,6 +95,10 @@ interface LiveCategory {
   name: string;
   type: string;
   format: string;
+  team_size?: number;
+  team_battle_config?: unknown;
+  group_count?: number;
+  advancing_per_group?: number;
   scoring_rules: unknown;
 }
 
@@ -102,6 +113,7 @@ interface LiveTeam {
   id: string;
   category_id: string;
   name: string;
+  dress_code_note?: string | null;
   seed: number | null;
   withdrawn: boolean;
 }
@@ -111,6 +123,8 @@ interface LiveRosterMember {
   player_id: string | null;
   profile_id: string | null;
   player_name: string;
+  gender?: string | null;
+  role?: string | null;
 }
 
 interface LiveGroup {
@@ -140,7 +154,16 @@ interface LiveMatch {
     callout_text?: string;
     call_text?: string;
   } | null;
+  resolution_note?: string | null;
+  bracket_meta?: Record<string, unknown> | null;
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
+}
+
+function formatLiveCountdown(remainingSec: number): string {
+  const clamped = Math.max(0, remainingSec);
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 function parseRules(raw: unknown): ScoringRules {
@@ -163,6 +186,7 @@ export function LivePortalClient({
   roster = [],
   groups,
   initialMatches,
+  initialSubMatches = [],
   standingsSnapshots = [],
 }: {
   tournament: LiveTournament;
@@ -183,10 +207,13 @@ export function LivePortalClient({
   roster?: LiveRosterMember[];
   groups: LiveGroup[];
   initialMatches: LiveMatch[];
+  initialSubMatches?: TeamBattleSubMatchRow[];
   standingsSnapshots?: Array<{ category_id: string; version: number; finalized_at: string }>;
 }) {
   const supabase = createClient();
   const [matches, setMatches] = useState<LiveMatch[]>(initialMatches);
+  const [subMatches, setSubMatches] = useState<TeamBattleSubMatchRow[]>(initialSubMatches);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [courtsState, setCourtsState] = useState<LiveCourt[]>(courts);
   const [watchingCourtId, setWatchingCourtId] = useState<string | null>(null);
   const [tournamentStatusState, setTournamentStatusState] = useState<string>(tournament.status);
@@ -241,13 +268,31 @@ export function LivePortalClient({
     setCourtsState(courts);
   }, [courts]);
 
+  useEffect(() => {
+    setSubMatches(initialSubMatches);
+  }, [initialSubMatches]);
+
+  const hasCallingSubMatch = useMemo(
+    () => subMatches.some((sm) => sm.status === 'calling' && Boolean(sm.calling_started_at)),
+    [subMatches],
+  );
+
+  useEffect(() => {
+    if (!hasCallingSubMatch) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasCallingSubMatch]);
+
   const refetchRoster = useCallback(async () => {
     const teamIdsList = teams.map((t) => t.id);
     if (teamIdsList.length === 0) return;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data } = await (supabase as any)
       .from('team_roster')
-      .select('team_id, player_id, profile_id, player_name')
+      .select('team_id, player_id, profile_id, player_name, gender, role')
       .in('team_id', teamIdsList)
       .eq('is_active', true);
     if (Array.isArray(data)) {
@@ -408,6 +453,7 @@ export function LivePortalClient({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const sp = new URLSearchParams(window.location.search);
+    if (sp.get('tv') === '1' || sp.get('view') === 'tv') setTvMode(true);
     if (sp.get('tab') === 'bracket') setTab('bracket');
     if (sp.get('tab') === 'charter') setTab('charter');
     if (sp.get('view') === 'bracket-tv') {
@@ -475,7 +521,7 @@ export function LivePortalClient({
     const { data } = await supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, resolution_note, bracket_meta, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournament.id)
       .order('round', { ascending: true })
@@ -497,6 +543,11 @@ export function LivePortalClient({
           scheduled_time: m.scheduled_time,
           walkover: m.walkover,
           live_court_state: (m as unknown as { live_court_state?: LiveMatch['live_court_state'] }).live_court_state ?? null,
+          resolution_note:
+            (m as unknown as { resolution_note?: string | null }).resolution_note ?? null,
+          bracket_meta:
+            (m as unknown as { bracket_meta?: Record<string, unknown> | null }).bracket_meta ??
+            null,
           scores: (
             (m.game_scores as unknown as Array<{
               game_number: number;
@@ -506,6 +557,20 @@ export function LivePortalClient({
           ).sort((a, b) => a.game_number - b.game_number),
         })),
       );
+    }
+  }, [supabase, tournament.id]);
+
+  const refetchSubMatches = useCallback(async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data } = await (supabase as any)
+      .from('team_sub_matches')
+      .select(
+        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
+      )
+      .eq('tournament_id', tournament.id)
+      .order('slot_order', { ascending: true });
+    if (Array.isArray(data)) {
+      setSubMatches(data as TeamBattleSubMatchRow[]);
     }
   }, [supabase, tournament.id]);
 
@@ -521,14 +586,15 @@ export function LivePortalClient({
   }, [supabase, tournament.id]);
 
   const refetchLiveData = useCallback(async () => {
-    await Promise.all([refetchMatches(), refetchCourts()]);
-  }, [refetchMatches, refetchCourts]);
+    await Promise.all([refetchMatches(), refetchSubMatches(), refetchCourts()]);
+  }, [refetchMatches, refetchSubMatches, refetchCourts]);
 
   useRealtimeResync(
     `live-portal-${tournament.id}`,
     refetchLiveData,
     [
       { event: '*', table: 'matches', filter: `tournament_id=eq.${tournament.id}` },
+      { event: '*', table: 'team_sub_matches', filter: `tournament_id=eq.${tournament.id}` },
       { event: '*', table: 'game_scores' },
       { event: '*', table: 'courts', filter: `tournament_id=eq.${tournament.id}` },
     ],
@@ -547,6 +613,25 @@ export function LivePortalClient({
         },
         () => {
           void refetchMatches();
+          if (isGroupOrKoCategory) {
+            void refreshGroupDrawState();
+          }
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'team_sub_matches',
+          filter: `tournament_id=eq.${tournament.id}`,
+        },
+        () => {
+          void refetchSubMatches();
+          void refetchMatches();
+          if (isGroupOrKoCategory) {
+            void refreshGroupDrawState();
+          }
         },
       )
       .on(
@@ -577,9 +662,18 @@ export function LivePortalClient({
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [supabase, tournament.id, refetchMatches, refetchCourts]);
+  }, [
+    supabase,
+    tournament.id,
+    refetchMatches,
+    refetchSubMatches,
+    refetchCourts,
+    isGroupOrKoCategory,
+    refreshGroupDrawState,
+  ]);
 
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
+  const matchById = useMemo(() => new Map(matches.map((m) => [m.id, m])), [matches]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const courtById = useMemo(() => new Map(courtsState.map((c) => [c.id, c])), [courtsState]);
   const rosterByTeam = useMemo(() => {
@@ -591,6 +685,22 @@ export function LivePortalClient({
     }
     return map;
   }, [rosterState]);
+  const playerById = useMemo(() => {
+    const map = new Map<string, LiveRosterMember>();
+    for (const r of rosterState) {
+      if (r.player_id) map.set(r.player_id, r);
+    }
+    return map;
+  }, [rosterState]);
+  const subsByParentId = useMemo(() => {
+    const map = new Map<string, TeamBattleSubMatchRow[]>();
+    for (const sm of subMatches) {
+      const list = map.get(sm.parent_match_id) ?? [];
+      list.push(sm);
+      map.set(sm.parent_match_id, list);
+    }
+    return map;
+  }, [subMatches]);
 
   const myTeamIds = useMemo(() => {
     if (!currentUserId) return new Set<string>();
@@ -600,12 +710,89 @@ export function LivePortalClient({
   }, [rosterState, currentUserId]);
 
   const liveMatches = matches.filter((m) => m.status === 'in_progress');
+  const liveSubMatches = subMatches.filter((sm) => sm.status === 'in_progress');
+  const liveActiveBadgeCount = liveSubMatches.length > 0 ? liveSubMatches.length : liveMatches.length;
 
-  // --- TV BOARD MODE ---
+  const resolveCourtSubMatchInfo = useCallback(
+    (courtId: string) => {
+      const courtSub =
+        subMatches.find((sm) => sm.court_id === courtId && sm.status === 'in_progress') ??
+        subMatches.find((sm) => sm.court_id === courtId && sm.status === 'calling') ??
+        subMatches.find((sm) => sm.court_id === courtId && sm.status === 'scheduled') ??
+        null;
+      if (!courtSub) return null;
+
+      const parent = matchById.get(courtSub.parent_match_id) ?? null;
+      const teamAName = teamMap.get(parent?.team1_id ?? '') ?? 'Đội A';
+      const teamBName = teamMap.get(parent?.team2_id ?? '') ?? 'Đội B';
+      const pairANames = (courtSub.team_a_player_ids ?? [])
+        .map((pid) => playerById.get(pid)?.player_name)
+        .filter((nm): nm is string => Boolean(nm));
+      const pairBNames = (courtSub.team_b_player_ids ?? [])
+        .map((pid) => playerById.get(pid)?.player_name)
+        .filter((nm): nm is string => Boolean(nm));
+
+      const siblings = subsByParentId.get(courtSub.parent_match_id) ?? [];
+      const confirmedA = siblings.filter(
+        (s) =>
+          !s.is_tiebreaker &&
+          (s.status === 'confirmed' || s.status === 'walkover') &&
+          s.winner_side === 'a',
+      ).length;
+      const confirmedB = siblings.filter(
+        (s) =>
+          !s.is_tiebreaker &&
+          (s.status === 'confirmed' || s.status === 'walkover') &&
+          s.winner_side === 'b',
+      ).length;
+      const teamScoreA = parent?.scores[0]?.team1_score ?? confirmedA;
+      const teamScoreB = parent?.scores[0]?.team2_score ?? confirmedB;
+
+      let callingRemainingSec: number | null = null;
+      if (courtSub.status === 'calling' && courtSub.calling_started_at) {
+        const elapsed = Math.floor(
+          (nowMs - new Date(courtSub.calling_started_at).getTime()) / 1000,
+        );
+        callingRemainingSec = 5 * 60 - elapsed;
+      }
+
+      const liveState = (courtSub.live_state ?? null) as LiveMatch['live_court_state'];
+      const roundLabel =
+        (parent?.bracket_meta?.match_code as string | undefined) ||
+        (parent?.bracket_meta?.slot_label as string | undefined) ||
+        (parent ? `Lượt ${parent.round}` : '');
+
+      return {
+        sub: courtSub,
+        parent,
+        teamAName,
+        teamBName,
+        pairANames,
+        pairBNames,
+        teamScoreA,
+        teamScoreB,
+        callingRemainingSec,
+        liveState,
+        roundLabel,
+      };
+    },
+    [subMatches, matchById, teamMap, playerById, subsByParentId, nowMs],
+  );
+
+  // --- TV BOARD MODE (16:9 Live Court Board 6-8 Courts + Symmetric 2-Wing Knockout Bracket) ---
   if (tvMode) {
+    const hasTvKoTree = Boolean(
+      isGroupOrKoCategory &&
+        groupDrawState &&
+        groupDrawState.matches.some((m) => m.group_id === null),
+    );
+
     return (
-      <div className="min-h-[100dvh] bg-gray-950 text-white p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col">
-        <header className="flex items-center justify-between border-b border-gray-800 pb-4 mb-6">
+      <div
+        data-testid="live-tv-mode-container"
+        className="min-h-[100dvh] bg-gray-950 text-white p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col gap-6"
+      >
+        <header className="flex items-center justify-between border-b border-gray-800 pb-4">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-xl bg-[#0F3D2E] border border-[#C9A227]/60 overflow-hidden flex items-center justify-center shrink-0">
               {(logoUrl ?? tournament.clubLogoUrl) ? (
@@ -621,7 +808,7 @@ export function LivePortalClient({
             </div>
             <div>
               <p className="text-sm text-emerald-400 font-semibold uppercase tracking-wider">
-                {tournament.clubName} • LIVE SCOREBOARD
+                {tournament.clubName} • LIVE SCOREBOARD 16:9
               </p>
               <h1 className="text-2xl font-bold">{tournament.name}</h1>
               <p className="text-xs text-gray-300 tabular-nums mt-0.5">
@@ -634,124 +821,237 @@ export function LivePortalClient({
           <Button
             variant="outline"
             onClick={() => setTvMode(false)}
-            className="border-gray-700 bg-gray-900 text-gray-200 hover:bg-gray-800"
+            className="border-gray-700 bg-gray-900 text-gray-200 hover:bg-gray-800 min-h-[44px]"
           >
             <Smartphone className="w-4 h-4" />
             Chế độ Mobile
           </Button>
         </header>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 flex-1">
-          {courtsState.map((court) => {
-            const courtMatch =
-              liveMatches.find((m) => m.court_id === court.id) ??
-              matches.find((m) => m.court_id === court.id && m.status === 'calling') ??
-              matches.find((m) => m.court_id === court.id && m.status === 'scheduled');
+        <div className={hasTvKoTree ? 'space-y-6 flex-1' : 'flex-1'}>
+          {/* 1. Live Court Board (6-8 Courts) */}
+          <section className="space-y-3" data-testid="tv-live-court-board">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#FDE68A] flex items-center gap-2">
+                <Radio className="w-4 h-4 text-emerald-400" />
+                <span>Sân Đang Thi Đấu Trực Tiếp ({courtsState.length} sân)</span>
+              </h2>
+            </div>
 
-            return (
-              <div
-                key={court.id}
-                className={`rounded-2xl border p-6 flex flex-col justify-between ${
-                  courtMatch?.status === 'in_progress'
-                    ? 'bg-gray-900 border-emerald-500/70 shadow-lg shadow-emerald-950/30'
-                    : 'bg-gray-900/60 border-gray-800'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-4">
-                  <span className="text-xl font-bold text-emerald-400">{court.name}</span>
-                  <div className="flex items-center gap-2">
-                    {court.livestream_url && (
-                      <button
-                        type="button"
-                        onClick={() => setWatchingCourtId(court.id)}
-                        className="inline-flex items-center gap-1 rounded-full bg-[#C81E3A] px-2.5 py-1 text-[11px] font-black text-white animate-pulse"
-                      >
-                        <span>🔴 XEM LIVE</span>
-                      </button>
-                    )}
-                    {courtMatch ? (
-                      <Badge variant={courtMatch.status === 'in_progress' ? 'success' : 'info'}>
-                        {courtMatch.status === 'in_progress' ? 'ĐANG ĐẤU' : 'SẮP ĐẤU'}
-                      </Badge>
-                    ) : (
-                      <Badge variant="default">TRỐNG SÂN</Badge>
-                    )}
-                  </div>
-                </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+              {courtsState.map((court) => {
+                const subInfo = resolveCourtSubMatchInfo(court.id);
+                const courtMatch = !subInfo
+                  ? (liveMatches.find((m) => m.court_id === court.id) ??
+                    matches.find((m) => m.court_id === court.id && m.status === 'calling') ??
+                    matches.find((m) => m.court_id === court.id && m.status === 'scheduled'))
+                  : null;
+                const activeStatus = subInfo?.sub.status ?? courtMatch?.status ?? null;
 
-                {courtMatch ? (
-                  <div className="space-y-4">
-                    <p className="text-xs text-gray-400">
-                      {catMap.get(courtMatch.category_id)?.name} • Vòng {courtMatch.round}
-                    </p>
-                    <div className="space-y-3">
-                      {(courtMatch.live_court_state?.callout_text ||
-                        courtMatch.live_court_state?.call_text) && (
-                        <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F3D2E] border border-[#C9A227]/60 px-2.5 py-1 text-xs font-extrabold text-[#FACC15] tabular-nums">
-                          <span>🏓 Đọc điểm:</span>
-                          <span>
-                            {courtMatch.live_court_state.callout_text ||
-                              courtMatch.live_court_state.call_text}
-                          </span>
-                        </div>
-                      )}
-                      <div className="flex items-center justify-between gap-3">
-                        <TeamPlayersStack
-                          teamName={teamMap.get(courtMatch.team1_id ?? '') ?? 'TBD'}
-                          players={(rosterByTeam.get(courtMatch.team1_id ?? '') ?? []).map(
-                            (mb) => mb.player_name,
-                          )}
-                          isServing={
-                            courtMatch.live_court_state?.serving_side === 'a' ||
-                            courtMatch.live_court_state?.serving_team === 'a'
-                          }
-                          dark
-                          size="lg"
-                        />
-                        <div className="flex gap-2 shrink-0">
-                          {courtMatch.scores.map((s) => (
-                            <span
-                              key={s.game_number}
-                              className="w-11 h-11 rounded-lg bg-gray-800 flex items-center justify-center text-2xl font-bold text-emerald-400 font-mono"
-                            >
-                              {s.team1_score}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-3">
-                        <TeamPlayersStack
-                          teamName={teamMap.get(courtMatch.team2_id ?? '') ?? 'TBD'}
-                          players={(rosterByTeam.get(courtMatch.team2_id ?? '') ?? []).map(
-                            (mb) => mb.player_name,
-                          )}
-                          isServing={
-                            courtMatch.live_court_state?.serving_side === 'b' ||
-                            courtMatch.live_court_state?.serving_team === 'b'
-                          }
-                          dark
-                          size="lg"
-                        />
-                        <div className="flex gap-2 shrink-0">
-                          {courtMatch.scores.map((s) => (
-                            <span
-                              key={s.game_number}
-                              className="w-11 h-11 rounded-lg bg-gray-800 flex items-center justify-center text-2xl font-bold text-amber-400 font-mono"
-                            >
-                              {s.team2_score}
-                            </span>
-                          ))}
-                        </div>
+                return (
+                  <div
+                    key={court.id}
+                    data-testid={`tv-court-card-${court.id}`}
+                    className={`rounded-2xl border p-4 flex flex-col justify-between ${
+                      activeStatus === 'in_progress'
+                        ? 'bg-gray-900 border-emerald-500/70 shadow-lg shadow-emerald-950/30'
+                        : activeStatus === 'calling'
+                          ? 'bg-gray-900 border-[#C9A227]/75 shadow-lg shadow-amber-950/20'
+                          : 'bg-gray-900/60 border-gray-800'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-3">
+                      <span className="text-lg font-bold text-emerald-400">{court.name}</span>
+                      <div className="flex items-center gap-1.5">
+                        {court.livestream_url && (
+                          <button
+                            type="button"
+                            onClick={() => setWatchingCourtId(court.id)}
+                            className="inline-flex items-center gap-1 rounded-full bg-[#C81E3A] px-2.5 py-1 text-[11px] font-black text-white animate-pulse"
+                          >
+                            <span>🔴 LIVE</span>
+                          </button>
+                        )}
+                        {activeStatus ? (
+                          <Badge
+                            variant={
+                              activeStatus === 'in_progress'
+                                ? 'success'
+                                : activeStatus === 'calling'
+                                  ? 'warning'
+                                  : 'info'
+                            }
+                          >
+                            {activeStatus === 'in_progress'
+                              ? 'ĐANG ĐẤU'
+                              : activeStatus === 'calling'
+                                ? subInfo?.callingRemainingSec !== null &&
+                                  subInfo?.callingRemainingSec !== undefined
+                                  ? `GỌI SÂN ${formatLiveCountdown(subInfo.callingRemainingSec)}`
+                                  : 'GỌI SÂN'
+                                : 'SẮP ĐẤU'}
+                          </Badge>
+                        ) : (
+                          <Badge variant="default">TRỐNG SÂN</Badge>
+                        )}
                       </div>
                     </div>
+
+                    {subInfo ? (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-extrabold ${
+                              subInfo.sub.is_tiebreaker
+                                ? 'bg-[#C81E3A] text-white'
+                                : 'bg-[#0F3D2E] text-[#FDE68A] border border-[#C9A227]/45'
+                            }`}
+                          >
+                            <Swords className="w-3 h-3" />
+                            <span>{subInfo.sub.sub_label}</span>
+                          </span>
+                          <span className="font-mono font-bold text-gray-300 tabular-nums">
+                            {subInfo.roundLabel ? `${subInfo.roundLabel} • ` : ''}ĐĐ:{' '}
+                            <strong className="text-white">
+                              {subInfo.teamScoreA}–{subInfo.teamScoreB}
+                            </strong>
+                          </span>
+                        </div>
+
+                        {(subInfo.liveState?.callout_text || subInfo.liveState?.call_text) && (
+                          <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F3D2E] border border-[#C9A227]/60 px-2.5 py-1 text-xs font-extrabold text-[#FACC15] tabular-nums">
+                            <span>🏓</span>
+                            <span>
+                              {subInfo.liveState.callout_text || subInfo.liveState.call_text}
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-extrabold text-white truncate">
+                                {subInfo.teamAName}
+                              </p>
+                              <p className="text-[11px] text-gray-400 truncate">
+                                {subInfo.pairANames.length > 0
+                                  ? subInfo.pairANames.join(' – ')
+                                  : 'Chờ xếp cặp'}
+                              </p>
+                            </div>
+                            <span className="w-11 h-11 rounded-lg bg-gray-800 flex items-center justify-center text-2xl font-bold text-emerald-400 font-mono tabular-nums shrink-0">
+                              {subInfo.sub.score_a}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-800">
+                            <div className="min-w-0">
+                              <p className="text-sm font-extrabold text-white truncate">
+                                {subInfo.teamBName}
+                              </p>
+                              <p className="text-[11px] text-gray-400 truncate">
+                                {subInfo.pairBNames.length > 0
+                                  ? subInfo.pairBNames.join(' – ')
+                                  : 'Chờ xếp cặp'}
+                              </p>
+                            </div>
+                            <span className="w-11 h-11 rounded-lg bg-gray-800 flex items-center justify-center text-2xl font-bold text-amber-400 font-mono tabular-nums shrink-0">
+                              {subInfo.sub.score_b}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ) : courtMatch ? (
+                      <div className="space-y-4">
+                        <p className="text-xs text-gray-400">
+                          {catMap.get(courtMatch.category_id)?.name} • Vòng {courtMatch.round}
+                        </p>
+                        <div className="space-y-3">
+                          {(courtMatch.live_court_state?.callout_text ||
+                            courtMatch.live_court_state?.call_text) && (
+                            <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F3D2E] border border-[#C9A227]/60 px-2.5 py-1 text-xs font-extrabold text-[#FACC15] tabular-nums">
+                              <span>🏓 Đọc điểm:</span>
+                              <span>
+                                {courtMatch.live_court_state.callout_text ||
+                                  courtMatch.live_court_state.call_text}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between gap-3">
+                            <TeamPlayersStack
+                              teamName={teamMap.get(courtMatch.team1_id ?? '') ?? 'TBD'}
+                              players={(rosterByTeam.get(courtMatch.team1_id ?? '') ?? []).map(
+                                (mb) => mb.player_name,
+                              )}
+                              isServing={
+                                courtMatch.live_court_state?.serving_side === 'a' ||
+                                courtMatch.live_court_state?.serving_team === 'a'
+                              }
+                              dark
+                              size="lg"
+                            />
+                            <div className="flex gap-2 shrink-0">
+                              {courtMatch.scores.map((s) => (
+                                <span
+                                  key={s.game_number}
+                                  className="w-11 h-11 rounded-lg bg-gray-800 flex items-center justify-center text-2xl font-bold text-emerald-400 font-mono"
+                                >
+                                  {s.team1_score}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-3">
+                            <TeamPlayersStack
+                              teamName={teamMap.get(courtMatch.team2_id ?? '') ?? 'TBD'}
+                              players={(rosterByTeam.get(courtMatch.team2_id ?? '') ?? []).map(
+                                (mb) => mb.player_name,
+                              )}
+                              isServing={
+                                courtMatch.live_court_state?.serving_side === 'b' ||
+                                courtMatch.live_court_state?.serving_team === 'b'
+                              }
+                              dark
+                              size="lg"
+                            />
+                            <div className="flex gap-2 shrink-0">
+                              {courtMatch.scores.map((s) => (
+                                <span
+                                  key={s.game_number}
+                                  className="w-11 h-11 rounded-lg bg-gray-800 flex items-center justify-center text-2xl font-bold text-amber-400 font-mono"
+                                >
+                                  {s.team2_score}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-gray-500 text-center py-6 text-sm">Chưa có trận trên sân</p>
+                    )}
                   </div>
-                ) : (
-                  <p className="text-gray-500 text-center py-8">Chưa có trận trên sân</p>
-                )}
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 2. Symmetric 2-Wing Knockout Bracket simultaneously visible in 16:9 TV Mode */}
+          {hasTvKoTree && groupDrawState && (
+            <section
+              data-testid="tv-symmetric-knockout-bracket"
+              className="rounded-2xl border border-gray-800 bg-[#F8FAFC] text-[#0F172A] p-4 sm:p-5 shadow-xl"
+            >
+              <ProBracketViewer
+                state={groupDrawState}
+                tvMode={true}
+                hideGroupStage={true}
+                isOfflineCache={groupBracketOffline}
+                onRefresh={refreshGroupDrawState}
+              />
+            </section>
+          )}
         </div>
 
         {groupDrawState && (
@@ -902,7 +1202,7 @@ export function LivePortalClient({
 
         <div className="max-w-4xl mx-auto px-4 flex gap-1 border-t border-slate-100 overflow-x-auto">
           {[
-            { id: 'live', label: `Trực tiếp (${liveMatches.length})`, icon: Radio },
+            { id: 'live', label: `Trực tiếp (${liveActiveBadgeCount})`, icon: Radio },
             { id: 'standings', label: 'Bảng xếp hạng', icon: ListOrdered },
             ...(isGroupOrKoCategory
               ? [{ id: 'bracket', label: 'Sơ đồ đấu', icon: Trophy }]
@@ -1055,10 +1355,13 @@ export function LivePortalClient({
                 className="grid grid-cols-1 sm:grid-cols-2 gap-3"
               >
                 {courtsState.map((court) => {
-                  const courtMatch =
-                    liveMatches.find((m) => m.court_id === court.id) ??
-                    matches.find((m) => m.court_id === court.id && m.status === 'calling') ??
-                    matches.find((m) => m.court_id === court.id && m.status === 'scheduled');
+                  const subInfo = resolveCourtSubMatchInfo(court.id);
+                  const courtMatch = !subInfo
+                    ? (liveMatches.find((m) => m.court_id === court.id) ??
+                      matches.find((m) => m.court_id === court.id && m.status === 'calling') ??
+                      matches.find((m) => m.court_id === court.id && m.status === 'scheduled'))
+                    : null;
+                  const activeStatus = subInfo?.sub.status ?? courtMatch?.status ?? null;
                   const hasLive = Boolean(court.livestream_url);
 
                   return (
@@ -1068,31 +1371,38 @@ export function LivePortalClient({
                       className={`border transition ${
                         hasLive
                           ? 'border-[#C81E3A]/45 bg-white shadow-sm'
-                          : courtMatch?.status === 'in_progress'
+                          : activeStatus === 'in_progress'
                             ? 'border-emerald-300 bg-white shadow-sm'
-                            : 'border-slate-200 bg-white/85'
+                            : activeStatus === 'calling'
+                              ? 'border-[#C9A227] bg-white shadow-sm'
+                              : 'border-slate-200 bg-white'
                       }`}
                     >
                       <CardContent className="p-3.5 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0 flex-wrap">
                             <span className="text-sm font-extrabold text-[#0F3D2E] truncate">
                               {court.name}
                             </span>
                             <Badge
                               variant={
-                                courtMatch?.status === 'in_progress'
+                                activeStatus === 'in_progress'
                                   ? 'success'
-                                  : courtMatch
-                                    ? 'info'
-                                    : 'default'
+                                  : activeStatus === 'calling'
+                                    ? 'warning'
+                                    : activeStatus
+                                      ? 'info'
+                                      : 'default'
                               }
                             >
-                              {courtMatch?.status === 'in_progress'
+                              {activeStatus === 'in_progress'
                                 ? 'ĐANG ĐẤU'
-                                : courtMatch?.status === 'calling'
-                                  ? 'GỌI SÂN'
-                                  : courtMatch
+                                : activeStatus === 'calling'
+                                  ? subInfo?.callingRemainingSec !== null &&
+                                    subInfo?.callingRemainingSec !== undefined
+                                    ? `GỌI SÂN • ${formatLiveCountdown(subInfo.callingRemainingSec)}`
+                                    : 'GỌI SÂN'
+                                  : activeStatus
                                     ? 'SẮP ĐẤU'
                                     : 'TRỐNG SÂN'}
                             </Badge>
@@ -1111,7 +1421,81 @@ export function LivePortalClient({
                           )}
                         </div>
 
-                        {courtMatch ? (
+                        {subInfo ? (
+                          <div className="space-y-2 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
+                                  subInfo.sub.is_tiebreaker
+                                    ? 'bg-[#C81E3A] text-white'
+                                    : 'bg-[#ECFDF5] text-[#0F3D2E] border border-[#0F3D2E]/20'
+                                }`}
+                              >
+                                <Swords className="w-3 h-3" />
+                                <span>{subInfo.sub.sub_label}</span>
+                              </span>
+                              <span className="text-[11px] font-bold text-slate-600 tabular-nums">
+                                {subInfo.roundLabel ? `${subInfo.roundLabel} • ` : ''}ĐĐ:{' '}
+                                <strong className="text-[#0F172A]">
+                                  {subInfo.teamScoreA}–{subInfo.teamScoreB}
+                                </strong>
+                              </span>
+                            </div>
+
+                            {subInfo.callingRemainingSec !== null &&
+                              subInfo.sub.status === 'calling' && (
+                                <div className="flex items-center gap-1.5 rounded-lg bg-amber-50 border border-[#C9A227]/60 px-2.5 py-1 text-[11px] font-bold text-amber-950 tabular-nums">
+                                  <Timer className="w-3.5 h-3.5 text-[#C81E3A] shrink-0" />
+                                  <span>
+                                    {subInfo.callingRemainingSec > 0
+                                      ? `Đếm ngược ra sân: ${formatLiveCountdown(subInfo.callingRemainingSec)}`
+                                      : 'Đã quá hạn 05:00 — Chờ BTC xử lý'}
+                                  </span>
+                                </div>
+                              )}
+
+                            {(subInfo.liveState?.callout_text || subInfo.liveState?.call_text) && (
+                              <div className="inline-flex items-center gap-1 rounded-md bg-[#0F3D2E] px-2 py-0.5 text-[11px] font-extrabold text-[#FACC15] tabular-nums">
+                                <span>🏓</span>
+                                <span>
+                                  {subInfo.liveState.callout_text || subInfo.liveState.call_text}
+                                </span>
+                              </div>
+                            )}
+
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-extrabold text-[#0F172A] truncate">
+                                  {subInfo.teamAName}
+                                </p>
+                                <p className="text-[11px] text-slate-500 truncate">
+                                  {subInfo.pairANames.length > 0
+                                    ? subInfo.pairANames.join(' – ')
+                                    : 'Chờ xếp cặp'}
+                                </p>
+                              </div>
+                              <span className="font-mono text-base font-extrabold text-[#0F3D2E] tabular-nums shrink-0">
+                                {subInfo.sub.score_a}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100">
+                              <div className="min-w-0">
+                                <p className="font-extrabold text-[#0F172A] truncate">
+                                  {subInfo.teamBName}
+                                </p>
+                                <p className="text-[11px] text-slate-500 truncate">
+                                  {subInfo.pairBNames.length > 0
+                                    ? subInfo.pairBNames.join(' – ')
+                                    : 'Chờ xếp cặp'}
+                                </p>
+                              </div>
+                              <span className="font-mono text-base font-extrabold text-amber-700 tabular-nums shrink-0">
+                                {subInfo.sub.score_b}
+                              </span>
+                            </div>
+                          </div>
+                        ) : courtMatch ? (
                           <div className="space-y-1.5 text-xs">
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-bold text-[#0F172A] truncate">
@@ -1265,6 +1649,7 @@ export function LivePortalClient({
                 state={groupDrawState}
                 isOfflineCache={groupBracketOffline}
                 tvMode={bracketTvMode}
+                hideGroupStage={Boolean(selectedCategory && isTeamBattle4Category(selectedCategory))}
                 onRefresh={refreshGroupDrawState}
               />
             ) : (
@@ -1334,7 +1719,45 @@ export function LivePortalClient({
               )}
             </div>
 
-            {effectiveGroups.length === 0 ? (
+            {selectedCategory && isTeamBattle4Category(selectedCategory) ? (
+              selectedGroups.length === 0 ? (
+                <Card>
+                  <CardContent className="py-10 text-center text-sm text-slate-500">
+                    Ban Tổ Chức chưa thực hiện bốc thăm chia bảng cho nội dung này.
+                  </CardContent>
+                </Card>
+              ) : (
+                <TeamBattleStandingsGrid
+                  eventId={selectedCategory.id}
+                  advancingPerGroup={selectedCategory.advancing_per_group ?? 2}
+                  isAdmin={false}
+                  groups={selectedGroups.map((g) => ({
+                    id: g.id,
+                    name: g.name,
+                    teamIds: g.teamIds,
+                  }))}
+                  teams={categoryTeams.map((t) => ({
+                    id: t.id,
+                    name: t.name,
+                    seed: t.seed,
+                  }))}
+                  parentMatches={catMatches.map((m) => ({
+                    id: m.id,
+                    group_id: m.group_id,
+                    team1_id: m.team1_id,
+                    team2_id: m.team2_id,
+                    winner_id: m.winner_id,
+                    status: m.status,
+                    bracket_meta: m.bracket_meta ?? null,
+                  }))}
+                  subMatches={subMatches.filter((sm) => sm.event_id === selectedCategory.id)}
+                  onChanged={() => {
+                    void refetchMatches();
+                    void refetchSubMatches();
+                  }}
+                />
+              )
+            ) : effectiveGroups.length === 0 ? (
               <Card>
                 <CardContent className="py-10 text-center text-sm text-slate-500">
                   Nội dung này chưa có đội hoặc trận đấu nào.
@@ -1527,42 +1950,122 @@ export function LivePortalClient({
         })()}
 
         {tab === 'schedule' && (
-          <MatchListSection
-            title={`Lịch thi đấu (${matches.length} trận)`}
-            matches={matches}
-            teamMap={teamMap}
-            courtMap={new Map(courts.map((c) => [c.id, c.name]))}
-            categoryMap={new Map(categories.map((c) => [c.id, c.name]))}
-            rosterByTeam={
-              new Map(
-                Array.from(rosterByTeam.entries()).map(([tid, list]) => [
-                  tid,
-                  list.map((mb) => mb.player_name),
-                ]),
-              )
-            }
-            teamMembersByTeam={
-              new Map(
-                Array.from(rosterByTeam.entries()).map(([tid, list]) => [
-                  tid,
-                  list.map((mb) => ({
-                    name: mb.player_name,
+          <div className="space-y-4">
+            {categories.length > 1 && categories.some((c) => isTeamBattle4Category(c)) && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {categories.map((c) => {
+                  const active = c.id === selectedCatId;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setSelectedCatId(c.id)}
+                      className={`min-h-[40px] px-3.5 rounded-xl text-xs font-bold border whitespace-nowrap shrink-0 transition ${
+                        active
+                          ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {isTeamBattle4Category(c) ? `⚔️ ${c.name}` : c.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {selectedCategory && isTeamBattle4Category(selectedCategory) ? (
+              <TeamBattleMatchCenter
+                tournamentId={tournament.id}
+                eventId={selectedCategory.id}
+                isAdmin={false}
+                currentUserId={currentUserId}
+                scoringRules={
+                  selectedCategory.scoring_rules &&
+                  typeof selectedCategory.scoring_rules === 'object'
+                    ? (selectedCategory.scoring_rules as Record<string, unknown>)
+                    : null
+                }
+                lateForfeitMinutes={5}
+                courts={courtsState.map((c) => ({ id: c.id, name: c.name }))}
+                groups={selectedGroups.map((g) => ({ id: g.id, name: g.name }))}
+                teams={categoryTeams.map((t) => ({
+                  id: t.id,
+                  name: t.name,
+                  dress_code_note: t.dress_code_note ?? null,
+                  members: (rosterByTeam.get(t.id) ?? []).map((mb) => ({
                     player_id: mb.player_id,
                     profile_id: mb.profile_id,
+                    name: mb.player_name,
+                    gender: mb.gender ?? null,
+                    role: mb.role ?? null,
                   })),
-                ]),
-              )
-            }
-            tournamentId={tournament.id}
-            tournamentName={tournament.name}
-            tournamentSlug={tournament.slug}
-            tournamentClubId={tournament.clubId ?? bottomNavUser?.activeClubId ?? null}
-            canShareToClub={Boolean(currentUserId)}
-            isAdmin={false}
-            myTeamIds={myTeamIds}
-            playerScoreMode={playerScoreMode}
-            emptyText="Chưa có lịch thi đấu."
-          />
+                }))}
+                parentMatches={matches
+                  .filter((m) => m.category_id === selectedCategory.id)
+                  .map((m) => ({
+                    id: m.id,
+                    category_id: m.category_id,
+                    group_id: m.group_id,
+                    round: m.round,
+                    match_index: m.match_index,
+                    team1_id: m.team1_id,
+                    team2_id: m.team2_id,
+                    winner_id: m.winner_id,
+                    status: m.status,
+                    resolution_note: m.resolution_note ?? null,
+                    bracket_meta: m.bracket_meta ?? null,
+                    scores: m.scores,
+                  }))}
+                initialSubMatches={subMatches.filter(
+                  (sm) => sm.event_id === selectedCategory.id,
+                )}
+                onRefreshParent={() => {
+                  void refetchMatches();
+                  void refetchSubMatches();
+                  if (isGroupOrKoCategory) {
+                    void refreshGroupDrawState();
+                  }
+                }}
+              />
+            ) : (
+              <MatchListSection
+                title={`Lịch thi đấu (${matches.length} trận)`}
+                matches={matches}
+                teamMap={teamMap}
+                courtMap={new Map(courts.map((c) => [c.id, c.name]))}
+                categoryMap={new Map(categories.map((c) => [c.id, c.name]))}
+                rosterByTeam={
+                  new Map(
+                    Array.from(rosterByTeam.entries()).map(([tid, list]) => [
+                      tid,
+                      list.map((mb) => mb.player_name),
+                    ]),
+                  )
+                }
+                teamMembersByTeam={
+                  new Map(
+                    Array.from(rosterByTeam.entries()).map(([tid, list]) => [
+                      tid,
+                      list.map((mb) => ({
+                        name: mb.player_name,
+                        player_id: mb.player_id,
+                        profile_id: mb.profile_id,
+                      })),
+                    ]),
+                  )
+                }
+                tournamentId={tournament.id}
+                tournamentName={tournament.name}
+                tournamentSlug={tournament.slug}
+                tournamentClubId={tournament.clubId ?? bottomNavUser?.activeClubId ?? null}
+                canShareToClub={Boolean(currentUserId)}
+                isAdmin={false}
+                myTeamIds={myTeamIds}
+                playerScoreMode={playerScoreMode}
+                emptyText="Chưa có lịch thi đấu."
+              />
+            )}
+          </div>
         )}
 
         {tab === 'charter' && (

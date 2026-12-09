@@ -150,6 +150,13 @@ export type PickleballServeAction =
   | { type: 'SWITCH_SET'; setIdx: number }
   | { type: 'ADD_SET' }
   | {
+      type: 'SUBSTITUTE_PLAYER';
+      side: WaterSide;
+      playerOutId: string;
+      playerIn: PickleballCourtPlayer;
+      note?: string;
+    }
+  | {
       type: 'UPDATE_RULE';
       scoringMode?: WaterScoringMode;
       targetScore?: number;
@@ -747,6 +754,65 @@ export function applyPickleballServeAction(
   if (action.type === 'SWITCH_SET') {
     if (action.setIdx < 0 || action.setIdx >= next.sets.length) return prev;
     next.activeSetIdx = action.setIdx;
+    return next;
+  }
+
+  if (action.type === 'SUBSTITUTE_PLAYER') {
+    const side = action.side;
+    const outName = getPlayerName(action.playerOutId, playerMap, 'VĐV ra');
+    const inPlayer = action.playerIn;
+    if (side === 'a') {
+      next.teamA = next.teamA.map((p) => (p.id === action.playerOutId ? inPlayer : p));
+    } else {
+      next.teamB = next.teamB.map((p) => (p.id === action.playerOutId ? inPlayer : p));
+    }
+    if (next.positions[side].right_player_id === action.playerOutId) {
+      next.positions[side].right_player_id = inPlayer.id;
+    }
+    if (next.positions[side].left_player_id === action.playerOutId) {
+      next.positions[side].left_player_id = inPlayer.id;
+    }
+    if (next.activeServerPlayerId === action.playerOutId) {
+      next.activeServerPlayerId = inPlayer.id;
+    }
+    // Also remap playerOutId -> inPlayer.id inside existing history snapshots so UNDO keeps the substituted player on court
+    next.history = prev.history.map((snap) => ({
+      ...snap,
+      positions: {
+        a: {
+          right_player_id:
+            side === 'a' && snap.positions.a.right_player_id === action.playerOutId
+              ? inPlayer.id
+              : snap.positions.a.right_player_id,
+          left_player_id:
+            side === 'a' && snap.positions.a.left_player_id === action.playerOutId
+              ? inPlayer.id
+              : snap.positions.a.left_player_id,
+        },
+        b: {
+          right_player_id:
+            side === 'b' && snap.positions.b.right_player_id === action.playerOutId
+              ? inPlayer.id
+              : snap.positions.b.right_player_id,
+          left_player_id:
+            side === 'b' && snap.positions.b.left_player_id === action.playerOutId
+              ? inPlayer.id
+              : snap.positions.b.left_player_id,
+        },
+      },
+      activeServerPlayerId:
+        snap.activeServerPlayerId === action.playerOutId
+          ? inPlayer.id
+          : snap.activeServerPlayerId,
+    }));
+    next.logs.unshift(
+      makeLog(
+        'info',
+        `⏱ Thay người Đội ${side.toUpperCase()}: ${outName} → ${inPlayer.name}${
+          action.note ? ` (${action.note})` : ''
+        }`,
+      ),
+    );
     return next;
   }
 

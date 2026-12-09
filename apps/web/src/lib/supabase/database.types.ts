@@ -1456,6 +1456,8 @@ export type Database = {
           venue_name: string | null;
           venue_address: string | null;
           court_count: number;
+          template_type: string | null;
+          meta: Json;
           logo_url: string | null;
           player_score_mode: 'director_only' | 'player_submit_confirm';
           charter_text: string | null;
@@ -1492,6 +1494,8 @@ export type Database = {
           venue_name?: string | null;
           venue_address?: string | null;
           court_count?: number;
+          template_type?: string | null;
+          meta?: Json;
           logo_url?: string | null;
           player_score_mode?: 'director_only' | 'player_submit_confirm';
           charter_text?: string | null;
@@ -1523,6 +1527,8 @@ export type Database = {
           venue_name?: string | null;
           venue_address?: string | null;
           court_count?: number;
+          template_type?: string | null;
+          meta?: Json;
           logo_url?: string | null;
           player_score_mode?: 'director_only' | 'player_submit_confirm';
           charter_text?: string | null;
@@ -1547,6 +1553,9 @@ export type Database = {
           name: string;
           type: Database['public']['Enums']['category_type'];
           format: Database['public']['Enums']['tournament_format'];
+          team_size: number;
+          team_battle_config: Json | null;
+          ranking_rules: Json | null;
           scoring_rules: Json;
           draw_rules: Json;
           group_count: number;
@@ -1559,6 +1568,9 @@ export type Database = {
           name: string;
           type: Database['public']['Enums']['category_type'];
           format?: Database['public']['Enums']['tournament_format'];
+          team_size?: number;
+          team_battle_config?: Json | null;
+          ranking_rules?: Json | null;
           scoring_rules?: Json;
           draw_rules?: Json;
           group_count?: number;
@@ -1568,6 +1580,9 @@ export type Database = {
           name?: string;
           type?: Database['public']['Enums']['category_type'];
           format?: Database['public']['Enums']['tournament_format'];
+          team_size?: number;
+          team_battle_config?: Json | null;
+          ranking_rules?: Json | null;
           scoring_rules?: Json;
           draw_rules?: Json;
           group_count?: number;
@@ -1694,6 +1709,8 @@ export type Database = {
           tournament_id: string;
           seed: number | null;
           name: string;
+          dress_code_note: string | null;
+          captain_player_id: string | null;
           withdrawn: boolean;
           is_fixed_pair: boolean;
           created_at: string;
@@ -1704,12 +1721,18 @@ export type Database = {
           tournament_id: string;
           seed?: number | null;
           name?: string;
+          dress_code_note?: string | null;
+          captain_player_id?: string | null;
           withdrawn?: boolean;
+          is_fixed_pair?: boolean;
         };
         Update: {
           seed?: number | null;
           name?: string;
+          dress_code_note?: string | null;
+          captain_player_id?: string | null;
           withdrawn?: boolean;
+          is_fixed_pair?: boolean;
         };
         Relationships: [];
       };
@@ -1783,6 +1806,8 @@ export type Database = {
           feeder_match1_slot: Database['public']['Enums']['feeder_slot'];
           feeder_match2_slot: Database['public']['Enums']['feeder_slot'];
           live_court_state: Json | null;
+          resolution_note: string | null;
+          bracket_meta: Json | null;
           version: number;
           is_confirmed: boolean;
           confirmed_at: string | null;
@@ -1820,6 +1845,9 @@ export type Database = {
           feeder_match2_id?: string | null;
           feeder_match1_slot?: Database['public']['Enums']['feeder_slot'];
           feeder_match2_slot?: Database['public']['Enums']['feeder_slot'];
+          live_court_state?: Json | null;
+          resolution_note?: string | null;
+          bracket_meta?: Json | null;
         };
         Update: {
           group_id?: string | null;
@@ -1834,6 +1862,9 @@ export type Database = {
           completed_at?: string | null;
           walkover?: boolean;
           walkover_winner_id?: string | null;
+          live_court_state?: Json | null;
+          resolution_note?: string | null;
+          bracket_meta?: Json | null;
           livestream_url?: string | null;
           livestream_platform?: string | null;
         };
@@ -1872,6 +1903,7 @@ export type Database = {
           blacklist_review_flag: string;
           pair_mode: string;
           fee_payment_scope: string;
+          squad_payload: Json | null;
           partner_disputed_at: string | null;
           partner_dispute_reason: string | null;
           merged_into_registration_id: string | null;
@@ -1880,6 +1912,11 @@ export type Database = {
           gender: Database['public']['Enums']['gender_type'] | null;
           partner_name: string | null;
           partner_phone: string | null;
+          partner_is_guest: boolean;
+          preferred_partner_name: string | null;
+          preferred_partner_gender: string | null;
+          preferred_partner_phone: string | null;
+          preferred_partner_skill_level: string | null;
           bill_image_url: string | null;
           status: Database['public']['Enums']['registration_status'];
           team_id: string | null;
@@ -1894,11 +1931,20 @@ export type Database = {
           player_id?: string | null;
           partner_player_id?: string | null;
           blacklist_review_flag?: string;
+          pair_mode?: string;
+          fee_payment_scope?: string;
+          squad_payload?: Json | null;
+          team_id?: string | null;
           player_name: string;
           phone?: string | null;
           gender?: Database['public']['Enums']['gender_type'] | null;
           partner_name?: string | null;
           partner_phone?: string | null;
+          partner_is_guest?: boolean;
+          preferred_partner_name?: string | null;
+          preferred_partner_gender?: string | null;
+          preferred_partner_phone?: string | null;
+          preferred_partner_skill_level?: string | null;
           bill_image_url?: string | null;
           status?: Database['public']['Enums']['registration_status'];
           notes?: string | null;
@@ -1909,11 +1955,20 @@ export type Database = {
           player_id?: string | null;
           partner_player_id?: string | null;
           blacklist_review_flag?: string;
+          pair_mode?: string;
+          fee_payment_scope?: string;
+          squad_payload?: Json | null;
+          team_id?: string | null;
           player_name?: string;
           phone?: string | null;
           gender?: Database['public']['Enums']['gender_type'] | null;
           partner_name?: string | null;
           partner_phone?: string | null;
+          partner_is_guest?: boolean;
+          preferred_partner_name?: string | null;
+          preferred_partner_gender?: string | null;
+          preferred_partner_phone?: string | null;
+          preferred_partner_skill_level?: string | null;
           bill_image_url?: string | null;
           status?: Database['public']['Enums']['registration_status'];
           notes?: string | null;
@@ -2006,6 +2061,7 @@ export type Database = {
           profile_id: string | null;
           player_name: string;
           gender: Database['public']['Enums']['gender_type'] | null;
+          role: string;
           is_active: boolean;
           created_at: string;
         };
@@ -2016,11 +2072,84 @@ export type Database = {
           profile_id?: string | null;
           player_name: string;
           gender?: Database['public']['Enums']['gender_type'] | null;
+          role?: string;
           is_active?: boolean;
         };
         Update: {
           is_active?: boolean;
           player_name?: string;
+          role?: string;
+        };
+        Relationships: [];
+      };
+      team_sub_matches: {
+        Row: {
+          id: string;
+          parent_match_id: string;
+          event_id: string;
+          tournament_id: string;
+          club_id: string | null;
+          slot_order: number;
+          sub_code: string;
+          sub_label: string;
+          category_type: string;
+          is_tiebreaker: boolean;
+          team_a_player_ids: string[];
+          team_b_player_ids: string[];
+          court_id: string | null;
+          scheduled_at: string | null;
+          calling_started_at: string | null;
+          status: string;
+          score_a: number;
+          score_b: number;
+          winner_side: string | null;
+          live_state: Json | null;
+          substitution_logs: Json;
+          version: number;
+          confirmed_by: string | null;
+          confirmed_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          parent_match_id: string;
+          event_id: string;
+          tournament_id: string;
+          club_id?: string | null;
+          slot_order: number;
+          sub_code: string;
+          sub_label: string;
+          category_type: string;
+          is_tiebreaker?: boolean;
+          team_a_player_ids?: string[];
+          team_b_player_ids?: string[];
+          court_id?: string | null;
+          scheduled_at?: string | null;
+          calling_started_at?: string | null;
+          status?: string;
+          score_a?: number;
+          score_b?: number;
+          winner_side?: string | null;
+          live_state?: Json | null;
+          substitution_logs?: Json;
+          version?: number;
+          confirmed_by?: string | null;
+          confirmed_at?: string | null;
+        };
+        Update: {
+          court_id?: string | null;
+          scheduled_at?: string | null;
+          calling_started_at?: string | null;
+          status?: string;
+          score_a?: number;
+          score_b?: number;
+          winner_side?: string | null;
+          live_state?: Json | null;
+          substitution_logs?: Json;
+          version?: number;
+          team_a_player_ids?: string[];
+          team_b_player_ids?: string[];
         };
         Relationships: [];
       };
@@ -4296,6 +4425,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      approve_registration: {
+        Args: {
+          p_registration_id: string;
+          p_existing_partner_player_id?: string | null;
+          p_existing_partner_user_id?: string | null;
+        };
+        Returns: Json;
+      };
       register_event_entry_with_blacklist_check: {
         Args: {
           p_tournament_id: string;
@@ -4314,6 +4451,11 @@ export type Database = {
           p_notes?: string | null;
           p_allow_gender_override?: boolean;
           p_gender_override_reason?: string | null;
+          p_partner_is_guest?: boolean;
+          p_preferred_partner_name?: string | null;
+          p_preferred_partner_gender?: string | null;
+          p_preferred_partner_phone?: string | null;
+          p_preferred_partner_skill_level?: string | null;
         };
         Returns: Json;
       };

@@ -13,6 +13,8 @@ export interface BracketTeamMember {
   player_id: string;
   name: string;
   avatar_url: string | null;
+  gender?: string | null;
+  role?: string | null;
 }
 
 export interface BracketTeamItem {
@@ -54,6 +56,13 @@ export interface BracketMatchMeta {
   winner_next_slot?: 1 | 2 | null;
   loser_next_match_code?: string | null;
   loser_next_slot?: 1 | 2 | null;
+  turn_number?: number;
+  slot_label?: string | null;
+  team_score_a?: number;
+  team_score_b?: number;
+  total_point_diff_a?: number;
+  resolution_method?: string;
+  resolution_note?: string | null;
 }
 
 export interface BracketMatchItem {
@@ -76,6 +85,7 @@ export interface BracketMatchItem {
   feeder_match1_slot: 'winner' | 'loser' | null;
   feeder_match2_slot: 'winner' | 'loser' | null;
   bracket_meta: BracketMatchMeta;
+  resolution_note?: string | null;
   version: number;
   game_scores: BracketGameScore[];
 }
@@ -86,6 +96,7 @@ export interface GroupDrawGroupWithMatches extends GroupDrawGroup {
     matchIndex: number;
     team1Id: string;
     team2Id: string;
+    slotLabel?: string;
   }>;
 }
 
@@ -133,6 +144,8 @@ export interface PublicBracketAndDrawState {
     category_type: string;
     group_count: number;
     advancing_per_group: number;
+    team_size?: number;
+    team_battle_config?: Record<string, unknown> | null;
     tournament_id: string;
     tournament_name: string;
     tournament_slug: string | null;

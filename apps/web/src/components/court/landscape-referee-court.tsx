@@ -14,6 +14,7 @@ import {
   Plus,
   RotateCcw,
   Timer,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -48,6 +49,8 @@ export interface LandscapeRefereeCourtProps {
   initialLiveState?: Partial<PickleballLiveStateJson> | null;
   teamA: PickleballCourtPlayer[];
   teamB: PickleballCourtPlayer[];
+  squadRosterA?: Array<PickleballCourtPlayer & { gender?: string | null }>;
+  squadRosterB?: Array<PickleballCourtPlayer & { gender?: string | null }>;
   refereeName?: string | null;
   drinkSummaryText?: string | null;
   finalizeLabel?: string;
@@ -67,10 +70,16 @@ export interface LandscapeRefereeCourtProps {
     scoringRules: WaterScoringRules;
   }) => Promise<void> | void;
   onApplyRules?: (rules: WaterScoringRules) => Promise<void>;
+  onSubstitutePlayer?: (payload: {
+    side: WaterSide;
+    playerOutId: string;
+    playerIn: PickleballCourtPlayer;
+    note: string;
+  }) => Promise<void>;
   onClose: () => void;
 }
 
-type OverlayKind = null | 'settings' | 'timeout' | 'logs' | 'finish';
+type OverlayKind = null | 'settings' | 'timeout' | 'substitution' | 'logs' | 'finish';
 
 function toScoringRulesPayload(s: PickleballServeState): WaterScoringRules {
   return {
@@ -120,6 +129,8 @@ export function LandscapeRefereeCourt({
   initialLiveState,
   teamA,
   teamB,
+  squadRosterA,
+  squadRosterB,
   refereeName,
   drinkSummaryText,
   finalizeLabel = 'Chốt kết quả',
@@ -131,6 +142,7 @@ export function LandscapeRefereeCourt({
   onPersist,
   onFinalize,
   onApplyRules,
+  onSubstitutePlayer,
   onClose,
 }: LandscapeRefereeCourtProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -169,6 +181,12 @@ export function LandscapeRefereeCourt({
   const [ruleSaveError, setRuleSaveError] = useState<string | null>(null);
   const [timeoutTeamLabel, setTimeoutTeamLabel] = useState('');
   const [timeoutSeconds, setTimeoutSeconds] = useState(60);
+  const [subSide, setSubSide] = useState<WaterSide>('a');
+  const [subOutId, setSubOutId] = useState<string>('');
+  const [subInId, setSubInId] = useState<string>('');
+  const [subNote, setSubNote] = useState<string>('Time Out thay người');
+  const [subSaving, setSubSaving] = useState(false);
+  const [subError, setSubError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -367,6 +385,31 @@ export function LandscapeRefereeCourt({
     score_b: 0,
   };
   const computedWinner = determineWaterMatchWinner(state.sets, state.bestOfSets);
+  const isSuddenDeathDeciderPoint =
+    !state.winByTwo &&
+    !setStatus.finished &&
+    currentSet.score_a === state.targetScore - 1 &&
+    currentSet.score_b === state.targetScore - 1;
+  const canSubstitute =
+    Boolean(onSubstitutePlayer) &&
+    ((squadRosterA?.length ?? 0) > state.teamA.length ||
+      (squadRosterB?.length ?? 0) > state.teamB.length);
+
+  const openSubstitutionOverlay = (preferredSide?: WaterSide) => {
+    const side: WaterSide = preferredSide ?? 'a';
+    const currentOnCourt = side === 'a' ? state.teamA : state.teamB;
+    const roster = side === 'a' ? (squadRosterA ?? []) : (squadRosterB ?? []);
+    const onCourtIds = new Set(currentOnCourt.map((p) => p.id));
+    const firstOut = currentOnCourt[0]?.id ?? '';
+    const firstBench = roster.find((p) => !onCourtIds.has(p.id))?.id ?? '';
+    setSubSide(side);
+    setSubOutId(firstOut);
+    setSubInId(firstBench);
+    setSubNote('Time Out thay người');
+    setSubError(null);
+    setTimeoutSeconds(60);
+    setOverlay('substitution');
+  };
 
   const leftLogical: WaterSide = state.courtSwapped ? 'b' : 'a';
   const rightLogical: WaterSide = state.courtSwapped ? 'a' : 'b';
@@ -545,11 +588,11 @@ export function LandscapeRefereeCourt({
         </button>
       </div>
 
-      {/* A. SLIM TOP HUD BAR (~46px) */}
-      <header className="z-20 flex h-[48px] shrink-0 items-center justify-between gap-1.5 border-b border-[#C9A227]/40 bg-[#0F3D2E] px-2.5 pt-[env(safe-area-inset-top)]">
+      {/* A. SLIM TOP HUD BAR (~46px, fits 844x390 landscape without clipping) */}
+      <header className="z-20 flex h-[48px] shrink-0 items-center justify-between gap-1.5 border-b border-[#C9A227]/40 bg-[#0F3D2E] px-2 pt-[env(safe-area-inset-top)]">
         {/* Left: PickGo + Rule Pill */}
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="hidden shrink-0 rounded-lg border border-[#C9A227]/40 bg-white/10 px-2 py-1 text-[11px] font-black tracking-tight text-[#C9A227] sm:inline-block">
+        <div className="flex min-w-0 shrink items-center gap-1.5">
+          <span className="hidden shrink-0 rounded-lg border border-[#C9A227]/40 bg-white/10 px-1.5 py-1 text-[10.5px] font-black tracking-tight text-[#C9A227] lg:inline-block">
             PickGo
           </span>
           <button
@@ -567,30 +610,37 @@ export function LandscapeRefereeCourt({
               }
               setOverlay((cur) => (cur === 'settings' ? null : 'settings'));
             }}
-            className="flex min-h-[34px] items-center gap-1 truncate rounded-lg border border-white/15 bg-black/25 px-2 py-1 text-[11px] font-bold text-white transition hover:bg-black/40"
+            className="flex min-h-[34px] max-w-[175px] items-center gap-1 truncate rounded-lg border border-white/15 bg-black/25 px-2 py-1 text-[10.5px] font-bold text-white transition hover:bg-black/40 sm:max-w-[210px]"
           >
             <span className="truncate">{modeLbl} • {finLbl}</span>
             <ChevronDown className="h-3 w-3 shrink-0 text-[#C9A227]" />
           </button>
           {(isOffline || offlinePendingCount > 0) && (
-            <span className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2 py-1 text-[10px] font-bold text-amber-200">
-              📡 Ngoại tuyến • Đã lưu tạm
+            <span className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-500/20 px-1.5 py-1 text-[10px] font-bold text-amber-200">
+              📡 Lưu tạm
             </span>
           )}
         </div>
 
         {/* Center: Official Referee Callout */}
-        <div className="flex shrink-0 items-center gap-2 rounded-xl border border-[#C9A227]/40 bg-black/30 px-2.5 py-1">
-          <div className="text-lg font-black leading-none tracking-tight text-[#FACC15] tabular-nums sm:text-2xl">
+        <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-[#C9A227]/40 bg-black/30 px-2 py-1">
+          <div className="text-base font-black leading-none tracking-tight text-[#FACC15] tabular-nums sm:text-xl">
             {callout.formatted}
           </div>
-          <div className="hidden h-5 w-px bg-white/20 md:block" />
-          <div className="hidden max-w-[210px] truncate text-[11px] font-bold text-emerald-100 md:block">
+          <div className="hidden h-4 w-px bg-white/20 xl:block" />
+          <div className="hidden max-w-[200px] truncate text-[11px] font-bold text-emerald-100 xl:block">
             {callout.prompt}
           </div>
           {setStatus.finished ? (
             <span className="rounded bg-[#C9A227] px-1.5 py-0.5 text-[9px] font-black text-[#0F3D2E]">
               THẮNG
+            </span>
+          ) : isSuddenDeathDeciderPoint ? (
+            <span
+              data-testid="referee-deciding-point-badge"
+              className="rounded bg-[#FACC15] px-1.5 py-0.5 text-[9px] font-black text-[#0F3D2E] shadow-xs whitespace-nowrap"
+            >
+              ⚡ ĐIỂM QUYẾT ĐỊNH {state.targetScore}–{state.targetScore - 1}
             </span>
           ) : setStatus.isDeuce ? (
             <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-amber-950">
@@ -605,6 +655,21 @@ export function LandscapeRefereeCourt({
 
         {/* Right Quick Controls */}
         <div className="flex shrink-0 items-center gap-1">
+          {canSubstitute && (
+            <button
+              type="button"
+              data-testid="referee-timeout-sub-btn"
+              disabled={saving || subSaving}
+              onClick={() => openSubstitutionOverlay('a')}
+              title="Time Out / Thay người trong đội hình 4 VĐV"
+              className="flex h-[34px] items-center gap-1 rounded-lg border border-[#C9A227]/55 bg-[#C9A227]/20 px-2 text-[10.5px] font-extrabold text-[#FACC15] transition hover:bg-[#C9A227]/30 whitespace-nowrap"
+            >
+              <Users className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden lg:inline">⏱ Time Out / Thay người</span>
+              <span className="lg:hidden">⏱ Thay người</span>
+            </button>
+          )}
+
           <button
             type="button"
             disabled={state.history.length === 0 || saving}
@@ -1261,6 +1326,15 @@ export function LandscapeRefereeCourt({
             <div className="text-6xl font-black text-[#FACC15] tabular-nums">
               {timeoutSeconds}s
             </div>
+            {canSubstitute && (
+              <button
+                type="button"
+                onClick={() => openSubstitutionOverlay('a')}
+                className="min-h-[44px] w-full rounded-xl border border-[#C9A227]/60 bg-white/10 text-xs font-extrabold text-[#FACC15] hover:bg-white/20"
+              >
+                👥 Thay người trong lúc Time Out
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setOverlay(null)}
@@ -1271,6 +1345,208 @@ export function LandscapeRefereeCourt({
           </div>
         </div>
       )}
+
+      {overlay === 'substitution' && canSubstitute && (() => {
+        const currentCourtPlayers = subSide === 'a' ? state.teamA : state.teamB;
+        const fullRoster = subSide === 'a' ? (squadRosterA ?? []) : (squadRosterB ?? []);
+        const onCourtIds = new Set(currentCourtPlayers.map((p) => p.id));
+        const benchPlayers = fullRoster.filter((p) => !onCourtIds.has(p.id));
+
+        return (
+          <div
+            data-testid="referee-timeout-sub-modal"
+            className="fixed inset-0 z-[115] flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-[2px]"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !subSaving) setOverlay(null);
+            }}
+          >
+            <div className="w-full max-w-[440px] max-h-[90dvh] overflow-y-auto space-y-3 rounded-2xl bg-white p-4 text-slate-900 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 className="text-sm font-extrabold text-[#0F3D2E]">
+                  ⏱ Time Out / Thay người (Đội hình 4 VĐV)
+                </h3>
+                <button
+                  type="button"
+                  disabled={subSaving}
+                  onClick={() => setOverlay(null)}
+                  className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {subError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-[#C81E3A]">
+                  {subError}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="text-xs font-bold text-slate-500">1. Chọn đội thay người</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['a', 'b'] as const).map((sd) => {
+                    const active = subSide === sd;
+                    const label =
+                      sd === 'a'
+                        ? `Đội A (${state.teamA.map((p) => p.name).join(' – ')})`
+                        : `Đội B (${state.teamB.map((p) => p.name).join(' – ')})`;
+                    return (
+                      <button
+                        key={sd}
+                        type="button"
+                        data-testid={`sub-side-${sd}`}
+                        onClick={() => {
+                          const nextCourt = sd === 'a' ? state.teamA : state.teamB;
+                          const nextRoster = sd === 'a' ? (squadRosterA ?? []) : (squadRosterB ?? []);
+                          const nextCourtSet = new Set(nextCourt.map((p) => p.id));
+                          setSubSide(sd);
+                          setSubOutId(nextCourt[0]?.id ?? '');
+                          setSubInId(nextRoster.find((p) => !nextCourtSet.has(p.id))?.id ?? '');
+                          setSubError(null);
+                        }}
+                        className={`min-h-[44px] rounded-xl border px-2.5 py-1.5 text-left text-xs font-bold transition ${
+                          active
+                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                            : 'border-slate-200 bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <span className="line-clamp-2">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-1.5">
+                  <div className="text-xs font-bold text-slate-500">2. VĐV rời sân</div>
+                  <div className="space-y-1.5">
+                    {currentCourtPlayers.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        data-testid={`sub-out-${p.id}`}
+                        onClick={() => setSubOutId(p.id)}
+                        className={`w-full min-h-[44px] rounded-xl border px-3 py-1.5 text-left text-xs font-bold transition ${
+                          subOutId === p.id
+                            ? 'border-[#C81E3A] bg-rose-50 text-[#C81E3A]'
+                            : 'border-slate-200 bg-white text-slate-800'
+                        }`}
+                      >
+                        ↓ {p.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-xs font-bold text-slate-500">3. VĐV vào sân (Dự bị đội)</div>
+                  {benchPlayers.length === 0 ? (
+                    <p className="rounded-xl bg-slate-50 p-2.5 text-xs text-slate-500">
+                      Không còn VĐV dự bị trong danh sách 4 VĐV của đội này.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {benchPlayers.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          data-testid={`sub-in-${p.id}`}
+                          onClick={() => setSubInId(p.id)}
+                          className={`w-full min-h-[44px] rounded-xl border px-3 py-1.5 text-left text-xs font-bold transition ${
+                            subInId === p.id
+                              ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
+                              : 'border-slate-200 bg-white text-slate-800'
+                          }`}
+                        >
+                          ↑ {p.name}
+                          {p.gender === 'female' ? ' (Nữ)' : p.gender === 'male' ? ' (Nam)' : ''}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-xs font-bold text-slate-500">Ghi chú biên bản</div>
+                <input
+                  type="text"
+                  value={subNote}
+                  onChange={(e) => setSubNote(e.target.value)}
+                  placeholder="VD: Time Out thay người chiến thuật..."
+                  className="w-full min-h-[42px] rounded-xl border border-slate-200 px-3 text-xs text-slate-900"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={subSaving}
+                  onClick={() => setOverlay(null)}
+                  className="min-h-[46px] rounded-xl border border-slate-200 text-xs font-bold text-slate-700"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  data-testid="referee-confirm-sub-btn"
+                  disabled={subSaving || !subOutId || !subInId || !onSubstitutePlayer}
+                  onClick={async () => {
+                    if (!onSubstitutePlayer) return;
+                    const chosenIn = benchPlayers.find((p) => p.id === subInId);
+                    const chosenOut = currentCourtPlayers.find((p) => p.id === subOutId);
+                    if (!chosenIn || !chosenOut) return;
+                    setSubSaving(true);
+                    setSubError(null);
+                    try {
+                      await onSubstitutePlayer({
+                        side: subSide,
+                        playerOutId: subOutId,
+                        playerIn: {
+                          id: chosenIn.id,
+                          name: chosenIn.name,
+                          avatarUrl: chosenIn.avatarUrl ?? null,
+                        },
+                        note: subNote.trim(),
+                      });
+                      await dispatchAction(
+                        {
+                          type: 'SUBSTITUTE_PLAYER',
+                          side: subSide,
+                          playerOutId: subOutId,
+                          playerIn: {
+                            id: chosenIn.id,
+                            name: chosenIn.name,
+                            avatarUrl: chosenIn.avatarUrl ?? null,
+                          },
+                          note: subNote.trim() || undefined,
+                        },
+                        false,
+                      );
+                      setOverlay(null);
+                      showToast(`✓ Đã thay ${chosenOut.name} → ${chosenIn.name} (Giữ nguyên điểm & Lùi)`);
+                    } catch (err) {
+                      const raw = err instanceof Error ? err.message : 'Không thể thay người.';
+                      setSubError(
+                        raw.includes('SUBSTITUTION_GENDER_MISMATCH')
+                          ? 'VĐV vào thay phải cùng giới tính với VĐV rời sân theo đúng nội dung Đôi.'
+                          : raw,
+                      );
+                    } finally {
+                      setSubSaving(false);
+                    }
+                  }}
+                  className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] text-xs font-extrabold text-white disabled:opacity-50"
+                >
+                  {subSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>✓ Xác nhận thay người</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {overlay === 'logs' && (
         <div

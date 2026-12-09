@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { TournamentOverviewClient } from '@/components/tournaments/tournament-overview-client';
+import type { TeamBattleSubMatchRow } from '@/components/tournaments/team-battle-standings-grid';
 import { resolveEntitlements } from '@/lib/saas/entitlements';
 
 export default async function TournamentPage({
@@ -39,10 +40,11 @@ export default async function TournamentPage({
     { data: registrations },
     { data: refereeTokens },
     { data: rawSnapshots },
+    { data: rawTeamSubMatches },
   ] = await Promise.all([
     supabase
       .from('categories')
-      .select('id, name, type, format, scoring_rules, draw_rules, group_count, advancing_per_group')
+      .select('id, name, type, format, team_size, team_battle_config, scoring_rules, draw_rules, group_count, advancing_per_group')
       .eq('tournament_id', tournamentId)
       .order('created_at', { ascending: true }),
     supabase
@@ -52,20 +54,20 @@ export default async function TournamentPage({
       .order('display_order', { ascending: true }),
     supabase
       .from('teams')
-      .select('id, category_id, name, seed, withdrawn, is_fixed_pair, team_players(player_id, profiles(display_name, full_name, name, avatar_url, gender))')
+      .select('id, category_id, name, dress_code_note, seed, withdrawn, is_fixed_pair, team_players(player_id, profiles(display_name, full_name, name, avatar_url, gender))')
       .eq('tournament_id', tournamentId)
       .order('created_at', { ascending: true }),
     supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, bracket_round, bracket_position, round, match_index, team1_id, team2_id, winner_id, loser_id, status, court_id, scheduled_time, walkover, walkover_winner_id, feeder_match1_id, feeder_match2_id, feeder_match1_slot, feeder_match2_slot, live_court_state, version, is_confirmed, submitted_by_user_id, submitted_by_side, submitted_at, rejection_reason, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, bracket_round, bracket_position, round, match_index, team1_id, team2_id, winner_id, loser_id, status, court_id, scheduled_time, walkover, walkover_winner_id, feeder_match1_id, feeder_match2_id, feeder_match1_slot, feeder_match2_slot, live_court_state, resolution_note, bracket_meta, version, is_confirmed, submitted_by_user_id, submitted_by_side, submitted_at, rejection_reason, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournamentId)
       .order('round', { ascending: true })
       .order('match_index', { ascending: true }),
     supabase
       .from('registrations')
-      .select('id, category_id, user_id, player_id, partner_player_id, blacklist_review_flag, pair_mode, fee_payment_scope, partner_disputed_at, partner_dispute_reason, merged_into_registration_id, player_name, phone, partner_name, gender, team_id, bill_image_url, status, notes, created_at')
+      .select('id, category_id, user_id, player_id, partner_player_id, partner_is_guest, preferred_partner_name, preferred_partner_gender, preferred_partner_phone, preferred_partner_skill_level, blacklist_review_flag, pair_mode, fee_payment_scope, squad_payload, partner_disputed_at, partner_dispute_reason, merged_into_registration_id, player_name, phone, partner_name, partner_phone, gender, team_id, bill_image_url, status, notes, created_at')
       .eq('tournament_id', tournamentId)
       .order('created_at', { ascending: false }),
     isAdmin
@@ -80,6 +82,14 @@ export default async function TournamentPage({
       .select('category_id, version, finalized_at')
       .eq('tournament_id', tournamentId)
       .order('version', { ascending: false }),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase as any)
+      .from('team_sub_matches')
+      .select(
+        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
+      )
+      .eq('tournament_id', tournamentId)
+      .order('slot_order', { ascending: true }),
   ]);
 
   const registrantPhoneMap = new Map<string, string>();
@@ -98,10 +108,30 @@ export default async function TournamentPage({
     category_id: r.category_id,
     player_id: (r as unknown as { player_id?: string | null }).player_id ?? null,
     partner_player_id: (r as unknown as { partner_player_id?: string | null }).partner_player_id ?? null,
+    partner_is_guest: Boolean((r as unknown as { partner_is_guest?: boolean | null }).partner_is_guest),
+    preferred_partner_name:
+      (r as unknown as { preferred_partner_name?: string | null }).preferred_partner_name ?? null,
+    preferred_partner_gender:
+      (r as unknown as { preferred_partner_gender?: string | null }).preferred_partner_gender ??
+      null,
+    preferred_partner_phone: isAdmin
+      ? ((r as unknown as { preferred_partner_phone?: string | null }).preferred_partner_phone ||
+          (r as unknown as { partner_phone?: string | null }).partner_phone ||
+          null)
+      : null,
+    preferred_partner_skill_level:
+      (r as unknown as { preferred_partner_skill_level?: string | null })
+        .preferred_partner_skill_level ?? null,
     blacklist_review_flag:
       ((r as unknown as { blacklist_review_flag?: 'clear' | 'fuzzy_warning' | 'waived' | null }).blacklist_review_flag ?? 'clear'),
     pair_mode: ((r as unknown as { pair_mode?: 'pair' | 'solo_looking' | null }).pair_mode ?? 'pair'),
-    fee_payment_scope: ((r as unknown as { fee_payment_scope?: 'pair_combined' | 'individual' | null }).fee_payment_scope ?? 'pair_combined'),
+    fee_payment_scope:
+      ((r as unknown as {
+        fee_payment_scope?: 'pair_combined' | 'individual' | 'team_combined' | null;
+      }).fee_payment_scope ?? 'pair_combined'),
+    team_id: (r as unknown as { team_id?: string | null }).team_id ?? null,
+    squad_payload:
+      (r as unknown as { squad_payload?: Record<string, unknown> | null }).squad_payload ?? null,
     partner_disputed_at: (r as unknown as { partner_disputed_at?: string | null }).partner_disputed_at ?? null,
     partner_dispute_reason: (r as unknown as { partner_dispute_reason?: string | null }).partner_dispute_reason ?? null,
     merged_into_registration_id: (r as unknown as { merged_into_registration_id?: string | null }).merged_into_registration_id ?? null,
@@ -193,6 +223,9 @@ export default async function TournamentPage({
     feeder_match1_slot: m.feeder_match1_slot,
     feeder_match2_slot: m.feeder_match2_slot,
     live_court_state: (m as unknown as { live_court_state?: unknown }).live_court_state ?? null,
+    resolution_note: (m as unknown as { resolution_note?: string | null }).resolution_note ?? null,
+    bracket_meta:
+      (m as unknown as { bracket_meta?: Record<string, unknown> | null }).bracket_meta ?? null,
     version: (m as unknown as { version?: number }).version ?? 1,
     is_confirmed: Boolean((m as unknown as { is_confirmed?: boolean }).is_confirmed),
     submitted_by_user_id: subUid,
@@ -255,6 +288,7 @@ export default async function TournamentPage({
       name: string;
       avatar_url: string | null;
       gender: string | null;
+      role?: string | null;
       roster_id?: string | null;
       player_id?: string | null;
       profile_id?: string | null;
@@ -265,7 +299,7 @@ export default async function TournamentPage({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: rosterRows } = await (supabase as any)
       .from('team_roster')
-      .select('id, team_id, player_id, profile_id, player_name, gender, is_active')
+      .select('id, team_id, player_id, profile_id, player_name, gender, role, is_active')
       .in('team_id', teamIdsList)
       .eq('is_active', true);
 
@@ -276,6 +310,7 @@ export default async function TournamentPage({
       profile_id: string | null;
       player_name: string;
       gender: string | null;
+      role?: string | null;
     }>) {
       const list = rosterByTeamId.get(rr.team_id) ?? [];
       list.push({
@@ -283,6 +318,7 @@ export default async function TournamentPage({
         name: rr.player_name,
         avatar_url: null,
         gender: rr.gender ?? null,
+        role: rr.role ?? 'member',
         roster_id: rr.id,
         player_id: rr.player_id,
         profile_id: rr.profile_id,
@@ -333,6 +369,8 @@ export default async function TournamentPage({
       id: t.id,
       category_id: t.category_id,
       name: t.name,
+      dress_code_note:
+        (t as unknown as { dress_code_note?: string | null }).dress_code_note ?? null,
       seed: t.seed,
       withdrawn: t.withdrawn,
       is_fixed_pair: Boolean((t as unknown as { is_fixed_pair?: boolean }).is_fixed_pair),
@@ -378,12 +416,14 @@ export default async function TournamentPage({
         },
       }}
       isAdmin={isAdmin}
+      currentUserId={user.id}
       entitlement={entitlement}
       categories={categories ?? []}
       courts={courts ?? []}
       teams={formattedTeams}
       groups={groupsData}
       matches={formattedMatches}
+      teamSubMatches={(rawTeamSubMatches ?? []) as TeamBattleSubMatchRow[]}
       registrations={safeRegistrations}
       refereeTokens={refereeTokens ?? []}
       standingsSnapshots={standingsSnapshots}
