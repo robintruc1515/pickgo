@@ -17,12 +17,16 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
+  DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
   DEFAULT_MLB_MLP_PRO_CONFIG,
   DEFAULT_MLB_MLP_STANDARD_4_CONFIG,
   DEFAULT_TIE_BREAKERS,
   HEAD_TO_HEAD_FIRST_TIE_BREAKERS,
+  isClubVsClubBattleConfig,
   isMlbMlpConfig,
+  parseClubVsClubBattleConfig,
   parseMlbMlpConfig,
+  type ClubVsClubBattleConfig,
   type MlbMlpConfig,
   type RoundRobinVariant,
   type TeamBattleConfig,
@@ -74,6 +78,7 @@ interface DraftCategory {
   deadlockFallbackPolicy: 'block_and_ask' | 'relax_oldest_season' | 'allow_open_pair';
   teamBattleEnabled?: boolean;
   teamBattleConfig?: TeamBattleConfig | MlbMlpConfig | null;
+  clubBattleConfig?: ClubVsClubBattleConfig | null;
 }
 
 type TournamentTemplateId =
@@ -111,9 +116,9 @@ const TOURNAMENT_TEMPLATES: Array<{
   },
   {
     id: 'club_dual_meet',
-    title: '4. Giao Lưu 2 CLB + Team Battle',
-    subtitle: 'Ma trận Đôi Nam/Nữ/Mixed/Đơn + Team Battle 75đ (+5đ)',
-    badge: 'Dual Meet',
+    title: '4. Giao Lưu 2 CLB + Team Battle (31 trận + Rally 75đ)',
+    subtitle: 'Phần 1: 31 trận chéo (tối đa 2 ND/VĐV) + Phần 2: Team Battle 75đ (+5đ)',
+    badge: '36 điểm',
   },
   {
     id: 'team_round_robin',
@@ -337,13 +342,13 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         {
           id: crypto.randomUUID(),
           name: 'Giao Lưu 2 CLB + Team Battle 75đ',
-          type: 'mens_doubles',
+          type: 'mixed_doubles',
           format: 'club_dual_meet',
           groupCount: 1,
           advancingPerGroup: 2,
-          pointsToWin: 15,
+          pointsToWin: 11,
           mustWinByTwo: false,
-          maxPoints: 15,
+          maxPoints: 11,
           gamesPerMatch: 1,
           winPoints: 1,
           tieBreakerMode: 'point_diff_first',
@@ -356,6 +361,9 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           blacklistScope: 'permanent',
           blacklistLastNSeasons: 3,
           deadlockFallbackPolicy: 'block_and_ask',
+          teamBattleEnabled: false,
+          teamBattleConfig: null,
+          clubBattleConfig: { ...DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG },
         },
       ]);
       handleCourtCountChange(4);
@@ -618,8 +626,15 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
 
     // 2. Create categories
     const catRows = categories.map((c) => {
-      const mlbCfg = c.teamBattleEnabled ? parseMlbMlpConfig(c.teamBattleConfig) : null;
-      const isTb4 = Boolean(c.teamBattleEnabled && c.teamBattleConfig?.enabled && !mlbCfg);
+      const cbCfg =
+        c.clubBattleConfig && isClubVsClubBattleConfig(c.clubBattleConfig)
+          ? parseClubVsClubBattleConfig(c.clubBattleConfig)
+          : null;
+      const mlbCfg =
+        !cbCfg && c.teamBattleEnabled ? parseMlbMlpConfig(c.teamBattleConfig) : null;
+      const isTb4 = Boolean(
+        !cbCfg && c.teamBattleEnabled && c.teamBattleConfig?.enabled && !mlbCfg,
+      );
       const tbCfg = mlbCfg
         ? mlbCfg
         : isTb4
@@ -629,24 +644,29 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
               enabled: true,
             }
           : null;
-      const teamSize = mlbCfg
-        ? mlbCfg.min_roster_size
-        : isTb4
-          ? (tbCfg as TeamBattleConfig).roster_size
-          : c.type === 'mens_singles' || c.type === 'womens_singles'
-            ? 1
-            : 2;
+      const teamSize = cbCfg
+        ? 20
+        : mlbCfg
+          ? mlbCfg.min_roster_size
+          : isTb4
+            ? (tbCfg as TeamBattleConfig).roster_size
+            : c.type === 'mens_singles' || c.type === 'womens_singles'
+              ? 1
+              : 2;
 
       return {
         tournament_id: tournament.id,
         name: c.name.trim(),
         type: c.type,
-        format: c.format,
+        format: cbCfg ? 'club_dual_meet' : c.format,
         team_size: teamSize,
         team_battle_config: tbCfg
           ? (JSON.parse(JSON.stringify(tbCfg)) as import('@/lib/supabase/database.types').Json)
           : null,
-        group_count: c.format === 'knockout' ? 1 : c.groupCount,
+        club_battle_config: cbCfg
+          ? (JSON.parse(JSON.stringify(cbCfg)) as import('@/lib/supabase/database.types').Json)
+          : null,
+        group_count: cbCfg || c.format === 'knockout' ? 1 : c.groupCount,
         advancing_per_group: c.advancingPerGroup,
         scoring_rules: {
           pointsToWin: c.pointsToWin,
@@ -979,18 +999,34 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
       {step === 2 && (
         <div className="space-y-4">
           {categories.map((cat, idx) => {
-            const mlbCfg = cat.teamBattleEnabled ? parseMlbMlpConfig(cat.teamBattleConfig) : null;
+            const cbCfg = cat.clubBattleConfig
+              ? parseClubVsClubBattleConfig(cat.clubBattleConfig)
+              : null;
+            const isClubVsClub = Boolean(cbCfg?.enabled);
+            const mlbCfg =
+              !isClubVsClub && cat.teamBattleEnabled
+                ? parseMlbMlpConfig(cat.teamBattleConfig)
+                : null;
             const isMlbMlp = Boolean(mlbCfg?.enabled);
             const isTeamBattle4 = Boolean(
-              !isMlbMlp && cat.teamBattleEnabled && cat.teamBattleConfig?.enabled,
+              !isClubVsClub &&
+                !isMlbMlp &&
+                cat.teamBattleEnabled &&
+                cat.teamBattleConfig?.enabled,
             );
-            const isAnyTeamBattle = isMlbMlp || isTeamBattle4;
+            const isAnyTeamBattle = isMlbMlp || isTeamBattle4 || isClubVsClub;
             const isLegacySpecialFormat =
               !isAnyTeamBattle &&
               (cat.format === 'kings_court' ||
                 cat.format === 'club_dual_meet' ||
                 cat.format === 'team_round_robin');
-            const showGroupSettings = cat.format === 'round_robin_knockout';
+            const showGroupSettings = !isClubVsClub && cat.format === 'round_robin_knockout';
+
+            const updateCbCfg = (nextCbCfg: ClubVsClubBattleConfig) => {
+              updateCategory(cat.id, {
+                clubBattleConfig: nextCbCfg,
+              });
+            };
 
             const updateMlbCfg = (
               nextCfg: MlbMlpConfig,
@@ -1046,6 +1082,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                             groupCount: 1,
                             teamBattleEnabled: false,
                             teamBattleConfig: null,
+                            clubBattleConfig: null,
                           })
                         }
                         className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
@@ -1066,6 +1103,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                             groupCount: 1,
                             teamBattleEnabled: false,
                             teamBattleConfig: null,
+                            clubBattleConfig: null,
                           })
                         }
                         className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
@@ -1089,6 +1127,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                             advancingPerGroup: cat.advancingPerGroup || 2,
                             teamBattleEnabled: false,
                             teamBattleConfig: null,
+                            clubBattleConfig: null,
                           })
                         }
                         className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
@@ -1126,6 +1165,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                               ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
                               enabled: true,
                             },
+                            clubBattleConfig: null,
                           });
                           setSelectedTemplate('team_battle_4');
                           if (courtCount < 8) {
@@ -1166,6 +1206,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                             enforceBlacklist: false,
                             teamBattleEnabled: true,
                             teamBattleConfig: freshMlb,
+                            clubBattleConfig: null,
                           });
                           setSelectedTemplate('mlb_mlp');
                         }}
@@ -1176,6 +1217,41 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                         }`}
                       >
                         🏆 MLB / MLP Team Format
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid="format-pill-club_vs_club_battle"
+                        onClick={() => {
+                          updateCategory(cat.id, {
+                            name:
+                              cat.name === 'Đôi Nam Phong Trào' || !cat.name.trim()
+                                ? 'Giao Lưu 2 CLB + Team Battle 75đ'
+                                : cat.name,
+                            format: 'club_dual_meet',
+                            type: 'mixed_doubles',
+                            groupCount: 1,
+                            pointsToWin: 11,
+                            mustWinByTwo: false,
+                            maxPoints: 11,
+                            gamesPerMatch: 1,
+                            winPoints: 1,
+                            teamFormationMode: 'self_register',
+                            rrVariant: 'choose_partner',
+                            enforceBlacklist: false,
+                            teamBattleEnabled: false,
+                            teamBattleConfig: null,
+                            clubBattleConfig: { ...DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG },
+                          });
+                          setSelectedTemplate('club_dual_meet');
+                        }}
+                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                          isClubVsClub
+                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                        }`}
+                      >
+                        ⚔️ Giao lưu 2 CLB + Team Battle (31 trận + Rally 75đ)
                       </button>
 
                       {isLegacySpecialFormat && (
@@ -1194,6 +1270,61 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                         className="rounded-xl border border-[#0F3D2E]/20 bg-[#ECFDF5] p-3 text-sm text-[#0F3D2E] font-medium leading-relaxed"
                       >
                         4 VĐV/đội (2 Nam – 2 Nữ) • Vòng bảng 3 ND (Nam, Nữ, Nam Nữ) • Knockout 4 ND (Hòa 2–2: Hiệu số → Final Battle chạm 11)
+                      </div>
+                    )}
+
+                    {isClubVsClub && cbCfg && (
+                      <div
+                        data-testid="club-vs-club-config-panel"
+                        className="rounded-2xl border border-[#0F3D2E]/20 bg-[#ECFDF5]/70 p-3.5 space-y-3"
+                      >
+                        <div className="space-y-1 text-xs font-semibold text-[#0F3D2E]">
+                          <p>
+                            ✓ Phần 1 (31 trận = 31đ): 3 Đôi nam • 3 Đôi nữ • 3 Đôi nam nữ • 2 Đơn nam (chạm 11đ, tối đa 2 nội dung/VĐV).
+                          </p>
+                          <p>
+                            ✓ Phần 2 (Team Battle = +5đ): Rally 75 điểm cộng dồn, mỗi lượt 5đ luân phiên 6 nội dung (ĐN → NN1 → NN2 → ĐNữ → Đơn Nam → Đơn Nữ).
+                          </p>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label className="text-xs font-bold text-[#0F3D2E]">
+                            Phân định khi tổng điểm hòa 18–18 (trên 36đ)
+                          </Label>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateCbCfg({
+                                  ...cbCfg,
+                                  tiebreak_18_18: 'part1_point_diff',
+                                })
+                              }
+                              className={`min-h-[44px] px-3 rounded-xl border text-xs font-extrabold transition ${
+                                cbCfg.tiebreak_18_18 === 'part1_point_diff'
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                                  : 'border-slate-200 bg-white text-slate-700'
+                              }`}
+                            >
+                              Hiệu số điểm Phần 1
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateCbCfg({
+                                  ...cbCfg,
+                                  tiebreak_18_18: 'extra_rally_11',
+                                })
+                              }
+                              className={`min-h-[44px] px-3 rounded-xl border text-xs font-extrabold transition ${
+                                cbCfg.tiebreak_18_18 === 'extra_rally_11'
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                                  : 'border-slate-200 bg-white text-slate-700'
+                              }`}
+                            >
+                              Rally phụ chạm 11
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     )}
 

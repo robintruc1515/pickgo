@@ -1570,6 +1570,7 @@ export type Database = {
           format: Database['public']['Enums']['tournament_format'];
           team_size: number;
           team_battle_config: Json | null;
+          club_battle_config: Json | null;
           ranking_rules: Json | null;
           scoring_rules: Json;
           draw_rules: Json;
@@ -1585,6 +1586,7 @@ export type Database = {
           format?: Database['public']['Enums']['tournament_format'];
           team_size?: number;
           team_battle_config?: Json | null;
+          club_battle_config?: Json | null;
           ranking_rules?: Json | null;
           scoring_rules?: Json;
           draw_rules?: Json;
@@ -1597,11 +1599,46 @@ export type Database = {
           format?: Database['public']['Enums']['tournament_format'];
           team_size?: number;
           team_battle_config?: Json | null;
+          club_battle_config?: Json | null;
           ranking_rules?: Json | null;
           scoring_rules?: Json;
           draw_rules?: Json;
           group_count?: number;
           advancing_per_group?: number;
+        };
+        Relationships: [];
+      };
+      club_battle_rosters: {
+        Row: {
+          id: string;
+          event_id: string;
+          tournament_id: string;
+          team_id: string;
+          roster_players: Json;
+          lineup_slots: Json;
+          lineup_locked: boolean;
+          updated_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          event_id: string;
+          tournament_id: string;
+          team_id: string;
+          roster_players?: Json;
+          lineup_slots?: Json;
+          lineup_locked?: boolean;
+          updated_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          roster_players?: Json;
+          lineup_slots?: Json;
+          lineup_locked?: boolean;
+          updated_by?: string | null;
+          updated_at?: string;
         };
         Relationships: [];
       };

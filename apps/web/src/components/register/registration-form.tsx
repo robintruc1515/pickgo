@@ -29,6 +29,7 @@ import {
   getPartnerBlacklistStatusMap,
   getRequiredPartnerGender,
   normalizeVietnameseForMatch,
+  parseClubVsClubBattleConfig,
   parseDrawRules,
   type BlacklistPairEntry,
   type DrawRules,
@@ -36,7 +37,12 @@ import {
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
-import { CATEGORY_TYPE_LABELS, FORMAT_LABELS, isTeamBattle4Category } from '@/lib/utils';
+import {
+  CATEGORY_TYPE_LABELS,
+  FORMAT_LABELS,
+  isClubVsClubBattleCategory,
+  isTeamBattle4Category,
+} from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -45,6 +51,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { RegistrationPaymentCard } from '@/components/register/registration-payment-card';
 import { VenueChangeBanner } from '@/components/tournaments/venue-change-banner';
 import { TeamBattleSquadRegistrationForm } from '@/components/register/team-battle-squad-form';
+import { ClubBattleLineupBuilder } from '@/components/tournaments/club-battle-lineup-builder';
 import {
   formatVietnameseDate,
   type TournamentPaymentConfig,
@@ -87,6 +94,7 @@ interface CategoryOption {
   draw_rules?: unknown;
   team_size?: number;
   team_battle_config?: unknown;
+  club_battle_config?: unknown;
 }
 
 interface PublicClubPlayer {
@@ -1007,6 +1015,45 @@ export function RegistrationForm({
                   ? 'Ban Tổ Chức đã khóa danh sách đăng ký cho giải đấu này. Vui lòng liên hệ BTC nếu cần hỗ trợ.'
                   : 'Cổng đăng ký cho giải đấu này hiện đã đóng. Vui lòng liên hệ Ban Tổ Chức nếu cần hỗ trợ.'}
               </p>
+            </CardContent>
+          </Card>
+        ) : isClubVsClubBattleCategory(selectedCategory) && selectedCategory ? (
+          <Card className="border-slate-200 shadow-xs">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base sm:text-lg text-[#0F3D2E]">
+                ⚔️ Đăng ký Đội hình Giao lưu 2 CLB + Team Battle
+              </CardTitle>
+              <CardDescription className="text-xs sm:text-sm">
+                Đội trưởng CLB thêm danh sách VĐV và gán đủ 11 suất Phần 1 (mỗi VĐV tối đa 2 nội dung).
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {categories.length > 1 && (
+                <div className="space-y-2">
+                  <Label htmlFor="reg-category-cb">Nội dung thi đấu *</Label>
+                  <select
+                    id="reg-category-cb"
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)}
+                    className="min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-900"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <ClubBattleLineupBuilder
+                eventId={selectedCategory.id}
+                maxCategoriesPerPlayer={
+                  parseClubVsClubBattleConfig(
+                    selectedCategory.club_battle_config ??
+                      selectedCategory.team_battle_config,
+                  )?.max_categories_per_player ?? 2
+                }
+              />
             </CardContent>
           </Card>
         ) : isTeamBattle4Category(selectedCategory) && selectedCategory ? (

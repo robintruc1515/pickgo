@@ -46,8 +46,13 @@ import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { resolveEntitlements, type EntitlementStatus } from '@/lib/saas/entitlements';
 import { QuickOperatorPanel } from './hot-swap-and-override';
 import { ChangeVenueSheet } from './change-venue-sheet';
-import { hasTeamBattleFormat, isTeamBattle4Category } from '@/lib/utils';
+import {
+  hasTeamBattleFormat,
+  isClubVsClubBattleCategory,
+  isTeamBattle4Category,
+} from '@/lib/utils';
 import { TeamBattleMatchCenter } from './team-battle-match-center';
+import { ClubBattleMatchCenter } from './club-battle-match-center';
 import type { TeamBattleSubMatchRow } from './team-battle-standings-grid';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
@@ -509,7 +514,10 @@ export function TournamentOverviewClient({
     [categoriesState],
   );
   const teamBattleCategories = useMemo(
-    () => categoriesState.filter((c) => isTeamBattle4Category(c)),
+    () =>
+      categoriesState.filter(
+        (c) => isTeamBattle4Category(c) || isClubVsClubBattleCategory(c),
+      ),
     [categoriesState],
   );
   const activeTeamBattleCat = useMemo(
@@ -1364,72 +1372,126 @@ export function TournamentOverviewClient({
                 </div>
               )}
 
-              <TeamBattleMatchCenter
-                tournamentId={tournament.id}
-                tournamentSlug={tournament.slug}
-                eventId={activeTeamBattleCat.id}
-                isAdmin={isAdmin}
-                currentUserId={currentUserId}
-                teamBattleConfig={activeTeamBattleCat.team_battle_config ?? null}
-                scoringRules={
-                  activeTeamBattleCat.scoring_rules &&
-                  typeof activeTeamBattleCat.scoring_rules === 'object'
-                    ? (activeTeamBattleCat.scoring_rules as Record<string, unknown>)
-                    : null
-                }
-                lateForfeitMinutes={
-                  activeTeamBattleCat.team_battle_config &&
-                  typeof activeTeamBattleCat.team_battle_config === 'object' &&
-                  typeof (activeTeamBattleCat.team_battle_config as Record<string, unknown>)
-                    .late_forfeit_minutes === 'number'
-                    ? ((activeTeamBattleCat.team_battle_config as Record<string, unknown>)
-                        .late_forfeit_minutes as number)
-                    : 5
-                }
-                courts={courts}
-                groups={groups
-                  .filter((g) => g.category_id === activeTeamBattleCat.id)
-                  .map((g) => ({ id: g.id, name: g.name }))}
-                teams={teams
-                  .filter((t) => t.category_id === activeTeamBattleCat.id && !t.withdrawn)
-                  .map((t) => ({
-                    id: t.id,
-                    name: t.name,
-                    dress_code_note: t.dress_code_note ?? null,
-                    members: (t.members ?? []).map((mb) => ({
-                      player_id: mb.player_id ?? null,
-                      profile_id: mb.profile_id ?? null,
-                      name: mb.name,
-                      gender: mb.gender,
-                      role: mb.role ?? null,
-                      avatar_url: mb.avatar_url,
-                    })),
-                  }))}
-                parentMatches={matches
-                  .filter((m) => m.category_id === activeTeamBattleCat.id)
-                  .map((m) => ({
-                    id: m.id,
-                    category_id: m.category_id,
-                    group_id: m.group_id,
-                    round: m.round,
-                    match_index: m.match_index,
-                    team1_id: m.team1_id,
-                    team2_id: m.team2_id,
-                    winner_id: m.winner_id,
-                    status: m.status,
-                    lineup_state: m.lineup_state ?? null,
-                    standings_points_a: m.standings_points_a ?? null,
-                    standings_points_b: m.standings_points_b ?? null,
-                    resolved_by_dreambreaker: Boolean(m.resolved_by_dreambreaker),
-                    resolution_note: m.resolution_note ?? null,
-                    bracket_meta: m.bracket_meta ?? null,
-                    scores: m.scores,
-                  }))}
-                initialSubMatches={teamSubMatches.filter(
-                  (sm) => sm.event_id === activeTeamBattleCat.id,
-                )}
-                onRefreshParent={() => router.refresh()}
-              />
+              {isClubVsClubBattleCategory(activeTeamBattleCat) ? (
+                <ClubBattleMatchCenter
+                  tournamentId={tournament.id}
+                  eventId={activeTeamBattleCat.id}
+                  isAdmin={isAdmin}
+                  clubBattleConfig={
+                    activeTeamBattleCat.club_battle_config ??
+                    activeTeamBattleCat.team_battle_config ??
+                    null
+                  }
+                  courts={courts}
+                  teams={teams
+                    .filter((t) => t.category_id === activeTeamBattleCat.id && !t.withdrawn)
+                    .map((t) => ({
+                      id: t.id,
+                      name: t.name,
+                      members: (t.members ?? []).map((mb) => ({
+                        player_id: mb.player_id ?? null,
+                        profile_id: mb.profile_id ?? null,
+                        name: mb.name,
+                        gender: mb.gender,
+                        role: mb.role ?? null,
+                        avatar_url: mb.avatar_url,
+                      })),
+                    }))}
+                  parentMatch={
+                    matches
+                      .filter((m) => m.category_id === activeTeamBattleCat.id)
+                      .map((m) => ({
+                        id: m.id,
+                        category_id: m.category_id,
+                        group_id: m.group_id,
+                        round: m.round,
+                        match_index: m.match_index,
+                        team1_id: m.team1_id,
+                        team2_id: m.team2_id,
+                        winner_id: m.winner_id,
+                        status: m.status,
+                        lineup_state: m.lineup_state ?? null,
+                        standings_points_a: m.standings_points_a ?? null,
+                        standings_points_b: m.standings_points_b ?? null,
+                        resolved_by_dreambreaker: Boolean(m.resolved_by_dreambreaker),
+                        resolution_note: m.resolution_note ?? null,
+                        bracket_meta: m.bracket_meta ?? null,
+                        scores: m.scores,
+                      }))[0] ?? null
+                  }
+                  initialSubMatches={teamSubMatches.filter(
+                    (sm) => sm.event_id === activeTeamBattleCat.id,
+                  )}
+                  onRefreshParent={() => router.refresh()}
+                />
+              ) : (
+                <TeamBattleMatchCenter
+                  tournamentId={tournament.id}
+                  tournamentSlug={tournament.slug}
+                  eventId={activeTeamBattleCat.id}
+                  isAdmin={isAdmin}
+                  currentUserId={currentUserId}
+                  teamBattleConfig={activeTeamBattleCat.team_battle_config ?? null}
+                  scoringRules={
+                    activeTeamBattleCat.scoring_rules &&
+                    typeof activeTeamBattleCat.scoring_rules === 'object'
+                      ? (activeTeamBattleCat.scoring_rules as Record<string, unknown>)
+                      : null
+                  }
+                  lateForfeitMinutes={
+                    activeTeamBattleCat.team_battle_config &&
+                    typeof activeTeamBattleCat.team_battle_config === 'object' &&
+                    typeof (activeTeamBattleCat.team_battle_config as Record<string, unknown>)
+                      .late_forfeit_minutes === 'number'
+                      ? ((activeTeamBattleCat.team_battle_config as Record<string, unknown>)
+                          .late_forfeit_minutes as number)
+                      : 5
+                  }
+                  courts={courts}
+                  groups={groups
+                    .filter((g) => g.category_id === activeTeamBattleCat.id)
+                    .map((g) => ({ id: g.id, name: g.name }))}
+                  teams={teams
+                    .filter((t) => t.category_id === activeTeamBattleCat.id && !t.withdrawn)
+                    .map((t) => ({
+                      id: t.id,
+                      name: t.name,
+                      dress_code_note: t.dress_code_note ?? null,
+                      members: (t.members ?? []).map((mb) => ({
+                        player_id: mb.player_id ?? null,
+                        profile_id: mb.profile_id ?? null,
+                        name: mb.name,
+                        gender: mb.gender,
+                        role: mb.role ?? null,
+                        avatar_url: mb.avatar_url,
+                      })),
+                    }))}
+                  parentMatches={matches
+                    .filter((m) => m.category_id === activeTeamBattleCat.id)
+                    .map((m) => ({
+                      id: m.id,
+                      category_id: m.category_id,
+                      group_id: m.group_id,
+                      round: m.round,
+                      match_index: m.match_index,
+                      team1_id: m.team1_id,
+                      team2_id: m.team2_id,
+                      winner_id: m.winner_id,
+                      status: m.status,
+                      lineup_state: m.lineup_state ?? null,
+                      standings_points_a: m.standings_points_a ?? null,
+                      standings_points_b: m.standings_points_b ?? null,
+                      resolved_by_dreambreaker: Boolean(m.resolved_by_dreambreaker),
+                      resolution_note: m.resolution_note ?? null,
+                      bracket_meta: m.bracket_meta ?? null,
+                      scores: m.scores,
+                    }))}
+                  initialSubMatches={teamSubMatches.filter(
+                    (sm) => sm.event_id === activeTeamBattleCat.id,
+                  )}
+                  onRefreshParent={() => router.refresh()}
+                />
+              )}
             </div>
           )}
 

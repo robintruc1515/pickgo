@@ -18,9 +18,11 @@ import {
   X,
 } from 'lucide-react';
 import {
+  advanceRelayTurnHistory,
   applyPickleballServeAction,
   checkPickleballSetStatus,
   determineWaterMatchWinner,
+  evaluateTeamBattleRelayState,
   extractPickleballLiveStateJson,
   getDreambreakerActivePlayers,
   getPickleballCallout,
@@ -30,6 +32,8 @@ import {
   initPickleballServeState,
   normalizeWaterScoringRules,
   PICKLEBALL_COURT_THEMES,
+  type ClubBattleRelayCode,
+  type ClubBattleRelayTurnRecord,
   type PickleballCourtPlayer,
   type PickleballLiveStateJson,
   type PickleballServeAction,
@@ -58,6 +62,13 @@ export interface LandscapeRefereeCourtProps {
     orderB: PickleballCourtPlayer[];
     rotateEveryPoints?: number;
     switchEndsAt?: number;
+  } | null;
+  teamBattleRelayConfig?: {
+    enabled: boolean;
+    targetScore?: number;
+    pointsPerTurn?: number;
+    rotation?: ClubBattleRelayCode[];
+    initialTurns?: ClubBattleRelayTurnRecord[];
   } | null;
   refereeName?: string | null;
   drinkSummaryText?: string | null;
@@ -167,6 +178,7 @@ export function LandscapeRefereeCourt({
   squadRosterA,
   squadRosterB,
   dreambreakerConfig = null,
+  teamBattleRelayConfig = null,
   refereeName,
   drinkSummaryText,
   finalizeLabel = 'Chốt kết quả',
@@ -204,6 +216,20 @@ export function LandscapeRefereeCourt({
   const [dreambreakerAlert, setDreambreakerAlert] = useState<string | null>(null);
   const prevDbTotalPtsRef = useRef<number>(-1);
   const shownSwitch11Ref = useRef<boolean>(false);
+
+  const extractInitialRelayTurns = (
+    live?: Partial<PickleballLiveStateJson> | null,
+  ): ClubBattleRelayTurnRecord[] => {
+    const raw = (live as { relay_turns?: unknown } | null | undefined)?.relay_turns;
+    return Array.isArray(raw) ? (raw as ClubBattleRelayTurnRecord[]) : [];
+  };
+
+  const [relayTurns, setRelayTurns] = useState<ClubBattleRelayTurnRecord[]>(() =>
+    extractInitialRelayTurns(initialLiveState),
+  );
+  const relayTurnsRef = useRef<ClubBattleRelayTurnRecord[]>(relayTurns);
+  relayTurnsRef.current = relayTurns;
+  const [relayTurnAlert, setRelayTurnAlert] = useState<string | null>(null);
 
   const [overlay, setOverlay] = useState<OverlayKind>(null);
   const [draftRule, setDraftRule] = useState<{
@@ -287,6 +313,10 @@ export function LandscapeRefereeCourt({
       prevDbTotalPtsRef.current = -1;
       shownSwitch11Ref.current = false;
       setDreambreakerAlert(null);
+      const nextTurns = extractInitialRelayTurns(initialLiveState);
+      relayTurnsRef.current = nextTurns;
+      setRelayTurns(nextTurns);
+      setRelayTurnAlert(null);
       const fresh = initPickleballServeState({
         format: effectiveFormat,
         scoringRules,
@@ -433,6 +463,35 @@ export function LandscapeRefereeCourt({
     open,
   ]);
 
+  const relayConfigSpec = useMemo(
+    () =>
+      teamBattleRelayConfig?.enabled
+        ? {
+            part2_team_battle: {
+              target_score: teamBattleRelayConfig.targetScore ?? 75,
+              points_per_turn: teamBattleRelayConfig.pointsPerTurn ?? 5,
+              bonus_points: 5,
+              scoring_mode: 'rally' as const,
+              rotation:
+                teamBattleRelayConfig.rotation && teamBattleRelayConfig.rotation.length > 0
+                  ? teamBattleRelayConfig.rotation
+                  : (['MD', 'XD1', 'XD2', 'WD', 'MS', 'WS'] as ClubBattleRelayCode[]),
+            },
+          }
+        : null,
+    [teamBattleRelayConfig],
+  );
+
+  const relayEval = useMemo(() => {
+    if (!relayConfigSpec) return null;
+    return evaluateTeamBattleRelayState(
+      currentSet.score_a,
+      currentSet.score_b,
+      relayTurns,
+      relayConfigSpec,
+    );
+  }, [currentSet.score_a, currentSet.score_b, relayTurns, relayConfigSpec]);
+
   if (!open) return null;
 
   const showToast = (msg: string) => {
@@ -442,16 +501,64 @@ export function LandscapeRefereeCourt({
     }, 2200);
   };
 
+  const attachRelayLiveState = (
+    base: PickleballLiveStateJson,
+    turns: ClubBattleRelayTurnRecord[],
+  ): PickleballLiveStateJson =>
+    relayConfigSpec
+      ? ({
+          ...base,
+          relay_turns: turns,
+        } as PickleballLiveStateJson)
+      : base;
+
   const dispatchAction = async (
     action: PickleballServeAction,
     shouldPersist = true,
   ) => {
+    const prevSet =
+      stateRef.current.sets[stateRef.current.activeSetIdx] ??
+      stateRef.current.sets[0] ?? { set_number: 1, score_a: 0, score_b: 0 };
     const nextState = applyPickleballServeAction(stateRef.current, action);
     stateRef.current = nextState;
     setState(nextState);
 
+    let nextTurnsForPersist = relayTurnsRef.current;
+    if (relayConfigSpec) {
+      const nextSet =
+        nextState.sets[nextState.activeSetIdx] ??
+        nextState.sets[0] ?? { set_number: 1, score_a: 0, score_b: 0 };
+      const wentUp =
+        nextSet.score_a > prevSet.score_a || nextSet.score_b > prevSet.score_b;
+      const wentDown =
+        nextSet.score_a < prevSet.score_a || nextSet.score_b < prevSet.score_b;
+      const relayStep = advanceRelayTurnHistory(
+        relayTurnsRef.current,
+        nextSet.score_a,
+        nextSet.score_b,
+        relayConfigSpec,
+      );
+      nextTurnsForPersist = relayStep.nextHistory;
+      relayTurnsRef.current = nextTurnsForPersist;
+      setRelayTurns(nextTurnsForPersist);
+
+      if (wentUp && relayStep.justCompletedTurn) {
+        playDreambreakerChime();
+        const msg = `🔄 HẾT LƯỢT #${relayStep.justCompletedTurn.turnNumber} — CHUYỂN SANG: ${relayStep.evaluation.currentLabel.toUpperCase()}`;
+        setRelayTurnAlert(msg);
+        window.setTimeout(() => {
+          setRelayTurnAlert((cur) => (cur === msg ? null : cur));
+        }, 3800);
+      } else if (wentDown) {
+        setRelayTurnAlert(null);
+      }
+    }
+
     if (shouldPersist) {
-      const nextLive = extractPickleballLiveStateJson(nextState);
+      const nextLive = attachRelayLiveState(
+        extractPickleballLiveStateJson(nextState),
+        nextTurnsForPersist,
+      );
       const nextRules = toScoringRulesPayload(nextState);
       lastLocalSigRef.current = computeCanonicalStateSig(
         matchKey,
@@ -512,7 +619,9 @@ export function LandscapeRefereeCourt({
   const canSubstitute =
     Boolean(onSubstitutePlayer) &&
     ((squadRosterA?.length ?? 0) > state.teamA.length ||
-      (squadRosterB?.length ?? 0) > state.teamB.length);
+      (squadRosterB?.length ?? 0) > state.teamB.length ||
+      (Boolean(teamBattleRelayConfig?.enabled) &&
+        ((squadRosterA?.length ?? 0) > 0 || (squadRosterB?.length ?? 0) > 0)));
 
   const openSubstitutionOverlay = (preferredSide?: WaterSide) => {
     const side: WaterSide = preferredSide ?? 'a';
@@ -876,6 +985,30 @@ export function LandscapeRefereeCourt({
         </div>
       </header>
 
+      {/* Fixed Team Battle 75 Rally Relay Bar */}
+      {relayEval && (
+        <div
+          data-testid="team-battle-relay-bar"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C9A227]/40 bg-gradient-to-r from-[#165B43] via-[#0F3D2E] to-[#165B43] px-3 py-1 text-[11px] font-bold text-white"
+        >
+          <div className="min-w-0 truncate">
+            <span className="text-[#FACC15] font-black tabular-nums">
+              🔥 TEAM BATTLE {relayEval.scoreA}–{relayEval.scoreB} / {relayEval.targetScore}
+            </span>{' '}
+            <span>• Lượt #{relayEval.turnNumber}: </span>
+            <strong className="text-white" data-testid="team-battle-relay-category">
+              {relayEval.currentLabel}
+            </strong>{' '}
+            <span className="text-emerald-200 tabular-nums">
+              (Lượt {relayEval.turnPointsA}/{relayEval.pointsPerTurn} – {relayEval.turnPointsB}/{relayEval.pointsPerTurn})
+            </span>
+          </div>
+          <div className="hidden md:block shrink-0 text-[10.5px] text-emerald-100/90">
+            Tiếp theo: <strong className="text-[#FDE68A]">{relayEval.nextLabel}</strong>
+          </div>
+        </div>
+      )}
+
       {/* Fixed Dreambreaker Rotation Bar */}
       {dbRotation && (
         <div
@@ -949,7 +1082,16 @@ export function LandscapeRefereeCourt({
             </div>
           )}
 
-          {dreambreakerAlert && !errorMsg && (
+          {relayTurnAlert && !errorMsg && (
+            <div
+              data-testid="team-battle-relay-banner"
+              className="absolute top-2 left-1/2 z-40 max-w-[92%] -translate-x-1/2 truncate rounded-full border-2 border-white bg-[#C9A227] px-4 py-1 text-xs font-black text-[#0F3D2E] shadow-xl animate-bounce"
+            >
+              {relayTurnAlert}
+            </div>
+          )}
+
+          {dreambreakerAlert && !errorMsg && !relayTurnAlert && (
             <div
               data-testid="dreambreaker-rotation-banner"
               className="absolute top-2 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full border-2 border-white bg-[#C9A227] px-4 py-1 text-xs font-black text-[#0F3D2E] shadow-xl animate-bounce"
@@ -1859,7 +2001,10 @@ export function LandscapeRefereeCourt({
                 onClick={() =>
                   void onFinalize({
                     sets: state.sets,
-                    liveState: extractPickleballLiveStateJson(state),
+                    liveState: attachRelayLiveState(
+                      extractPickleballLiveStateJson(state),
+                      relayTurnsRef.current,
+                    ),
                     scoringRules: toScoringRulesPayload(state),
                   })
                 }

@@ -240,6 +240,34 @@ export {
   type MlbStandingParentMatchInput,
   type MlbStandingRow,
 } from './formats/mlb-mlp.js';
+export {
+  CLUB_BATTLE_PART1_SLOT_KEYS,
+  CLUB_BATTLE_SLOT_META,
+  CLUB_BATTLE_RELAY_LABELS,
+  DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
+  isClubVsClubBattleConfig,
+  parseClubVsClubBattleConfig,
+  computeClubBattlePlayerCategoryMap,
+  validateClubBattleLineup,
+  generateClubBattleCrossMatches,
+  evaluateTeamBattleRelayState,
+  advanceRelayTurnHistory,
+  computeClubVsClubSummary,
+  type ClubBattlePart1Category,
+  type ClubBattleRelayCode,
+  type ClubBattleTiebreak18,
+  type ClubBattleSide,
+  type ClubBattleSlotKey,
+  type ClubVsClubBattleConfig,
+  type ClubBattleRosterPlayer,
+  type ClubBattleLineupSlots,
+  type ClubBattleLineupValidationResult,
+  type ClubBattleCrossMatchSpec,
+  type ClubBattleRelayTurnRecord,
+  type ClubBattleRelayStateEvaluation,
+  type ClubBattleSubMatchSummaryInput,
+  type ClubVsClubMatchSummary,
+} from './formats/club-vs-club.js';
 
 // M7: Finance & Gala Split + VietQR
 export {

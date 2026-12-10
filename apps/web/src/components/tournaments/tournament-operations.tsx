@@ -111,6 +111,7 @@ export interface OpCategory {
   format: string;
   team_size?: number;
   team_battle_config?: unknown;
+  club_battle_config?: unknown;
   scoring_rules: unknown;
   draw_rules?: unknown;
   group_count: number;

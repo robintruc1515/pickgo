@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   determineWaterMatchWinner,
+  type ClubBattleRelayCode,
   type PickleballCourtPlayer,
   type PickleballLiveStateJson,
   type WaterMatchFormat,
@@ -32,6 +33,12 @@ export interface TournamentRefereeMatchInput {
   dreambreaker_order_b?: PickleballCourtPlayer[];
   dreambreaker_rotate_every?: number;
   dreambreaker_switch_ends_at?: number;
+  team_battle_relay?: {
+    enabled: boolean;
+    targetScore?: number;
+    pointsPerTurn?: number;
+    rotation?: ClubBattleRelayCode[];
+  } | null;
   court_name?: string;
   version?: number;
   scoring_rules?: Record<string, unknown> | null;
@@ -225,6 +232,8 @@ export function TournamentLandscapeRefereeModal({
 
   if (!open || !match) return null;
 
+  const isClubRelay75 =
+    match.sub_code === 'TEAM_BATTLE_75' || Boolean(match.team_battle_relay?.enabled);
   const isMlbDreambreaker =
     match.sub_code === 'DREAMBREAKER' &&
     Boolean(match.dreambreaker_order_a?.length && match.dreambreaker_order_b?.length);
@@ -237,11 +246,22 @@ export function TournamentLandscapeRefereeModal({
     : buildPlayersFromNames(match.team2_id ?? 't2', match.team2_name, match.team2_players);
   const format: WaterMatchFormat = isMlbDreambreaker
     ? 'singles'
-    : teamAPlayers.length >= 2 || teamBPlayers.length >= 2
+    : isClubRelay75
       ? 'doubles'
-      : 'singles';
+      : teamAPlayers.length >= 2 || teamBPlayers.length >= 2
+        ? 'doubles'
+        : 'singles';
 
-  const courtRules: Partial<WaterScoringRules> = isMlbDreambreaker
+  const courtRules: Partial<WaterScoringRules> = isClubRelay75
+    ? {
+        scoring_mode: 'rally',
+        rally_scoring: true,
+        best_of_sets: 1,
+        target_score: match.team_battle_relay?.targetScore ?? 75,
+        win_by_two: false,
+        cap_score: null,
+      }
+    : isMlbDreambreaker
     ? {
         scoring_mode: 'rally',
         rally_scoring: true,
@@ -549,6 +569,16 @@ export function TournamentLandscapeRefereeModal({
               orderB: match.dreambreaker_order_b!,
               rotateEveryPoints: match.dreambreaker_rotate_every ?? 4,
               switchEndsAt: match.dreambreaker_switch_ends_at ?? 11,
+            }
+          : null
+      }
+      teamBattleRelayConfig={
+        isClubRelay75
+          ? {
+              enabled: true,
+              targetScore: match.team_battle_relay?.targetScore ?? 75,
+              pointsPerTurn: match.team_battle_relay?.pointsPerTurn ?? 5,
+              rotation: match.team_battle_relay?.rotation,
             }
           : null
       }

@@ -23,6 +23,7 @@ import {
   validateMatchScore,
   validateTeamBattleSubMatchScore,
   validateMlbSubMatchScore,
+  parseClubVsClubBattleConfig,
   parseMlbMlpConfig,
   isMatchComplete,
   determineMatchWinner,
@@ -88,6 +89,7 @@ interface RefCategory {
   name: string;
   scoring_rules: unknown;
   team_battle_config?: unknown;
+  club_battle_config?: unknown;
 }
 
 interface RefCourt {
@@ -193,7 +195,7 @@ export default function RefereeScoringPage() {
           .order('round', { ascending: true }),
         supabase
           .from('categories')
-          .select('id, name, scoring_rules, team_battle_config')
+          .select('id, name, scoring_rules, team_battle_config, club_battle_config')
           .eq('tournament_id', tournamentId),
         supabase
           .from('courts')
@@ -246,9 +248,12 @@ export default function RefereeScoringPage() {
         (cData ?? [])
           .filter(
             (c) =>
-              c.team_battle_config &&
-              typeof c.team_battle_config === 'object' &&
-              (c.team_battle_config as { enabled?: boolean }).enabled === true,
+              (c.team_battle_config &&
+                typeof c.team_battle_config === 'object' &&
+                (c.team_battle_config as { enabled?: boolean }).enabled === true) ||
+              (c.club_battle_config &&
+                typeof c.club_battle_config === 'object' &&
+                (c.club_battle_config as { enabled?: boolean }).enabled === true),
           )
           .map((c) => c.id),
       );
@@ -306,13 +311,13 @@ export default function RefereeScoringPage() {
           const rA = rosterByTeam.get(parent.team1_id) ?? [];
           const rB = rosterByTeam.get(parent.team2_id) ?? [];
           const pA =
-            sm.team_a_player_ids.length >= (sm.sub_code === 'DREAMBREAKER' ? 4 : 2)
+            sm.team_a_player_ids.length > 0
               ? sm.team_a_player_ids.map(
                   (pid) => playerById.get(pid) ?? { id: pid, name: 'VĐV A' },
                 )
               : rA.slice(0, sm.sub_code === 'DREAMBREAKER' ? 4 : 2);
           const pB =
-            sm.team_b_player_ids.length >= (sm.sub_code === 'DREAMBREAKER' ? 4 : 2)
+            sm.team_b_player_ids.length > 0
               ? sm.team_b_player_ids.map(
                   (pid) => playerById.get(pid) ?? { id: pid, name: 'VĐV B' },
                 )
@@ -625,18 +630,35 @@ export default function RefereeScoringPage() {
       const s2 = games[0]?.s2 ?? 0;
       if (finishMatch) {
         const subCat = catMap.get(activeMatch.category_id);
-        const mlbCfg = parseMlbMlpConfig(subCat?.team_battle_config);
-        const subCheck = mlbCfg
-          ? validateMlbSubMatchScore(
-              activeMatch.sub_code ?? (activeMatch.is_tiebreaker ? 'DREAMBREAKER' : 'WD'),
-              s1,
-              s2,
-              mlbCfg,
-            )
-          : validateTeamBattleSubMatchScore(s1, s2, {
-              targetScore: 11,
-              winByTwo: false,
-            });
+        const cbCfg = parseClubVsClubBattleConfig(
+          subCat?.club_battle_config ?? subCat?.team_battle_config,
+        );
+        const mlbCfg = cbCfg ? null : parseMlbMlpConfig(subCat?.team_battle_config);
+        const subCheck = cbCfg
+          ? validateTeamBattleSubMatchScore(s1, s2, {
+              targetScore:
+                activeMatch.sub_code === 'TEAM_BATTLE_75'
+                  ? cbCfg.part2_team_battle.target_score
+                  : activeMatch.sub_code === 'EXTRA_RALLY_11'
+                    ? 11
+                    : cbCfg.part1_target_score,
+              winByTwo:
+                activeMatch.sub_code === 'TEAM_BATTLE_75' ||
+                activeMatch.sub_code === 'EXTRA_RALLY_11'
+                  ? false
+                  : cbCfg.part1_win_by_two,
+            })
+          : mlbCfg
+            ? validateMlbSubMatchScore(
+                activeMatch.sub_code ?? (activeMatch.is_tiebreaker ? 'DREAMBREAKER' : 'WD'),
+                s1,
+                s2,
+                mlbCfg,
+              )
+            : validateTeamBattleSubMatchScore(s1, s2, {
+                targetScore: 11,
+                winByTwo: false,
+              });
         if (!subCheck.valid) {
           setScoreError(subCheck.error ?? 'Tỷ số trận con không hợp lệ.');
           return;
@@ -1221,33 +1243,62 @@ export default function RefereeScoringPage() {
       {(() => {
         const landMatch = matches.find((m) => m.id === landscapeMatchId) ?? null;
         const landCat = landMatch ? catMap.get(landMatch.category_id) : null;
-        const landMlbCfg = parseMlbMlpConfig(landCat?.team_battle_config);
-        const landSubRule = landMlbCfg
-          ? landMatch?.sub_code === 'DREAMBREAKER' || landMatch?.is_tiebreaker
+        const landCbCfg = parseClubVsClubBattleConfig(
+          landCat?.club_battle_config ?? landCat?.team_battle_config,
+        );
+        const landMlbCfg = landCbCfg ? null : parseMlbMlpConfig(landCat?.team_battle_config);
+        const isClubRelay75 =
+          Boolean(landCbCfg) && landMatch?.sub_code === 'TEAM_BATTLE_75';
+        const landSubRule = landCbCfg
+          ? isClubRelay75
             ? {
-                pointsToWin: landMlbCfg.tiebreaker_2_2.target_score,
-                mustWinByTwo: landMlbCfg.tiebreaker_2_2.win_by_two,
-                maxPointCap: landMlbCfg.tiebreaker_2_2.cap_score ?? undefined,
+                pointsToWin: landCbCfg.part2_team_battle.target_score,
+                mustWinByTwo: false,
                 gamesPerMatch: 1,
-                format: 'singles',
-                scoringMode: landMlbCfg.tiebreaker_2_2.scoring_mode,
+                format: 'doubles',
+                scoringMode: 'rally',
               }
-            : (() => {
-                const slot = landMlbCfg.sub_matches.find((s) => s.code === landMatch?.sub_code);
-                return {
-                  pointsToWin: slot?.target_score ?? 11,
-                  mustWinByTwo: slot?.win_by_two ?? true,
-                  maxPointCap: slot?.cap_score ?? undefined,
+            : landMatch?.sub_code === 'EXTRA_RALLY_11'
+              ? {
+                  pointsToWin: 11,
+                  mustWinByTwo: false,
                   gamesPerMatch: 1,
                   format: 'doubles',
-                  scoringMode: slot?.scoring_mode ?? 'side_out',
-                };
-              })()
-          : landMatch?.is_tiebreaker
-            ? { pointsToWin: 11, mustWinByTwo: false, gamesPerMatch: 1 }
-            : landCat?.scoring_rules && typeof landCat.scoring_rules === 'object'
-              ? (landCat.scoring_rules as Record<string, unknown>)
-              : null;
+                  scoringMode: 'rally',
+                }
+              : {
+                  pointsToWin: landCbCfg.part1_target_score,
+                  mustWinByTwo: landCbCfg.part1_win_by_two,
+                  gamesPerMatch: 1,
+                  format: landMatch?.sub_code?.startsWith('MS_') ? 'singles' : 'doubles',
+                  scoringMode: 'side_out',
+                }
+          : landMlbCfg
+            ? landMatch?.sub_code === 'DREAMBREAKER' || landMatch?.is_tiebreaker
+              ? {
+                  pointsToWin: landMlbCfg.tiebreaker_2_2.target_score,
+                  mustWinByTwo: landMlbCfg.tiebreaker_2_2.win_by_two,
+                  maxPointCap: landMlbCfg.tiebreaker_2_2.cap_score ?? undefined,
+                  gamesPerMatch: 1,
+                  format: 'singles',
+                  scoringMode: landMlbCfg.tiebreaker_2_2.scoring_mode,
+                }
+              : (() => {
+                  const slot = landMlbCfg.sub_matches.find((s) => s.code === landMatch?.sub_code);
+                  return {
+                    pointsToWin: slot?.target_score ?? 11,
+                    mustWinByTwo: slot?.win_by_two ?? true,
+                    maxPointCap: slot?.cap_score ?? undefined,
+                    gamesPerMatch: 1,
+                    format: 'doubles',
+                    scoringMode: slot?.scoring_mode ?? 'side_out',
+                  };
+                })()
+            : landMatch?.is_tiebreaker
+              ? { pointsToWin: 11, mustWinByTwo: false, gamesPerMatch: 1 }
+              : landCat?.scoring_rules && typeof landCat.scoring_rules === 'object'
+                ? (landCat.scoring_rules as Record<string, unknown>)
+                : null;
         return (
           <TournamentLandscapeRefereeModal
             open={Boolean(landMatch)}
@@ -1273,6 +1324,14 @@ export default function RefereeScoringPage() {
                     dreambreaker_order_b: landMatch.dreambreaker_order_b,
                     dreambreaker_rotate_every: landMlbCfg?.tiebreaker_2_2.rotate_every_points,
                     dreambreaker_switch_ends_at: landMlbCfg?.tiebreaker_2_2.switch_ends_at,
+                    team_battle_relay: isClubRelay75
+                      ? {
+                          enabled: true,
+                          targetScore: landCbCfg?.part2_team_battle.target_score ?? 75,
+                          pointsPerTurn: landCbCfg?.part2_team_battle.points_per_turn ?? 5,
+                          rotation: landCbCfg?.part2_team_battle.rotation,
+                        }
+                      : null,
                     court_name: landMatch.court_id ? courtMap.get(landMatch.court_id) : undefined,
                     version: landMatch.version,
                     scoring_rules: landSubRule,

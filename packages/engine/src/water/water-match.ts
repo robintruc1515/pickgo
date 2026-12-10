@@ -93,7 +93,15 @@ export function normalizeWaterScoringRules(
         ? 'rally'
         : 'side_out';
   const targetRaw = Number(raw?.target_score ?? 11);
-  const targetScore = targetRaw === 15 || targetRaw === 21 ? targetRaw : 11;
+  const targetScore =
+    scoringMode === 'rally' &&
+    Number.isFinite(targetRaw) &&
+    targetRaw >= 11 &&
+    targetRaw <= 100
+      ? Math.floor(targetRaw)
+      : targetRaw === 15 || targetRaw === 21
+        ? targetRaw
+        : 11;
   const bestOfRaw = Number(raw?.best_of_sets ?? 1);
   const bestOfSets = bestOfRaw === 3 ? 3 : 1;
   const winByTwo = Boolean(raw?.win_by_two);

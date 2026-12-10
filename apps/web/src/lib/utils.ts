@@ -54,6 +54,20 @@ export const ROLE_LABELS: Record<string, string> = {
   member: 'Thành viên',
 };
 
+export function isClubVsClubBattleCategory(
+  cat?: { club_battle_config?: unknown; team_battle_config?: unknown } | null,
+): boolean {
+  if (!cat) return false;
+  for (const raw of [cat.club_battle_config, cat.team_battle_config]) {
+    if (!raw || typeof raw !== 'object') continue;
+    const cfg = raw as { enabled?: unknown; format_preset?: unknown };
+    if (cfg.enabled === true && cfg.format_preset === 'club_vs_club_battle') {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function isMlbMlpCategory(
   cat?: { team_battle_config?: unknown } | null,
 ): boolean {
@@ -65,8 +79,9 @@ export function isMlbMlpCategory(
 }
 
 export function isTeamBattle4Category(
-  cat?: { team_battle_config?: unknown } | null,
+  cat?: { team_battle_config?: unknown; club_battle_config?: unknown } | null,
 ): boolean {
+  if (isClubVsClubBattleCategory(cat)) return false;
   if (!cat || !cat.team_battle_config || typeof cat.team_battle_config !== 'object') {
     return false;
   }
@@ -79,11 +94,13 @@ export function hasTeamBattleFormat(
     format?: string | null;
     format_type?: string | null;
     team_battle_config?: unknown;
+    club_battle_config?: unknown;
   }> | null,
 ): boolean {
   const tpl = tournament?.template_type?.toLowerCase() ?? '';
   if (
     tpl === 'club_dual_meet' ||
+    tpl === 'club_vs_club_battle' ||
     tpl === 'team_battle' ||
     tpl === 'team_battle_4' ||
     tpl === 'mlb_mlp'
@@ -91,9 +108,14 @@ export function hasTeamBattleFormat(
     return true;
   }
   return (events ?? []).some((e) => {
-    if (isTeamBattle4Category(e)) return true;
+    if (isClubVsClubBattleCategory(e) || isTeamBattle4Category(e)) return true;
     const fmt = (e.format_type ?? e.format ?? '').toLowerCase();
-    return fmt === 'team_battle' || fmt === 'club_dual_meet' || fmt === 'mlb_mlp';
+    return (
+      fmt === 'team_battle' ||
+      fmt === 'club_dual_meet' ||
+      fmt === 'club_vs_club_battle' ||
+      fmt === 'mlb_mlp'
+    );
   });
 }
 

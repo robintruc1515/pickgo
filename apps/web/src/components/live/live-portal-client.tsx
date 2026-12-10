@@ -18,7 +18,10 @@ import {
   ScrollText,
 } from 'lucide-react';
 import {
+  computeClubVsClubSummary,
   computeStandings,
+  DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
+  parseClubVsClubBattleConfig,
   parseScoringRules,
   type Match as EngineMatch,
   type ScoringRules,
@@ -53,7 +56,13 @@ import {
 } from '@/components/tournaments/tournament-player-profile-sheet';
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
-import { formatDateVN, isMlbMlpCategory, isTeamBattle4Category, STATUS_LABELS } from '@/lib/utils';
+import {
+  formatDateVN,
+  isClubVsClubBattleCategory,
+  isMlbMlpCategory,
+  isTeamBattle4Category,
+  STATUS_LABELS,
+} from '@/lib/utils';
 import {
   computeLiveCourtEta,
   isCourtOperational,
@@ -64,6 +73,7 @@ import {
   type TeamBattleSubMatchRow,
 } from '@/components/tournaments/team-battle-standings-grid';
 import { TeamBattleMatchCenter } from '@/components/tournaments/team-battle-match-center';
+import { ClubBattleMatchCenter } from '@/components/tournaments/club-battle-match-center';
 import {
   ChristmasFairyLights,
   FestiveHeaderRibbon,
@@ -109,6 +119,7 @@ interface LiveCategory {
   format: string;
   team_size?: number;
   team_battle_config?: unknown;
+  club_battle_config?: unknown;
   group_count?: number;
   advancing_per_group?: number;
   scoring_rules: unknown;
@@ -885,6 +896,15 @@ export function LivePortalClient({
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const matchById = useMemo(() => new Map(matches.map((m) => [m.id, m])), [matches]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const selectedCategory = catMap.get(selectedCatId);
+  const categoryTeams = useMemo(
+    () => teams.filter((t) => t.category_id === selectedCatId && !t.withdrawn),
+    [teams, selectedCatId],
+  );
+  const catMatches = useMemo(
+    () => matches.filter((m) => m.category_id === selectedCatId),
+    [matches, selectedCatId],
+  );
   const courtById = useMemo(() => new Map(courtsState.map((c) => [c.id, c])), [courtsState]);
   const rosterByTeam = useMemo(() => {
     const map = new Map<string, LiveRosterMember[]>();
@@ -1046,6 +1066,61 @@ export function LivePortalClient({
             venueChangeNote={venueChangeNoteState}
             venueChangedAt={venueChangedAtState}
           />
+          {selectedCategory && isClubVsClubBattleCategory(selectedCategory) && (() => {
+            const cbCatSubs = subMatches.filter((sm) => sm.event_id === selectedCategory.id);
+            const cbP1 = cbCatSubs.filter(
+              (sm) => sm.sub_code !== 'TEAM_BATTLE_75' && sm.sub_code !== 'EXTRA_RALLY_11',
+            );
+            const cbP2 = cbCatSubs.find((sm) => sm.sub_code === 'TEAM_BATTLE_75') ?? null;
+            const cbCfg =
+              parseClubVsClubBattleConfig(
+                selectedCategory.club_battle_config ?? selectedCategory.team_battle_config,
+              ) ?? DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG;
+            const cbSum = computeClubVsClubSummary(cbP1, cbP2, cbCfg);
+            const tvParent = catMatches[0] ?? null;
+            const tvClubA =
+              categoryTeams.find((t) => t.id === tvParent?.team1_id)?.name ??
+              categoryTeams[0]?.name ??
+              'CLB A';
+            const tvClubB =
+              categoryTeams.find((t) => t.id === tvParent?.team2_id)?.name ??
+              categoryTeams[1]?.name ??
+              'CLB B';
+
+            return (
+              <section
+                data-testid="tv-club-battle-scoreboard"
+                className="rounded-2xl border border-[#C9A227]/45 bg-gradient-to-r from-[#0F3D2E] via-[#134B38] to-[#0F3D2E] p-4 shadow-xl"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#FDE68A]">
+                    ⚔️ GIAO LƯU 2 CLB • TỔNG {cbSum.maxTotalPoints} ĐIỂM
+                  </span>
+                  <span className="text-xs font-bold text-emerald-200 tabular-nums">
+                    Phần 1: {cbSum.part1Played}/{cbSum.part1Total} • Team Battle 75đ:{' '}
+                    {cbSum.part2ScoreA}–{cbSum.part2ScoreB}
+                  </span>
+                </div>
+                <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4">
+                  <div>
+                    <p className="text-lg sm:text-2xl font-extrabold text-white truncate">{tvClubA}</p>
+                    <p className="text-xs text-emerald-200 tabular-nums">
+                      Đôi/Đơn: {cbSum.part1WinsA} • Team Battle: +{cbSum.part2BonusA}đ
+                    </p>
+                  </div>
+                  <div className="text-4xl sm:text-5xl font-black text-[#FACC15] tabular-nums">
+                    {cbSum.totalPointsA} – {cbSum.totalPointsB}
+                  </div>
+                  <div className="text-right">
+                    <p className="text-lg sm:text-2xl font-extrabold text-white truncate">{tvClubB}</p>
+                    <p className="text-xs text-emerald-200 tabular-nums">
+                      Đôi/Đơn: {cbSum.part1WinsB} • Team Battle: +{cbSum.part2BonusB}đ
+                    </p>
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
           {/* 1. Live Court Board (Dynamic Active Courts) */}
           <section className="space-y-3" data-testid="tv-live-court-board">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1315,8 +1390,6 @@ export function LivePortalClient({
   }
 
   // --- MOBILE / PUBLIC PORTAL MODE ---
-  const selectedCategory = catMap.get(selectedCatId);
-  const categoryTeams = teams.filter((t) => t.category_id === selectedCatId && !t.withdrawn);
   const selectedGroups = groups.filter((g) => g.category_id === selectedCatId);
   const isRoundRobinSingleTable = selectedCategory?.format === 'round_robin';
   const isSingleTableFallback =
@@ -1994,7 +2067,58 @@ export function LivePortalClient({
               )}
             </div>
 
-            {selectedCategory && isTeamBattle4Category(selectedCategory) ? (
+            {selectedCategory && isClubVsClubBattleCategory(selectedCategory) ? (
+              <ClubBattleMatchCenter
+                tournamentId={tournament.id}
+                eventId={selectedCategory.id}
+                isAdmin={false}
+                clubBattleConfig={
+                  selectedCategory.club_battle_config ??
+                  selectedCategory.team_battle_config ??
+                  null
+                }
+                courts={courtsState}
+                teams={categoryTeams.map((t) => ({
+                  id: t.id,
+                  name: t.name,
+                  members: (rosterByTeam.get(t.id) ?? []).map((mb) => ({
+                    player_id: mb.player_id,
+                    profile_id: mb.profile_id,
+                    name: mb.player_name,
+                    gender: mb.gender ?? null,
+                    role: mb.role ?? null,
+                  })),
+                }))}
+                parentMatch={
+                  catMatches
+                    .map((m) => ({
+                      id: m.id,
+                      category_id: m.category_id,
+                      group_id: m.group_id,
+                      round: m.round,
+                      match_index: m.match_index,
+                      team1_id: m.team1_id,
+                      team2_id: m.team2_id,
+                      winner_id: m.winner_id,
+                      status: m.status,
+                      lineup_state: m.lineup_state ?? null,
+                      standings_points_a: m.standings_points_a ?? null,
+                      standings_points_b: m.standings_points_b ?? null,
+                      resolved_by_dreambreaker: Boolean(m.resolved_by_dreambreaker),
+                      resolution_note: m.resolution_note ?? null,
+                      bracket_meta: m.bracket_meta ?? null,
+                      scores: m.scores,
+                    }))[0] ?? null
+                }
+                initialSubMatches={subMatches.filter(
+                  (sm) => sm.event_id === selectedCategory.id,
+                )}
+                onRefreshParent={() => {
+                  void refetchMatches();
+                  void refetchSubMatches();
+                }}
+              />
+            ) : selectedCategory && isTeamBattle4Category(selectedCategory) ? (
               selectedGroups.length === 0 && !isMlbMlpCategory(selectedCategory) ? (
                 <Card>
                   <CardContent className="py-10 text-center text-sm text-slate-500">
@@ -2231,7 +2355,8 @@ export function LivePortalClient({
 
         {tab === 'schedule' && (
           <div className="space-y-4">
-            {categories.length > 1 && categories.some((c) => isTeamBattle4Category(c)) && (
+            {categories.length > 1 &&
+              categories.some((c) => isClubVsClubBattleCategory(c) || isTeamBattle4Category(c)) && (
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                 {categories.map((c) => {
                   const active = c.id === selectedCatId;
@@ -2246,14 +2371,65 @@ export function LivePortalClient({
                           : 'bg-white text-slate-700 border-slate-200'
                       }`}
                     >
-                      {isTeamBattle4Category(c) ? `⚔️ ${c.name}` : c.name}
+                      {isClubVsClubBattleCategory(c) || isTeamBattle4Category(c) ? `⚔️ ${c.name}` : c.name}
                     </button>
                   );
                 })}
               </div>
             )}
 
-            {selectedCategory && isTeamBattle4Category(selectedCategory) ? (
+            {selectedCategory && isClubVsClubBattleCategory(selectedCategory) ? (
+              <ClubBattleMatchCenter
+                tournamentId={tournament.id}
+                eventId={selectedCategory.id}
+                isAdmin={false}
+                clubBattleConfig={
+                  selectedCategory.club_battle_config ??
+                  selectedCategory.team_battle_config ??
+                  null
+                }
+                courts={courtsState}
+                teams={categoryTeams.map((t) => ({
+                  id: t.id,
+                  name: t.name,
+                  members: (rosterByTeam.get(t.id) ?? []).map((mb) => ({
+                    player_id: mb.player_id,
+                    profile_id: mb.profile_id,
+                    name: mb.player_name,
+                    gender: mb.gender ?? null,
+                    role: mb.role ?? null,
+                  })),
+                }))}
+                parentMatch={
+                  catMatches
+                    .map((m) => ({
+                      id: m.id,
+                      category_id: m.category_id,
+                      group_id: m.group_id,
+                      round: m.round,
+                      match_index: m.match_index,
+                      team1_id: m.team1_id,
+                      team2_id: m.team2_id,
+                      winner_id: m.winner_id,
+                      status: m.status,
+                      lineup_state: m.lineup_state ?? null,
+                      standings_points_a: m.standings_points_a ?? null,
+                      standings_points_b: m.standings_points_b ?? null,
+                      resolved_by_dreambreaker: Boolean(m.resolved_by_dreambreaker),
+                      resolution_note: m.resolution_note ?? null,
+                      bracket_meta: m.bracket_meta ?? null,
+                      scores: m.scores,
+                    }))[0] ?? null
+                }
+                initialSubMatches={subMatches.filter(
+                  (sm) => sm.event_id === selectedCategory.id,
+                )}
+                onRefreshParent={() => {
+                  void refetchMatches();
+                  void refetchSubMatches();
+                }}
+              />
+            ) : selectedCategory && isTeamBattle4Category(selectedCategory) ? (
               <TeamBattleMatchCenter
                 tournamentId={tournament.id}
                 eventId={selectedCategory.id}
