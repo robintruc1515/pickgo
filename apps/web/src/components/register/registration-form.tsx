@@ -29,7 +29,6 @@ import {
   getPartnerBlacklistStatusMap,
   getRequiredPartnerGender,
   normalizeVietnameseForMatch,
-  parseClubVsClubBattleConfig,
   parseDrawRules,
   type BlacklistPairEntry,
   type DrawRules,
@@ -1047,11 +1046,9 @@ export function RegistrationForm({
               )}
               <ClubBattleLineupBuilder
                 eventId={selectedCategory.id}
-                maxCategoriesPerPlayer={
-                  parseClubVsClubBattleConfig(
-                    selectedCategory.club_battle_config ??
-                      selectedCategory.team_battle_config,
-                  )?.max_categories_per_player ?? 2
+                clubBattleConfig={
+                  selectedCategory.club_battle_config ??
+                  selectedCategory.team_battle_config
                 }
               />
             </CardContent>

@@ -1270,7 +1270,11 @@ export default function RefereeScoringPage() {
                   pointsToWin: landCbCfg.part1_target_score,
                   mustWinByTwo: landCbCfg.part1_win_by_two,
                   gamesPerMatch: 1,
-                  format: landMatch?.sub_code?.startsWith('MS_') ? 'singles' : 'doubles',
+                  format:
+                    landMatch?.sub_code?.startsWith('MS_') ||
+                    landMatch?.sub_code?.startsWith('WS_')
+                      ? 'singles'
+                      : 'doubles',
                   scoringMode: 'side_out',
                 }
           : landMlbCfg

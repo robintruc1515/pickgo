@@ -1,14 +1,18 @@
 // ============================================================================
-// PickGo Club vs Club + 75-Point Rally Team Battle (`club_vs_club_battle`)
+// PickGo Club vs Club + Rally Team Battle (`club_vs_club_battle`)
 // ============================================================================
-// - Part 1 (31 matches = 31 pts): 3 MD + 3 WD + 3 XD + 2 MS, cross-matched
-//   (9 + 9 + 9 + 4 = 31), each to 11 (win by 1), max 2 categories per player.
-// - Part 2 (Team Battle Rally 75 = +5 bonus pts): 6-category rotation
-//   (MD -> XD1 -> XD2 -> WD -> MS -> WS), cumulative points, 5 pts per turn.
-// - Total: 36 points (31 + 5).
+// Dynamic BTC-configurable format:
+// - Part 1: Flexible enabled categories (`MD`, `WD`, `XD`, `MS`, `WS`),
+//   custom slot counts (`1..10`), pairing mode (`full_cross` vs `paired_1v1`),
+//   custom points per win, and nullable `max_categories_per_player` (`1|2|3|null`).
+// - Part 2 (optional `enabled`): Cumulative Rally Team Battle (`target_score`,
+//   `points_per_turn`, `turn_rule`, `bonus_points`, dynamic `rotation`).
+// - Total scorecard: Dynamic sum of non-cancelled Part 1 match points + Part 2 bonus.
 // ============================================================================
 
-export type ClubBattlePart1Category = 'MD' | 'WD' | 'XD' | 'MS';
+export type ClubBattlePart1Category = 'MD' | 'WD' | 'XD' | 'MS' | 'WS';
+
+export type ClubBattlePairingMode = 'full_cross' | 'paired_1v1';
 
 export type ClubBattleRelayCode = 'MD' | 'XD1' | 'XD2' | 'WD' | 'MS' | 'WS';
 
@@ -22,6 +26,130 @@ export type ClubBattleTiebreakOnDraw =
 export type ClubBattleTiebreak18 = ClubBattleTiebreakOnDraw;
 
 export type ClubBattleSide = 'a' | 'b';
+
+export const CLUB_BATTLE_PART1_CATEGORY_ORDER: readonly ClubBattlePart1Category[] = [
+  'MD',
+  'WD',
+  'XD',
+  'MS',
+  'WS',
+] as const;
+
+export const CLUB_BATTLE_CATEGORY_META: Record<
+  ClubBattlePart1Category,
+  {
+    code: ClubBattlePart1Category;
+    label: string;
+    shortLabel: string;
+    categoryType:
+      | 'mens_doubles'
+      | 'womens_doubles'
+      | 'mixed_doubles'
+      | 'mens_singles'
+      | 'womens_singles';
+    teamSize: 1 | 2;
+    requiredMales: number;
+    requiredFemales: number;
+  }
+> = {
+  MD: {
+    code: 'MD',
+    label: 'Đôi nam',
+    shortLabel: 'ĐN',
+    categoryType: 'mens_doubles',
+    teamSize: 2,
+    requiredMales: 2,
+    requiredFemales: 0,
+  },
+  WD: {
+    code: 'WD',
+    label: 'Đôi nữ',
+    shortLabel: 'ĐNữ',
+    categoryType: 'womens_doubles',
+    teamSize: 2,
+    requiredMales: 0,
+    requiredFemales: 2,
+  },
+  XD: {
+    code: 'XD',
+    label: 'Đôi nam nữ',
+    shortLabel: 'NN',
+    categoryType: 'mixed_doubles',
+    teamSize: 2,
+    requiredMales: 1,
+    requiredFemales: 1,
+  },
+  MS: {
+    code: 'MS',
+    label: 'Đơn nam',
+    shortLabel: 'ĐNam',
+    categoryType: 'mens_singles',
+    teamSize: 1,
+    requiredMales: 1,
+    requiredFemales: 0,
+  },
+  WS: {
+    code: 'WS',
+    label: 'Đơn nữ',
+    shortLabel: 'ĐNữ1',
+    categoryType: 'womens_singles',
+    teamSize: 1,
+    requiredMales: 0,
+    requiredFemales: 1,
+  },
+};
+
+export interface ClubBattlePart1CategoryConfig {
+  code: ClubBattlePart1Category;
+  label: string;
+  enabled: boolean;
+  slots_per_club: number;
+  pairing_mode: ClubBattlePairingMode;
+  points_per_win: number;
+}
+
+export const DEFAULT_CLUB_BATTLE_PART1_CATEGORIES: ClubBattlePart1CategoryConfig[] = [
+  {
+    code: 'MD',
+    label: 'Đôi nam',
+    enabled: true,
+    slots_per_club: 3,
+    pairing_mode: 'full_cross',
+    points_per_win: 1,
+  },
+  {
+    code: 'WD',
+    label: 'Đôi nữ',
+    enabled: true,
+    slots_per_club: 3,
+    pairing_mode: 'full_cross',
+    points_per_win: 1,
+  },
+  {
+    code: 'XD',
+    label: 'Đôi nam nữ',
+    enabled: true,
+    slots_per_club: 3,
+    pairing_mode: 'full_cross',
+    points_per_win: 1,
+  },
+  {
+    code: 'MS',
+    label: 'Đơn nam',
+    enabled: true,
+    slots_per_club: 2,
+    pairing_mode: 'full_cross',
+    points_per_win: 1,
+  },
+  {
+    code: 'WS',
+    label: 'Đơn nữ',
+    enabled: false,
+    slots_per_club: 2,
+    pairing_mode: 'full_cross',
+    points_per_win: 1,
+  },
+];
 
 export const CLUB_BATTLE_PART1_SLOT_KEYS = [
   'MD1',
@@ -37,10 +165,10 @@ export const CLUB_BATTLE_PART1_SLOT_KEYS = [
   'MS2',
 ] as const;
 
-export type ClubBattleSlotKey = (typeof CLUB_BATTLE_PART1_SLOT_KEYS)[number];
+export type ClubBattleSlotKey = string;
 
 export const CLUB_BATTLE_SLOT_META: Record<
-  ClubBattleSlotKey,
+  (typeof CLUB_BATTLE_PART1_SLOT_KEYS)[number],
   {
     category: ClubBattlePart1Category;
     label: string;
@@ -149,19 +277,31 @@ export const CLUB_BATTLE_RELAY_LABELS: Record<ClubBattleRelayCode, string> = {
   WS: 'Đơn nữ',
 };
 
+export const ALL_CLUB_BATTLE_RELAY_CODES: readonly ClubBattleRelayCode[] = [
+  'MD',
+  'XD1',
+  'XD2',
+  'WD',
+  'MS',
+  'WS',
+] as const;
+
 export interface ClubVsClubBattleConfig {
   enabled: true;
   format_preset: 'club_vs_club_battle';
+  part1_categories: ClubBattlePart1CategoryConfig[];
   part1_slots: {
     MD: number;
     WD: number;
     XD: number;
     MS: number;
+    WS?: number;
   };
-  max_categories_per_player: number;
+  max_categories_per_player: number | null;
   part1_target_score: number;
   part1_win_by_two: boolean;
   part2_team_battle: {
+    enabled: boolean;
     turn_rule: ClubBattleTurnRule;
     target_score: number;
     points_per_turn: number;
@@ -176,6 +316,7 @@ export interface ClubVsClubBattleConfig {
 export const DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG: ClubVsClubBattleConfig = {
   enabled: true,
   format_preset: 'club_vs_club_battle',
+  part1_categories: DEFAULT_CLUB_BATTLE_PART1_CATEGORIES.map((c) => ({ ...c })),
   part1_slots: {
     MD: 3,
     WD: 3,
@@ -186,6 +327,7 @@ export const DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG: ClubVsClubBattleConfig = {
   part1_target_score: 11,
   part1_win_by_two: false,
   part2_team_battle: {
+    enabled: true,
     turn_rule: 'fixed_milestone',
     target_score: 75,
     points_per_turn: 5,
@@ -206,6 +348,31 @@ const VALID_RELAY_CODES = new Set<ClubBattleRelayCode>([
   'WS',
 ]);
 
+const VALID_PART1_CODES = new Set<ClubBattlePart1Category>(CLUB_BATTLE_PART1_CATEGORY_ORDER);
+
+function clampInt(val: unknown, fallback: number, min: number, max: number): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
+}
+
+export function syncLegacyPart1Slots(
+  categories: readonly ClubBattlePart1CategoryConfig[],
+): ClubVsClubBattleConfig['part1_slots'] {
+  const byCode = new Map(categories.map((c) => [c.code, c]));
+  const getCount = (code: ClubBattlePart1Category) => {
+    const item = byCode.get(code);
+    return item && item.enabled ? item.slots_per_club : 0;
+  };
+  const wsCount = getCount('WS');
+  return {
+    MD: getCount('MD'),
+    WD: getCount('WD'),
+    XD: getCount('XD'),
+    MS: getCount('MS'),
+    ...(wsCount > 0 ? { WS: wsCount } : {}),
+  };
+}
+
 export function isClubVsClubBattleConfig(raw: unknown): boolean {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   const obj = raw as { enabled?: unknown; format_preset?: unknown };
@@ -215,25 +382,66 @@ export function isClubVsClubBattleConfig(raw: unknown): boolean {
 export function parseClubVsClubBattleConfig(raw: unknown): ClubVsClubBattleConfig | null {
   if (!isClubVsClubBattleConfig(raw)) return null;
   const obj = raw as Record<string, unknown>;
-  const p1 =
-    obj.part1_slots && typeof obj.part1_slots === 'object'
+  const p1Legacy =
+    obj.part1_slots && typeof obj.part1_slots === 'object' && !Array.isArray(obj.part1_slots)
       ? (obj.part1_slots as Record<string, unknown>)
-      : {};
+      : null;
   const p2 =
     obj.part2_team_battle && typeof obj.part2_team_battle === 'object'
       ? (obj.part2_team_battle as Record<string, unknown>)
       : {};
+
+  let part1Categories: ClubBattlePart1CategoryConfig[];
+  if (Array.isArray(obj.part1_categories) && obj.part1_categories.length > 0) {
+    const incoming = new Map<ClubBattlePart1Category, Record<string, unknown>>();
+    for (const item of obj.part1_categories) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const code = rec.code as ClubBattlePart1Category;
+      if (VALID_PART1_CODES.has(code)) {
+        incoming.set(code, rec);
+      }
+    }
+    part1Categories = CLUB_BATTLE_PART1_CATEGORY_ORDER.map((code) => {
+      const def = DEFAULT_CLUB_BATTLE_PART1_CATEGORIES.find((d) => d.code === code)!;
+      const rec = incoming.get(code);
+      if (!rec) {
+        return { ...def, enabled: false };
+      }
+      const rawLabel = typeof rec.label === 'string' && rec.label.trim() ? rec.label.trim() : def.label;
+      return {
+        code,
+        label: rawLabel,
+        enabled: typeof rec.enabled === 'boolean' ? rec.enabled : true,
+        slots_per_club: clampInt(rec.slots_per_club, def.slots_per_club, 1, 10),
+        pairing_mode: rec.pairing_mode === 'paired_1v1' ? 'paired_1v1' : 'full_cross',
+        points_per_win: clampInt(rec.points_per_win, 1, 1, 5),
+      };
+    });
+  } else if (p1Legacy) {
+    part1Categories = CLUB_BATTLE_PART1_CATEGORY_ORDER.map((code) => {
+      const def = DEFAULT_CLUB_BATTLE_PART1_CATEGORIES.find((d) => d.code === code)!;
+      const hasLegacyVal = p1Legacy[code] !== undefined && p1Legacy[code] !== null;
+      const numVal = hasLegacyVal ? Number(p1Legacy[code]) : code === 'WS' ? 0 : def.slots_per_club;
+      const enabled = Number.isFinite(numVal) ? numVal > 0 : def.enabled;
+      return {
+        code,
+        label: def.label,
+        enabled,
+        slots_per_club: enabled ? clampInt(numVal, def.slots_per_club, 1, 10) : def.slots_per_club,
+        pairing_mode: 'full_cross',
+        points_per_win: 1,
+      };
+    });
+  } else {
+    part1Categories = DEFAULT_CLUB_BATTLE_PART1_CATEGORIES.map((c) => ({ ...c }));
+  }
 
   const rotationRaw = Array.isArray(p2.rotation) ? p2.rotation : [];
   const rotation = rotationRaw.filter(
     (code): code is ClubBattleRelayCode =>
       typeof code === 'string' && VALID_RELAY_CODES.has(code as ClubBattleRelayCode),
   );
-
-  const clampInt = (val: unknown, fallback: number, min: number, max: number) => {
-    const n = Number(val);
-    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
-  };
 
   const turnRule: ClubBattleTurnRule =
     p2.turn_rule === 'delta_per_turn' ? 'delta_per_turn' : 'fixed_milestone';
@@ -245,19 +453,23 @@ export function parseClubVsClubBattleConfig(raw: unknown): ClubVsClubBattleConfi
         ? 'shared_draw'
         : 'part1_point_diff';
 
+  const maxCats =
+    obj.max_categories_per_player === null
+      ? null
+      : obj.max_categories_per_player === undefined
+        ? 2
+        : clampInt(obj.max_categories_per_player, 2, 1, 5);
+
   return {
     enabled: true,
     format_preset: 'club_vs_club_battle',
-    part1_slots: {
-      MD: clampInt(p1.MD, 3, 1, 6),
-      WD: clampInt(p1.WD, 3, 1, 6),
-      XD: clampInt(p1.XD, 3, 1, 6),
-      MS: clampInt(p1.MS, 2, 1, 6),
-    },
-    max_categories_per_player: clampInt(obj.max_categories_per_player, 2, 1, 4),
+    part1_categories: part1Categories,
+    part1_slots: syncLegacyPart1Slots(part1Categories),
+    max_categories_per_player: maxCats,
     part1_target_score: clampInt(obj.part1_target_score, 11, 7, 21),
     part1_win_by_two: typeof obj.part1_win_by_two === 'boolean' ? obj.part1_win_by_two : false,
     part2_team_battle: {
+      enabled: typeof p2.enabled === 'boolean' ? p2.enabled : true,
       turn_rule: turnRule,
       target_score: clampInt(p2.target_score, 75, 20, 100),
       points_per_turn: clampInt(p2.points_per_turn, 5, 1, 25),
@@ -273,18 +485,108 @@ export function parseClubVsClubBattleConfig(raw: unknown): ClubVsClubBattleConfi
   };
 }
 
+export interface ClubBattleDynamicSlotDescriptor {
+  slotKey: string;
+  category: ClubBattlePart1Category;
+  index: number;
+  label: string;
+  categoryLabel: string;
+  categoryType: (typeof CLUB_BATTLE_CATEGORY_META)[ClubBattlePart1Category]['categoryType'];
+  teamSize: 1 | 2;
+  requiredMales: number;
+  requiredFemales: number;
+  pairingMode: ClubBattlePairingMode;
+  pointsPerWin: number;
+}
+
+export function inferClubBattleCategoryFromKey(
+  keyOrSubCode: string,
+): ClubBattlePart1Category | null {
+  const upper = keyOrSubCode.toUpperCase();
+  for (const code of CLUB_BATTLE_PART1_CATEGORY_ORDER) {
+    if (upper.startsWith(code)) return code;
+  }
+  return null;
+}
+
+export function getClubBattleDynamicSlots(
+  categories: readonly ClubBattlePart1CategoryConfig[] = DEFAULT_CLUB_BATTLE_PART1_CATEGORIES,
+): ClubBattleDynamicSlotDescriptor[] {
+  const descriptors: ClubBattleDynamicSlotDescriptor[] = [];
+  for (const catCfg of categories) {
+    if (!catCfg.enabled || catCfg.slots_per_club <= 0) continue;
+    const meta = CLUB_BATTLE_CATEGORY_META[catCfg.code];
+    const count = clampInt(catCfg.slots_per_club, 1, 1, 10);
+    for (let i = 1; i <= count; i++) {
+      descriptors.push({
+        slotKey: `${catCfg.code}${i}`,
+        category: catCfg.code,
+        index: i,
+        label: `${catCfg.label || meta.label} ${i}`,
+        categoryLabel: catCfg.label || meta.label,
+        categoryType: meta.categoryType,
+        teamSize: meta.teamSize,
+        requiredMales: meta.requiredMales,
+        requiredFemales: meta.requiredFemales,
+        pairingMode: catCfg.pairing_mode,
+        pointsPerWin: clampInt(catCfg.points_per_win, 1, 1, 5),
+      });
+    }
+  }
+  return descriptors;
+}
+
+export interface ClubBattleConfigPreview {
+  part1MatchesCount: number;
+  part1MaxPoints: number;
+  part2BonusPoints: number;
+  maxTotalPoints: number;
+  totalSlotsPerClub: number;
+}
+
+export function computeClubBattleConfigPreview(
+  config: Pick<ClubVsClubBattleConfig, 'part1_categories' | 'part2_team_battle'>,
+): ClubBattleConfigPreview {
+  let part1MatchesCount = 0;
+  let part1MaxPoints = 0;
+  let totalSlotsPerClub = 0;
+
+  for (const cat of config.part1_categories) {
+    if (!cat.enabled || cat.slots_per_club <= 0) continue;
+    const n = clampInt(cat.slots_per_club, 1, 1, 10);
+    totalSlotsPerClub += n;
+    const matchesForCat = cat.pairing_mode === 'paired_1v1' ? n : n * n;
+    const ptsPerWin = clampInt(cat.points_per_win, 1, 1, 5);
+    part1MatchesCount += matchesForCat;
+    part1MaxPoints += matchesForCat * ptsPerWin;
+  }
+
+  const part2BonusPoints = config.part2_team_battle.enabled
+    ? clampInt(config.part2_team_battle.bonus_points, 5, 1, 20)
+    : 0;
+
+  return {
+    part1MatchesCount,
+    part1MaxPoints,
+    part2BonusPoints,
+    maxTotalPoints: part1MaxPoints + part2BonusPoints,
+    totalSlotsPerClub,
+  };
+}
+
 export interface ClubBattleRosterPlayer {
   playerId: string;
   name?: string;
   gender: 'male' | 'female' | 'other' | null | undefined;
 }
 
-export type ClubBattleLineupSlots = Partial<Record<ClubBattleSlotKey, string[]>>;
+export type ClubBattleLineupSlots = Record<string, string[] | undefined>;
 
 export interface ClubBattleLineupValidationResult {
   valid: boolean;
   code?:
     | 'ROSTER_EMPTY'
+    | 'PART1_EMPTY'
     | 'SLOT_INCOMPLETE'
     | 'INVALID_PLAYER'
     | 'SELF_PAIRING'
@@ -297,19 +599,31 @@ export interface ClubBattleLineupValidationResult {
 }
 
 /**
- * Counts which distinct Part 1 categories (`MD`, `WD`, `XD`, `MS`) each player belongs to.
+ * Counts which distinct Part 1 categories (`MD`, `WD`, `XD`, `MS`, `WS`) each player belongs to.
  */
 export function computeClubBattlePlayerCategoryMap(
   slots: ClubBattleLineupSlots,
+  categories?: readonly ClubBattlePart1CategoryConfig[],
 ): {
   categoriesByPlayer: Record<string, ClubBattlePart1Category[]>;
   categoryCountByPlayer: Record<string, number>;
 } {
   const catSets = new Map<string, Set<ClubBattlePart1Category>>();
+  const keysToInspect: Array<{ slotKey: string; category: ClubBattlePart1Category }> =
+    categories && categories.length > 0
+      ? getClubBattleDynamicSlots(categories).map((d) => ({
+          slotKey: d.slotKey,
+          category: d.category,
+        }))
+      : Object.keys(slots)
+          .map((slotKey) => {
+            const category = inferClubBattleCategoryFromKey(slotKey);
+            return category ? { slotKey, category } : null;
+          })
+          .filter((x): x is { slotKey: string; category: ClubBattlePart1Category } => x !== null);
 
-  for (const key of CLUB_BATTLE_PART1_SLOT_KEYS) {
-    const meta = CLUB_BATTLE_SLOT_META[key];
-    const assigned = slots[key] ?? [];
+  for (const item of keysToInspect) {
+    const assigned = slots[item.slotKey] ?? [];
     for (const pid of assigned) {
       if (!pid) continue;
       let set = catSets.get(pid);
@@ -317,7 +631,7 @@ export function computeClubBattlePlayerCategoryMap(
         set = new Set<ClubBattlePart1Category>();
         catSets.set(pid, set);
       }
-      set.add(meta.category);
+      set.add(item.category);
     }
   }
 
@@ -333,16 +647,28 @@ export function computeClubBattlePlayerCategoryMap(
 }
 
 /**
- * Validates the 11-slot Club vs Club Part 1 lineup against gender requirements,
- * pair uniqueness within each category, and max categories per player (default 2).
+ * Validates the dynamic Part 1 lineup against enabled categories, gender requirements,
+ * pair uniqueness within each category, and max categories per player (`null` = unlimited).
  */
 export function validateClubBattleLineup(
   roster: readonly ClubBattleRosterPlayer[],
   slots: ClubBattleLineupSlots,
-  maxCategoriesPerPlayer = 2,
+  maxCategoriesPerPlayer: number | null = 2,
+  categories: readonly ClubBattlePart1CategoryConfig[] = DEFAULT_CLUB_BATTLE_PART1_CATEGORIES,
 ): ClubBattleLineupValidationResult {
+  const dynamicSlots = getClubBattleDynamicSlots(categories);
   const { categoriesByPlayer, categoryCountByPlayer } =
-    computeClubBattlePlayerCategoryMap(slots);
+    computeClubBattlePlayerCategoryMap(slots, categories);
+
+  if (dynamicSlots.length === 0) {
+    return {
+      valid: false,
+      code: 'PART1_EMPTY',
+      error: 'Chưa bật nội dung nào cho Phần 1.',
+      categoriesByPlayer,
+      categoryCountByPlayer,
+    };
+  }
 
   if (roster.length === 0) {
     return {
@@ -357,25 +683,24 @@ export function validateClubBattleLineup(
   const byId = new Map(roster.map((p) => [p.playerId, p]));
   const seenPairsByCat = new Map<ClubBattlePart1Category, Set<string>>();
 
-  for (const slotKey of CLUB_BATTLE_PART1_SLOT_KEYS) {
-    const meta = CLUB_BATTLE_SLOT_META[slotKey];
-    const playerIds = (slots[slotKey] ?? []).filter(Boolean);
+  for (const desc of dynamicSlots) {
+    const playerIds = (slots[desc.slotKey] ?? []).filter(Boolean);
 
-    if (playerIds.length !== meta.teamSize) {
+    if (playerIds.length !== desc.teamSize) {
       return {
         valid: false,
         code: 'SLOT_INCOMPLETE',
-        error: `Suất ${meta.label} (${slotKey}) cần đủ ${meta.teamSize} VĐV.`,
+        error: `Suất ${desc.label} (${desc.slotKey}) cần đủ ${desc.teamSize} VĐV.`,
         categoriesByPlayer,
         categoryCountByPlayer,
       };
     }
 
-    if (meta.teamSize === 2 && playerIds[0] === playerIds[1]) {
+    if (desc.teamSize === 2 && playerIds[0] === playerIds[1]) {
       return {
         valid: false,
         code: 'SELF_PAIRING',
-        error: `Suất ${meta.label} không thể chọn trùng 1 VĐV cho cả 2 vị trí.`,
+        error: `Suất ${desc.label} không thể chọn trùng 1 VĐV cho cả 2 vị trí.`,
         categoriesByPlayer,
         categoryCountByPlayer,
       };
@@ -389,7 +714,7 @@ export function validateClubBattleLineup(
         return {
           valid: false,
           code: 'INVALID_PLAYER',
-          error: `VĐV trong suất ${meta.label} không thuộc danh sách CLB.`,
+          error: `VĐV trong suất ${desc.label} không thuộc danh sách CLB.`,
           categoriesByPlayer,
           categoryCountByPlayer,
         };
@@ -398,27 +723,27 @@ export function validateClubBattleLineup(
       else if (player.gender === 'female') females++;
     }
 
-    if (males !== meta.requiredMales || females !== meta.requiredFemales) {
+    if (males !== desc.requiredMales || females !== desc.requiredFemales) {
       return {
         valid: false,
         code: 'GENDER_MISMATCH',
-        error: `Suất ${meta.label} yêu cầu đúng ${meta.requiredMales} Nam – ${meta.requiredFemales} Nữ.`,
+        error: `Suất ${desc.label} yêu cầu đúng ${desc.requiredMales} Nam – ${desc.requiredFemales} Nữ.`,
         categoriesByPlayer,
         categoryCountByPlayer,
       };
     }
 
     const pairKey = [...playerIds].sort().join(':');
-    let pairSet = seenPairsByCat.get(meta.category);
+    let pairSet = seenPairsByCat.get(desc.category);
     if (!pairSet) {
       pairSet = new Set<string>();
-      seenPairsByCat.set(meta.category, pairSet);
+      seenPairsByCat.set(desc.category, pairSet);
     }
     if (pairSet.has(pairKey)) {
       return {
         valid: false,
         code: 'DUPLICATE_PAIR',
-        error: `Trùng cặp / VĐV trong cùng nội dung ${meta.category}.`,
+        error: `Trùng cặp / VĐV trong cùng nội dung ${desc.categoryLabel}.`,
         categoriesByPlayer,
         categoryCountByPlayer,
       };
@@ -426,17 +751,19 @@ export function validateClubBattleLineup(
     pairSet.add(pairKey);
   }
 
-  const maxAllowed = Math.max(1, Math.floor(maxCategoriesPerPlayer));
-  for (const [pid, count] of Object.entries(categoryCountByPlayer)) {
-    if (count > maxAllowed) {
-      const playerName = byId.get(pid)?.name ?? pid;
-      return {
-        valid: false,
-        code: 'MAX_CATEGORIES_EXCEEDED',
-        error: `VĐV ${playerName} đã đăng ký ${count} nội dung (tối đa ${maxAllowed} nội dung ở Phần 1).`,
-        categoriesByPlayer,
-        categoryCountByPlayer,
-      };
+  if (maxCategoriesPerPlayer !== null) {
+    const maxAllowed = Math.max(1, Math.floor(maxCategoriesPerPlayer));
+    for (const [pid, count] of Object.entries(categoryCountByPlayer)) {
+      if (count > maxAllowed) {
+        const playerName = byId.get(pid)?.name ?? pid;
+        return {
+          valid: false,
+          code: 'MAX_CATEGORIES_EXCEEDED',
+          error: `VĐV ${playerName} đã đăng ký ${count} nội dung (tối đa ${maxAllowed} nội dung ở Phần 1).`,
+          categoriesByPlayer,
+          categoryCountByPlayer,
+        };
+      }
     }
   }
 
@@ -452,58 +779,69 @@ export interface ClubBattleCrossMatchSpec {
   subCode: string;
   subLabel: string;
   category: ClubBattlePart1Category;
-  categoryType: 'mens_doubles' | 'womens_doubles' | 'mixed_doubles' | 'mens_singles';
-  teamASlotKey: ClubBattleSlotKey;
-  teamBSlotKey: ClubBattleSlotKey;
+  categoryType: (typeof CLUB_BATTLE_CATEGORY_META)[ClubBattlePart1Category]['categoryType'];
+  teamASlotKey: string;
+  teamBSlotKey: string;
   teamAPlayerIds: string[];
   teamBPlayerIds: string[];
+  pointsPerWin: number;
 }
 
-const CATEGORY_TO_CATEGORY_TYPE: Record<
-  ClubBattlePart1Category,
-  ClubBattleCrossMatchSpec['categoryType']
-> = {
-  MD: 'mens_doubles',
-  WD: 'womens_doubles',
-  XD: 'mixed_doubles',
-  MS: 'mens_singles',
-};
-
 /**
- * Generates the 31 Part 1 cross-matches (9 MD + 9 WD + 9 XD + 4 MS) and orders
- * them greedily to minimize back-to-back fatigue for individual players.
+ * Generates dynamic Part 1 matches (`full_cross` n×n or `paired_1v1` symmetric 1-1)
+ * for all enabled categories, interleaving them to minimize player back-to-back fatigue.
  */
 export function generateClubBattleCrossMatches(
   teamASlots: ClubBattleLineupSlots,
   teamBSlots: ClubBattleLineupSlots,
+  categories: readonly ClubBattlePart1CategoryConfig[] = DEFAULT_CLUB_BATTLE_PART1_CATEGORIES,
 ): ClubBattleCrossMatchSpec[] {
-  const categorySpecs: Array<{
-    cat: ClubBattlePart1Category;
-    aKeys: ClubBattleSlotKey[];
-    bKeys: ClubBattleSlotKey[];
-  }> = [
-    { cat: 'MD', aKeys: ['MD1', 'MD2', 'MD3'], bKeys: ['MD1', 'MD2', 'MD3'] },
-    { cat: 'WD', aKeys: ['WD1', 'WD2', 'WD3'], bKeys: ['WD1', 'WD2', 'WD3'] },
-    { cat: 'XD', aKeys: ['XD1', 'XD2', 'XD3'], bKeys: ['XD1', 'XD2', 'XD3'] },
-    { cat: 'MS', aKeys: ['MS1', 'MS2'], bKeys: ['MS1', 'MS2'] },
-  ];
-
   const pool: Omit<ClubBattleCrossMatchSpec, 'slotOrder'>[] = [];
-  for (const spec of categorySpecs) {
-    for (const aKey of spec.aKeys) {
-      for (const bKey of spec.bKeys) {
+
+  for (const catCfg of categories) {
+    if (!catCfg.enabled || catCfg.slots_per_club <= 0) continue;
+    const meta = CLUB_BATTLE_CATEGORY_META[catCfg.code];
+    const count = clampInt(catCfg.slots_per_club, 1, 1, 10);
+    const labelBase = catCfg.label || meta.label;
+    const pts = clampInt(catCfg.points_per_win, 1, 1, 5);
+
+    if (catCfg.pairing_mode === 'paired_1v1') {
+      for (let i = 1; i <= count; i++) {
+        const aKey = `${catCfg.code}${i}`;
+        const bKey = `${catCfg.code}${i}`;
         const aPids = (teamASlots[aKey] ?? []).filter(Boolean);
         const bPids = (teamBSlots[bKey] ?? []).filter(Boolean);
         pool.push({
-          subCode: `${spec.cat}_${aKey.slice(-1)}v${bKey.slice(-1)}`,
-          subLabel: `${CLUB_BATTLE_SLOT_META[aKey].label} vs ${CLUB_BATTLE_SLOT_META[bKey].label}`,
-          category: spec.cat,
-          categoryType: CATEGORY_TO_CATEGORY_TYPE[spec.cat],
+          subCode: `${catCfg.code}_${i}v${i}`,
+          subLabel: `${labelBase} ${i} vs ${labelBase} ${i}`,
+          category: catCfg.code,
+          categoryType: meta.categoryType,
           teamASlotKey: aKey,
           teamBSlotKey: bKey,
           teamAPlayerIds: aPids,
           teamBPlayerIds: bPids,
+          pointsPerWin: pts,
         });
+      }
+    } else {
+      for (let a = 1; a <= count; a++) {
+        for (let b = 1; b <= count; b++) {
+          const aKey = `${catCfg.code}${a}`;
+          const bKey = `${catCfg.code}${b}`;
+          const aPids = (teamASlots[aKey] ?? []).filter(Boolean);
+          const bPids = (teamBSlots[bKey] ?? []).filter(Boolean);
+          pool.push({
+            subCode: `${catCfg.code}_${a}v${b}`,
+            subLabel: `${labelBase} ${a} vs ${labelBase} ${b}`,
+            category: catCfg.code,
+            categoryType: meta.categoryType,
+            teamASlotKey: aKey,
+            teamBSlotKey: bKey,
+            teamAPlayerIds: aPids,
+            teamBPlayerIds: bPids,
+            pointsPerWin: pts,
+          });
+        }
       }
     }
   }
@@ -582,6 +920,7 @@ export interface ClubBattleRelayStateEvaluation {
 
 export interface ClubBattleRelayConfigInput {
   part2_team_battle: {
+    enabled?: boolean;
     turn_rule?: ClubBattleTurnRule;
     target_score: number;
     points_per_turn: number;
@@ -593,8 +932,7 @@ export interface ClubBattleRelayConfigInput {
 }
 
 /**
- * Evaluates cumulative Rally Team Battle state across rotating turns
- * (`MD -> XD1 -> XD2 -> WD -> MS -> WS`) under either:
+ * Evaluates cumulative Rally Team Battle state across rotating turns under either:
  * - `fixed_milestone`: fixed milestones `(completedTurns + 1) * points_per_turn` (5, 10, 15...)
  * - `delta_per_turn`: first side to score `+points_per_turn` from turn start `(turnStartA, turnStartB)`
  */
@@ -640,7 +978,6 @@ export function evaluateTeamBattleRelayState(
         ? Math.min(targetScore, (validTurns.length + (isMatchComplete ? 0 : 1)) * pointsPerTurn)
         : Math.min(targetScore, Math.max(turnBaseA, turnBaseB) + pointsPerTurn);
   } else if (Math.max(sA, sB) >= pointsPerTurn) {
-    // Fallback deterministic estimate when turnHistory was not recorded yet
     const milestoneIndex =
       isMatchComplete
         ? Math.max(0, Math.ceil(Math.max(sA, sB) / pointsPerTurn) - 1)
@@ -724,7 +1061,6 @@ export function advanceRelayTurnHistory(
       ? config.part2_team_battle.rotation
       : DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG.part2_team_battle.rotation;
 
-  // Roll back any completed turn whose end score is strictly above the reverted score
   const trimmed = prevHistory.filter(
     (t) => t.endA <= sA && t.endB <= sB && !(sA === t.startA && sB === t.startB),
   );
@@ -755,8 +1091,8 @@ export function advanceRelayTurnHistory(
           label: CLUB_BATTLE_RELAY_LABELS[code],
           startA: baseA,
           startB: baseB,
-          endA: Math.max(endA, sA >= milestone && sB < milestone ? endA : endA),
-          endB: Math.max(endB, sB >= milestone && sA < milestone ? endB : endB),
+          endA,
+          endB,
           winnerSide: sA >= milestone && (sB < milestone || sA >= sB) ? 'a' : 'b',
         };
         nextHistory.push(justCompletedTurn);
@@ -798,15 +1134,20 @@ export interface ClubBattleSubMatchSummaryInput {
   score_a: number;
   score_b: number;
   winner_side: ClubBattleSide | null;
+  points_per_win?: number | null;
+  live_state?: { points_per_win?: unknown } | null;
 }
 
 export interface ClubVsClubMatchSummary {
   part1Played: number;
   part1Total: number;
+  part1CancelledCount: number;
+  part1MaxPoints: number;
   part1WinsA: number;
   part1WinsB: number;
   part1PointDiffA: number;
   part1PointDiffB: number;
+  part2Enabled: boolean;
   part2Played: boolean;
   part2WinnerSide: ClubBattleSide | null;
   part2ScoreA: number;
@@ -824,21 +1165,41 @@ export interface ClubVsClubMatchSummary {
 
 const FINISHED_STATUSES = new Set(['confirmed', 'walkover']);
 
+function resolvePart1MatchPoints(
+  sm: ClubBattleSubMatchSummaryInput,
+  pointsByCode: Map<ClubBattlePart1Category, number>,
+): number {
+  if (typeof sm.points_per_win === 'number' && Number.isFinite(sm.points_per_win) && sm.points_per_win > 0) {
+    return Math.floor(sm.points_per_win);
+  }
+  const lsPts = sm.live_state?.points_per_win;
+  if (typeof lsPts === 'number' && Number.isFinite(lsPts) && lsPts > 0) {
+    return Math.floor(lsPts);
+  }
+  const inferred = inferClubBattleCategoryFromKey(sm.sub_code);
+  if (inferred) {
+    return pointsByCode.get(inferred) ?? 1;
+  }
+  return 1;
+}
+
 /**
- * Computes the overall 36-point scorecard (31 Part 1 matches + 5 bonus pts for 75-pt Team Battle).
+ * Dynamically aggregates Part 1 match points (excluding cancelled matches)
+ * and optional Part 2 Team Battle bonus points.
  */
 export function computeClubVsClubSummary(
   part1SubMatches: readonly ClubBattleSubMatchSummaryInput[],
   teamBattleSubMatch: ClubBattleSubMatchSummaryInput | null | undefined,
   config: ClubVsClubBattleConfig = DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
 ): ClubVsClubMatchSummary {
-  const part1Total =
-    config.part1_slots.MD * config.part1_slots.MD +
-    config.part1_slots.WD * config.part1_slots.WD +
-    config.part1_slots.XD * config.part1_slots.XD +
-    config.part1_slots.MS * config.part1_slots.MS;
-  const bonusPoints = config.part2_team_battle.bonus_points;
+  const preview = computeClubBattleConfigPreview(config);
+  const pointsByCode = new Map<ClubBattlePart1Category, number>(
+    config.part1_categories.map((c) => [c.code, clampInt(c.points_per_win, 1, 1, 5)]),
+  );
 
+  let part1CancelledCount = 0;
+  let activeCount = 0;
+  let activePointsPossible = 0;
   let part1Played = 0;
   let part1WinsA = 0;
   let part1WinsB = 0;
@@ -846,34 +1207,52 @@ export function computeClubVsClubSummary(
   let part1PointDiffB = 0;
 
   for (const sm of part1SubMatches) {
+    if (sm.status === 'cancelled') {
+      part1CancelledCount++;
+      continue;
+    }
+    activeCount++;
+    const weight = resolvePart1MatchPoints(sm, pointsByCode);
+    activePointsPossible += weight;
+
     if (!FINISHED_STATUSES.has(sm.status)) continue;
     part1Played++;
-    if (sm.winner_side === 'a') part1WinsA++;
-    else if (sm.winner_side === 'b') part1WinsB++;
+    if (sm.winner_side === 'a') part1WinsA += weight;
+    else if (sm.winner_side === 'b') part1WinsB += weight;
     const diff = (sm.score_a ?? 0) - (sm.score_b ?? 0);
     part1PointDiffA += diff;
     part1PointDiffB -= diff;
   }
 
-  const part2Played = Boolean(
-    teamBattleSubMatch && FINISHED_STATUSES.has(teamBattleSubMatch.status),
-  );
-  const part2ScoreA = teamBattleSubMatch?.score_a ?? 0;
-  const part2ScoreB = teamBattleSubMatch?.score_b ?? 0;
+  const part1Total = part1SubMatches.length > 0 ? activeCount : preview.part1MatchesCount;
+  const part1MaxPoints =
+    part1SubMatches.length > 0 ? activePointsPossible : preview.part1MaxPoints;
+
+  const part2Enabled = config.part2_team_battle.enabled !== false;
+  const bonusPoints = part2Enabled
+    ? clampInt(config.part2_team_battle.bonus_points, 5, 1, 20)
+    : 0;
+
+  const part2Played =
+    part2Enabled &&
+    Boolean(teamBattleSubMatch && FINISHED_STATUSES.has(teamBattleSubMatch.status));
+  const part2ScoreA = part2Enabled ? (teamBattleSubMatch?.score_a ?? 0) : 0;
+  const part2ScoreB = part2Enabled ? (teamBattleSubMatch?.score_b ?? 0) : 0;
   const part2WinnerSide = part2Played ? teamBattleSubMatch?.winner_side ?? null : null;
   const part2BonusA = part2WinnerSide === 'a' ? bonusPoints : 0;
   const part2BonusB = part2WinnerSide === 'b' ? bonusPoints : 0;
 
   const totalPointsA = part1WinsA + part2BonusA;
   const totalPointsB = part1WinsB + part2BonusB;
-  const maxTotalPoints = part1Total + bonusPoints;
+  const maxTotalPoints = part1MaxPoints + bonusPoints;
 
   let winnerSide: ClubBattleSide | null = null;
   let isTied18_18 = false;
   let resolvedByTiebreak = false;
   let resolutionNote: string | null = null;
 
-  const allCompleted = part1Played >= part1Total && part2Played;
+  const allCompleted =
+    part1Total > 0 && part1Played >= part1Total && (!part2Enabled || part2Played);
   const halfMax = maxTotalPoints / 2;
 
   if (totalPointsA > totalPointsB) {
@@ -908,10 +1287,13 @@ export function computeClubVsClubSummary(
   return {
     part1Played,
     part1Total,
+    part1CancelledCount,
+    part1MaxPoints,
     part1WinsA,
     part1WinsB,
     part1PointDiffA,
     part1PointDiffB,
+    part2Enabled,
     part2Played,
     part2WinnerSide,
     part2ScoreA,

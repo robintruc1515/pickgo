@@ -2,30 +2,35 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Ban,
   CalendarClock,
   ChevronDown,
   ChevronUp,
   Flame,
   Loader2,
   Play,
+  Plus,
   RefreshCw,
   Settings2,
   ShieldAlert,
   Swords,
   Trophy,
   Users,
+  X,
 } from 'lucide-react';
 import {
+  CLUB_BATTLE_CATEGORY_META,
+  CLUB_BATTLE_PART1_CATEGORY_ORDER,
   CLUB_BATTLE_RELAY_LABELS,
+  computeClubBattleConfigPreview,
   computeClubVsClubSummary,
   DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
   evaluateTeamBattleRelayState,
   parseClubVsClubBattleConfig,
   type ClubBattleLineupSlots,
+  type ClubBattlePart1Category,
   type ClubBattleRelayTurnRecord,
   type ClubBattleRosterPlayer,
-  type ClubBattleTiebreakOnDraw,
-  type ClubBattleTurnRule,
   type ClubVsClubBattleConfig,
   type PickleballCourtPlayer,
   type PickleballLiveStateJson,
@@ -34,6 +39,8 @@ import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { ClubBattleConfigEditor } from '@/components/tournaments/club-battle-config-editor';
 import { ClubBattleLineupBuilder } from '@/components/tournaments/club-battle-lineup-builder';
 import {
   TournamentLandscapeRefereeModal,
@@ -70,7 +77,13 @@ interface ClubBattleRosterRow {
   lineup_locked: boolean;
 }
 
-type Part1Filter = 'ALL' | 'MD' | 'WD' | 'XD' | 'MS';
+type Part1Filter = 'ALL' | ClubBattlePart1Category;
+
+const CANCEL_REASON_PRESETS = [
+  '2 đội thống nhất cắt bớt do thiếu VĐV',
+  'VĐV chấn thương / bận đột xuất',
+  'Quá giờ sân — thống nhất hủy trận',
+];
 
 export function ClubBattleMatchCenter({
   tournamentId,
@@ -96,35 +109,37 @@ export function ClubBattleMatchCenter({
   }, [parsedPropCfg]);
   const cbCfg = liveCbCfg;
 
-  const [part2EditorOpen, setPart2EditorOpen] = useState(false);
-  const [savingPart2Cfg, setSavingPart2Cfg] = useState(false);
-  const [draftTurnRule, setDraftTurnRule] = useState<ClubBattleTurnRule>(
-    parsedPropCfg.part2_team_battle.turn_rule,
-  );
-  const [draftPointsPerTurn, setDraftPointsPerTurn] = useState<number>(
-    parsedPropCfg.part2_team_battle.points_per_turn,
-  );
-  const [draftTargetScore, setDraftTargetScore] = useState<number>(
-    parsedPropCfg.part2_team_battle.target_score,
-  );
-  const [draftBonusPoints, setDraftBonusPoints] = useState<number>(
-    parsedPropCfg.part2_team_battle.bonus_points,
-  );
-  const [draftTiebreak, setDraftTiebreak] = useState<ClubBattleTiebreakOnDraw>(
-    parsedPropCfg.part2_team_battle.tiebreak_on_draw,
-  );
+  const [btcConfigOpen, setBtcConfigOpen] = useState(false);
+  const [savingBtcCfg, setSavingBtcCfg] = useState(false);
+  const [draftCfg, setDraftCfg] = useState<ClubVsClubBattleConfig>(parsedPropCfg);
 
   useEffect(() => {
-    setDraftTurnRule(liveCbCfg.part2_team_battle.turn_rule);
-    setDraftPointsPerTurn(liveCbCfg.part2_team_battle.points_per_turn);
-    setDraftTargetScore(liveCbCfg.part2_team_battle.target_score);
-    setDraftBonusPoints(liveCbCfg.part2_team_battle.bonus_points);
-    setDraftTiebreak(liveCbCfg.part2_team_battle.tiebreak_on_draw);
+    setDraftCfg(liveCbCfg);
   }, [liveCbCfg]);
+
+  // Extra match modal / form state
+  const [extraFormOpen, setExtraFormOpen] = useState(false);
+  const [extraCat, setExtraCat] = useState<ClubBattlePart1Category>('MD');
+  const [extraA1, setExtraA1] = useState('');
+  const [extraA2, setExtraA2] = useState('');
+  const [extraB1, setExtraB1] = useState('');
+  const [extraB2, setExtraB2] = useState('');
+  const [extraReason, setExtraReason] = useState('');
+  const [addingExtra, setAddingExtra] = useState(false);
+
+  // Cancel match state
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [submittingCancel, setSubmittingCancel] = useState(false);
 
   const [subMatches, setSubMatches] = useState<TeamBattleSubMatchRow[]>(initialSubMatches);
   const [rosters, setRosters] = useState<ClubBattleRosterRow[]>([]);
   const [subTab, setSubTab] = useState<'part1' | 'part2'>('part1');
+  useEffect(() => {
+    if (!cbCfg.part2_team_battle.enabled && subTab === 'part2') {
+      setSubTab('part1');
+    }
+  }, [cbCfg.part2_team_battle.enabled, subTab]);
   const [part1Filter, setPart1Filter] = useState<Part1Filter>('ALL');
   const [lineupPanelOpen, setLineupPanelOpen] = useState<boolean>(
     isAdmin && initialSubMatches.length === 0,
@@ -234,13 +249,16 @@ export function ClubBattleMatchCenter({
     return part1Subs.filter((sm) => sm.sub_code.startsWith(`${part1Filter}_`));
   }, [part1Subs, part1Filter]);
 
+  const configPreview = useMemo(() => computeClubBattleConfigPreview(cbCfg), [cbCfg]);
+
   const part1Counts = useMemo(
     () => ({
-      ALL: part1Subs.length,
-      MD: part1Subs.filter((sm) => sm.sub_code.startsWith('MD_')).length,
-      WD: part1Subs.filter((sm) => sm.sub_code.startsWith('WD_')).length,
-      XD: part1Subs.filter((sm) => sm.sub_code.startsWith('XD_')).length,
-      MS: part1Subs.filter((sm) => sm.sub_code.startsWith('MS_')).length,
+      ALL: part1Subs.filter((sm) => sm.status !== 'cancelled').length,
+      MD: part1Subs.filter((sm) => sm.sub_code.startsWith('MD_') && sm.status !== 'cancelled').length,
+      WD: part1Subs.filter((sm) => sm.sub_code.startsWith('WD_') && sm.status !== 'cancelled').length,
+      XD: part1Subs.filter((sm) => sm.sub_code.startsWith('XD_') && sm.status !== 'cancelled').length,
+      MS: part1Subs.filter((sm) => sm.sub_code.startsWith('MS_') && sm.status !== 'cancelled').length,
+      WS: part1Subs.filter((sm) => sm.sub_code.startsWith('WS_') && sm.status !== 'cancelled').length,
     }),
     [part1Subs],
   );
@@ -295,14 +313,14 @@ export function ClubBattleMatchCenter({
     setGenerating(true);
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error } = await (supabase as any).rpc(
+      const { data, error } = await (supabase as any).rpc(
         'generate_club_battle_schedule',
         { p_event_id: eventId },
       );
       if (error) {
-        const msg = error.message ?? 'Không thể sinh lịch thi đấu 32 trận.';
+        const msg = error.message ?? 'Không thể sinh lịch thi đấu.';
         if (msg.includes('TWO_CLUB_LINEUPS_REQUIRED') || msg.includes('TWO_CLUB_TEAMS_REQUIRED')) {
-          setActionError('Cần lưu đủ đội hình 11 suất của cả 2 CLB trước khi sinh lịch.');
+          setActionError('Cần lưu đủ đội hình của cả 2 CLB trước khi sinh lịch.');
         } else if (msg.includes('SCHEDULE_ALREADY_HAS_RESULTS')) {
           setActionError('Đã có trận đang đánh hoặc đã chốt điểm — không thể sinh đè lịch mới.');
         } else {
@@ -310,7 +328,14 @@ export function ClubBattleMatchCenter({
         }
         return;
       }
-      setActionNotice('Đã sinh trọn bộ 31 trận Đôi/Đơn + 1 trận Team Battle 75 điểm!');
+      const res = (data ?? {}) as { part1_count?: number; part2_enabled?: boolean };
+      setActionNotice(
+        `Đã sinh ${res.part1_count ?? configPreview.part1MatchesCount} trận Phần 1${
+          res.part2_enabled !== false
+            ? ` + 1 trận Team Battle ${cbCfg.part2_team_battle.target_score} điểm!`
+            : '!'
+        }`,
+      );
       setLineupPanelOpen(false);
       await reloadData();
       onRefreshParent?.();
@@ -319,32 +344,28 @@ export function ClubBattleMatchCenter({
     }
   };
 
-  const handleSavePart2Config = async () => {
+  const handleSaveBtcConfig = async () => {
     setActionError('');
     setActionNotice('');
-    setSavingPart2Cfg(true);
+    setSavingBtcCfg(true);
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data, error } = await (supabase as any).rpc(
-        'update_club_battle_part2_config',
+        'update_club_battle_config',
         {
           p_event_id: eventId,
-          p_part2_config: {
-            turn_rule: draftTurnRule,
-            points_per_turn: draftPointsPerTurn,
-            target_score: draftTargetScore,
-            bonus_points: draftBonusPoints,
-            tiebreak_on_draw: draftTiebreak,
-          },
+          p_club_battle_config: draftCfg,
         },
       );
       if (error) {
-        const msg = error.message ?? 'Không thể cập nhật luật Team Battle.';
-        setActionError(
-          msg.includes('TEAM_BATTLE_ALREADY_STARTED')
-            ? 'Trận Team Battle đã có điểm — không thể đổi luật chuyển lượt.'
-            : msg,
-        );
+        const msg = error.message ?? 'Không thể lưu thiết lập BTC.';
+        if (msg.includes('PART1_SCHEDULE_LOCKED')) {
+          setActionError('Phần 1 đã có trận đang đấu/hoàn tất — không thể thay đổi số cặp Phần 1.');
+        } else if (msg.includes('TEAM_BATTLE_ALREADY_STARTED')) {
+          setActionError('Trận Team Battle đã có điểm — không thể đổi luật chuyển lượt.');
+        } else {
+          setActionError(msg);
+        }
         return;
       }
       const nextRaw = (data as { club_battle_config?: unknown } | null)?.club_battle_config;
@@ -352,21 +373,102 @@ export function ClubBattleMatchCenter({
       if (nextParsed) {
         setLiveCbCfg(nextParsed);
       }
-      setActionNotice('Đã cập nhật cấu hình Phần 2: Team Battle.');
-      setPart2EditorOpen(false);
+      setActionNotice('Đã lưu thiết lập Giao lưu 2 CLB!');
+      setBtcConfigOpen(false);
       await reloadData();
       onRefreshParent?.();
     } finally {
-      setSavingPart2Cfg(false);
+      setSavingBtcCfg(false);
     }
   };
 
-  const canEditPart2Config =
-    isAdmin &&
-    (!teamBattleSub ||
-      ((teamBattleSub.score_a ?? 0) === 0 &&
-        (teamBattleSub.score_b ?? 0) === 0 &&
-        (teamBattleSub.status === 'scheduled' || teamBattleSub.status === 'calling')));
+  const handleAddExtraMatch = async () => {
+    setActionError('');
+    setActionNotice('');
+    const meta = CLUB_BATTLE_CATEGORY_META[extraCat];
+    const teamAPids = meta.teamSize === 1 ? [extraA1] : [extraA1, extraA2];
+    const teamBPids = meta.teamSize === 1 ? [extraB1] : [extraB1, extraB2];
+    if (teamAPids.some((id) => !id) || teamBPids.some((id) => !id)) {
+      setActionError('Vui lòng chọn đủ VĐV cho cả 2 CLB trước khi thêm trận bổ sung.');
+      return;
+    }
+    if (meta.teamSize === 2 && (teamAPids[0] === teamAPids[1] || teamBPids[0] === teamBPids[1])) {
+      setActionError('Không thể chọn trùng cùng 1 VĐV cho cả 2 vị trí.');
+      return;
+    }
+
+    setAddingExtra(true);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any).rpc('add_club_battle_extra_match', {
+        p_event_id: eventId,
+        p_category_code: extraCat,
+        p_team_a_player_ids: teamAPids,
+        p_team_b_player_ids: teamBPids,
+        p_label: null,
+        p_reason: extraReason.trim() || '2 đội thống nhất đấu bổ sung',
+      });
+      if (error) {
+        setActionError(error.message ?? 'Không thể thêm trận bổ sung.');
+        return;
+      }
+      setExtraA1('');
+      setExtraA2('');
+      setExtraB1('');
+      setExtraB2('');
+      setExtraReason('');
+      setExtraFormOpen(false);
+      setActionNotice('Đã thêm 1 trận bổ sung vào Phần 1 và cập nhật tổng điểm.');
+      await reloadData();
+      onRefreshParent?.();
+    } finally {
+      setAddingExtra(false);
+    }
+  };
+
+  const handleConfirmCancelSubMatch = async (subMatchId: string) => {
+    setActionError('');
+    setActionNotice('');
+    if (!cancelReason.trim()) {
+      setActionError('Vui lòng chọn hoặc nhập lý do hủy trận.');
+      return;
+    }
+    setSubmittingCancel(true);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any).rpc('cancel_club_battle_sub_match', {
+        p_sub_match_id: subMatchId,
+        p_reason: cancelReason.trim(),
+      });
+      if (error) {
+        const msg = error.message ?? 'Không thể hủy trận.';
+        setActionError(
+          msg.includes('CANNOT_CANCEL_ACTIVE_OR_FINALIZED_MATCH')
+            ? 'Không thể hủy trận đang đấu hoặc đã chốt điểm.'
+            : msg,
+        );
+        return;
+      }
+      setCancellingId(null);
+      setCancelReason('');
+      setActionNotice('Đã hủy trận chưa đấu, trừ khỏi tổng điểm và lưu audit log.');
+      await reloadData();
+      onRefreshParent?.();
+    } finally {
+      setSubmittingCancel(false);
+    }
+  };
+
+  const lockPart1Config =
+    part1Subs.some((sm) =>
+      ['in_progress', 'submitted', 'confirmed', 'walkover'].includes(sm.status),
+    );
+  const lockPart2Config = Boolean(
+    teamBattleSub &&
+      ((teamBattleSub.score_a ?? 0) > 0 ||
+        (teamBattleSub.score_b ?? 0) > 0 ||
+        !['scheduled', 'calling'].includes(teamBattleSub.status)),
+  );
 
   const activeRefereeSub = useMemo(
     () => subMatches.find((s) => s.id === refereeSubId) ?? null,
@@ -377,7 +479,9 @@ export function ClubBattleMatchCenter({
     if (!activeRefereeSub) return null;
     const isRelay75 = activeRefereeSub.sub_code === 'TEAM_BATTLE_75';
     const isExtra11 = activeRefereeSub.sub_code === 'EXTRA_RALLY_11';
-    const isSingles = activeRefereeSub.sub_code.startsWith('MS_');
+    const isSingles =
+      activeRefereeSub.sub_code.startsWith('MS_') ||
+      activeRefereeSub.sub_code.startsWith('WS_');
 
     const mapPids = (
       pids: string[],
@@ -487,16 +591,21 @@ export function ClubBattleMatchCenter({
 
   return (
     <div className="space-y-4" data-testid="club-battle-match-center">
-      {/* 1. BẢNG ĐIỂM TỔNG 36 ĐIỂM (CLB A vs CLB B) */}
+      {/* 1. BẢNG ĐIỂM TỔNG ĐỘNG (CLB A vs CLB B) */}
       <div className="rounded-2xl bg-gradient-to-br from-[#0F3D2E] via-[#124A38] to-[#165B43] p-4 text-white shadow-sm border border-[#C9A227]/35 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-[11px] font-extrabold text-[#FDE68A]">
             <Swords className="w-3.5 h-3.5" />
-            <span>GIAO LƯU 2 CLB • TỔNG {summary.maxTotalPoints} ĐIỂM</span>
+            <span className="tabular-nums">
+              GIAO LƯU 2 CLB • TỔNG {summary.maxTotalPoints} ĐIỂM
+            </span>
           </div>
           <span className="text-[11px] font-semibold text-emerald-100 tabular-nums">
-            Phần 1: {summary.part1Played}/{summary.part1Total} • Phần 2:{' '}
-            {summary.part2Played ? 'Đã chốt' : 'Chờ đấu'}
+            Phần 1: {summary.part1Played}/{summary.part1Total}
+            {summary.part1CancelledCount > 0 ? ` (${summary.part1CancelledCount} hủy)` : ''} •{' '}
+            {summary.part2Enabled
+              ? `Phần 2: ${summary.part2Played ? 'Đã chốt' : 'Chờ đấu'}`
+              : 'Team Battle: Tắt'}
           </span>
         </div>
 
@@ -506,8 +615,14 @@ export function ClubBattleMatchCenter({
               {teamAName}
             </p>
             <p className="text-[11px] text-emerald-200 tabular-nums">
-              Đôi/Đơn: <strong>{summary.part1WinsA}</strong> • TB{cbCfg.part2_team_battle.target_score}:{' '}
-              <strong className="text-[#FDE68A]">+{summary.part2BonusA}đ</strong>
+              Đôi/Đơn: <strong>{summary.part1WinsA}</strong>
+              {summary.part2Enabled && (
+                <>
+                  {' '}
+                  • TB{cbCfg.part2_team_battle.target_score}:{' '}
+                  <strong className="text-[#FDE68A]">+{summary.part2BonusA}đ</strong>
+                </>
+              )}
             </p>
             <p className="text-[10px] text-white/60 tabular-nums">
               HS Phần 1: {summary.part1PointDiffA > 0 ? `+${summary.part1PointDiffA}` : summary.part1PointDiffA}
@@ -518,7 +633,7 @@ export function ClubBattleMatchCenter({
             <div className="text-3xl sm:text-4xl font-black tracking-tight tabular-nums text-[#FACC15]">
               {summary.totalPointsA} – {summary.totalPointsB}
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/80">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/80 tabular-nums">
               / {summary.maxTotalPoints} điểm
             </span>
           </div>
@@ -528,8 +643,14 @@ export function ClubBattleMatchCenter({
               {teamBName}
             </p>
             <p className="text-[11px] text-emerald-200 tabular-nums">
-              Đôi/Đơn: <strong>{summary.part1WinsB}</strong> • TB{cbCfg.part2_team_battle.target_score}:{' '}
-              <strong className="text-[#FDE68A]">+{summary.part2BonusB}đ</strong>
+              Đôi/Đơn: <strong>{summary.part1WinsB}</strong>
+              {summary.part2Enabled && (
+                <>
+                  {' '}
+                  • TB{cbCfg.part2_team_battle.target_score}:{' '}
+                  <strong className="text-[#FDE68A]">+{summary.part2BonusB}đ</strong>
+                </>
+              )}
             </p>
             <p className="text-[10px] text-white/60 tabular-nums">
               HS Phần 1: {summary.part1PointDiffB > 0 ? `+${summary.part1PointDiffB}` : summary.part1PointDiffB}
@@ -545,6 +666,63 @@ export function ClubBattleMatchCenter({
         )}
       </div>
 
+      {/* 1B. THIẾT LẬP BTC ĐỘNG (BẬT/TẮT NỘI DUNG, SỐ CẶP, ĐẤU CHÉO/1-1, TEAM BATTLE) */}
+      {isAdmin && (
+        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+          <button
+            type="button"
+            onClick={() => setBtcConfigOpen((v) => !v)}
+            data-testid="club-battle-btc-config-toggle"
+            className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-2 bg-slate-50/80 hover:bg-slate-100/70 transition text-left"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Settings2 className="w-4 h-4 text-[#0F3D2E] shrink-0" />
+              <span className="text-sm font-extrabold text-[#0F172A] truncate tabular-nums">
+                ⚙️ Thiết lập BTC ({configPreview.part1MatchesCount} trận •{' '}
+                {cbCfg.part2_team_battle.enabled
+                  ? `TB ${cbCfg.part2_team_battle.target_score}đ`
+                  : 'Tắt TB'}
+                )
+              </span>
+            </div>
+            {btcConfigOpen ? (
+              <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+            )}
+          </button>
+
+          {btcConfigOpen && (
+            <div className="p-3.5 border-t border-slate-100 space-y-3">
+              <ClubBattleConfigEditor
+                value={draftCfg}
+                onChange={setDraftCfg}
+                lockPart1={lockPart1Config}
+                lockPart2={lockPart2Config}
+              />
+
+              {actionError && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-[#C81E3A] flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>{actionError}</span>
+                </div>
+              )}
+
+              <Button
+                type="button"
+                disabled={savingBtcCfg || (lockPart1Config && lockPart2Config)}
+                onClick={() => void handleSaveBtcConfig()}
+                data-testid="save-club-battle-btc-config-btn"
+                className="w-full min-h-[46px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-extrabold text-sm"
+              >
+                {savingBtcCfg && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                Lưu Thiết Lập BTC
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 2. QUẢN LÝ ĐỘI HÌNH 2 CLB & SINH LỊCH (BTC) */}
       {isAdmin && (
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
@@ -555,8 +733,8 @@ export function ClubBattleMatchCenter({
           >
             <div className="flex items-center gap-2 min-w-0">
               <Users className="w-4 h-4 text-[#0F3D2E] shrink-0" />
-              <span className="text-sm font-extrabold text-[#0F172A] truncate">
-                Đội hình 2 CLB ({rosters.length}/2 đã chốt) & Sinh lịch 32 trận
+              <span className="text-sm font-extrabold text-[#0F172A] truncate tabular-nums">
+                Đội hình 2 CLB ({rosters.length}/2 đã chốt) & Sinh lịch {configPreview.part1MatchesCount} trận
               </span>
             </div>
             {lineupPanelOpen ? (
@@ -596,13 +774,13 @@ export function ClubBattleMatchCenter({
                 const editRosterRow = editTeam ? rosterByTeamId.get(editTeam.id) : null;
                 return (
                   <ClubBattleLineupBuilder
-                    key={editTeam?.id ?? `new-club-${activeClubEditIdx}`}
+                    key={`${editTeam?.id ?? `new-club-${activeClubEditIdx}`}-${configPreview.totalSlotsPerClub}-${cbCfg.max_categories_per_player}`}
                     eventId={eventId}
                     teamId={editTeam?.id ?? null}
                     initialTeamName={editTeam?.name ?? ''}
                     initialRoster={toBuilderRoster(editTeam?.id)}
                     initialSlots={editRosterRow?.lineup_slots ?? {}}
-                    maxCategoriesPerPlayer={cbCfg.max_categories_per_player}
+                    clubBattleConfig={cbCfg}
                     lineupLocked={editRosterRow?.lineup_locked ?? false}
                     isAdmin={isAdmin}
                     onSaved={async () => {
@@ -637,7 +815,10 @@ export function ClubBattleMatchCenter({
                   ) : (
                     <CalendarClock className="w-4 h-4 mr-2" />
                   )}
-                  ⚡ Sinh lịch {summary.part1Total} trận Đôi/Đơn + Team Battle {cbCfg.part2_team_battle.target_score}đ
+                  ⚡ Sinh lịch {configPreview.part1MatchesCount} trận Đôi/Đơn
+                  {cbCfg.part2_team_battle.enabled
+                    ? ` + Team Battle ${cbCfg.part2_team_battle.target_score}đ`
+                    : ''}
                 </Button>
               </div>
             </div>
@@ -645,8 +826,24 @@ export function ClubBattleMatchCenter({
         </div>
       )}
 
-      {/* 3. 2 TAB CON: 31 TRẬN ĐÔI & ĐƠN | TEAM BATTLE */}
-      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-white p-1.5 border border-slate-200 shadow-xs">
+      {actionNotice && !lineupPanelOpen && !btcConfigOpen && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-[#0F3D2E]">
+          {actionNotice}
+        </div>
+      )}
+      {actionError && !lineupPanelOpen && !btcConfigOpen && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-[#C81E3A] flex items-center gap-2">
+          <ShieldAlert className="w-4 h-4 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      {/* 3. 2 TAB CON: TRẬN ĐÔI & ĐƠN | TEAM BATTLE */}
+      <div
+        className={`grid gap-2 rounded-2xl bg-white p-1.5 border border-slate-200 shadow-xs ${
+          cbCfg.part2_team_battle.enabled ? 'grid-cols-2' : 'grid-cols-1'
+        }`}
+      >
         <button
           type="button"
           onClick={() => setSubTab('part1')}
@@ -657,53 +854,209 @@ export function ClubBattleMatchCenter({
               : 'text-slate-700 hover:bg-slate-50'
           }`}
         >
-          📋 {summary.part1Total} Trận Đôi & Đơn ({part1Subs.length})
+          📋 {summary.part1Total} Trận Đôi & Đơn
         </button>
-        <button
-          type="button"
-          onClick={() => setSubTab('part2')}
-          data-testid="club-battle-tab-part2"
-          className={`min-h-[44px] rounded-xl px-3 text-xs sm:text-sm font-extrabold transition ${
-            subTab === 'part2'
-              ? 'bg-[#C81E3A] text-white shadow-xs'
-              : 'text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          🔥 Team Battle {cbCfg.part2_team_battle.target_score} điểm
-        </button>
+        {cbCfg.part2_team_battle.enabled && (
+          <button
+            type="button"
+            onClick={() => setSubTab('part2')}
+            data-testid="club-battle-tab-part2"
+            className={`min-h-[44px] rounded-xl px-3 text-xs sm:text-sm font-extrabold transition ${
+              subTab === 'part2'
+                ? 'bg-[#C81E3A] text-white shadow-xs'
+                : 'text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            🔥 Team Battle {cbCfg.part2_team_battle.target_score} điểm
+          </button>
+        )}
       </div>
 
-      {/* TAB 1: 31 TRẬN ĐÔI & ĐƠN */}
+      {/* TAB 1: CÁC TRẬN ĐÔI & ĐƠN + THÊM TRẬN BỔ SUNG / HỦY TRẬN CHƯA ĐẤU */}
       {subTab === 'part1' && (
         <div className="space-y-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {(
-              [
-                { id: 'ALL', label: `Tất cả (${part1Counts.ALL})` },
-                { id: 'MD', label: `Đôi nam (${part1Counts.MD})` },
-                { id: 'WD', label: `Đôi nữ (${part1Counts.WD})` },
-                { id: 'XD', label: `Nam nữ (${part1Counts.XD})` },
-                { id: 'MS', label: `Đơn nam (${part1Counts.MS})` },
-              ] as const
-            ).map((pill) => (
-              <button
-                key={pill.id}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-1">
+              {(
+                [
+                  { id: 'ALL' as const, label: `Tất cả (${part1Counts.ALL})`, show: true },
+                  { id: 'MD' as const, label: `Đôi nam (${part1Counts.MD})`, show: part1Counts.MD > 0 },
+                  { id: 'WD' as const, label: `Đôi nữ (${part1Counts.WD})`, show: part1Counts.WD > 0 },
+                  { id: 'XD' as const, label: `Nam nữ (${part1Counts.XD})`, show: part1Counts.XD > 0 },
+                  { id: 'MS' as const, label: `Đơn nam (${part1Counts.MS})`, show: part1Counts.MS > 0 },
+                  { id: 'WS' as const, label: `Đơn nữ (${part1Counts.WS})`, show: part1Counts.WS > 0 },
+                ]
+              )
+                .filter((pill) => pill.show)
+                .map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setPart1Filter(pill.id)}
+                    className={`min-h-[38px] shrink-0 rounded-full px-3.5 text-xs font-extrabold border transition ${
+                      part1Filter === pill.id
+                        ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+            </div>
+
+            {isAdmin && parentMatch && (
+              <Button
                 type="button"
-                onClick={() => setPart1Filter(pill.id)}
-                className={`min-h-[38px] shrink-0 rounded-full px-3.5 text-xs font-extrabold border transition ${
-                  part1Filter === pill.id
-                    ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
+                size="sm"
+                onClick={() => setExtraFormOpen((v) => !v)}
+                data-testid="open-add-extra-match-btn"
+                className="min-h-[38px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-[#FDE68A] text-xs font-extrabold shrink-0"
               >
-                {pill.label}
-              </button>
-            ))}
+                <Plus className="w-3.5 h-3.5 mr-1" />
+                Thêm trận bổ sung
+              </Button>
+            )}
           </div>
+
+          {/* Form Thêm trận bổ sung */}
+          {isAdmin && extraFormOpen && (
+            <div
+              data-testid="add-extra-match-panel"
+              className="rounded-2xl border border-[#0F3D2E]/25 bg-[#ECFDF5]/60 p-3.5 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-extrabold text-[#0F3D2E]">
+                  ➕ Thêm trận bổ sung vào Phần 1 (tự cộng vào tổng điểm)
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setExtraFormOpen(false)}
+                  className="text-slate-500 hover:text-slate-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {CLUB_BATTLE_PART1_CATEGORY_ORDER.map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => {
+                      setExtraCat(code);
+                      setExtraA1('');
+                      setExtraA2('');
+                      setExtraB1('');
+                      setExtraB2('');
+                    }}
+                    className={`min-h-[36px] rounded-xl border px-3 text-xs font-extrabold ${
+                      extraCat === code
+                        ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                        : 'border-slate-200 bg-white text-slate-700'
+                    }`}
+                  >
+                    {CLUB_BATTLE_CATEGORY_META[code].label}
+                  </button>
+                ))}
+              </div>
+
+              {(() => {
+                const meta = CLUB_BATTLE_CATEGORY_META[extraCat];
+                const g0 = extraCat === 'WD' || extraCat === 'WS' ? 'female' : 'male';
+                const g1 = extraCat === 'MD' ? 'male' : 'female';
+                const listA0 = masterRosterA.filter((p) => (p.gender ?? 'male') === g0);
+                const listA1 = masterRosterA.filter((p) => (p.gender ?? 'male') === g1);
+                const listB0 = masterRosterB.filter((p) => (p.gender ?? 'male') === g0);
+                const listB1 = masterRosterB.filter((p) => (p.gender ?? 'male') === g1);
+
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold text-[#0F3D2E]">{teamAName}</p>
+                      <select
+                        value={extraA1}
+                        onChange={(e) => setExtraA1(e.target.value)}
+                        className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-900"
+                      >
+                        <option value="">-- Chọn VĐV 1 ({g0 === 'female' ? 'Nữ' : 'Nam'}) --</option>
+                        {listA0.map((p) => (
+                          <option key={p.id} value={p.id} disabled={p.id === extraA2}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                      {meta.teamSize === 2 && (
+                        <select
+                          value={extraA2}
+                          onChange={(e) => setExtraA2(e.target.value)}
+                          className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-900"
+                        >
+                          <option value="">-- Chọn VĐV 2 ({g1 === 'female' ? 'Nữ' : 'Nam'}) --</option>
+                          {listA1.map((p) => (
+                            <option key={p.id} value={p.id} disabled={p.id === extraA1}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold text-[#0F3D2E]">{teamBName}</p>
+                      <select
+                        value={extraB1}
+                        onChange={(e) => setExtraB1(e.target.value)}
+                        className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-900"
+                      >
+                        <option value="">-- Chọn VĐV 1 ({g0 === 'female' ? 'Nữ' : 'Nam'}) --</option>
+                        {listB0.map((p) => (
+                          <option key={p.id} value={p.id} disabled={p.id === extraB2}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                      {meta.teamSize === 2 && (
+                        <select
+                          value={extraB2}
+                          onChange={(e) => setExtraB2(e.target.value)}
+                          className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-900"
+                        >
+                          <option value="">-- Chọn VĐV 2 ({g1 === 'female' ? 'Nữ' : 'Nam'}) --</option>
+                          {listB1.map((p) => (
+                            <option key={p.id} value={p.id} disabled={p.id === extraB1}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <Input
+                value={extraReason}
+                onChange={(e) => setExtraReason(e.target.value)}
+                placeholder="Ghi chú ngắn (vd: 2 đội giao lưu thêm 1 trận đôi nam)"
+                className="min-h-[42px] bg-white text-base"
+              />
+
+              <Button
+                type="button"
+                disabled={addingExtra}
+                onClick={() => void handleAddExtraMatch()}
+                data-testid="confirm-add-extra-match-btn"
+                className="w-full min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-extrabold text-xs"
+              >
+                {addingExtra && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
+                Xác nhận thêm trận bổ sung
+              </Button>
+            </div>
+          )}
 
           {filteredPart1.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-              Chưa có lịch 31 trận Phần 1. {isAdmin ? 'Hãy chốt đội hình 2 CLB và bấm Sinh lịch ở trên.' : 'BTC sẽ cập nhật lịch thi đấu sớm nhất.'}
+              Chưa có lịch trận Phần 1. {isAdmin ? 'Hãy chốt đội hình 2 CLB và bấm Sinh lịch ở trên.' : 'BTC sẽ cập nhật lịch thi đấu sớm nhất.'}
             </div>
           ) : (
             <div className="space-y-2">
@@ -716,32 +1069,61 @@ export function ClubBattleMatchCenter({
                   .join(' / ');
                 const isDone = sm.status === 'confirmed' || sm.status === 'walkover';
                 const isLive = sm.status === 'in_progress' || sm.status === 'calling';
+                const isCancelled = sm.status === 'cancelled';
+                const canCancel =
+                  isAdmin && (sm.status === 'scheduled' || sm.status === 'calling');
+                const cancelReasonText = (
+                  sm.live_state as { cancel_reason?: string } | null | undefined
+                )?.cancel_reason;
                 const courtName = sm.court_id ? courtMap.get(sm.court_id) : null;
 
                 return (
                   <div
                     key={sm.id}
-                    className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs space-y-2"
+                    data-testid={`club-battle-sub-card-${sm.sub_code}`}
+                    className={`rounded-2xl border p-3.5 shadow-xs space-y-2 ${
+                      isCancelled
+                        ? 'border-slate-200 bg-slate-50/80 opacity-75'
+                        : 'border-slate-200 bg-white'
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         <span className="rounded-full bg-[#ECFDF5] px-2 py-0.5 font-extrabold text-[#0F3D2E] tabular-nums">
                           #{sm.slot_order}
                         </span>
-                        <span className="font-bold text-slate-700 truncate">
+                        <span
+                          className={`font-bold truncate ${
+                            isCancelled ? 'line-through text-slate-400' : 'text-slate-700'
+                          }`}
+                        >
                           {sm.sub_label}
                         </span>
-                        {courtName && (
+                        {courtName && !isCancelled && (
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
                             {courtName}
                           </span>
                         )}
                       </div>
                       <Badge
-                        variant={isDone ? 'success' : isLive ? 'warning' : 'default'}
+                        variant={
+                          isCancelled
+                            ? 'danger'
+                            : isDone
+                              ? 'success'
+                              : isLive
+                                ? 'warning'
+                                : 'default'
+                        }
                         className="shrink-0"
                       >
-                        {isDone ? 'Đã xong' : isLive ? 'Đang đấu' : 'Chờ đấu'}
+                        {isCancelled
+                          ? 'Đã hủy'
+                          : isDone
+                            ? 'Đã xong'
+                            : isLive
+                              ? 'Đang đấu'
+                              : 'Chờ đấu'}
                       </Badge>
                     </div>
 
@@ -749,19 +1131,27 @@ export function ClubBattleMatchCenter({
                       <div className="min-w-0">
                         <p
                           className={`text-xs sm:text-sm font-bold truncate ${
-                            sm.winner_side === 'a' ? 'text-[#0F3D2E]' : 'text-slate-800'
+                            isCancelled
+                              ? 'text-slate-400'
+                              : sm.winner_side === 'a'
+                                ? 'text-[#0F3D2E]'
+                                : 'text-slate-800'
                           }`}
                         >
                           {pANames || teamAName}
                         </p>
                       </div>
                       <div className="px-2 py-1 rounded-xl bg-slate-100 text-sm sm:text-base font-black text-[#0F172A] tabular-nums">
-                        {sm.score_a} – {sm.score_b}
+                        {isCancelled ? '—' : `${sm.score_a} – ${sm.score_b}`}
                       </div>
                       <div className="min-w-0 text-right">
                         <p
                           className={`text-xs sm:text-sm font-bold truncate ${
-                            sm.winner_side === 'b' ? 'text-[#0F3D2E]' : 'text-slate-800'
+                            isCancelled
+                              ? 'text-slate-400'
+                              : sm.winner_side === 'b'
+                                ? 'text-[#0F3D2E]'
+                                : 'text-slate-800'
                           }`}
                         >
                           {pBNames || teamBName}
@@ -769,18 +1159,96 @@ export function ClubBattleMatchCenter({
                       </div>
                     </div>
 
-                    {isAdmin && (
-                      <div className="flex justify-end pt-1">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setRefereeSubId(sm.id)}
-                          className="min-h-[40px] rounded-xl text-xs font-bold border-[#0F3D2E]/30 text-[#0F3D2E] hover:bg-[#ECFDF5]"
-                        >
-                          <Play className="w-3.5 h-3.5 mr-1" />
-                          Chấm điểm sân ngang
-                        </Button>
+                    {isCancelled && cancelReasonText && (
+                      <p className="text-[11px] font-semibold text-slate-500">
+                        Lý do hủy: {cancelReasonText}
+                      </p>
+                    )}
+
+                    {isAdmin && !isCancelled && (
+                      <div className="space-y-2 pt-1">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                          {canCancel && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              data-testid={`cancel-sub-btn-${sm.sub_code}`}
+                              onClick={() => {
+                                setCancellingId((cur) => (cur === sm.id ? null : sm.id));
+                                setCancelReason('');
+                              }}
+                              className="min-h-[40px] rounded-xl text-xs font-bold border-rose-200 text-[#C81E3A] hover:bg-rose-50"
+                            >
+                              <Ban className="w-3.5 h-3.5 mr-1" />
+                              ✕ Hủy trận này
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setRefereeSubId(sm.id)}
+                            className="min-h-[40px] rounded-xl text-xs font-bold border-[#0F3D2E]/30 text-[#0F3D2E] hover:bg-[#ECFDF5]"
+                          >
+                            <Play className="w-3.5 h-3.5 mr-1" />
+                            Chấm điểm sân ngang
+                          </Button>
+                        </div>
+
+                        {cancellingId === sm.id && (
+                          <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-2.5 space-y-2">
+                            <p className="text-[11px] font-extrabold text-[#C81E3A]">
+                              Xác nhận hủy trận này (trừ khỏi tổng điểm chung cuộc):
+                            </p>
+                            <div className="flex flex-wrap gap-1">
+                              {CANCEL_REASON_PRESETS.map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => setCancelReason(preset)}
+                                  className={`rounded-lg border px-2 py-1 text-[10.5px] font-bold ${
+                                    cancelReason === preset
+                                      ? 'border-[#C81E3A] bg-[#C81E3A] text-white'
+                                      : 'border-rose-200 bg-white text-slate-700'
+                                  }`}
+                                >
+                                  {preset}
+                                </button>
+                              ))}
+                            </div>
+                            <Input
+                              value={cancelReason}
+                              onChange={(e) => setCancelReason(e.target.value)}
+                              placeholder="Nhập lý do hủy trận..."
+                              className="min-h-[40px] bg-white text-base"
+                            />
+                            <div className="flex justify-end gap-2">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setCancellingId(null)}
+                                className="min-h-[38px] text-xs"
+                              >
+                                Đóng
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={submittingCancel || !cancelReason.trim()}
+                                onClick={() => void handleConfirmCancelSubMatch(sm.id)}
+                                data-testid={`confirm-cancel-sub-btn-${sm.sub_code}`}
+                                className="min-h-[38px] rounded-xl bg-[#C81E3A] hover:bg-rose-700 text-white text-xs font-extrabold"
+                              >
+                                {submittingCancel && (
+                                  <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
+                                )}
+                                Xác nhận hủy trận
+                              </Button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -792,185 +1260,8 @@ export function ClubBattleMatchCenter({
       )}
 
       {/* TAB 2: TEAM BATTLE RALLY RELAY */}
-      {subTab === 'part2' && (
+      {subTab === 'part2' && cbCfg.part2_team_battle.enabled && (
         <div className="space-y-3" data-testid="club-battle-part2-panel">
-          {isAdmin && (
-            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-              <button
-                type="button"
-                disabled={!canEditPart2Config}
-                onClick={() => setPart2EditorOpen((v) => !v)}
-                data-testid="club-battle-part2-config-toggle"
-                className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between gap-2 bg-slate-50/80 hover:bg-slate-100/70 disabled:opacity-75 text-left transition"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Settings2 className="w-4 h-4 text-[#0F3D2E] shrink-0" />
-                  <span className="text-xs sm:text-sm font-extrabold text-[#0F172A] truncate">
-                    {canEditPart2Config
-                      ? '⚙️ Chỉnh luật Team Battle (khi tỷ số đang 0–0)'
-                      : '🔒 Luật Team Battle đã khóa (trận đã bắt đầu)'}
-                  </span>
-                </div>
-                {canEditPart2Config && (
-                  part2EditorOpen ? (
-                    <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
-                  )
-                )}
-              </button>
-
-              {canEditPart2Config && part2EditorOpen && (
-                <div className="p-3.5 border-t border-slate-100 space-y-3 bg-[#ECFDF5]/50">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setDraftTurnRule('fixed_milestone')}
-                      className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition ${
-                        draftTurnRule === 'fixed_milestone'
-                          ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
-                          : 'border-slate-200 bg-white text-slate-700'
-                      }`}
-                    >
-                      <div className="text-xs font-extrabold tabular-nums">
-                        🎯 Mốc cố định ({draftPointsPerTurn}, {draftPointsPerTurn * 2}, {draftPointsPerTurn * 3}...)
-                      </div>
-                      <div
-                        className={`text-[11px] mt-0.5 ${
-                          draftTurnRule === 'fixed_milestone' ? 'text-emerald-100' : 'text-slate-500'
-                        }`}
-                      >
-                        Đội nào chạm mốc kế tiếp trước sẽ đổi nội dung
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDraftTurnRule('delta_per_turn')}
-                      className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition ${
-                        draftTurnRule === 'delta_per_turn'
-                          ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
-                          : 'border-slate-200 bg-white text-slate-700'
-                      }`}
-                    >
-                      <div className="text-xs font-extrabold tabular-nums">
-                        ⚡ Đủ +{draftPointsPerTurn} điểm/lượt
-                      </div>
-                      <div
-                        className={`text-[11px] mt-0.5 ${
-                          draftTurnRule === 'delta_per_turn' ? 'text-emerald-100' : 'text-slate-500'
-                        }`}
-                      >
-                        Đội nào ghi đủ +{draftPointsPerTurn}đ trong lượt sẽ đổi nội dung
-                      </div>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-bold text-[#0F3D2E]">Điểm / lượt</span>
-                      <div className="grid grid-cols-3 gap-1">
-                        {[4, 5, 6].map((pts) => (
-                          <button
-                            key={pts}
-                            type="button"
-                            onClick={() => setDraftPointsPerTurn(pts)}
-                            className={`min-h-[40px] rounded-xl border text-xs font-extrabold tabular-nums ${
-                              draftPointsPerTurn === pts
-                                ? 'border-[#0F3D2E] bg-[#0F3D2E] text-[#FDE68A]'
-                                : 'border-slate-200 bg-white text-slate-700'
-                            }`}
-                          >
-                            {pts}đ
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-bold text-[#0F3D2E]">Đích Rally</span>
-                      <div className="grid grid-cols-4 gap-1">
-                        {[50, 60, 75, 100].map((target) => (
-                          <button
-                            key={target}
-                            type="button"
-                            onClick={() => setDraftTargetScore(target)}
-                            className={`min-h-[40px] rounded-xl border text-xs font-extrabold tabular-nums ${
-                              draftTargetScore === target
-                                ? 'border-[#0F3D2E] bg-[#0F3D2E] text-[#FDE68A]'
-                                : 'border-slate-200 bg-white text-slate-700'
-                            }`}
-                          >
-                            {target}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-bold text-[#0F3D2E]">Thưởng TB</span>
-                      <div className="grid grid-cols-3 gap-1">
-                        {[3, 5, 7].map((bonus) => (
-                          <button
-                            key={bonus}
-                            type="button"
-                            onClick={() => setDraftBonusPoints(bonus)}
-                            className={`min-h-[40px] rounded-xl border text-xs font-extrabold tabular-nums ${
-                              draftBonusPoints === bonus
-                                ? 'border-[#0F3D2E] bg-[#0F3D2E] text-[#FDE68A]'
-                                : 'border-slate-200 bg-white text-slate-700'
-                            }`}
-                          >
-                            +{bonus}đ
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-bold text-[#0F3D2E]">Xử lý hòa tổng điểm</span>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                      {(
-                        [
-                          { id: 'part1_point_diff', label: 'Hiệu số Phần 1' },
-                          { id: 'extra_rally_11', label: 'Rally phụ chạm 11' },
-                          { id: 'shared_draw', label: 'Công nhận hòa 2 CLB' },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setDraftTiebreak(opt.id)}
-                          className={`min-h-[40px] rounded-xl border px-2 text-xs font-extrabold ${
-                            draftTiebreak === opt.id
-                              ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
-                              : 'border-slate-200 bg-white text-slate-700'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {actionError && (
-                    <p className="text-xs font-bold text-[#C81E3A]">{actionError}</p>
-                  )}
-
-                  <Button
-                    type="button"
-                    disabled={savingPart2Cfg}
-                    onClick={() => void handleSavePart2Config()}
-                    data-testid="save-club-battle-part2-config-btn"
-                    className="w-full min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-extrabold text-xs"
-                  >
-                    {savingPart2Cfg && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
-                    Lưu cấu hình Team Battle
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
 
           {!teamBattleSub ? (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
@@ -1067,7 +1358,7 @@ export function ClubBattleMatchCenter({
                     const active = !relayEval.isMatchComplete && relayEval.rotationIndex === rIdx;
                     return (
                       <div
-                        key={code}
+                        key={`${code}-${rIdx}`}
                         className={`rounded-xl border px-2.5 py-2 text-xs font-bold flex items-center justify-between ${
                           active
                             ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E] ring-1 ring-[#0F3D2E]/30'

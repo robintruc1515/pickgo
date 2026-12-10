@@ -1,11 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Loader2,
   Lock,
-  Plus,
   Save,
   ShieldAlert,
   Trash2,
@@ -13,14 +12,16 @@ import {
   Users,
 } from 'lucide-react';
 import {
-  CLUB_BATTLE_PART1_SLOT_KEYS,
-  CLUB_BATTLE_SLOT_META,
+  CLUB_BATTLE_CATEGORY_META,
   computeClubBattlePlayerCategoryMap,
+  DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
+  getClubBattleDynamicSlots,
+  parseClubVsClubBattleConfig,
   validateClubBattleLineup,
+  type ClubBattleDynamicSlotDescriptor,
   type ClubBattleLineupSlots,
   type ClubBattlePart1Category,
   type ClubBattleRosterPlayer,
-  type ClubBattleSlotKey,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -33,7 +34,8 @@ export interface ClubBattleLineupBuilderProps {
   initialTeamName?: string;
   initialRoster?: ClubBattleRosterPlayer[];
   initialSlots?: ClubBattleLineupSlots;
-  maxCategoriesPerPlayer?: number;
+  clubBattleConfig?: unknown;
+  maxCategoriesPerPlayer?: number | null;
   lineupLocked?: boolean;
   isAdmin?: boolean;
   onSaved?: (payload: {
@@ -44,60 +46,92 @@ export interface ClubBattleLineupBuilderProps {
   }) => void | Promise<void>;
 }
 
-const SLOT_GROUPS: Array<{
-  category: ClubBattlePart1Category;
-  title: string;
-  subtitle: string;
-  keys: ClubBattleSlotKey[];
-}> = [
-  {
-    category: 'MD',
-    title: 'Đôi Nam (3 cặp)',
-    subtitle: 'Mỗi cặp gồm 2 VĐV Nam',
-    keys: ['MD1', 'MD2', 'MD3'],
-  },
-  {
-    category: 'WD',
-    title: 'Đôi Nữ (3 cặp)',
-    subtitle: 'Mỗi cặp gồm 2 VĐV Nữ',
-    keys: ['WD1', 'WD2', 'WD3'],
-  },
-  {
-    category: 'XD',
-    title: 'Đôi Nam Nữ (3 cặp)',
-    subtitle: 'Mỗi cặp gồm 1 VĐV Nam + 1 VĐV Nữ',
-    keys: ['XD1', 'XD2', 'XD3'],
-  },
-  {
-    category: 'MS',
-    title: 'Đơn Nam (2 VĐV)',
-    subtitle: 'Mỗi suất gồm 1 VĐV Nam',
-    keys: ['MS1', 'MS2'],
-  },
-];
-
 export function ClubBattleLineupBuilder({
   eventId,
   teamId = null,
   initialTeamName = '',
   initialRoster = [],
   initialSlots = {},
-  maxCategoriesPerPlayer = 2,
+  clubBattleConfig,
+  maxCategoriesPerPlayer,
   lineupLocked = false,
   isAdmin = false,
   onSaved,
 }: ClubBattleLineupBuilderProps) {
   const supabase = useMemo(() => createClient(), []);
 
+  const cbCfg = useMemo(
+    () =>
+      parseClubVsClubBattleConfig(clubBattleConfig) ??
+      DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
+    [clubBattleConfig],
+  );
+
+  const effectiveMaxCats =
+    maxCategoriesPerPlayer !== undefined
+      ? maxCategoriesPerPlayer
+      : cbCfg.max_categories_per_player;
+
+  const dynamicSlots = useMemo(
+    () => getClubBattleDynamicSlots(cbCfg.part1_categories),
+    [cbCfg.part1_categories],
+  );
+
+  const groupedSlots = useMemo(() => {
+    const groups: Array<{
+      category: ClubBattlePart1Category;
+      title: string;
+      subtitle: string;
+      items: ClubBattleDynamicSlotDescriptor[];
+    }> = [];
+
+    for (const catCfg of cbCfg.part1_categories) {
+      if (!catCfg.enabled || catCfg.slots_per_club <= 0) continue;
+      const items = dynamicSlots.filter((s) => s.category === catCfg.code);
+      if (items.length === 0) continue;
+      const meta = CLUB_BATTLE_CATEGORY_META[catCfg.code];
+      const unit = meta.teamSize === 1 ? 'VĐV' : 'cặp';
+      const subtitle =
+        catCfg.code === 'MD'
+          ? 'Mỗi cặp gồm 2 VĐV Nam'
+          : catCfg.code === 'WD'
+            ? 'Mỗi cặp gồm 2 VĐV Nữ'
+            : catCfg.code === 'XD'
+              ? 'Mỗi cặp gồm 1 VĐV Nam + 1 VĐV Nữ'
+              : catCfg.code === 'MS'
+                ? 'Mỗi suất gồm 1 VĐV Nam'
+                : 'Mỗi suất gồm 1 VĐV Nữ';
+      groups.push({
+        category: catCfg.code,
+        title: `${catCfg.label || meta.label} (${catCfg.slots_per_club} ${unit})`,
+        subtitle,
+        items,
+      });
+    }
+    return groups;
+  }, [cbCfg.part1_categories, dynamicSlots]);
+
   const [teamName, setTeamName] = useState(initialTeamName);
   const [roster, setRoster] = useState<ClubBattleRosterPlayer[]>(initialRoster);
   const [slots, setSlots] = useState<ClubBattleLineupSlots>(() => {
     const init: ClubBattleLineupSlots = {};
-    for (const k of CLUB_BATTLE_PART1_SLOT_KEYS) {
-      init[k] = [...(initialSlots[k] ?? [])];
+    for (const d of dynamicSlots) {
+      init[d.slotKey] = [...(initialSlots[d.slotKey] ?? [])];
     }
     return init;
   });
+
+  useEffect(() => {
+    setSlots((prev) => {
+      const next: ClubBattleLineupSlots = { ...prev };
+      for (const d of dynamicSlots) {
+        if (!next[d.slotKey]) {
+          next[d.slotKey] = [...(initialSlots[d.slotKey] ?? [])];
+        }
+      }
+      return next;
+    });
+  }, [dynamicSlots, initialSlots]);
 
   const [newName, setNewName] = useState('');
   const [newGender, setNewGender] = useState<'male' | 'female'>('male');
@@ -108,21 +142,27 @@ export function ClubBattleLineupBuilder({
   const disabledEdit = lineupLocked && !isAdmin;
 
   const { categoriesByPlayer, categoryCountByPlayer } = useMemo(
-    () => computeClubBattlePlayerCategoryMap(slots),
-    [slots],
+    () => computeClubBattlePlayerCategoryMap(slots, cbCfg.part1_categories),
+    [slots, cbCfg.part1_categories],
   );
 
   const validation = useMemo(
-    () => validateClubBattleLineup(roster, slots, maxCategoriesPerPlayer),
-    [roster, slots, maxCategoriesPerPlayer],
+    () =>
+      validateClubBattleLineup(
+        roster,
+        slots,
+        effectiveMaxCats,
+        cbCfg.part1_categories,
+      ),
+    [roster, slots, effectiveMaxCats, cbCfg.part1_categories],
   );
 
   const filledSlotCount = useMemo(
     () =>
-      CLUB_BATTLE_PART1_SLOT_KEYS.filter(
-        (key) => (slots[key]?.filter(Boolean).length ?? 0) === CLUB_BATTLE_SLOT_META[key].teamSize,
+      dynamicSlots.filter(
+        (d) => (slots[d.slotKey]?.filter(Boolean).length ?? 0) === d.teamSize,
       ).length,
-    [slots],
+    [slots, dynamicSlots],
   );
 
   const handleAddPlayer = () => {
@@ -142,15 +182,17 @@ export function ClubBattleLineupBuilder({
     setRoster((prev) => prev.filter((p) => p.playerId !== playerId));
     setSlots((prev) => {
       const next: ClubBattleLineupSlots = { ...prev };
-      for (const key of CLUB_BATTLE_PART1_SLOT_KEYS) {
-        next[key] = (prev[key] ?? []).map((id) => (id === playerId ? '' : id));
+      for (const d of dynamicSlots) {
+        next[d.slotKey] = (prev[d.slotKey] ?? []).map((id) =>
+          id === playerId ? '' : id,
+        );
       }
       return next;
     });
   };
 
   const handleSlotChange = (
-    slotKey: ClubBattleSlotKey,
+    desc: ClubBattleDynamicSlotDescriptor,
     posIndex: number,
     playerId: string,
   ) => {
@@ -158,12 +200,14 @@ export function ClubBattleLineupBuilder({
     setError('');
     setSuccessMsg('');
     setSlots((prev) => {
-      const size = CLUB_BATTLE_SLOT_META[slotKey].teamSize;
-      const arr = Array.from({ length: size }, (_, i) => prev[slotKey]?.[i] ?? '');
+      const arr = Array.from(
+        { length: desc.teamSize },
+        (_, i) => prev[desc.slotKey]?.[i] ?? '',
+      );
       arr[posIndex] = playerId;
       return {
         ...prev,
-        [slotKey]: arr,
+        [desc.slotKey]: arr,
       };
     });
   };
@@ -176,7 +220,10 @@ export function ClubBattleLineupBuilder({
       return;
     }
     if (!validation.valid) {
-      setError(validation.error ?? 'Vui lòng hoàn thiện đủ 11 suất Phần 1.');
+      setError(
+        validation.error ??
+          `Vui lòng hoàn thiện đủ ${dynamicSlots.length} suất Phần 1.`,
+      );
       return;
     }
 
@@ -202,7 +249,7 @@ export function ClubBattleLineupBuilder({
         const msg = rpcErr.message ?? 'Không thể lưu đội hình CLB.';
         if (msg.includes('MAX_CATEGORIES_EXCEEDED')) {
           setError(
-            `Ràng buộc cứng: Mỗi VĐV chỉ được tham gia tối đa ${maxCategoriesPerPlayer} nội dung ở Phần 1.`,
+            `Ràng buộc cứng: Mỗi VĐV chỉ được tham gia tối đa ${effectiveMaxCats ?? 2} nội dung ở Phần 1.`,
           );
         } else if (msg.includes('MAX_TWO_CLUB_TEAMS')) {
           setError('Thể thức Giao lưu 2 CLB chỉ hỗ trợ tối đa 2 đội CLB tham gia.');
@@ -232,7 +279,7 @@ export function ClubBattleLineupBuilder({
         setSlots(payload.lineup_slots);
       }
       setSuccessMsg(
-        `Đã lưu đội hình "${payload?.team_name ?? teamName}" (11 suất Phần 1 hợp lệ)!`,
+        `Đã lưu đội hình "${payload?.team_name ?? teamName}" (${dynamicSlots.length} suất Phần 1 hợp lệ)!`,
       );
       await onSaved?.(payload);
     } finally {
@@ -241,43 +288,51 @@ export function ClubBattleLineupBuilder({
   };
 
   const renderPlayerOptions = (
-    slotKey: ClubBattleSlotKey,
+    desc: ClubBattleDynamicSlotDescriptor,
     posIndex: number,
     requiredGender: 'male' | 'female',
   ) => {
-    const slotMeta = CLUB_BATTLE_SLOT_META[slotKey];
-    const currentId = slots[slotKey]?.[posIndex] ?? '';
-    const otherId = slotMeta.teamSize === 2 ? slots[slotKey]?.[posIndex === 0 ? 1 : 0] : '';
+    const currentId = slots[desc.slotKey]?.[posIndex] ?? '';
+    const otherId =
+      desc.teamSize === 2 ? slots[desc.slotKey]?.[posIndex === 0 ? 1 : 0] : '';
 
     return roster
       .filter((p) => p.gender === requiredGender)
       .map((p) => {
         const cats = categoriesByPlayer[p.playerId] ?? [];
         const count = categoryCountByPlayer[p.playerId] ?? 0;
-        const alreadyInThisCategory = cats.includes(slotMeta.category);
+        const alreadyInThisCategory = cats.includes(desc.category);
         const isCurrent = currentId === p.playerId;
         const isOtherPosInSameSlot = otherId === p.playerId;
-        const lockedByMax = !isCurrent && !alreadyInThisCategory && count >= maxCategoriesPerPlayer;
+        const lockedByMax =
+          effectiveMaxCats !== null &&
+          !isCurrent &&
+          !alreadyInThisCategory &&
+          count >= effectiveMaxCats;
         const isDisabled = isOtherPosInSameSlot || lockedByMax;
 
         return (
           <option key={p.playerId} value={p.playerId} disabled={isDisabled}>
-            {p.name} ({count}/{maxCategoriesPerPlayer} ND)
-            {lockedByMax ? ' 🔒 Đủ 2 ND' : isOtherPosInSameSlot ? ' (Trùng vị trí)' : ''}
+            {p.name} (
+            {effectiveMaxCats === null ? `${count} ND` : `${count}/${effectiveMaxCats} ND`})
+            {lockedByMax
+              ? ` 🔒 Đủ ${effectiveMaxCats} ND`
+              : isOtherPosInSameSlot
+                ? ' (Trùng vị trí)'
+                : ''}
           </option>
         );
       });
   };
 
+  const summarySlotsText = groupedSlots.map((g) => g.title).join(' • ');
+
   return (
-    <div
-      className="space-y-4"
-      data-testid="club-battle-lineup-builder"
-    >
+    <div className="space-y-4" data-testid="club-battle-lineup-builder">
       {disabledEdit && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900 flex items-center gap-2">
           <Lock className="w-4 h-4 shrink-0 text-amber-700" />
-          <span>BTC đã chốt lịch thi đấu 32 trận — danh sách đội hình hiện đang khóa.</span>
+          <span>BTC đã chốt lịch thi đấu — danh sách đội hình hiện đang khóa.</span>
         </div>
       )}
 
@@ -295,7 +350,7 @@ export function ClubBattleLineupBuilder({
         />
       </div>
 
-      {/* 2. Master Roster + Badge 0/2, 1/2, 2/2 */}
+      {/* 2. Master Roster */}
       <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
@@ -305,7 +360,9 @@ export function ClubBattleLineupBuilder({
             </span>
           </div>
           <span className="text-[11px] font-bold text-[#0F3D2E] bg-[#ECFDF5] border border-[#0F3D2E]/20 rounded-full px-2.5 py-0.5 tabular-nums">
-            Tối đa {maxCategoriesPerPlayer} ND/VĐV
+            {effectiveMaxCats === null
+              ? 'Không giới hạn ND/VĐV'
+              : `Tối đa ${effectiveMaxCats} ND/VĐV`}
           </span>
         </div>
 
@@ -330,9 +387,7 @@ export function ClubBattleLineupBuilder({
                   type="button"
                   onClick={() => setNewGender('male')}
                   className={`min-h-[40px] px-3 rounded-lg text-xs font-extrabold transition ${
-                    newGender === 'male'
-                      ? 'bg-[#0F3D2E] text-white'
-                      : 'text-slate-600'
+                    newGender === 'male' ? 'bg-[#0F3D2E] text-white' : 'text-slate-600'
                   }`}
                 >
                   Nam
@@ -341,9 +396,7 @@ export function ClubBattleLineupBuilder({
                   type="button"
                   onClick={() => setNewGender('female')}
                   className={`min-h-[40px] px-3 rounded-lg text-xs font-extrabold transition ${
-                    newGender === 'female'
-                      ? 'bg-[#C81E3A] text-white'
-                      : 'text-slate-600'
+                    newGender === 'female' ? 'bg-[#C81E3A] text-white' : 'text-slate-600'
                   }`}
                 >
                   Nữ
@@ -365,13 +418,13 @@ export function ClubBattleLineupBuilder({
 
         {roster.length === 0 ? (
           <p className="text-xs text-slate-500 text-center py-3">
-            Chưa có VĐV nào. Hãy thêm VĐV Nam & Nữ vào danh sách CLB trước khi gán 11 suất thi đấu.
+            Chưa có VĐV nào. Hãy thêm VĐV Nam & Nữ vào danh sách CLB trước khi gán {dynamicSlots.length} suất thi đấu.
           </p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {roster.map((p) => {
               const count = categoryCountByPlayer[p.playerId] ?? 0;
-              const isMax = count >= maxCategoriesPerPlayer;
+              const isMax = effectiveMaxCats !== null && count >= effectiveMaxCats;
               return (
                 <div
                   key={p.playerId}
@@ -397,7 +450,7 @@ export function ClubBattleLineupBuilder({
                           : 'bg-slate-100 text-slate-500'
                     }`}
                   >
-                    {count}/{maxCategoriesPerPlayer}
+                    {effectiveMaxCats === null ? `${count} ND` : `${count}/${effectiveMaxCats}`}
                   </span>
                   {!disabledEdit && (
                     <button
@@ -416,18 +469,16 @@ export function ClubBattleLineupBuilder({
         )}
       </div>
 
-      {/* 3. Gán 11 suất Phần 1 */}
+      {/* 3. Gán suất Phần 1 động */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-extrabold text-[#0F3D2E]">
-            Gán 11 suất Phần 1 ({filledSlotCount}/11 suất)
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-extrabold text-[#0F3D2E] tabular-nums">
+            Gán {dynamicSlots.length} suất Phần 1 ({filledSlotCount}/{dynamicSlots.length} suất)
           </p>
-          <span className="text-[11px] text-slate-500 font-semibold">
-            3 Đôi nam • 3 Đôi nữ • 3 Nam nữ • 2 Đơn nam
-          </span>
+          <span className="text-[11px] text-slate-500 font-semibold">{summarySlotsText}</span>
         </div>
 
-        {SLOT_GROUPS.map((group) => (
+        {groupedSlots.map((group) => (
           <div
             key={group.category}
             className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5"
@@ -438,51 +489,48 @@ export function ClubBattleLineupBuilder({
             </div>
 
             <div className="space-y-2">
-              {group.keys.map((slotKey) => {
-                const meta = CLUB_BATTLE_SLOT_META[slotKey];
+              {group.items.map((desc) => {
                 const pos0Gender: 'male' | 'female' =
-                  group.category === 'WD' ? 'female' : 'male';
+                  desc.category === 'WD' || desc.category === 'WS' ? 'female' : 'male';
                 const pos1Gender: 'male' | 'female' =
-                  group.category === 'MD' ? 'male' : 'female';
+                  desc.category === 'MD' ? 'male' : 'female';
 
                 return (
                   <div
-                    key={slotKey}
+                    key={desc.slotKey}
                     className="rounded-xl bg-slate-50/80 border border-slate-200/80 p-2.5 space-y-1.5"
                   >
-                    <p className="text-xs font-extrabold text-[#0F3D2E]">
-                      {meta.label}
-                    </p>
+                    <p className="text-xs font-extrabold text-[#0F3D2E]">{desc.label}</p>
                     <div
                       className={`grid gap-2 ${
-                        meta.teamSize === 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
+                        desc.teamSize === 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
                       }`}
                     >
                       <select
                         disabled={disabledEdit || saving}
-                        value={slots[slotKey]?.[0] ?? ''}
-                        onChange={(e) => handleSlotChange(slotKey, 0, e.target.value)}
-                        data-testid={`slot-select-${slotKey}-0`}
+                        value={slots[desc.slotKey]?.[0] ?? ''}
+                        onChange={(e) => handleSlotChange(desc, 0, e.target.value)}
+                        data-testid={`slot-select-${desc.slotKey}-0`}
                         className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-900"
                       >
                         <option value="">
                           -- Chọn VĐV {pos0Gender === 'female' ? 'Nữ' : 'Nam'} 1 --
                         </option>
-                        {renderPlayerOptions(slotKey, 0, pos0Gender)}
+                        {renderPlayerOptions(desc, 0, pos0Gender)}
                       </select>
 
-                      {meta.teamSize === 2 && (
+                      {desc.teamSize === 2 && (
                         <select
                           disabled={disabledEdit || saving}
-                          value={slots[slotKey]?.[1] ?? ''}
-                          onChange={(e) => handleSlotChange(slotKey, 1, e.target.value)}
-                          data-testid={`slot-select-${slotKey}-1`}
+                          value={slots[desc.slotKey]?.[1] ?? ''}
+                          onChange={(e) => handleSlotChange(desc, 1, e.target.value)}
+                          data-testid={`slot-select-${desc.slotKey}-1`}
                           className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-900"
                         >
                           <option value="">
                             -- Chọn VĐV {pos1Gender === 'female' ? 'Nữ' : 'Nam'} 2 --
                           </option>
-                          {renderPlayerOptions(slotKey, 1, pos1Gender)}
+                          {renderPlayerOptions(desc, 1, pos1Gender)}
                         </select>
                       )}
                     </div>
@@ -521,7 +569,9 @@ export function ClubBattleLineupBuilder({
           ) : (
             <Save className="w-4 h-4 mr-2" />
           )}
-          {teamId ? 'Cập nhật Đội hình CLB (11 suất)' : 'Lưu & Đăng ký Đội hình CLB'}
+          {teamId
+            ? `Cập nhật Đội hình CLB (${dynamicSlots.length} suất)`
+            : 'Lưu & Đăng ký Đội hình CLB'}
         </Button>
       )}
     </div>

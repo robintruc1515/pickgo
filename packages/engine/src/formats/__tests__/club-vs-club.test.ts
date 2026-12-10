@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   advanceRelayTurnHistory,
+  computeClubBattleConfigPreview,
   computeClubVsClubSummary,
   DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
   evaluateTeamBattleRelayState,
@@ -346,5 +347,126 @@ describe('Club vs Club + 75-Point Rally Team Battle Engine', () => {
     expect(sharedSummary.resolvedByTiebreak).toBe(true);
     expect(sharedSummary.winnerSide).toBeNull();
     expect(sharedSummary.resolutionNote).toContain('Công nhận kết quả hòa 2 CLB');
+  });
+
+  it('supports custom paired_1v1 categories (2 MD + 2 WD + 2 XD = 6 matches), WS, and unlimited max categories', () => {
+    const customCfg = parseClubVsClubBattleConfig({
+      enabled: true,
+      format_preset: 'club_vs_club_battle',
+      max_categories_per_player: null,
+      part1_categories: [
+        { code: 'MD', label: 'Đôi nam', enabled: true, slots_per_club: 2, pairing_mode: 'paired_1v1', points_per_win: 1 },
+        { code: 'WD', label: 'Đôi nữ', enabled: true, slots_per_club: 2, pairing_mode: 'paired_1v1', points_per_win: 1 },
+        { code: 'XD', label: 'Đôi nam nữ', enabled: true, slots_per_club: 2, pairing_mode: 'paired_1v1', points_per_win: 1 },
+        { code: 'MS', label: 'Đơn nam', enabled: false, slots_per_club: 2, pairing_mode: 'full_cross', points_per_win: 1 },
+        { code: 'WS', label: 'Đơn nữ', enabled: false, slots_per_club: 2, pairing_mode: 'full_cross', points_per_win: 1 },
+      ],
+    })!;
+
+    expect(customCfg.max_categories_per_player).toBeNull();
+    const preview = computeClubBattleConfigPreview(customCfg);
+    expect(preview.part1MatchesCount).toBe(6);
+    expect(preview.part1MaxPoints).toBe(6);
+    expect(preview.part2BonusPoints).toBe(5);
+    expect(preview.maxTotalPoints).toBe(11);
+
+    const clubA = makeClubFixture('A');
+    const clubB = makeClubFixture('B');
+    // Put A-m1 in 3+ slots? Here MD + XD + another check with WS enabled later
+    const valOk = validateClubBattleLineup(
+      clubA.roster,
+      clubA.slots,
+      customCfg.max_categories_per_player,
+      customCfg.part1_categories,
+    );
+    expect(valOk.valid).toBe(true);
+
+    const matches = generateClubBattleCrossMatches(
+      clubA.slots,
+      clubB.slots,
+      customCfg.part1_categories,
+    );
+    expect(matches).toHaveLength(6);
+    expect(matches.map((m) => m.subCode).sort()).toEqual([
+      'MD_1v1',
+      'MD_2v2',
+      'WD_1v1',
+      'WD_2v2',
+      'XD_1v1',
+      'XD_2v2',
+    ]);
+
+    // Test WS (1 female per slot) + unlimited categories
+    const wsCfg = parseClubVsClubBattleConfig({
+      enabled: true,
+      format_preset: 'club_vs_club_battle',
+      max_categories_per_player: null,
+      part1_categories: [
+        { code: 'MD', label: 'Đôi nam', enabled: true, slots_per_club: 1, pairing_mode: 'paired_1v1', points_per_win: 2 },
+        { code: 'XD', label: 'Nam nữ', enabled: true, slots_per_club: 1, pairing_mode: 'paired_1v1', points_per_win: 1 },
+        { code: 'WS', label: 'Đơn nữ', enabled: true, slots_per_club: 2, pairing_mode: 'paired_1v1', points_per_win: 1 },
+      ],
+    })!;
+    const wsSlots: ClubBattleLineupSlots = {
+      MD1: ['A-m1', 'A-m2'],
+      XD1: ['A-m1', 'A-f1'],
+      WS1: ['A-f1'], // f1 plays XD + WS
+      WS2: ['A-f2'],
+    };
+    const wsValid = validateClubBattleLineup(
+      clubA.roster,
+      wsSlots,
+      wsCfg.max_categories_per_player,
+      wsCfg.part1_categories,
+    );
+    expect(wsValid.valid).toBe(true);
+
+    const wsMatches = generateClubBattleCrossMatches(wsSlots, wsSlots, wsCfg.part1_categories);
+    expect(wsMatches).toHaveLength(4);
+    expect(wsMatches.find((m) => m.category === 'WS')?.categoryType).toBe('womens_singles');
+    expect(wsMatches.find((m) => m.category === 'MD')?.pointsPerWin).toBe(2);
+  });
+
+  it('handles disabled Part 2 Team Battle and recalculates total when adding/cancelling Part 1 matches', () => {
+    const noTbCfg = parseClubVsClubBattleConfig({
+      enabled: true,
+      format_preset: 'club_vs_club_battle',
+      part1_categories: [
+        { code: 'MD', label: 'Đôi nam', enabled: true, slots_per_club: 2, pairing_mode: 'paired_1v1', points_per_win: 2 },
+        { code: 'WD', label: 'Đôi nữ', enabled: true, slots_per_club: 2, pairing_mode: 'paired_1v1', points_per_win: 1 },
+      ],
+      part2_team_battle: {
+        enabled: false,
+        bonus_points: 5,
+      },
+    })!;
+
+    const preview = computeClubBattleConfigPreview(noTbCfg);
+    expect(preview.part1MatchesCount).toBe(4);
+    expect(preview.part1MaxPoints).toBe(6); // 2*2 + 2*1
+    expect(preview.part2BonusPoints).toBe(0);
+    expect(preview.maxTotalPoints).toBe(6);
+
+    // Initially 4 matches (6 pts max). Cancel 1 WD match (-1 pt) + Add 1 extra MD match (+2 pts) => 4 active matches, maxTotalPoints = 7
+    const subs: ClubBattleSubMatchSummaryInput[] = [
+      { sub_code: 'MD_1v1', status: 'confirmed', score_a: 11, score_b: 7, winner_side: 'a' }, // +2 A
+      { sub_code: 'MD_2v2', status: 'confirmed', score_a: 9, score_b: 11, winner_side: 'b' }, // +2 B
+      { sub_code: 'WD_1v1', status: 'cancelled', score_a: 0, score_b: 0, winner_side: null }, // excluded!
+      { sub_code: 'WD_2v2', status: 'confirmed', score_a: 11, score_b: 5, winner_side: 'a' }, // +1 A
+      { sub_code: 'MD_EXTRA_1', status: 'confirmed', score_a: 11, score_b: 8, winner_side: 'a', points_per_win: 2 }, // +2 A
+    ];
+
+    const summary = computeClubVsClubSummary(subs, null, noTbCfg);
+    expect(summary.part2Enabled).toBe(false);
+    expect(summary.part1CancelledCount).toBe(1);
+    expect(summary.part1Total).toBe(4);
+    expect(summary.part1Played).toBe(4);
+    expect(summary.part1MaxPoints).toBe(7);
+    expect(summary.maxTotalPoints).toBe(7);
+    expect(summary.part1WinsA).toBe(5); // 2 + 1 + 2
+    expect(summary.part1WinsB).toBe(2);
+    expect(summary.totalPointsA).toBe(5);
+    expect(summary.totalPointsB).toBe(2);
+    expect(summary.winnerSide).toBe('a');
   });
 });
