@@ -1,5 +1,12 @@
 'use client';
 
+import { MoreVertical as GuestMoreIcon, Trash2 as GuestTrashIcon } from 'lucide-react';
+import {
+  DeleteGuestPlayerModal,
+  type DeleteGuestTarget,
+} from '@/components/clubs/delete-guest-player-modal';
+import { canManageGuestPlayerDeletion } from '@/lib/clubs/guest-player-deletion';
+
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { UserProfileLink } from '@/components/UserProfileLink';
@@ -138,6 +145,14 @@ function getInitials(name: string): string {
   return name.slice(0, 2).toUpperCase() || 'PG';
 }
 
+export interface ClubGuestRow {
+  id: string;
+  name: string;
+  gender: string | null;
+  skill_tier: string | null;
+  created_at: string;
+}
+
 export function ClubDetailClient({
   club,
   myUserId,
@@ -147,6 +162,7 @@ export function ClubDetailClient({
   isSystemSuperAdminMode = false,
   tournaments,
   initialMembers,
+  initialGuests = [],
 }: {
   club: ClubDetailInfo;
   myUserId: string;
@@ -156,6 +172,7 @@ export function ClubDetailClient({
   isSystemSuperAdminMode?: boolean;
   tournaments: ClubTournamentItem[];
   initialMembers: ClubMemberRow[];
+  initialGuests?: ClubGuestRow[];
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -238,6 +255,14 @@ export function ClubDetailClient({
     if (myRole === 'admin' && m.role === 'member') return true;
     return false;
   };
+
+  const [guests, setGuests] = useState<ClubGuestRow[]>(initialGuests);
+  const [guestActionTarget, setGuestActionTarget] = useState<ClubGuestRow | null>(null);
+  const [deleteGuestTarget, setDeleteGuestTarget] = useState<DeleteGuestTarget | null>(null);
+  const canDeleteGuests = canManageGuestPlayerDeletion({
+    role: myRole,
+    isPlatformAdmin,
+  });
 
   // --- Invite actions ---
   const handleCopyInviteLink = async () => {
@@ -1002,6 +1027,63 @@ export function ClubDetailClient({
                     regularList.map(renderMemberRow)
                   )}
                 </div>
+
+                {guests.length > 0 && (
+                  <div className="space-y-0 md:space-y-2">
+                    <p className="px-3.5 py-2 bg-slate-50/90 border-b border-slate-100 md:bg-transparent md:border-0 md:p-0 text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                      Khách / Chưa có app ({guests.length})
+                    </p>
+                    {guests.map((guest) => {
+                      const genderLabel =
+                        guest.gender === 'male'
+                          ? 'Nam'
+                          : guest.gender === 'female'
+                            ? 'Nữ'
+                            : guest.gender === 'other'
+                              ? 'Khác'
+                              : null;
+                      return (
+                        <div
+                          key={guest.id}
+                          className="flex w-full items-center justify-between gap-3 rounded-none border-b border-slate-100 bg-white px-3.5 py-3 md:rounded-2xl md:border md:border-slate-200 md:px-4"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-amber-200 bg-amber-50 text-xs font-extrabold text-amber-800">
+                              {getInitials(guest.name)}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="truncate text-sm font-bold text-[#0F172A]">
+                                  {guest.name}
+                                </span>
+                                <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                  Khách • Chưa có app
+                                </span>
+                              </div>
+                              {(genderLabel || guest.skill_tier) && (
+                                <p className="mt-0.5 text-xs text-slate-500">
+                                  {[genderLabel, guest.skill_tier ? `Trình ${guest.skill_tier}` : null]
+                                    .filter(Boolean)
+                                    .join(' • ')}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          {canDeleteGuests && (
+                            <button
+                              type="button"
+                              onClick={() => setGuestActionTarget(guest)}
+                              aria-label={`Tùy chọn cho ${guest.name}`}
+                              className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                            >
+                              <GuestMoreIcon className="h-5 w-5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1745,6 +1827,65 @@ export function ClubDetailClient({
           onToast={(m) => showToast(m, 'ok')}
         />
       )}
+
+      {guestActionTarget && canDeleteGuests && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
+          onClick={() => setGuestActionTarget(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="min-w-0">
+                <p className="truncate text-base font-extrabold text-[#0F172A]">
+                  {guestActionTarget.name}
+                </p>
+                <p className="text-xs text-slate-500">Hồ sơ Khách / Ghost Player</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGuestActionTarget(null)}
+                className="min-h-[44px] rounded-xl px-3 text-xs font-semibold text-slate-500 hover:bg-slate-100"
+              >
+                Đóng
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const target = guestActionTarget;
+                setGuestActionTarget(null);
+                setDeleteGuestTarget({
+                  id: target.id,
+                  name: target.name,
+                  clubId: club.id,
+                });
+              }}
+              className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 text-sm font-bold text-[#C81E3A] transition hover:bg-red-100"
+            >
+              <GuestTrashIcon className="h-5 w-5 shrink-0" />
+              <span>Xóa hồ sơ khách</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <DeleteGuestPlayerModal
+        open={Boolean(deleteGuestTarget)}
+        player={deleteGuestTarget}
+        onClose={() => setDeleteGuestTarget(null)}
+        onCompleted={({ playerId, playerName, mode }) => {
+          setGuests((prev) => prev.filter((item) => item.id !== playerId));
+          showToast(
+            mode === 'hard_delete'
+              ? `Đã xóa vĩnh viễn hồ sơ khách "${playerName}".`
+              : `Đã gỡ "${playerName}" khỏi danh bạ CLB và bảo toàn lịch sử thi đấu.`,
+            'ok',
+          );
+        }}
+      />
     </div>
   );
 }

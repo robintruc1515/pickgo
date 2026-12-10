@@ -2,7 +2,11 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
-import { ClubMembersManager, type ManagedMember } from '@/components/clubs/club-members-manager';
+import {
+  ClubMembersManager,
+  type ManagedGuest,
+  type ManagedMember,
+} from '@/components/clubs/club-members-manager';
 import { fetchActiveFramesByUserIds } from '@/lib/prestige-frame-loader';
 import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 
@@ -15,6 +19,14 @@ export default async function ClubMembersPage({
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
   if (!ctx) redirect('/login');
   const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
+
+  const { data: guestRows } = await supabase
+    .from('players')
+    .select('id, name, gender, skill_tier, created_at')
+    .eq('club_id', clubId)
+    .is('profile_id', null)
+    .eq('is_archived', false)
+    .order('created_at', { ascending: false });
 
   const [{ data: club }, { data: membership }, { data: rows }] = await Promise.all([
     supabase.from('clubs').select('id, name').eq('id', clubId).single(),
@@ -92,7 +104,9 @@ export default async function ClubMembersPage({
         clubName={club.name}
         myUserId={user.id}
         myRole={access.effectiveRole}
+        isPlatformAdmin={isPlatformAdmin}
         initialMembers={initialMembers}
+        initialGuests={(guestRows ?? []) as ManagedGuest[]}
       />
     </>
   );

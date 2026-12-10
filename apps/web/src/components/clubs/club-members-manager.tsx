@@ -25,7 +25,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { UserProfileLink } from '@/components/UserProfileLink';
+import { MoreVertical as GuestMoreIcon, Trash2 as GuestTrashIcon } from 'lucide-react';
 import { QuickAddGhostPlayerSheet } from '@/components/clubs/quick-add-ghost-player-sheet';
+import {
+  DeleteGuestPlayerModal,
+  type DeleteGuestTarget,
+} from '@/components/clubs/delete-guest-player-modal';
+import { canManageGuestPlayerDeletion } from '@/lib/clubs/guest-player-deletion';
 import { ClubRolesSheet } from '@/components/clubs/club-roles-sheet';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
@@ -50,18 +56,30 @@ const GENDER_LABELS: Record<'male' | 'female' | 'other', string> = {
   other: 'Khác',
 };
 
+export interface ManagedGuest {
+  id: string;
+  name: string;
+  gender: string | null;
+  skill_tier: string | null;
+  created_at: string;
+}
+
 export function ClubMembersManager({
   clubId,
   clubName,
   myUserId,
   myRole,
+  isPlatformAdmin = false,
   initialMembers,
+  initialGuests = [],
 }: {
   clubId: string;
   clubName: string;
   myUserId: string;
   myRole: 'owner' | 'admin' | 'member';
+  isPlatformAdmin?: boolean;
   initialMembers: ManagedMember[];
+  initialGuests?: ManagedGuest[];
 }) {
   const supabase = createClient();
   const router = useRouter();
@@ -74,6 +92,19 @@ export function ClubMembersManager({
   const [actionMember, setActionMember] = useState<ManagedMember | null>(null);
   const [rolesMember, setRolesMember] = useState<ManagedMember | null>(null);
   const [confirmTransfer, setConfirmTransfer] = useState(false);
+  const [guests, setGuests] = useState<ManagedGuest[]>(initialGuests);
+  const [guestActionTarget, setGuestActionTarget] = useState<ManagedGuest | null>(null);
+  const [deleteGuestTarget, setDeleteGuestTarget] = useState<DeleteGuestTarget | null>(null);
+  const canDeleteGuests = canManageGuestPlayerDeletion({
+    role: myRole,
+    isPlatformAdmin,
+  });
+
+  const filteredGuests = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return guests;
+    return guests.filter((g) => g.name.toLowerCase().includes(q));
+  }, [guests, query]);
 
   const isStaff = myRole === 'owner' || myRole === 'admin';
   const isOwner = myRole === 'owner';
@@ -276,6 +307,16 @@ export function ClubMembersManager({
           onClose={() => setGhostSheetOpen(false)}
           onCreated={() => {
             setNotice('Đã cập nhật danh bạ Ghost Player của CLB.');
+            void supabase
+              .from('players')
+              .select('id, name, gender, skill_tier, created_at')
+              .eq('club_id', clubId)
+              .is('profile_id', null)
+              .eq('is_archived', false)
+              .order('created_at', { ascending: false })
+              .then(({ data }) => {
+                if (data) setGuests(data as ManagedGuest[]);
+              });
             router.refresh();
           }}
         />
@@ -486,6 +527,127 @@ export function ClubMembersManager({
           )}
         </CardContent>
       </Card>
+
+      {tab === 'all' && filteredGuests.length > 0 && (
+        <Card className="border-slate-200 bg-white shadow-sm rounded-none border-x-0 md:rounded-2xl md:border-x">
+          <CardHeader className="border-b border-slate-100 px-4 py-3">
+            <CardTitle className="flex items-center justify-between text-sm font-extrabold uppercase tracking-wide text-[#475569]">
+              <span>Khách / Chưa có app ({filteredGuests.length})</span>
+              <Badge
+                variant="warning"
+                className="border border-amber-200 bg-amber-50 text-[11px] font-bold text-amber-800"
+              >
+                Ghost Profile
+              </Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="divide-y divide-slate-100 p-0">
+            {filteredGuests.map((guest) => {
+              const genderLabel =
+                guest.gender === 'male'
+                  ? 'Nam'
+                  : guest.gender === 'female'
+                    ? 'Nữ'
+                    : guest.gender === 'other'
+                      ? 'Khác'
+                      : null;
+              return (
+                <div
+                  key={guest.id}
+                  className="flex items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate text-sm font-bold text-[#0F172A]">
+                        {guest.name}
+                      </span>
+                      <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                        Khách • Chưa có app
+                      </span>
+                    </div>
+                    {(genderLabel || guest.skill_tier) && (
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {[genderLabel, guest.skill_tier ? `Trình ${guest.skill_tier}` : null]
+                          .filter(Boolean)
+                          .join(' • ')}
+                      </p>
+                    )}
+                  </div>
+                  {canDeleteGuests && (
+                    <button
+                      type="button"
+                      onClick={() => setGuestActionTarget(guest)}
+                      aria-label={`Tùy chọn cho ${guest.name}`}
+                      className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                    >
+                      <GuestMoreIcon className="h-5 w-5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+
+      {guestActionTarget && canDeleteGuests && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
+          onClick={() => setGuestActionTarget(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="min-w-0">
+                <p className="truncate text-base font-extrabold text-[#0F172A]">
+                  {guestActionTarget.name}
+                </p>
+                <p className="text-xs text-slate-500">Hồ sơ Khách / Ghost Player</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGuestActionTarget(null)}
+                className="min-h-[44px] rounded-xl px-3 text-xs font-semibold text-slate-500 hover:bg-slate-100"
+              >
+                Đóng
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const target = guestActionTarget;
+                setGuestActionTarget(null);
+                setDeleteGuestTarget({
+                  id: target.id,
+                  name: target.name,
+                  clubId,
+                });
+              }}
+              className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 text-sm font-bold text-[#C81E3A] transition hover:bg-red-100"
+            >
+              <GuestTrashIcon className="h-5 w-5 shrink-0" />
+              <span>Xóa hồ sơ khách</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <DeleteGuestPlayerModal
+        open={Boolean(deleteGuestTarget)}
+        player={deleteGuestTarget}
+        onClose={() => setDeleteGuestTarget(null)}
+        onCompleted={({ playerId, playerName, mode }) => {
+          setGuests((prev) => prev.filter((item) => item.id !== playerId));
+          setNotice(
+            mode === 'hard_delete'
+              ? `Đã xóa vĩnh viễn hồ sơ khách "${playerName}".`
+              : `Đã gỡ "${playerName}" khỏi danh bạ CLB và bảo toàn lịch sử thi đấu.`,
+          );
+          router.refresh();
+        }}
+      />
 
       {/* Action Bottom Sheet cho Thành viên CLB */}
       {actionMember && (

@@ -87,6 +87,7 @@ export default async function ClubDetailPage({
     { data: myMembership },
     { data: tournaments },
     { data: members },
+    { data: guests },
   ] = await Promise.all([
     supabase
       .from('club_members')
@@ -107,6 +108,13 @@ export default async function ClubDetailPage({
       .eq('club_id', resolvedClubId)
       .in('status', ['active', 'pending', 'blocked'])
       .order('joined_at', { ascending: true }),
+    supabase
+      .from('players')
+      .select('id, name, gender, skill_tier, created_at')
+      .eq('club_id', resolvedClubId)
+      .is('profile_id', null)
+      .eq('is_archived', false)
+      .order('created_at', { ascending: false }),
   ]);
 
   const access = evaluateClubEntryAccess({
@@ -217,6 +225,7 @@ export default async function ClubDetailPage({
         isSystemSuperAdminMode={access.isSystemSuperAdminMode}
         tournaments={tournaments ?? []}
         initialMembers={formattedMembers}
+        initialGuests={guests ?? []}
       />
       <ClubSkillShowcase topHonors={topHonors} playerBadges={playerBadges} />
     </div>

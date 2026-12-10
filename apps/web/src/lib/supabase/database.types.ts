@@ -2093,6 +2093,9 @@ export type Database = {
           skill_tier: string | null;
           pvna_rating: number | null;
           notes: string | null;
+          is_archived: boolean;
+          archived_at: string | null;
+          archived_reason: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -2107,6 +2110,9 @@ export type Database = {
           skill_tier?: string | null;
           pvna_rating?: number | null;
           notes?: string | null;
+          is_archived?: boolean;
+          archived_at?: string | null;
+          archived_reason?: string | null;
         };
         Update: {
           name?: string;
@@ -2116,6 +2122,9 @@ export type Database = {
           skill_tier?: string | null;
           pvna_rating?: number | null;
           notes?: string | null;
+          is_archived?: boolean;
+          archived_at?: string | null;
+          archived_reason?: string | null;
         };
         Relationships: [];
       };
