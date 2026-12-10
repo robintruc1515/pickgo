@@ -255,6 +255,8 @@ export {
   computeClubVsClubSummary,
   type ClubBattlePart1Category,
   type ClubBattleRelayCode,
+  type ClubBattleTurnRule,
+  type ClubBattleTiebreakOnDraw,
   type ClubBattleTiebreak18,
   type ClubBattleSide,
   type ClubBattleSlotKey,
@@ -265,6 +267,7 @@ export {
   type ClubBattleCrossMatchSpec,
   type ClubBattleRelayTurnRecord,
   type ClubBattleRelayStateEvaluation,
+  type ClubBattleRelayConfigInput,
   type ClubBattleSubMatchSummaryInput,
   type ClubVsClubMatchSummary,
 } from './formats/club-vs-club.js';

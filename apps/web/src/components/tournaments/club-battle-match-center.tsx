@@ -9,6 +9,7 @@ import {
   Loader2,
   Play,
   RefreshCw,
+  Settings2,
   ShieldAlert,
   Swords,
   Trophy,
@@ -23,6 +24,9 @@ import {
   type ClubBattleLineupSlots,
   type ClubBattleRelayTurnRecord,
   type ClubBattleRosterPlayer,
+  type ClubBattleTiebreakOnDraw,
+  type ClubBattleTurnRule,
+  type ClubVsClubBattleConfig,
   type PickleballCourtPlayer,
   type PickleballLiveStateJson,
 } from '@tournament-os/engine';
@@ -80,12 +84,43 @@ export function ClubBattleMatchCenter({
   onRefreshParent,
 }: ClubBattleMatchCenterProps) {
   const supabase = useMemo(() => createClient(), []);
-  const cbCfg = useMemo(
+  const parsedPropCfg = useMemo(
     () =>
       parseClubVsClubBattleConfig(clubBattleConfig) ??
       DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
     [clubBattleConfig],
   );
+  const [liveCbCfg, setLiveCbCfg] = useState<ClubVsClubBattleConfig>(parsedPropCfg);
+  useEffect(() => {
+    setLiveCbCfg(parsedPropCfg);
+  }, [parsedPropCfg]);
+  const cbCfg = liveCbCfg;
+
+  const [part2EditorOpen, setPart2EditorOpen] = useState(false);
+  const [savingPart2Cfg, setSavingPart2Cfg] = useState(false);
+  const [draftTurnRule, setDraftTurnRule] = useState<ClubBattleTurnRule>(
+    parsedPropCfg.part2_team_battle.turn_rule,
+  );
+  const [draftPointsPerTurn, setDraftPointsPerTurn] = useState<number>(
+    parsedPropCfg.part2_team_battle.points_per_turn,
+  );
+  const [draftTargetScore, setDraftTargetScore] = useState<number>(
+    parsedPropCfg.part2_team_battle.target_score,
+  );
+  const [draftBonusPoints, setDraftBonusPoints] = useState<number>(
+    parsedPropCfg.part2_team_battle.bonus_points,
+  );
+  const [draftTiebreak, setDraftTiebreak] = useState<ClubBattleTiebreakOnDraw>(
+    parsedPropCfg.part2_team_battle.tiebreak_on_draw,
+  );
+
+  useEffect(() => {
+    setDraftTurnRule(liveCbCfg.part2_team_battle.turn_rule);
+    setDraftPointsPerTurn(liveCbCfg.part2_team_battle.points_per_turn);
+    setDraftTargetScore(liveCbCfg.part2_team_battle.target_score);
+    setDraftBonusPoints(liveCbCfg.part2_team_battle.bonus_points);
+    setDraftTiebreak(liveCbCfg.part2_team_battle.tiebreak_on_draw);
+  }, [liveCbCfg]);
 
   const [subMatches, setSubMatches] = useState<TeamBattleSubMatchRow[]>(initialSubMatches);
   const [rosters, setRosters] = useState<ClubBattleRosterRow[]>([]);
@@ -284,6 +319,55 @@ export function ClubBattleMatchCenter({
     }
   };
 
+  const handleSavePart2Config = async () => {
+    setActionError('');
+    setActionNotice('');
+    setSavingPart2Cfg(true);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data, error } = await (supabase as any).rpc(
+        'update_club_battle_part2_config',
+        {
+          p_event_id: eventId,
+          p_part2_config: {
+            turn_rule: draftTurnRule,
+            points_per_turn: draftPointsPerTurn,
+            target_score: draftTargetScore,
+            bonus_points: draftBonusPoints,
+            tiebreak_on_draw: draftTiebreak,
+          },
+        },
+      );
+      if (error) {
+        const msg = error.message ?? 'Không thể cập nhật luật Team Battle.';
+        setActionError(
+          msg.includes('TEAM_BATTLE_ALREADY_STARTED')
+            ? 'Trận Team Battle đã có điểm — không thể đổi luật chuyển lượt.'
+            : msg,
+        );
+        return;
+      }
+      const nextRaw = (data as { club_battle_config?: unknown } | null)?.club_battle_config;
+      const nextParsed = parseClubVsClubBattleConfig(nextRaw);
+      if (nextParsed) {
+        setLiveCbCfg(nextParsed);
+      }
+      setActionNotice('Đã cập nhật cấu hình Phần 2: Team Battle.');
+      setPart2EditorOpen(false);
+      await reloadData();
+      onRefreshParent?.();
+    } finally {
+      setSavingPart2Cfg(false);
+    }
+  };
+
+  const canEditPart2Config =
+    isAdmin &&
+    (!teamBattleSub ||
+      ((teamBattleSub.score_a ?? 0) === 0 &&
+        (teamBattleSub.score_b ?? 0) === 0 &&
+        (teamBattleSub.status === 'scheduled' || teamBattleSub.status === 'calling')));
+
   const activeRefereeSub = useMemo(
     () => subMatches.find((s) => s.id === refereeSubId) ?? null,
     [subMatches, refereeSubId],
@@ -327,6 +411,7 @@ export function ClubBattleMatchCenter({
       team_battle_relay: isRelay75
         ? {
             enabled: true,
+            turnRule: cbCfg.part2_team_battle.turn_rule,
             targetScore: cbCfg.part2_team_battle.target_score,
             pointsPerTurn: cbCfg.part2_team_battle.points_per_turn,
             rotation: cbCfg.part2_team_battle.rotation,
@@ -421,7 +506,7 @@ export function ClubBattleMatchCenter({
               {teamAName}
             </p>
             <p className="text-[11px] text-emerald-200 tabular-nums">
-              Đôi/Đơn: <strong>{summary.part1WinsA}</strong> • TB75:{' '}
+              Đôi/Đơn: <strong>{summary.part1WinsA}</strong> • TB{cbCfg.part2_team_battle.target_score}:{' '}
               <strong className="text-[#FDE68A]">+{summary.part2BonusA}đ</strong>
             </p>
             <p className="text-[10px] text-white/60 tabular-nums">
@@ -443,7 +528,7 @@ export function ClubBattleMatchCenter({
               {teamBName}
             </p>
             <p className="text-[11px] text-emerald-200 tabular-nums">
-              Đôi/Đơn: <strong>{summary.part1WinsB}</strong> • TB75:{' '}
+              Đôi/Đơn: <strong>{summary.part1WinsB}</strong> • TB{cbCfg.part2_team_battle.target_score}:{' '}
               <strong className="text-[#FDE68A]">+{summary.part2BonusB}đ</strong>
             </p>
             <p className="text-[10px] text-white/60 tabular-nums">
@@ -552,7 +637,7 @@ export function ClubBattleMatchCenter({
                   ) : (
                     <CalendarClock className="w-4 h-4 mr-2" />
                   )}
-                  ⚡ Sinh lịch 31 trận Đôi/Đơn + Team Battle 75đ
+                  ⚡ Sinh lịch {summary.part1Total} trận Đôi/Đơn + Team Battle {cbCfg.part2_team_battle.target_score}đ
                 </Button>
               </div>
             </div>
@@ -560,7 +645,7 @@ export function ClubBattleMatchCenter({
         </div>
       )}
 
-      {/* 3. 2 TAB CON: 31 TRẬN ĐÔI & ĐƠN | TEAM BATTLE 75 ĐIỂM */}
+      {/* 3. 2 TAB CON: 31 TRẬN ĐÔI & ĐƠN | TEAM BATTLE */}
       <div className="grid grid-cols-2 gap-2 rounded-2xl bg-white p-1.5 border border-slate-200 shadow-xs">
         <button
           type="button"
@@ -572,7 +657,7 @@ export function ClubBattleMatchCenter({
               : 'text-slate-700 hover:bg-slate-50'
           }`}
         >
-          📋 31 Trận Đôi & Đơn ({part1Subs.length})
+          📋 {summary.part1Total} Trận Đôi & Đơn ({part1Subs.length})
         </button>
         <button
           type="button"
@@ -584,7 +669,7 @@ export function ClubBattleMatchCenter({
               : 'text-slate-700 hover:bg-slate-50'
           }`}
         >
-          🔥 Team Battle 75 điểm
+          🔥 Team Battle {cbCfg.part2_team_battle.target_score} điểm
         </button>
       </div>
 
@@ -706,20 +791,203 @@ export function ClubBattleMatchCenter({
         </div>
       )}
 
-      {/* TAB 2: TEAM BATTLE 75 ĐIỂM */}
+      {/* TAB 2: TEAM BATTLE RALLY RELAY */}
       {subTab === 'part2' && (
         <div className="space-y-3" data-testid="club-battle-part2-panel">
+          {isAdmin && (
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+              <button
+                type="button"
+                disabled={!canEditPart2Config}
+                onClick={() => setPart2EditorOpen((v) => !v)}
+                data-testid="club-battle-part2-config-toggle"
+                className="w-full min-h-[44px] px-4 py-2.5 flex items-center justify-between gap-2 bg-slate-50/80 hover:bg-slate-100/70 disabled:opacity-75 text-left transition"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Settings2 className="w-4 h-4 text-[#0F3D2E] shrink-0" />
+                  <span className="text-xs sm:text-sm font-extrabold text-[#0F172A] truncate">
+                    {canEditPart2Config
+                      ? '⚙️ Chỉnh luật Team Battle (khi tỷ số đang 0–0)'
+                      : '🔒 Luật Team Battle đã khóa (trận đã bắt đầu)'}
+                  </span>
+                </div>
+                {canEditPart2Config && (
+                  part2EditorOpen ? (
+                    <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                  )
+                )}
+              </button>
+
+              {canEditPart2Config && part2EditorOpen && (
+                <div className="p-3.5 border-t border-slate-100 space-y-3 bg-[#ECFDF5]/50">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDraftTurnRule('fixed_milestone')}
+                      className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition ${
+                        draftTurnRule === 'fixed_milestone'
+                          ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                          : 'border-slate-200 bg-white text-slate-700'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold tabular-nums">
+                        🎯 Mốc cố định ({draftPointsPerTurn}, {draftPointsPerTurn * 2}, {draftPointsPerTurn * 3}...)
+                      </div>
+                      <div
+                        className={`text-[11px] mt-0.5 ${
+                          draftTurnRule === 'fixed_milestone' ? 'text-emerald-100' : 'text-slate-500'
+                        }`}
+                      >
+                        Đội nào chạm mốc kế tiếp trước sẽ đổi nội dung
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraftTurnRule('delta_per_turn')}
+                      className={`min-h-[48px] px-3 py-2 rounded-xl border text-left transition ${
+                        draftTurnRule === 'delta_per_turn'
+                          ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                          : 'border-slate-200 bg-white text-slate-700'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold tabular-nums">
+                        ⚡ Đủ +{draftPointsPerTurn} điểm/lượt
+                      </div>
+                      <div
+                        className={`text-[11px] mt-0.5 ${
+                          draftTurnRule === 'delta_per_turn' ? 'text-emerald-100' : 'text-slate-500'
+                        }`}
+                      >
+                        Đội nào ghi đủ +{draftPointsPerTurn}đ trong lượt sẽ đổi nội dung
+                      </div>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <span className="text-[11px] font-bold text-[#0F3D2E]">Điểm / lượt</span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {[4, 5, 6].map((pts) => (
+                          <button
+                            key={pts}
+                            type="button"
+                            onClick={() => setDraftPointsPerTurn(pts)}
+                            className={`min-h-[40px] rounded-xl border text-xs font-extrabold tabular-nums ${
+                              draftPointsPerTurn === pts
+                                ? 'border-[#0F3D2E] bg-[#0F3D2E] text-[#FDE68A]'
+                                : 'border-slate-200 bg-white text-slate-700'
+                            }`}
+                          >
+                            {pts}đ
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-[11px] font-bold text-[#0F3D2E]">Đích Rally</span>
+                      <div className="grid grid-cols-4 gap-1">
+                        {[50, 60, 75, 100].map((target) => (
+                          <button
+                            key={target}
+                            type="button"
+                            onClick={() => setDraftTargetScore(target)}
+                            className={`min-h-[40px] rounded-xl border text-xs font-extrabold tabular-nums ${
+                              draftTargetScore === target
+                                ? 'border-[#0F3D2E] bg-[#0F3D2E] text-[#FDE68A]'
+                                : 'border-slate-200 bg-white text-slate-700'
+                            }`}
+                          >
+                            {target}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-[11px] font-bold text-[#0F3D2E]">Thưởng TB</span>
+                      <div className="grid grid-cols-3 gap-1">
+                        {[3, 5, 7].map((bonus) => (
+                          <button
+                            key={bonus}
+                            type="button"
+                            onClick={() => setDraftBonusPoints(bonus)}
+                            className={`min-h-[40px] rounded-xl border text-xs font-extrabold tabular-nums ${
+                              draftBonusPoints === bonus
+                                ? 'border-[#0F3D2E] bg-[#0F3D2E] text-[#FDE68A]'
+                                : 'border-slate-200 bg-white text-slate-700'
+                            }`}
+                          >
+                            +{bonus}đ
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-bold text-[#0F3D2E]">Xử lý hòa tổng điểm</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'part1_point_diff', label: 'Hiệu số Phần 1' },
+                          { id: 'extra_rally_11', label: 'Rally phụ chạm 11' },
+                          { id: 'shared_draw', label: 'Công nhận hòa 2 CLB' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setDraftTiebreak(opt.id)}
+                          className={`min-h-[40px] rounded-xl border px-2 text-xs font-extrabold ${
+                            draftTiebreak === opt.id
+                              ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {actionError && (
+                    <p className="text-xs font-bold text-[#C81E3A]">{actionError}</p>
+                  )}
+
+                  <Button
+                    type="button"
+                    disabled={savingPart2Cfg}
+                    onClick={() => void handleSavePart2Config()}
+                    data-testid="save-club-battle-part2-config-btn"
+                    className="w-full min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-extrabold text-xs"
+                  >
+                    {savingPart2Cfg && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
+                    Lưu cấu hình Team Battle
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
           {!teamBattleSub ? (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
-              Chưa khởi tạo trận Team Battle 75 điểm.
+              Chưa khởi tạo trận Team Battle {cbCfg.part2_team_battle.target_score} điểm.
             </div>
           ) : (
             <div className="rounded-2xl border border-[#C9A227]/40 bg-white p-4 shadow-xs space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#C81E3A] px-2.5 py-1 text-[11px] font-extrabold text-white">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#C81E3A] px-2.5 py-1 text-[11px] font-extrabold text-white tabular-nums">
                     <Flame className="w-3.5 h-3.5" />
                     RALLY {cbCfg.part2_team_battle.target_score} ĐIỂM (+{cbCfg.part2_team_battle.bonus_points}đ)
+                  </span>
+                  <span className="inline-flex items-center rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/20 px-2.5 py-1 text-[11px] font-extrabold text-[#0F3D2E] tabular-nums">
+                    {relayEval.turnRule === 'fixed_milestone'
+                      ? `🎯 Mốc lượt này: Chạm ${relayEval.currentMilestone}đ`
+                      : `🎯 Điểm lượt này: ${relayEval.turnPointsA}/${relayEval.pointsPerTurn} – ${relayEval.turnPointsB}/${relayEval.pointsPerTurn}`}
                   </span>
                 </div>
                 <Badge
@@ -739,7 +1007,7 @@ export function ClubBattleMatchCenter({
                 </Badge>
               </div>
 
-              {/* Tỷ số Rally 75 + Progress Bar */}
+              {/* Tỷ số Rally + Progress Bar */}
               <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs sm:text-sm font-extrabold text-[#0F172A] truncate">
@@ -778,8 +1046,9 @@ export function ClubBattleMatchCenter({
                     <strong className="text-[#0F3D2E]">{relayEval.currentLabel}</strong>
                   </span>
                   <span>
-                    Điểm lượt: <strong>{relayEval.turnPointsA}/{relayEval.pointsPerTurn}</strong> –{' '}
-                    <strong>{relayEval.turnPointsB}/{relayEval.pointsPerTurn}</strong>
+                    {relayEval.turnRule === 'fixed_milestone'
+                      ? `Mốc chạm: ${relayEval.currentMilestone}đ (mỗi ${relayEval.pointsPerTurn}đ)`
+                      : `Điểm lượt: ${relayEval.turnPointsA}/${relayEval.pointsPerTurn} – ${relayEval.turnPointsB}/${relayEval.pointsPerTurn}`}
                   </span>
                 </div>
               </div>
@@ -787,7 +1056,11 @@ export function ClubBattleMatchCenter({
               {/* Lộ trình xoay vòng 6 nội dung */}
               <div className="space-y-1.5">
                 <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                  Thứ tự xoay vòng 5 điểm / lượt
+                  Thứ tự xoay vòng {cbCfg.part2_team_battle.points_per_turn} điểm / lượt (
+                  {cbCfg.part2_team_battle.turn_rule === 'fixed_milestone'
+                    ? 'Mốc cố định'
+                    : `Đủ +${cbCfg.part2_team_battle.points_per_turn}đ/lượt`}
+                  )
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                   {cbCfg.part2_team_battle.rotation.map((code, rIdx) => {
@@ -822,7 +1095,7 @@ export function ClubBattleMatchCenter({
                     className="flex-1 min-h-[48px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-extrabold text-sm"
                   >
                     <Play className="w-4 h-4 mr-1.5" />
-                    Mở Bàn Trọng Tài Team Battle 75đ
+                    Mở Bàn Trọng Tài Team Battle {cbCfg.part2_team_battle.target_score}đ
                   </Button>
                   <Button
                     type="button"

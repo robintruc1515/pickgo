@@ -59,13 +59,33 @@ describe('Club vs Club + 75-Point Rally Team Battle Engine', () => {
     const parsed = parseClubVsClubBattleConfig({
       enabled: true,
       format_preset: 'club_vs_club_battle',
+      part2_team_battle: {
+        turn_rule: 'delta_per_turn',
+        points_per_turn: 6,
+        target_score: 50,
+        bonus_points: 7,
+        tiebreak_on_draw: 'shared_draw',
+      },
       tiebreak_18_18: 'extra_rally_11',
     });
     expect(parsed?.part1_slots).toEqual({ MD: 3, WD: 3, XD: 3, MS: 2 });
-    expect(parsed?.part2_team_battle.target_score).toBe(75);
-    expect(parsed?.part2_team_battle.points_per_turn).toBe(5);
-    expect(parsed?.part2_team_battle.bonus_points).toBe(5);
-    expect(parsed?.tiebreak_18_18).toBe('extra_rally_11');
+    expect(parsed?.part2_team_battle.turn_rule).toBe('delta_per_turn');
+    expect(parsed?.part2_team_battle.target_score).toBe(50);
+    expect(parsed?.part2_team_battle.points_per_turn).toBe(6);
+    expect(parsed?.part2_team_battle.bonus_points).toBe(7);
+    expect(parsed?.part2_team_battle.tiebreak_on_draw).toBe('shared_draw');
+    expect(parsed?.tiebreak_18_18).toBe('shared_draw');
+
+    const parsedDefault = parseClubVsClubBattleConfig({
+      enabled: true,
+      format_preset: 'club_vs_club_battle',
+      tiebreak_18_18: 'extra_rally_11',
+    });
+    expect(parsedDefault?.part2_team_battle.turn_rule).toBe('fixed_milestone');
+    expect(parsedDefault?.part2_team_battle.target_score).toBe(75);
+    expect(parsedDefault?.part2_team_battle.points_per_turn).toBe(5);
+    expect(parsedDefault?.part2_team_battle.bonus_points).toBe(5);
+    expect(parsedDefault?.tiebreak_18_18).toBe('extra_rally_11');
 
     const rules = normalizeWaterScoringRules({
       scoring_mode: 'rally',
@@ -129,52 +149,148 @@ describe('Club vs Club + 75-Point Rally Team Battle Engine', () => {
     expect(matches.filter((m) => m.category === 'MS')).toHaveLength(4);
   });
 
-  it('tracks cumulative 75-point Rally relay turns of 5 points across 6 rotations and supports Undo', () => {
-    // Fallback estimation at 42-38 without turnHistory -> floor(42/5) = 8 completed -> Turn #9 = XD2 (index 2)
+  it('tracks fixed_milestone turns (5, 10, 15...), caps final milestone at target_score, and supports Undo', () => {
+    // Fallback estimation at 42-38 without turnHistory -> floor(42/5) = 8 completed -> Turn #9 = XD2 (index 2) chasing 45
     const est = evaluateTeamBattleRelayState(42, 38, []);
+    expect(est.turnRule).toBe('fixed_milestone');
     expect(est.turnNumber).toBe(9);
+    expect(est.currentMilestone).toBe(45);
     expect(est.currentCode).toBe('XD2');
     expect(est.currentLabel).toBe('Đôi nam nữ 2');
     expect(est.turnPointsA).toBe(2);
 
-    // Step-by-step live turn progression + rotation MD -> XD1 -> XD2 -> WD -> MS -> WS -> MD
     let history = [] as ReturnType<typeof advanceRelayTurnHistory>['nextHistory'];
 
-    // Turn 1 (MD): reaches 5-3 -> ends Turn 1, moves to Turn 2 (XD1)
+    // Turn 1 (MD, milestone 5): reaches 5-3 -> ends Turn 1, moves to Turn 2 (XD1, milestone 10)
     let step = advanceRelayTurnHistory(history, 5, 3);
     expect(step.justCompletedTurn?.turnNumber).toBe(1);
     expect(step.justCompletedTurn?.code).toBe('MD');
     expect(step.evaluation.turnNumber).toBe(2);
     expect(step.evaluation.currentCode).toBe('XD1');
-    expect(step.evaluation.nextCode).toBe('XD2');
+    expect(step.evaluation.currentMilestone).toBe(10);
     history = step.nextHistory;
 
-    // Undo back to 4-3 -> rolls back Turn 1 completion so current turn is MD (4/5 - 3/5)
-    const undoStep = advanceRelayTurnHistory(history, 4, 3);
-    expect(undoStep.nextHistory).toHaveLength(0);
-    expect(undoStep.evaluation.turnNumber).toBe(1);
-    expect(undoStep.evaluation.currentCode).toBe('MD');
-    expect(undoStep.evaluation.turnPointsA).toBe(4);
-    expect(undoStep.evaluation.turnPointsB).toBe(3);
+    // At 7-8 under fixed_milestone, neither side reached 10 yet -> stays in Turn 2 (XD1)
+    step = advanceRelayTurnHistory(history, 7, 8);
+    expect(step.justCompletedTurn).toBeNull();
+    expect(step.evaluation.turnNumber).toBe(2);
+    expect(step.evaluation.currentCode).toBe('XD1');
+    expect(step.evaluation.currentMilestone).toBe(10);
+    history = step.nextHistory;
 
-    // Advance cleanly through Turn 1..6 to confirm full 6-category rotation
-    history = advanceRelayTurnHistory([], 5, 3).nextHistory; // Turn 1 MD done -> XD1
-    history = advanceRelayTurnHistory(history, 7, 8).nextHistory; // Turn 2 XD1 done (B scored 5: 3->8) -> XD2
-    history = advanceRelayTurnHistory(history, 12, 10).nextHistory; // Turn 3 XD2 done -> WD
-    history = advanceRelayTurnHistory(history, 17, 13).nextHistory; // Turn 4 WD done -> MS
-    history = advanceRelayTurnHistory(history, 19, 18).nextHistory; // Turn 5 MS done -> WS
-    step = advanceRelayTurnHistory(history, 24, 20); // Turn 6 WS done -> wraps to Turn 7 (MD)
+    // Reaching 7-10 crosses milestone 10 -> ends Turn 2 (XD1), moves to Turn 3 (XD2, milestone 15)
+    step = advanceRelayTurnHistory(history, 7, 10);
+    expect(step.justCompletedTurn?.turnNumber).toBe(2);
+    expect(step.justCompletedTurn?.code).toBe('XD1');
+    expect(step.evaluation.turnNumber).toBe(3);
+    expect(step.evaluation.currentCode).toBe('XD2');
+    expect(step.evaluation.currentMilestone).toBe(15);
+    history = step.nextHistory;
+
+    // Evaluate turnEnded directly right at milestone 15 before pushing Turn 3
+    const atMilestone15 = evaluateTeamBattleRelayState(15, 11, history);
+    expect(atMilestone15.turnEnded).toBe(true);
+    expect(atMilestone15.currentMilestone).toBe(15);
+
+    // Undo across boundary 7-10 -> 7-9 rolls back cleanly to Turn 2 (XD1, milestone 10)
+    const undoMid = advanceRelayTurnHistory(history, 7, 9);
+    expect(undoMid.nextHistory).toHaveLength(1);
+    expect(undoMid.evaluation.turnNumber).toBe(2);
+    expect(undoMid.evaluation.currentCode).toBe('XD1');
+    expect(undoMid.evaluation.currentMilestone).toBe(10);
+
+    // Undo across Turn 1 boundary 5-3 -> 4-3 rolls back cleanly to Turn 1 (MD, milestone 5)
+    const undoStart = advanceRelayTurnHistory(undoMid.nextHistory, 4, 3);
+    expect(undoStart.nextHistory).toHaveLength(0);
+    expect(undoStart.evaluation.turnNumber).toBe(1);
+    expect(undoStart.evaluation.currentCode).toBe('MD');
+    expect(undoStart.evaluation.currentMilestone).toBe(5);
+    expect(undoStart.evaluation.turnPointsA).toBe(4);
+    expect(undoStart.evaluation.turnPointsB).toBe(3);
+
+    // Full 6-category fixed_milestone rotation -> wraps to Turn 7 (MD)
+    history = advanceRelayTurnHistory([], 5, 3).nextHistory; // Turn 1 (5) -> XD1
+    history = advanceRelayTurnHistory(history, 7, 10).nextHistory; // Turn 2 (10) -> XD2
+    history = advanceRelayTurnHistory(history, 15, 11).nextHistory; // Turn 3 (15) -> WD
+    history = advanceRelayTurnHistory(history, 20, 14).nextHistory; // Turn 4 (20) -> MS
+    history = advanceRelayTurnHistory(history, 22, 25).nextHistory; // Turn 5 (25) -> WS
+    step = advanceRelayTurnHistory(history, 30, 26); // Turn 6 (30) -> Turn 7 (MD)
     expect(step.justCompletedTurn?.code).toBe('WS');
     expect(step.evaluation.turnNumber).toBe(7);
     expect(step.evaluation.currentCode).toBe('MD');
+    expect(step.evaluation.currentMilestone).toBe(35);
+
+    // Custom 6-pt turns to 50 caps final milestone at 50
+    const customCfg = {
+      part2_team_battle: {
+        ...DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG.part2_team_battle,
+        turn_rule: 'fixed_milestone' as const,
+        points_per_turn: 6,
+        target_score: 50,
+      },
+    };
+    const capEval = evaluateTeamBattleRelayState(49, 44, [], customCfg);
+    expect(capEval.turnNumber).toBe(9); // 8 * 6 = 48 -> turn 9
+    expect(capEval.currentMilestone).toBe(50);
+    expect(capEval.turnEnded).toBe(false);
 
     // Final point 75-71 ends match
     const finalEval = evaluateTeamBattleRelayState(75, 71, step.nextHistory);
     expect(finalEval.isMatchComplete).toBe(true);
+    expect(finalEval.turnEnded).toBe(true);
     expect(finalEval.winnerSide).toBe('a');
   });
 
-  it('aggregates 36 total points (31 Part 1 + 5 Part 2) and breaks 18-18 tie via Part 1 point diff', () => {
+  it('tracks delta_per_turn (+N pts within turn) rotation and supports Undo across boundaries', () => {
+    const deltaCfg = {
+      part2_team_battle: {
+        ...DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG.part2_team_battle,
+        turn_rule: 'delta_per_turn' as const,
+        points_per_turn: 5,
+        target_score: 75,
+      },
+    };
+
+    // Advance cleanly through Turn 1..6 using delta_per_turn (turnStartA, turnStartB tracked per turn)
+    let history = advanceRelayTurnHistory([], 5, 3, deltaCfg).nextHistory; // Turn 1 MD done -> XD1 (base 5, 3)
+    let step = advanceRelayTurnHistory(history, 7, 8, deltaCfg); // Turn 2 XD1 done (B scored +5: 3->8) -> XD2 (base 7, 8)
+    expect(step.justCompletedTurn?.code).toBe('XD1');
+    expect(step.evaluation.turnRule).toBe('delta_per_turn');
+    expect(step.evaluation.turnNumber).toBe(3);
+    expect(step.evaluation.currentCode).toBe('XD2');
+    expect(step.evaluation.turnBaseA).toBe(7);
+    expect(step.evaluation.turnBaseB).toBe(8);
+    expect(step.evaluation.turnPointsA).toBe(0);
+    expect(step.evaluation.turnPointsB).toBe(0);
+    history = step.nextHistory;
+
+    // Undo from 7-8 back to 7-7 rolls back Turn 2 completion -> back to XD1 with 2/5 – 4/5
+    const undoDelta = advanceRelayTurnHistory(history, 7, 7, deltaCfg);
+    expect(undoDelta.nextHistory).toHaveLength(1);
+    expect(undoDelta.evaluation.turnNumber).toBe(2);
+    expect(undoDelta.evaluation.currentCode).toBe('XD1');
+    expect(undoDelta.evaluation.turnBaseA).toBe(5);
+    expect(undoDelta.evaluation.turnBaseB).toBe(3);
+    expect(undoDelta.evaluation.turnPointsA).toBe(2);
+    expect(undoDelta.evaluation.turnPointsB).toBe(4);
+    expect(undoDelta.evaluation.turnEnded).toBe(false);
+
+    // Check turnEnded directly at 7-8 given only Turn 1 history
+    const directTurnEnd = evaluateTeamBattleRelayState(7, 8, undoDelta.nextHistory, deltaCfg);
+    expect(directTurnEnd.turnEnded).toBe(true);
+    expect(directTurnEnd.turnPointsB).toBe(5);
+
+    // Complete Turns 3..6 -> wraps back to Turn 7 (MD)
+    history = advanceRelayTurnHistory(history, 12, 10, deltaCfg).nextHistory; // Turn 3 XD2 done -> WD
+    history = advanceRelayTurnHistory(history, 17, 13, deltaCfg).nextHistory; // Turn 4 WD done -> MS
+    history = advanceRelayTurnHistory(history, 19, 18, deltaCfg).nextHistory; // Turn 5 MS done -> WS
+    step = advanceRelayTurnHistory(history, 24, 20, deltaCfg); // Turn 6 WS done -> Turn 7 (MD)
+    expect(step.justCompletedTurn?.code).toBe('WS');
+    expect(step.evaluation.turnNumber).toBe(7);
+    expect(step.evaluation.currentCode).toBe('MD');
+  });
+
+  it('aggregates 36 total points (31 Part 1 + 5 Part 2) and supports shared_draw and point-diff tiebreaks', () => {
     const part1: ClubBattleSubMatchSummaryInput[] = Array.from({ length: 31 }, (_, idx) => {
       const aWins = idx < 18;
       return {
@@ -206,5 +322,29 @@ describe('Club vs Club + 75-Point Rally Team Battle Engine', () => {
     expect(summary.isTied18_18).toBe(true);
     expect(summary.resolvedByTiebreak).toBe(true);
     expect(summary.winnerSide).toBe('a');
+
+    // shared_draw keeps winnerSide = null with tiebreak resolutionNote
+    const sharedCfg = parseClubVsClubBattleConfig({
+      enabled: true,
+      format_preset: 'club_vs_club_battle',
+      part2_team_battle: {
+        tiebreak_on_draw: 'shared_draw',
+      },
+    })!;
+    const sharedSummary = computeClubVsClubSummary(
+      part1,
+      {
+        sub_code: 'TEAM_BATTLE_75',
+        status: 'confirmed',
+        score_a: 72,
+        score_b: 75,
+        winner_side: 'b',
+      },
+      sharedCfg,
+    );
+    expect(sharedSummary.isTied18_18).toBe(true);
+    expect(sharedSummary.resolvedByTiebreak).toBe(true);
+    expect(sharedSummary.winnerSide).toBeNull();
+    expect(sharedSummary.resolutionNote).toContain('Công nhận kết quả hòa 2 CLB');
   });
 });

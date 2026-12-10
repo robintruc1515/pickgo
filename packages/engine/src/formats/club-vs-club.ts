@@ -12,7 +12,14 @@ export type ClubBattlePart1Category = 'MD' | 'WD' | 'XD' | 'MS';
 
 export type ClubBattleRelayCode = 'MD' | 'XD1' | 'XD2' | 'WD' | 'MS' | 'WS';
 
-export type ClubBattleTiebreak18 = 'part1_point_diff' | 'extra_rally_11';
+export type ClubBattleTurnRule = 'fixed_milestone' | 'delta_per_turn';
+
+export type ClubBattleTiebreakOnDraw =
+  | 'part1_point_diff'
+  | 'extra_rally_11'
+  | 'shared_draw';
+
+export type ClubBattleTiebreak18 = ClubBattleTiebreakOnDraw;
 
 export type ClubBattleSide = 'a' | 'b';
 
@@ -155,13 +162,15 @@ export interface ClubVsClubBattleConfig {
   part1_target_score: number;
   part1_win_by_two: boolean;
   part2_team_battle: {
+    turn_rule: ClubBattleTurnRule;
     target_score: number;
     points_per_turn: number;
     bonus_points: number;
     scoring_mode: 'rally';
     rotation: ClubBattleRelayCode[];
+    tiebreak_on_draw: ClubBattleTiebreakOnDraw;
   };
-  tiebreak_18_18: ClubBattleTiebreak18;
+  tiebreak_18_18: ClubBattleTiebreakOnDraw;
 }
 
 export const DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG: ClubVsClubBattleConfig = {
@@ -177,11 +186,13 @@ export const DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG: ClubVsClubBattleConfig = {
   part1_target_score: 11,
   part1_win_by_two: false,
   part2_team_battle: {
+    turn_rule: 'fixed_milestone',
     target_score: 75,
     points_per_turn: 5,
     bonus_points: 5,
     scoring_mode: 'rally',
     rotation: ['MD', 'XD1', 'XD2', 'WD', 'MS', 'WS'],
+    tiebreak_on_draw: 'part1_point_diff',
   },
   tiebreak_18_18: 'part1_point_diff',
 };
@@ -224,6 +235,16 @@ export function parseClubVsClubBattleConfig(raw: unknown): ClubVsClubBattleConfi
     return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
   };
 
+  const turnRule: ClubBattleTurnRule =
+    p2.turn_rule === 'delta_per_turn' ? 'delta_per_turn' : 'fixed_milestone';
+  const rawTiebreak = p2.tiebreak_on_draw ?? obj.tiebreak_18_18;
+  const tiebreakOnDraw: ClubBattleTiebreakOnDraw =
+    rawTiebreak === 'extra_rally_11'
+      ? 'extra_rally_11'
+      : rawTiebreak === 'shared_draw'
+        ? 'shared_draw'
+        : 'part1_point_diff';
+
   return {
     enabled: true,
     format_preset: 'club_vs_club_battle',
@@ -237,17 +258,18 @@ export function parseClubVsClubBattleConfig(raw: unknown): ClubVsClubBattleConfi
     part1_target_score: clampInt(obj.part1_target_score, 11, 7, 21),
     part1_win_by_two: typeof obj.part1_win_by_two === 'boolean' ? obj.part1_win_by_two : false,
     part2_team_battle: {
-      target_score: clampInt(p2.target_score, 75, 21, 100),
-      points_per_turn: clampInt(p2.points_per_turn, 5, 3, 15),
-      bonus_points: clampInt(p2.bonus_points, 5, 1, 15),
+      turn_rule: turnRule,
+      target_score: clampInt(p2.target_score, 75, 20, 100),
+      points_per_turn: clampInt(p2.points_per_turn, 5, 1, 25),
+      bonus_points: clampInt(p2.bonus_points, 5, 1, 20),
       scoring_mode: 'rally',
       rotation:
         rotation.length > 0
           ? rotation
           : [...DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG.part2_team_battle.rotation],
+      tiebreak_on_draw: tiebreakOnDraw,
     },
-    tiebreak_18_18:
-      obj.tiebreak_18_18 === 'extra_rally_11' ? 'extra_rally_11' : 'part1_point_diff',
+    tiebreak_18_18: tiebreakOnDraw,
   };
 }
 
@@ -536,10 +558,12 @@ export interface ClubBattleRelayTurnRecord {
 }
 
 export interface ClubBattleRelayStateEvaluation {
+  turnRule: ClubBattleTurnRule;
   scoreA: number;
   scoreB: number;
   targetScore: number;
   pointsPerTurn: number;
+  currentMilestone: number;
   turnNumber: number;
   rotationIndex: number;
   currentCode: ClubBattleRelayCode;
@@ -556,20 +580,38 @@ export interface ClubBattleRelayStateEvaluation {
   completedTurns: ClubBattleRelayTurnRecord[];
 }
 
+export interface ClubBattleRelayConfigInput {
+  part2_team_battle: {
+    turn_rule?: ClubBattleTurnRule;
+    target_score: number;
+    points_per_turn: number;
+    bonus_points?: number;
+    scoring_mode?: 'rally';
+    rotation: ClubBattleRelayCode[];
+    tiebreak_on_draw?: ClubBattleTiebreakOnDraw;
+  };
+}
+
 /**
- * Evaluates cumulative 75-point Rally Team Battle state across 5-point rotating turns
- * (`MD -> XD1 -> XD2 -> WD -> MS -> WS`).
+ * Evaluates cumulative Rally Team Battle state across rotating turns
+ * (`MD -> XD1 -> XD2 -> WD -> MS -> WS`) under either:
+ * - `fixed_milestone`: fixed milestones `(completedTurns + 1) * points_per_turn` (5, 10, 15...)
+ * - `delta_per_turn`: first side to score `+points_per_turn` from turn start `(turnStartA, turnStartB)`
  */
 export function evaluateTeamBattleRelayState(
   scoreA: number,
   scoreB: number,
   turnHistory: readonly ClubBattleRelayTurnRecord[] = [],
-  config: Pick<ClubVsClubBattleConfig, 'part2_team_battle'> = DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
+  config: ClubBattleRelayConfigInput = DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
 ): ClubBattleRelayStateEvaluation {
   const sA = Math.max(0, Math.floor(scoreA));
   const sB = Math.max(0, Math.floor(scoreB));
-  const targetScore = config.part2_team_battle.target_score || 75;
-  const pointsPerTurn = config.part2_team_battle.points_per_turn || 5;
+  const turnRule: ClubBattleTurnRule =
+    config.part2_team_battle.turn_rule === 'delta_per_turn'
+      ? 'delta_per_turn'
+      : 'fixed_milestone';
+  const targetScore = Math.max(1, config.part2_team_battle.target_score || 75);
+  const pointsPerTurn = Math.max(1, config.part2_team_battle.points_per_turn || 5);
   const rotation =
     config.part2_team_battle.rotation.length > 0
       ? config.part2_team_battle.rotation
@@ -586,22 +628,36 @@ export function evaluateTeamBattleRelayState(
   let turnNumber: number;
   let turnBaseA: number;
   let turnBaseB: number;
+  let currentMilestone: number;
 
   if (validTurns.length > 0) {
     const last = validTurns[validTurns.length - 1]!;
     turnBaseA = last.endA;
     turnBaseB = last.endB;
     turnNumber = isMatchComplete ? validTurns.length : validTurns.length + 1;
-  } else {
+    currentMilestone =
+      turnRule === 'fixed_milestone'
+        ? Math.min(targetScore, (validTurns.length + (isMatchComplete ? 0 : 1)) * pointsPerTurn)
+        : Math.min(targetScore, Math.max(turnBaseA, turnBaseB) + pointsPerTurn);
+  } else if (Math.max(sA, sB) >= pointsPerTurn) {
     // Fallback deterministic estimate when turnHistory was not recorded yet
     const milestoneIndex =
-      Math.max(sA, sB) > 0 && isMatchComplete
+      isMatchComplete
         ? Math.max(0, Math.ceil(Math.max(sA, sB) / pointsPerTurn) - 1)
         : Math.floor(Math.max(sA, sB) / pointsPerTurn);
     turnNumber = milestoneIndex + 1;
     const baseEst = milestoneIndex * pointsPerTurn;
     turnBaseA = Math.min(sA, baseEst);
     turnBaseB = Math.min(sB, baseEst);
+    currentMilestone =
+      turnRule === 'fixed_milestone'
+        ? Math.min(targetScore, turnNumber * pointsPerTurn)
+        : Math.min(targetScore, Math.max(turnBaseA, turnBaseB) + pointsPerTurn);
+  } else {
+    turnNumber = 1;
+    turnBaseA = 0;
+    turnBaseB = 0;
+    currentMilestone = Math.min(targetScore, pointsPerTurn);
   }
 
   const rotationIndex = (turnNumber - 1) % rotation.length;
@@ -610,15 +666,20 @@ export function evaluateTeamBattleRelayState(
   const nextCode = rotation[nextRotationIndex]!;
   const turnPointsA = Math.max(0, sA - turnBaseA);
   const turnPointsB = Math.max(0, sB - turnBaseB);
+
   const turnEnded =
-    !isMatchComplete &&
-    (turnPointsA >= pointsPerTurn || turnPointsB >= pointsPerTurn);
+    isMatchComplete ||
+    (turnRule === 'fixed_milestone'
+      ? sA >= currentMilestone || sB >= currentMilestone
+      : turnPointsA >= pointsPerTurn || turnPointsB >= pointsPerTurn);
 
   return {
+    turnRule,
     scoreA: sA,
     scoreB: sB,
     targetScore,
     pointsPerTurn,
+    currentMilestone,
     turnNumber,
     rotationIndex,
     currentCode,
@@ -638,13 +699,13 @@ export function evaluateTeamBattleRelayState(
 
 /**
  * Updates turnHistory when scoring forward (`+1`) or rolling back (`-1` Undo)
- * during a live 75-point Rally Team Battle match.
+ * during a live Rally Team Battle match under `fixed_milestone` or `delta_per_turn`.
  */
 export function advanceRelayTurnHistory(
   prevHistory: readonly ClubBattleRelayTurnRecord[],
   nextScoreA: number,
   nextScoreB: number,
-  config: Pick<ClubVsClubBattleConfig, 'part2_team_battle'> = DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
+  config: ClubBattleRelayConfigInput = DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
 ): {
   nextHistory: ClubBattleRelayTurnRecord[];
   justCompletedTurn: ClubBattleRelayTurnRecord | null;
@@ -652,8 +713,12 @@ export function advanceRelayTurnHistory(
 } {
   const sA = Math.max(0, Math.floor(nextScoreA));
   const sB = Math.max(0, Math.floor(nextScoreB));
-  const targetScore = config.part2_team_battle.target_score || 75;
-  const pointsPerTurn = config.part2_team_battle.points_per_turn || 5;
+  const turnRule: ClubBattleTurnRule =
+    config.part2_team_battle.turn_rule === 'delta_per_turn'
+      ? 'delta_per_turn'
+      : 'fixed_milestone';
+  const targetScore = Math.max(1, config.part2_team_battle.target_score || 75);
+  const pointsPerTurn = Math.max(1, config.part2_team_battle.points_per_turn || 5);
   const rotation =
     config.part2_team_battle.rotation.length > 0
       ? config.part2_team_battle.rotation
@@ -664,30 +729,60 @@ export function advanceRelayTurnHistory(
     (t) => t.endA <= sA && t.endB <= sB && !(sA === t.startA && sB === t.startB),
   );
 
-  const last = trimmed[trimmed.length - 1];
-  const baseA = last ? last.endA : 0;
-  const baseB = last ? last.endB : 0;
-  const turnPtsA = Math.max(0, sA - baseA);
-  const turnPtsB = Math.max(0, sB - baseB);
   const matchEnded = sA >= targetScore || sB >= targetScore;
-
   let justCompletedTurn: ClubBattleRelayTurnRecord | null = null;
   const nextHistory = [...trimmed];
 
-  if (!matchEnded && (turnPtsA >= pointsPerTurn || turnPtsB >= pointsPerTurn)) {
-    const turnNumber = nextHistory.length + 1;
-    const code = rotation[(turnNumber - 1) % rotation.length]!;
-    justCompletedTurn = {
-      turnNumber,
-      code,
-      label: CLUB_BATTLE_RELAY_LABELS[code],
-      startA: baseA,
-      startB: baseB,
-      endA: sA,
-      endB: sB,
-      winnerSide: turnPtsA >= pointsPerTurn ? 'a' : 'b',
-    };
-    nextHistory.push(justCompletedTurn);
+  if (!matchEnded) {
+    if (turnRule === 'fixed_milestone') {
+      let guard = 0;
+      while (guard < 60) {
+        guard++;
+        const last = nextHistory[nextHistory.length - 1];
+        const baseA = last ? last.endA : 0;
+        const baseB = last ? last.endB : 0;
+        const milestone = Math.min(targetScore, (nextHistory.length + 1) * pointsPerTurn);
+        if (milestone >= targetScore) break;
+        if (sA < milestone && sB < milestone) break;
+
+        const turnNumber = nextHistory.length + 1;
+        const code = rotation[(turnNumber - 1) % rotation.length]!;
+        const endA = Math.min(sA, Math.max(baseA, sA >= milestone ? milestone : sA));
+        const endB = Math.min(sB, Math.max(baseB, sB >= milestone ? milestone : sB));
+        justCompletedTurn = {
+          turnNumber,
+          code,
+          label: CLUB_BATTLE_RELAY_LABELS[code],
+          startA: baseA,
+          startB: baseB,
+          endA: Math.max(endA, sA >= milestone && sB < milestone ? endA : endA),
+          endB: Math.max(endB, sB >= milestone && sA < milestone ? endB : endB),
+          winnerSide: sA >= milestone && (sB < milestone || sA >= sB) ? 'a' : 'b',
+        };
+        nextHistory.push(justCompletedTurn);
+      }
+    } else {
+      const last = nextHistory[nextHistory.length - 1];
+      const baseA = last ? last.endA : 0;
+      const baseB = last ? last.endB : 0;
+      const turnPtsA = Math.max(0, sA - baseA);
+      const turnPtsB = Math.max(0, sB - baseB);
+      if (turnPtsA >= pointsPerTurn || turnPtsB >= pointsPerTurn) {
+        const turnNumber = nextHistory.length + 1;
+        const code = rotation[(turnNumber - 1) % rotation.length]!;
+        justCompletedTurn = {
+          turnNumber,
+          code,
+          label: CLUB_BATTLE_RELAY_LABELS[code],
+          startA: baseA,
+          startB: baseB,
+          endA: sA,
+          endB: sB,
+          winnerSide: turnPtsA >= pointsPerTurn ? 'a' : 'b',
+        };
+        nextHistory.push(justCompletedTurn);
+      }
+    }
   }
 
   return {
@@ -791,7 +886,8 @@ export function computeClubVsClubSummary(
     }
   } else if (allCompleted && totalPointsA === totalPointsB) {
     isTied18_18 = true;
-    if (config.tiebreak_18_18 === 'part1_point_diff') {
+    const tiebreakMode = config.part2_team_battle.tiebreak_on_draw ?? config.tiebreak_18_18;
+    if (tiebreakMode === 'part1_point_diff') {
       if (part1PointDiffA > part1PointDiffB) {
         winnerSide = 'a';
         resolvedByTiebreak = true;
@@ -801,6 +897,9 @@ export function computeClubVsClubSummary(
         resolvedByTiebreak = true;
         resolutionNote = `Hòa ${totalPointsA}–${totalPointsB}: Phân định bằng hiệu số điểm Phần 1 (${part1PointDiffB > 0 ? `+${part1PointDiffB}` : part1PointDiffB} vs ${part1PointDiffA > 0 ? `+${part1PointDiffA}` : part1PointDiffA}).`;
       }
+    } else if (tiebreakMode === 'shared_draw') {
+      resolvedByTiebreak = true;
+      resolutionNote = `Hòa chung cuộc ${totalPointsA}–${totalPointsB}: Công nhận kết quả hòa 2 CLB.`;
     } else {
       resolutionNote = `Hòa ${totalPointsA}–${totalPointsB}: Cần đánh trận Rally phụ chạm 11 quyết định.`;
     }

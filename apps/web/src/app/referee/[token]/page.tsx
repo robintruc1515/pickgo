@@ -1327,6 +1327,8 @@ export default function RefereeScoringPage() {
                     team_battle_relay: isClubRelay75
                       ? {
                           enabled: true,
+                          turnRule:
+                            landCbCfg?.part2_team_battle.turn_rule ?? 'fixed_milestone',
                           targetScore: landCbCfg?.part2_team_battle.target_score ?? 75,
                           pointsPerTurn: landCbCfg?.part2_team_battle.points_per_turn ?? 5,
                           rotation: landCbCfg?.part2_team_battle.rotation,

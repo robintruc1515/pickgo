@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   determineWaterMatchWinner,
   type ClubBattleRelayCode,
+  type ClubBattleTurnRule,
   type PickleballCourtPlayer,
   type PickleballLiveStateJson,
   type WaterMatchFormat,
@@ -35,6 +36,7 @@ export interface TournamentRefereeMatchInput {
   dreambreaker_switch_ends_at?: number;
   team_battle_relay?: {
     enabled: boolean;
+    turnRule?: ClubBattleTurnRule;
     targetScore?: number;
     pointsPerTurn?: number;
     rotation?: ClubBattleRelayCode[];
@@ -576,6 +578,7 @@ export function TournamentLandscapeRefereeModal({
         isClubRelay75
           ? {
               enabled: true,
+              turnRule: match.team_battle_relay?.turnRule ?? 'fixed_milestone',
               targetScore: match.team_battle_relay?.targetScore ?? 75,
               pointsPerTurn: match.team_battle_relay?.pointsPerTurn ?? 5,
               rotation: match.team_battle_relay?.rotation,

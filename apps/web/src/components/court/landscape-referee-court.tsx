@@ -34,6 +34,7 @@ import {
   PICKLEBALL_COURT_THEMES,
   type ClubBattleRelayCode,
   type ClubBattleRelayTurnRecord,
+  type ClubBattleTurnRule,
   type PickleballCourtPlayer,
   type PickleballLiveStateJson,
   type PickleballServeAction,
@@ -65,6 +66,7 @@ export interface LandscapeRefereeCourtProps {
   } | null;
   teamBattleRelayConfig?: {
     enabled: boolean;
+    turnRule?: ClubBattleTurnRule;
     targetScore?: number;
     pointsPerTurn?: number;
     rotation?: ClubBattleRelayCode[];
@@ -468,6 +470,7 @@ export function LandscapeRefereeCourt({
       teamBattleRelayConfig?.enabled
         ? {
             part2_team_battle: {
+              turn_rule: teamBattleRelayConfig.turnRule ?? ('fixed_milestone' as const),
               target_score: teamBattleRelayConfig.targetScore ?? 75,
               points_per_turn: teamBattleRelayConfig.pointsPerTurn ?? 5,
               bonus_points: 5,
@@ -476,6 +479,7 @@ export function LandscapeRefereeCourt({
                 teamBattleRelayConfig.rotation && teamBattleRelayConfig.rotation.length > 0
                   ? teamBattleRelayConfig.rotation
                   : (['MD', 'XD1', 'XD2', 'WD', 'MS', 'WS'] as ClubBattleRelayCode[]),
+              tiebreak_on_draw: 'part1_point_diff' as const,
             },
           }
         : null,
@@ -985,22 +989,29 @@ export function LandscapeRefereeCourt({
         </div>
       </header>
 
-      {/* Fixed Team Battle 75 Rally Relay Bar */}
+      {/* Fixed Team Battle Rally Relay Bar */}
       {relayEval && (
         <div
           data-testid="team-battle-relay-bar"
           className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C9A227]/40 bg-gradient-to-r from-[#165B43] via-[#0F3D2E] to-[#165B43] px-3 py-1 text-[11px] font-bold text-white"
         >
-          <div className="min-w-0 truncate">
-            <span className="text-[#FACC15] font-black tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+            <span className="text-[#FACC15] font-black tabular-nums shrink-0">
               🔥 TEAM BATTLE {relayEval.scoreA}–{relayEval.scoreB} / {relayEval.targetScore}
-            </span>{' '}
-            <span>• Lượt #{relayEval.turnNumber}: </span>
-            <strong className="text-white" data-testid="team-battle-relay-category">
-              {relayEval.currentLabel}
-            </strong>{' '}
-            <span className="text-emerald-200 tabular-nums">
-              (Lượt {relayEval.turnPointsA}/{relayEval.pointsPerTurn} – {relayEval.turnPointsB}/{relayEval.pointsPerTurn})
+            </span>
+            <span
+              data-testid="team-battle-turn-pill"
+              className="inline-flex items-center rounded-full border border-[#C9A227]/55 bg-[#C9A227]/20 px-2 py-0.5 text-[10.5px] font-extrabold text-[#FDE68A] tabular-nums shrink-0"
+            >
+              {relayEval.turnRule === 'fixed_milestone'
+                ? `🎯 Mốc lượt này: Chạm ${relayEval.currentMilestone}đ`
+                : `🎯 Điểm lượt này: ${relayEval.turnPointsA}/${relayEval.pointsPerTurn} – ${relayEval.turnPointsB}/${relayEval.pointsPerTurn}`}
+            </span>
+            <span className="truncate">
+              Lượt #{relayEval.turnNumber}:{' '}
+              <strong className="text-white" data-testid="team-battle-relay-category">
+                {relayEval.currentLabel}
+              </strong>
             </span>
           </div>
           <div className="hidden md:block shrink-0 text-[10.5px] text-emerald-100/90">
