@@ -15,6 +15,9 @@ export interface NewsBotRunStats {
   inserted: number;
   skipped_duplicate: number;
   sources_scanned: number;
+  ai_summarized: number;
+  fallback_used: number;
+  ai_last_error: string | null;
   by_region: Record<NewsRegionScope, number>;
   errors: Array<{ source: string; error: string }>;
   ran_at: string;
@@ -104,6 +107,9 @@ export async function runNewsBotCrawl(
     inserted: 0,
     skipped_duplicate: 0,
     sources_scanned: 0,
+    ai_summarized: 0,
+    fallback_used: 0,
+    ai_last_error: null,
     by_region: { danang: 0, vietnam: 0, international: 0 },
     errors: [],
     ran_at: new Date().toISOString(),
@@ -257,6 +263,14 @@ export async function runNewsBotCrawl(
         }
       } else {
         stats.inserted++;
+        if (edited.used_ai) {
+          stats.ai_summarized++;
+        } else {
+          stats.fallback_used++;
+          if (edited.ai_error && !stats.ai_last_error) {
+            stats.ai_last_error = edited.ai_error;
+          }
+        }
         stats.by_region[edited.region_scope] =
           (stats.by_region[edited.region_scope] ?? 0) + 1;
       }

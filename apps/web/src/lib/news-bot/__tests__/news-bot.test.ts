@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   RSS_FEED_TIMEOUT_MS,
   computeNewsDedupeHash,
@@ -7,7 +7,11 @@ import {
   refineRegionScope,
   stripPublisherSuffix,
 } from '../rss-fetcher';
-import { buildFallbackNewsBrief } from '../ai-editor';
+import {
+  buildFallbackNewsBrief,
+  extractRuleBasedEventMeta,
+  summarizeNewsWithAiEditor,
+} from '../ai-editor';
 import { runWithConcurrency } from '../crawler-runner';
 import {
   buildNewsBotCronUrl,
@@ -191,14 +195,14 @@ describe('PickGo News Bot — Deduplication, Da Nang Region Detection & RSS Pars
   });
 
   describe('Cron Automation URL, Status Summary & Bounded Concurrency', () => {
-    it('builds canonical https://pickgo.live cron URL and never returns preview vercel host or localhost', () => {
+    it('builds canonical https://www.pickgo.live cron URL without 308 redirect, preview host, or localhost', () => {
       expect(
         buildNewsBotCronUrl({
           windowHostname: 'pickgo-eight.vercel.app',
           windowOrigin: 'https://pickgo-eight.vercel.app',
           envUrl: 'https://pickgo-eight.vercel.app',
         }),
-      ).toBe('https://pickgo.live/api/cron/news-bot');
+      ).toBe('https://www.pickgo.live/api/cron/news-bot');
 
       expect(
         buildNewsBotCronUrl({
@@ -206,14 +210,21 @@ describe('PickGo News Bot — Deduplication, Da Nang Region Detection & RSS Pars
           windowOrigin: 'http://localhost:3000',
           envUrl: undefined,
         }),
-      ).toBe('https://pickgo.live/api/cron/news-bot');
+      ).toBe('https://www.pickgo.live/api/cron/news-bot');
 
       expect(
         buildNewsBotCronUrl({
           windowHostname: 'pickgo.live',
           windowOrigin: 'https://pickgo.live',
         }),
-      ).toBe('https://pickgo.live/api/cron/news-bot');
+      ).toBe('https://www.pickgo.live/api/cron/news-bot');
+
+      expect(
+        buildNewsBotCronUrl({
+          windowHostname: 'www.pickgo.live',
+          windowOrigin: 'https://www.pickgo.live',
+        }),
+      ).toBe('https://www.pickgo.live/api/cron/news-bot');
     });
 
     it('summarizes last crawl timestamp in Vietnam timezone and distinguishes success/partial/error/never', () => {
@@ -299,6 +310,105 @@ describe('PickGo News Bot — Deduplication, Da Nang Region Detection & RSS Pars
       expect(results[2]?.status).toBe('rejected');
       expect(results[4]?.status).toBe('rejected');
       expect(results[5]).toEqual({ status: 'fulfilled', value: 60 });
+    });
+  });
+
+  describe('extractRuleBasedEventMeta regression & Gemini fallback chain', () => {
+    const originalFetch = globalThis.fetch;
+    const originalGeminiKey = process.env.GEMINI_API_KEY;
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+      if (originalGeminiKey === undefined) {
+        delete process.env.GEMINI_API_KEY;
+      } else {
+        process.env.GEMINI_API_KEY = originalGeminiKey;
+      }
+      vi.restoreAllMocks();
+    });
+
+    it('never parses calendar year + Vietnamese letter ("2026 Đoàn...") as fee or headline prose as venue_name', () => {
+      const yearHeadline = extractRuleBasedEventMeta(
+        'Đoàn Công an Nhân dân thống trị pickleball Đại hội Thể thao toàn quốc 2026 Đoàn Công an Nhân dân thắng lớn',
+        'vietnam',
+      );
+      expect(yearHeadline.fee).toBeNull();
+
+      const accidentHeadline = extractRuleBasedEventMeta(
+        'Người phụ nữ ở Hải Phòng nhập viện sau cú ngã trên sân pickleball Người phụ nữ ở Hải Phòng nhập viện',
+        'vietnam',
+      );
+      expect(accidentHeadline.venue_name).toBeNull();
+
+      const realTournament = extractRuleBasedEventMeta(
+        'Giải tại Cụm sân Tuyên Sơn, Hải Châu, Đà Nẵng ngày 20/12/2026, lệ phí 500k/VĐV.',
+        'danang',
+      );
+      expect(realTournament.venue_name).toBe('Cụm sân Tuyên Sơn');
+      expect(realTournament.fee).toBe('500k/VĐV');
+    });
+
+    it('sends x-goog-api-key header and falls back cleanly from Interactions API to gemini-2.5-flash:generateContent', async () => {
+      process.env.GEMINI_API_KEY = 'test-secret-key-not-logged';
+
+      const calls: Array<{ url: string; apiKeyHeader: string | null }> = [];
+      globalThis.fetch = vi.fn(async (input, init) => {
+        const url = String(input);
+        const headers = new Headers(init?.headers);
+        calls.push({ url, apiKeyHeader: headers.get('x-goog-api-key') });
+
+        if (url.includes('/v1beta/interactions')) {
+          return new Response('model not found', { status: 404 });
+        }
+
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        title: 'Giải Pickleball Tuyên Sơn khởi tranh tháng 12',
+                        summary_bullets: [
+                          'Giải quy tụ 120 VĐV phong trào tranh tài cuối tuần này.',
+                          'Thi đấu tại Cụm sân Tuyên Sơn, quận Hải Châu, Đà Nẵng.',
+                          'Áp dụng thể thức đôi nam nữ tính điểm DUPR hấp dẫn.',
+                        ],
+                        category: 'tournament',
+                        region_scope: 'danang',
+                        hot_score: 86,
+                        event_meta: {
+                          location: 'Đà Nẵng',
+                          venue_name: 'Cụm sân Tuyên Sơn',
+                        },
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }) as typeof fetch;
+
+      const res = await summarizeNewsWithAiEditor({
+        rawTitle: 'Giải Pickleball tại Tuyên Sơn',
+        rawExcerpt: 'Hơn 120 VĐV tranh tài tại Hải Châu.',
+        sourceName: 'PickGo',
+        defaultRegion: 'vietnam',
+      });
+
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.url).toBe('https://generativelanguage.googleapis.com/v1beta/interactions');
+      expect(calls[0]?.apiKeyHeader).toBe('test-secret-key-not-logged');
+      expect(calls[1]?.url).toContain('/models/gemini-2.5-flash:generateContent');
+      expect(calls[1]?.apiKeyHeader).toBe('test-secret-key-not-logged');
+      expect(res.used_ai).toBe(true);
+      expect(res.ai_error).toBeNull();
+      expect(res.region_scope).toBe('danang');
+      expect(res.summary_bullets).toHaveLength(3);
     });
   });
 });

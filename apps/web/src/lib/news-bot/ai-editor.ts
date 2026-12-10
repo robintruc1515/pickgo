@@ -47,6 +47,33 @@ function clampBulletWords(raw: string, maxWords = 22): string {
   return `${words.slice(0, maxWords).join(' ')}…`;
 }
 
+function extractCleanVenueName(combinedText: string): string | null {
+  const match = combinedText.match(
+    /(?:[Cc]ụm sân|[Nn]hà thi đấu|[Cc]ung thể thao|[Ss]ân [Pp]ickleball)\s+([A-ZÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚĂĐĨŨƠƯẠ-Ỹ0-9][^\n,.;:!?()]{1,42})/,
+  );
+  if (!match) return null;
+
+  const full = match[0].replace(/\s+/g, ' ').trim();
+  const capturedTail = match[1] ?? '';
+
+  // Reject prose/headline clauses wrongly captured right after "sân pickleball ..."
+  if (
+    /^(?:Người|VĐV|Tay|Giải|Các|Những|Sau|Khi|Tại|Ở|Cộng|Phong|Và|Hoặc)\b/.test(
+      capturedTail,
+    ) ||
+    /(?:nhập viện|vô địch|khởi tranh|tạo ra|chia sẻ|thống trị|cú ngã)/i.test(
+      capturedTail,
+    )
+  ) {
+    return null;
+  }
+
+  if (full.length <= 36) return full;
+  const sliced = full.slice(0, 36);
+  const lastSpace = sliced.lastIndexOf(' ');
+  return lastSpace >= 12 ? sliced.slice(0, lastSpace).trim() : null;
+}
+
 /**
  * Extracts structured tournament/event clues (date, venue, location, fee, skill level)
  * via lightweight Vietnamese/English regex rules for fallback and enrichment.
@@ -63,17 +90,21 @@ export function extractRuleBasedEventMeta(
     combinedText.match(/\b(tháng\s*\d{1,2}\/\d{4})\b/i)?.[1] ??
     null;
 
-  const feeMatch =
+  const rawFeeToken =
     combinedText.match(
       /(?:lệ phí|phí tham gia|phí đăng ký|entry fee)[:\s]*([^\n,.;]{3,32})/i,
     )?.[1] ??
-    combinedText.match(/\b(\d{2,4}\s*(?:k|nghìn|ngàn|triệu|vnđ|vnd|đ)\s*(?:\/\s*(?:người|vđv|đôi|cặp))?)\b/i)?.[1] ??
+    combinedText.match(
+      /\b(\d+(?:[.,]\d{3})*(?:\s*(?:k|nghìn|ngàn|triệu|vnđ|vnd)|đ)(?:\s*\/\s*(?:người|vđv|đôi|cặp))?)(?=$|[\s,.;:)\]/!?-])/i,
+    )?.[1] ??
     null;
 
-  const venueMatch =
-    combinedText.match(
-      /\b((?:cụm sân|sân pickleball|sân|nhà thi đấu|cung thể thao)\s+[A-ZÀ-Ỹ0-9][^\n,.;]{2,42})/i,
-    )?.[1] ?? null;
+  const feeMatch =
+    rawFeeToken && !/^(?:19|20)\d{2}\s*đ$/i.test(rawFeeToken.trim())
+      ? rawFeeToken.trim()
+      : null;
+
+  const venueMatch = extractCleanVenueName(combinedText);
 
   const skillMatch =
     combinedText.match(
@@ -91,8 +122,8 @@ export function extractRuleBasedEventMeta(
   return {
     event_date: seed?.event_date ?? (dateMatch ? dateMatch.trim() : null),
     location: inferredLocation,
-    venue_name: seed?.venue_name ?? (venueMatch ? venueMatch.trim() : null),
-    fee: seed?.fee ?? (feeMatch ? feeMatch.trim() : null),
+    venue_name: seed?.venue_name ?? venueMatch,
+    fee: seed?.fee ?? feeMatch,
     registration_url: seed?.registration_url ?? null,
     skill_requirement: seed?.skill_requirement ?? (skillMatch ? skillMatch.trim() : null),
   };
@@ -303,17 +334,106 @@ function extractInteractionOutputText(payload: unknown): string | null {
   return null;
 }
 
+function extractGenerateContentText(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const candidates = (payload as { candidates?: unknown }).candidates;
+  if (!Array.isArray(candidates) || candidates.length === 0) return null;
+  const first = candidates[0] as { content?: { parts?: unknown } } | null;
+  const parts = first?.content?.parts;
+  if (!Array.isArray(parts)) return null;
+  const texts = parts
+    .map((p) =>
+      p && typeof p === 'object' && typeof (p as { text?: unknown }).text === 'string'
+        ? (p as { text: string }).text
+        : '',
+    )
+    .filter(Boolean);
+  return texts.length > 0 ? texts.join('\n').trim() : null;
+}
+
+type RawAiEditorialJson = Partial<{
+  title: string;
+  summary_bullets: string[];
+  category: NewsCategory;
+  region_scope: NewsRegionScope;
+  hot_score: number;
+  event_meta: NewsEventMeta;
+}>;
+
+function normalizeAiEditorialResponse(
+  rawJsonText: string,
+  input: EditorialInput,
+): AiEditedNewsPayload {
+  const parsed = JSON.parse(rawJsonText) as RawAiEditorialJson;
+  const fallback = buildFallbackNewsBrief(input);
+  const combinedText = `${input.rawTitle} ${input.rawExcerpt} ${parsed.title ?? ''}`;
+
+  const rawBullets = Array.isArray(parsed.summary_bullets)
+    ? parsed.summary_bullets
+        .map((b) => (typeof b === 'string' ? clampBulletWords(b, 22) : ''))
+        .filter(Boolean)
+    : [];
+
+  const finalBullets: [string, string, string] = [
+    rawBullets[0] || fallback.summary_bullets[0],
+    rawBullets[1] || fallback.summary_bullets[1],
+    rawBullets[2] || fallback.summary_bullets[2],
+  ];
+
+  const parsedRegion =
+    parsed.region_scope && VALID_REGIONS.has(parsed.region_scope)
+      ? parsed.region_scope
+      : fallback.region_scope;
+  const finalRegion = refineRegionScope(parsedRegion, combinedText);
+
+  const finalCategory =
+    parsed.category && VALID_CATEGORIES.has(parsed.category)
+      ? parsed.category
+      : fallback.category;
+
+  const rawScore = Number(parsed.hot_score);
+  const finalScore = Number.isFinite(rawScore)
+    ? Math.min(100, Math.max(1, Math.round(rawScore)))
+    : fallback.hot_score;
+
+  const aiMeta = parsed.event_meta ?? {};
+  const mergedMeta: NewsEventMeta = {
+    event_date: aiMeta.event_date?.trim() || fallback.event_meta.event_date || null,
+    location: aiMeta.location?.trim() || fallback.event_meta.location || null,
+    venue_name: aiMeta.venue_name?.trim() || fallback.event_meta.venue_name || null,
+    fee: aiMeta.fee?.trim() || fallback.event_meta.fee || null,
+    registration_url:
+      aiMeta.registration_url?.trim() || fallback.event_meta.registration_url || null,
+    skill_requirement:
+      aiMeta.skill_requirement?.trim() || fallback.event_meta.skill_requirement || null,
+  };
+
+  return {
+    title: parsed.title?.trim() ? clampTitle(parsed.title, 80) : fallback.title,
+    summary_bullets: finalBullets,
+    category: finalCategory,
+    region_scope: finalRegion,
+    hot_score: finalScore,
+    event_meta: mergedMeta,
+    used_ai: true,
+    ai_error: null,
+  };
+}
+
 /**
  * Summarizes, classifies, and translates Pickleball news into a 15-second 3-bullet
- * Vietnamese briefing using Gemini Flash-Lite (`gemini-3.5-flash-lite`), falling back
- * gracefully to rule-based extraction when `GEMINI_API_KEY` is absent or fails.
+ * Vietnamese briefing using Gemini Interactions API (`gemini-3.5-flash-lite`) with automatic
+ * fallback to `gemini-2.5-flash:generateContent`, then deterministic extraction if offline.
  */
 export async function summarizeNewsWithAiEditor(
   input: EditorialInput,
 ): Promise<AiEditedNewsPayload> {
   const apiKey = (process.env.GEMINI_API_KEY ?? '').trim();
   if (!apiKey) {
-    return buildFallbackNewsBrief(input);
+    return {
+      ...buildFallbackNewsBrief(input),
+      ai_error: 'GEMINI_API_KEY chưa được cấu hình',
+    };
   }
 
   const prompt = [
@@ -338,101 +458,86 @@ export async function summarizeNewsWithAiEditor(
     .filter(Boolean)
     .join('\n');
 
+  let lastError = '';
+
+  // 1. Primary: Gemini Interactions API (gemini-3.5-flash-lite, header auth)
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/interactions?key=${encodeURIComponent(apiKey)}`,
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+        'Api-Revision': '2026-05-20',
+      },
+      body: JSON.stringify({
+        model: 'gemini-3.5-flash-lite',
+        store: false,
+        input: prompt,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: GEMINI_RESPONSE_SCHEMA,
+        },
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    if (res.ok) {
+      const rawJson = (await res.json()) as unknown;
+      const textOut = extractInteractionOutputText(rawJson);
+      if (textOut) {
+        return normalizeAiEditorialResponse(textOut, input);
+      }
+      lastError = 'Interactions API trả về output rỗng';
+    } else {
+      const errBody = await res.text().catch(() => '');
+      lastError = `Interactions HTTP ${res.status}${errBody ? `: ${errBody.slice(0, 140)}` : ''}`;
+    }
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : 'Lỗi gọi Interactions API';
+  }
+
+  console.warn('[news-bot/ai-editor] Interactions API fallback:', lastError);
+
+  // 2. Fallback: Gemini generateContent API (gemini-2.5-flash)
+  try {
+    const genRes = await fetch(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Api-Revision': '2026-05-20',
+          'x-goog-api-key': apiKey,
         },
         body: JSON.stringify({
-          model: 'gemini-3.5-flash-lite',
-          store: false,
-          input: prompt,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: GEMINI_RESPONSE_SCHEMA,
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            responseSchema: GEMINI_RESPONSE_SCHEMA,
           },
         }),
-        signal: AbortSignal.timeout(12_000),
+        signal: AbortSignal.timeout(10_000),
       },
     );
 
-    if (!res.ok) {
-      return buildFallbackNewsBrief(input);
+    if (genRes.ok) {
+      const genJson = (await genRes.json()) as unknown;
+      const genText = extractGenerateContentText(genJson);
+      if (genText) {
+        return normalizeAiEditorialResponse(genText, input);
+      }
+      lastError = 'generateContent trả về output rỗng';
+    } else {
+      const errBody = await genRes.text().catch(() => '');
+      lastError = `generateContent HTTP ${genRes.status}${errBody ? `: ${errBody.slice(0, 140)}` : ''}`;
     }
-
-    const rawJson = (await res.json()) as unknown;
-    const textOut = extractInteractionOutputText(rawJson);
-    if (!textOut) {
-      return buildFallbackNewsBrief(input);
-    }
-
-    const parsed = JSON.parse(textOut) as Partial<{
-      title: string;
-      summary_bullets: string[];
-      category: NewsCategory;
-      region_scope: NewsRegionScope;
-      hot_score: number;
-      event_meta: NewsEventMeta;
-    }>;
-
-    const fallback = buildFallbackNewsBrief(input);
-    const combinedText = `${input.rawTitle} ${input.rawExcerpt} ${parsed.title ?? ''}`;
-
-    const rawBullets = Array.isArray(parsed.summary_bullets)
-      ? parsed.summary_bullets
-          .map((b) => (typeof b === 'string' ? clampBulletWords(b, 22) : ''))
-          .filter(Boolean)
-      : [];
-
-    const finalBullets: [string, string, string] = [
-      rawBullets[0] || fallback.summary_bullets[0],
-      rawBullets[1] || fallback.summary_bullets[1],
-      rawBullets[2] || fallback.summary_bullets[2],
-    ];
-
-    const parsedRegion =
-      parsed.region_scope && VALID_REGIONS.has(parsed.region_scope)
-        ? parsed.region_scope
-        : fallback.region_scope;
-    const finalRegion = refineRegionScope(parsedRegion, combinedText);
-
-    const finalCategory =
-      parsed.category && VALID_CATEGORIES.has(parsed.category)
-        ? parsed.category
-        : fallback.category;
-
-    const rawScore = Number(parsed.hot_score);
-    const finalScore = Number.isFinite(rawScore)
-      ? Math.min(100, Math.max(1, Math.round(rawScore)))
-      : fallback.hot_score;
-
-    const aiMeta = parsed.event_meta ?? {};
-    const mergedMeta: NewsEventMeta = {
-      event_date: aiMeta.event_date?.trim() || fallback.event_meta.event_date || null,
-      location: aiMeta.location?.trim() || fallback.event_meta.location || null,
-      venue_name: aiMeta.venue_name?.trim() || fallback.event_meta.venue_name || null,
-      fee: aiMeta.fee?.trim() || fallback.event_meta.fee || null,
-      registration_url:
-        aiMeta.registration_url?.trim() || fallback.event_meta.registration_url || null,
-      skill_requirement:
-        aiMeta.skill_requirement?.trim() || fallback.event_meta.skill_requirement || null,
-    };
-
-    return {
-      title: parsed.title?.trim() ? clampTitle(parsed.title, 80) : fallback.title,
-      summary_bullets: finalBullets,
-      category: finalCategory,
-      region_scope: finalRegion,
-      hot_score: finalScore,
-      event_meta: mergedMeta,
-      used_ai: true,
-    };
-  } catch {
-    return buildFallbackNewsBrief(input);
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : 'Lỗi gọi generateContent API';
   }
+
+  console.error('[news-bot/ai-editor] Gemini summarization failed:', lastError);
+  return {
+    ...buildFallbackNewsBrief(input),
+    ai_error: lastError,
+  };
 }

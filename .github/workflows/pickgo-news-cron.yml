@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   trigger-news-bot:
-    name: Quét tin Pickleball 3 vùng (pickgo.live)
+    name: Quét tin Pickleball 3 vùng (www.pickgo.live)
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -28,8 +28,19 @@ jobs:
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
-          curl --fail-with-body -sS --max-time 55 \
-            -X POST "https://pickgo.live/api/cron/news-bot" \
+          RESPONSE=$(curl -sS --max-time 55 -w "\n%{http_code}" \
+            -X POST "https://www.pickgo.live/api/cron/news-bot" \
             -H "Authorization: Bearer ${CRON_SECRET}" \
-            -H "Accept: application/json"
-          echo ""
+            -H "Accept: application/json")
+          HTTP_STATUS=$(printf '%s\n' "$RESPONSE" | tail -n1)
+          BODY=$(printf '%s\n' "$RESPONSE" | sed '$d')
+          echo "HTTP Status: ${HTTP_STATUS}"
+          echo "Response: ${BODY}"
+          if [ "$HTTP_STATUS" != "200" ]; then
+            echo "::error::Cron endpoint returned HTTP ${HTTP_STATUS} instead of 200"
+            exit 1
+          fi
+          if ! printf '%s' "$BODY" | grep -q '"ok":true'; then
+            echo "::error::Cron endpoint response did not report ok:true"
+            exit 1
+          fi

@@ -227,6 +227,8 @@ export function AdminNewsBotPanel() {
         fetched?: number;
         inserted?: number;
         skipped_duplicate?: number;
+        ai_summarized?: number;
+        fallback_used?: number;
         errors?: Array<{ source?: string; error?: string }>;
       };
 
@@ -240,9 +242,13 @@ export function AdminNewsBotPanel() {
           data.errors && data.errors.length > 0
             ? ` • ${data.errors.length} nguồn phản hồi chậm`
             : '';
+        const aiSuffix =
+          (data.inserted ?? 0) > 0 && typeof data.ai_summarized === 'number'
+            ? ` • AI tóm tắt: ${data.ai_summarized}/${data.inserted}`
+            : '';
         setBanner({
           tone: 'success',
-          message: `Quét hoàn tất: +${data.inserted ?? 0} bản tin mới (đã đọc ${data.fetched ?? 0} bài, bỏ qua ${data.skipped_duplicate ?? 0} bài trùng${errSuffix}).`,
+          message: `Quét hoàn tất: +${data.inserted ?? 0} bản tin mới (đã đọc ${data.fetched ?? 0} bài, bỏ qua ${data.skipped_duplicate ?? 0} bài trùng${aiSuffix}${errSuffix}).`,
         });
         await loadAll();
       }

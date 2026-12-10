@@ -77,6 +77,7 @@ export interface AiEditedNewsPayload {
   hot_score: number;
   event_meta: NewsEventMeta;
   used_ai: boolean;
+  ai_error?: string | null;
 }
 
 export const NEWS_REGION_META: Record<

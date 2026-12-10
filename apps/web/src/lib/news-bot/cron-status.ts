@@ -1,10 +1,11 @@
 import {
-  CANONICAL_APP_URL,
   getPublicAppUrl,
   isLocalhostHostname,
   type AppUrlOverrides,
 } from '../app-url';
 import type { NewsItemRow, NewsSourceRow } from './types';
+
+export const CANONICAL_CRON_ORIGIN = 'https://www.pickgo.live';
 
 export interface LastCrawlStatusSummary {
   hasRun: boolean;
@@ -17,19 +18,22 @@ export interface LastCrawlStatusSummary {
 }
 
 /**
- * Returns the canonical HTTPS Cron endpoint URL for PickGo News Bot,
- * defaulting to `https://pickgo.live/api/cron/news-bot` (never `*.vercel.app` or `http://localhost`).
+ * Returns the direct canonical HTTPS Cron endpoint URL (`https://www.pickgo.live/api/cron/news-bot`)
+ * matching Vercel's active primary domain so scheduled jobs never hit a `308` apex→www redirect.
  */
 export function buildNewsBotCronUrl(overrides?: AppUrlOverrides): string {
   const publicUrl = getPublicAppUrl(overrides);
   try {
     const parsed = new URL(publicUrl);
     if (isLocalhostHostname(parsed.hostname) || parsed.protocol !== 'https:') {
-      return `${CANONICAL_APP_URL}/api/cron/news-bot`;
+      return `${CANONICAL_CRON_ORIGIN}/api/cron/news-bot`;
+    }
+    if (parsed.hostname.toLowerCase() === 'pickgo.live') {
+      return `${CANONICAL_CRON_ORIGIN}/api/cron/news-bot`;
     }
     return `${parsed.origin}/api/cron/news-bot`;
   } catch {
-    return `${CANONICAL_APP_URL}/api/cron/news-bot`;
+    return `${CANONICAL_CRON_ORIGIN}/api/cron/news-bot`;
   }
 }
 
