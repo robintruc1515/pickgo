@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { summarizeNewsWithAiEditor } from './ai-editor';
+import { buildFallbackNewsBrief, summarizeNewsWithAiEditor } from './ai-editor';
 import {
   fetchExternalRssArticles,
   fetchPickGoInternalTournaments,
@@ -17,6 +17,42 @@ export interface NewsBotRunStats {
   sources_scanned: number;
   by_region: Record<NewsRegionScope, number>;
   errors: Array<{ source: string; error: string }>;
+  ran_at: string;
+  duration_ms: number;
+}
+
+const RSS_CONCURRENCY_LIMIT = 4;
+const AI_BUDGET_MS = 38_000;
+
+/**
+ * Runs async workers with a bounded concurrency limit using `Promise.allSettled`
+ * semantics so slow or failing external feeds cannot abort the overall run.
+ */
+export async function runWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  if (items.length === 0) return [];
+  const concurrency = Math.max(1, Math.min(limit, items.length));
+  const results = new Array<PromiseSettledResult<R>>(items.length);
+  let nextIndex = 0;
+
+  async function consume() {
+    while (true) {
+      const idx = nextIndex++;
+      if (idx >= items.length) return;
+      try {
+        const value = await worker(items[idx] as T);
+        results[idx] = { status: 'fulfilled', value };
+      } catch (reason) {
+        results[idx] = { status: 'rejected', reason };
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => consume()));
+  return results;
 }
 
 /**
@@ -59,6 +95,7 @@ export async function runNewsBotCrawl(
   supabase: SupabaseClient,
   options?: { maxNewItems?: number; publicAppUrl?: string },
 ): Promise<NewsBotRunStats> {
+  const startedAt = Date.now();
   const maxNewItems = Math.min(25, Math.max(1, options?.maxNewItems ?? 15));
   const publicAppUrl = options?.publicAppUrl ?? 'https://pickgo.live';
 
@@ -69,6 +106,8 @@ export async function runNewsBotCrawl(
     sources_scanned: 0,
     by_region: { danang: 0, vietnam: 0, international: 0 },
     errors: [],
+    ran_at: new Date().toISOString(),
+    duration_ms: 0,
   };
 
   const { data: sourceRows, error: srcErr } = await supabase
@@ -83,11 +122,16 @@ export async function runNewsBotCrawl(
 
   const activeSources = (sourceRows ?? []) as NewsSourceRow[];
   stats.sources_scanned = activeSources.length;
-  if (activeSources.length === 0) return stats;
+  if (activeSources.length === 0) {
+    stats.duration_ms = Date.now() - startedAt;
+    return stats;
+  }
 
-  // Fetch all active sources concurrently with per-source error isolation
-  const crawlSettled = await Promise.all(
-    activeSources.map(async (source) => {
+  // Fetch active sources in bounded concurrent batches with per-source error isolation
+  const crawlSettled = await runWithConcurrency(
+    activeSources,
+    RSS_CONCURRENCY_LIMIT,
+    async (source) => {
       const nowIso = new Date().toISOString();
       try {
         let items: RawCrawledArticle[] = [];
@@ -116,12 +160,22 @@ export async function runNewsBotCrawl(
           .eq('id', source.id);
         return [] as RawCrawledArticle[];
       }
-    }),
+    },
   );
 
-  const allCrawled = crawlSettled.flat();
+  const allCrawled = crawlSettled.flatMap((result, idx) => {
+    if (result.status === 'fulfilled') return result.value;
+    const sourceName = activeSources[idx]?.name ?? 'Nguồn RSS';
+    const msg =
+      result.reason instanceof Error ? result.reason.message : 'Lỗi quét nguồn RSS';
+    stats.errors.push({ source: sourceName, error: msg });
+    return [] as RawCrawledArticle[];
+  });
   stats.fetched = allCrawled.length;
-  if (allCrawled.length === 0) return stats;
+  if (allCrawled.length === 0) {
+    stats.duration_ms = Date.now() - startedAt;
+    return stats;
+  }
 
   // Intra-batch deduplication first
   const seenUrls = new Set<string>();
@@ -163,14 +217,18 @@ export async function runNewsBotCrawl(
 
   for (const raw of toProcess) {
     try {
-      const edited = await summarizeNewsWithAiEditor({
+      const editorialInput = {
         rawTitle: raw.rawTitle,
         rawExcerpt: raw.rawExcerpt,
         sourceName: raw.sourceName,
         sourceUrl: raw.sourceUrl,
         defaultRegion: raw.defaultRegion,
         precomputedEventMeta: raw.precomputedEventMeta,
-      });
+      };
+      const edited =
+        Date.now() - startedAt >= AI_BUDGET_MS
+          ? buildFallbackNewsBrief(editorialInput)
+          : await summarizeNewsWithAiEditor(editorialInput);
 
       const status = raw.trustLevel === 'auto_publish' ? 'published' : 'pending';
 
@@ -210,5 +268,6 @@ export async function runNewsBotCrawl(
     }
   }
 
+  stats.duration_ms = Date.now() - startedAt;
   return stats;
 }

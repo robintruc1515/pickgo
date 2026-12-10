@@ -24,16 +24,37 @@ function verifyBearerCronSecret(authHeader: string | null): boolean {
 
 async function resolveAuthorizedCrawlerClient(request: Request): Promise<
   | { ok: true; client: SupabaseClient; authMode: 'cron_secret' | 'super_admin' }
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; code: string; error: string }
 > {
-  // 1. Check Bearer CRON_SECRET header (Vercel Cron / Coolify Cron)
+  // 1. Check Bearer CRON_SECRET header (GitHub Actions Cron / Vercel Cron / Coolify Cron)
   const authHeader = request.headers.get('authorization');
-  if (verifyBearerCronSecret(authHeader)) {
+  if (authHeader && /^Bearer\s+/i.test(authHeader)) {
+    const expectedSecret = (process.env.CRON_SECRET ?? '').trim();
+    if (!expectedSecret) {
+      return {
+        ok: false,
+        status: 503,
+        code: 'CRON_SECRET_NOT_CONFIGURED',
+        error:
+          'Máy chủ chưa cấu hình biến môi trường CRON_SECRET. Hãy thêm CRON_SECRET vào Vercel Environment Variables và deploy lại.',
+      };
+    }
+
+    if (!verifyBearerCronSecret(authHeader)) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'INVALID_CRON_SECRET',
+        error: 'Mã CRON_SECRET không khớp với cấu hình máy chủ.',
+      };
+    }
+
     const adminClient = getSupabaseAdminClient();
     if (!adminClient) {
       return {
         ok: false,
         status: 503,
+        code: 'SERVICE_ROLE_NOT_CONFIGURED',
         error: 'Thiếu cấu hình SUPABASE_SERVICE_ROLE_KEY trên máy chủ để chạy Cron tự động.',
       };
     }
@@ -47,7 +68,12 @@ async function resolveAuthorizedCrawlerClient(request: Request): Promise<
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return { ok: false, status: 401, error: 'Chưa xác thực CRON_SECRET hoặc phiên Super Admin.' };
+    return {
+      ok: false,
+      status: 401,
+      code: 'UNAUTHORIZED',
+      error: 'Chưa xác thực CRON_SECRET hoặc phiên Super Admin.',
+    };
   }
 
   const { data: isAdmin } = await (
@@ -57,7 +83,12 @@ async function resolveAuthorizedCrawlerClient(request: Request): Promise<
   ).rpc('is_platform_admin');
 
   if (isAdmin !== true) {
-    return { ok: false, status: 403, error: 'Chỉ Super Admin mới được phép kích hoạt quét tin.' };
+    return {
+      ok: false,
+      status: 403,
+      code: 'FORBIDDEN',
+      error: 'Chỉ Super Admin mới được phép kích hoạt quét tin.',
+    };
   }
 
   const adminOrSessionClient =
@@ -69,7 +100,10 @@ async function handleCrawlRequest(request: Request) {
   try {
     const auth = await resolveAuthorizedCrawlerClient(request);
     if (!auth.ok) {
-      return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
+      return NextResponse.json(
+        { ok: false, code: auth.code, error: auth.error },
+        { status: auth.status },
+      );
     }
 
     const stats = await runNewsBotCrawl(auth.client, {

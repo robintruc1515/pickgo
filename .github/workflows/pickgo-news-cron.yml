@@ -1,0 +1,35 @@
+name: PickGo News Bot Auto-Scan (30m)
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: pickgo-news-bot-cron
+  cancel-in-progress: false
+
+jobs:
+  trigger-news-bot:
+    name: Quét tin Pickleball 3 vùng (pickgo.live)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify CRON_SECRET is configured
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::Missing GitHub Repository Secret: CRON_SECRET"
+            exit 1
+          fi
+
+      - name: Trigger PickGo News Bot Cron Endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl --fail-with-body -sS --max-time 55 \
+            -X POST "https://pickgo.live/api/cron/news-bot" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Accept: application/json"
+          echo ""

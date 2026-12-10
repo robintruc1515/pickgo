@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  RSS_FEED_TIMEOUT_MS,
   computeNewsDedupeHash,
   detectDaNangLocation,
   parseRssOrAtomXml,
@@ -7,6 +8,11 @@ import {
   stripPublisherSuffix,
 } from '../rss-fetcher';
 import { buildFallbackNewsBrief } from '../ai-editor';
+import { runWithConcurrency } from '../crawler-runner';
+import {
+  buildNewsBotCronUrl,
+  computeLastCrawlStatus,
+} from '../cron-status';
 import { formatNewsZaloCopyText } from '../types';
 
 describe('PickGo News Bot — Deduplication, Da Nang Region Detection & RSS Parser', () => {
@@ -181,6 +187,118 @@ describe('PickGo News Bot — Deduplication, Da Nang Region Detection & RSS Pars
 
       expect(zaloText).toContain('🚨 TIN NÓNG PICKLEBALL (📍 Đà Nẵng)');
       expect(zaloText).toContain('https://pickgo.live/news?region=danang');
+    });
+  });
+
+  describe('Cron Automation URL, Status Summary & Bounded Concurrency', () => {
+    it('builds canonical https://pickgo.live cron URL and never returns preview vercel host or localhost', () => {
+      expect(
+        buildNewsBotCronUrl({
+          windowHostname: 'pickgo-eight.vercel.app',
+          windowOrigin: 'https://pickgo-eight.vercel.app',
+          envUrl: 'https://pickgo-eight.vercel.app',
+        }),
+      ).toBe('https://pickgo.live/api/cron/news-bot');
+
+      expect(
+        buildNewsBotCronUrl({
+          windowHostname: 'localhost',
+          windowOrigin: 'http://localhost:3000',
+          envUrl: undefined,
+        }),
+      ).toBe('https://pickgo.live/api/cron/news-bot');
+
+      expect(
+        buildNewsBotCronUrl({
+          windowHostname: 'pickgo.live',
+          windowOrigin: 'https://pickgo.live',
+        }),
+      ).toBe('https://pickgo.live/api/cron/news-bot');
+    });
+
+    it('summarizes last crawl timestamp in Vietnam timezone and distinguishes success/partial/error/never', () => {
+      expect(computeLastCrawlStatus([], [])).toMatchObject({
+        hasRun: false,
+        state: 'never',
+        statusLabel: 'Chưa chạy',
+      });
+
+      const okSummary = computeLastCrawlStatus([
+        {
+          is_active: true,
+          last_fetched_at: '2026-12-10T02:27:34.523Z',
+          last_error: null,
+        },
+        {
+          is_active: true,
+          last_fetched_at: '2026-12-10T02:27:33.000Z',
+          last_error: null,
+        },
+      ]);
+      expect(okSummary).toMatchObject({
+        hasRun: true,
+        formattedTime: '09:27 10/12',
+        state: 'success',
+        statusLabel: 'Thành công',
+        errorCount: 0,
+      });
+
+      const partialSummary = computeLastCrawlStatus([
+        {
+          is_active: true,
+          last_fetched_at: '2026-12-10T02:27:34.523Z',
+          last_error: null,
+        },
+        {
+          is_active: true,
+          last_fetched_at: '2026-12-10T02:27:34.000Z',
+          last_error: 'HTTP 404',
+        },
+      ]);
+      expect(partialSummary).toMatchObject({
+        hasRun: true,
+        state: 'partial',
+        statusLabel: 'Thành công (1 nguồn lỗi)',
+        errorCount: 1,
+      });
+
+      const errSummary = computeLastCrawlStatus([
+        {
+          is_active: true,
+          last_fetched_at: '2026-12-10T02:27:34.523Z',
+          last_error: 'Timeout',
+        },
+      ]);
+      expect(errSummary).toMatchObject({
+        hasRun: true,
+        state: 'error',
+        statusLabel: 'Lỗi',
+        errorCount: 1,
+      });
+    });
+
+    it('enforces 7000ms RSS feed timeout constant and isolates slow/failing workers in runWithConcurrency', async () => {
+      expect(RSS_FEED_TIMEOUT_MS).toBe(7000);
+
+      let active = 0;
+      let peakActive = 0;
+      const results = await runWithConcurrency([1, 2, 3, 4, 5, 6], 3, async (n) => {
+        active++;
+        peakActive = Math.max(peakActive, active);
+        await new Promise((r) => setTimeout(r, 10));
+        active--;
+        if (n === 3 || n === 5) {
+          throw new Error(`boom-${n}`);
+        }
+        return n * 10;
+      });
+
+      expect(peakActive).toBeLessThanOrEqual(3);
+      expect(results).toHaveLength(6);
+      expect(results[0]).toEqual({ status: 'fulfilled', value: 10 });
+      expect(results[2]?.status).toBe('rejected');
+      expect(results[4]?.status).toBe('rejected');
+      expect(results[5]).toEqual({ status: 'fulfilled', value: 60 });
     });
   });
 });

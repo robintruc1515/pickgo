@@ -305,6 +305,8 @@ export function parseRssOrAtomXml(
   return results;
 }
 
+export const RSS_FEED_TIMEOUT_MS = 7000;
+
 /**
  * Fetches an external RSS/Atom XML feed with timeout and standard reader headers.
  */
@@ -312,15 +314,26 @@ export async function fetchExternalRssArticles(
   source: NewsSourceRow,
   maxItems = 10,
 ): Promise<RawCrawledArticle[]> {
-  const res = await fetch(source.feed_url, {
-    method: 'GET',
-    headers: {
-      'User-Agent': 'PickGoNewsBot/1.0 (+https://pickgo.live/news)',
-      Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5',
-    },
-    signal: AbortSignal.timeout(8000),
-    cache: 'no-store',
-  });
+  let res: Response;
+  try {
+    res = await fetch(source.feed_url, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'PickGoNewsBot/1.0 (+https://pickgo.live/news)',
+        Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5',
+      },
+      signal: AbortSignal.timeout(RSS_FEED_TIMEOUT_MS),
+      cache: 'no-store',
+    });
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.name === 'TimeoutError' || err.name === 'AbortError')
+    ) {
+      throw new Error(`Quá thời gian chờ (7s) từ nguồn ${source.name}`);
+    }
+    throw err;
+  }
 
   if (!res.ok) {
     throw new Error(`HTTP ${res.status} từ nguồn ${source.name}`);
@@ -343,7 +356,7 @@ export async function fetchPickGoInternalTournaments(
     .select(
       'id, name, slug, status, start_date, end_date, location, venue_name, venue_address, created_at, clubs!tournaments_club_id_fkey(name)',
     )
-    .in('status', ['registration_open', 'scheduled', 'in_progress', 'draw_completed'])
+    .in('status', ['registration', 'registration_closed', 'in_progress'])
     .order('created_at', { ascending: false })
     .limit(25);
 
@@ -370,7 +383,7 @@ export async function fetchPickGoInternalTournaments(
 
     const clubObj = row.clubs as unknown as { name?: string } | null;
     const organizer = clubObj?.name || 'Giải Pickleball PickGo';
-    const isRegOpen = row.status === 'registration_open';
+    const isRegOpen = row.status === 'registration';
     const targetUrl = isRegOpen
       ? `${base}/register/${row.slug}`
       : `${base}/live/${row.slug}`;

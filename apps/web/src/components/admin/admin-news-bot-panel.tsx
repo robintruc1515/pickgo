@@ -24,6 +24,10 @@ import { getPublicAppUrl } from '@/lib/app-url';
 import { createClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 import {
+  buildNewsBotCronUrl,
+  computeLastCrawlStatus,
+} from '@/lib/news-bot/cron-status';
+import {
   NEWS_CATEGORY_META,
   NEWS_REGION_META,
   formatNewsZaloCopyText,
@@ -79,6 +83,7 @@ export function AdminNewsBotPanel() {
   const [copiedItemId, setCopiedItemId] = useState<string | null>(null);
   const [busySourceId, setBusySourceId] = useState<string | null>(null);
   const [showCronHint, setShowCronHint] = useState(false);
+  const [copiedCronCmd, setCopiedCronCmd] = useState(false);
 
   // Modal: + Dán tin Zalo / Link nhanh
   const [quickIngestOpen, setQuickIngestOpen] = useState(false);
@@ -184,6 +189,26 @@ export function AdminNewsBotPanel() {
       }))
       .filter((g) => g.list.length > 0);
   }, [filteredSources]);
+
+  const lastCrawlStatus = useMemo(
+    () => computeLastCrawlStatus(sources, items),
+    [sources, items],
+  );
+  const cronEndpointUrl = useMemo(() => buildNewsBotCronUrl(), []);
+  const cronShellCommand = `curl --fail-with-body -sS --max-time 55 -X POST ${cronEndpointUrl} -H "Authorization: Bearer $CRON_SECRET"`;
+
+  const handleCopyCronCommand = async () => {
+    try {
+      await navigator.clipboard.writeText(cronShellCommand);
+      setCopiedCronCmd(true);
+      setTimeout(() => setCopiedCronCmd(false), 2000);
+    } catch {
+      setBanner({
+        tone: 'error',
+        message: 'Không thể sao chép tự động. Vui lòng bôi đen lệnh Cron để copy.',
+      });
+    }
+  };
 
   const handleTriggerCrawl = async () => {
     setCrawling(true);
@@ -498,21 +523,43 @@ export function AdminNewsBotPanel() {
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10 text-[11px] text-emerald-100/80">
-          <span>
-            Nguồn đang bật:{' '}
-            <strong className="text-white">
-              {sources.filter((s) => s.is_active).length}/{sources.length}
-            </strong>{' '}
-            • Tin đã đăng:{' '}
-            <strong className="text-[#F4D77B]">
-              {items.filter((i) => i.status === 'published').length}
-            </strong>
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 pt-1 border-t border-white/10 text-[11px] text-emerald-100/80">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+            <span>
+              Nguồn đang bật:{' '}
+              <strong className="text-white tabular-nums">
+                {sources.filter((s) => s.is_active).length}/{sources.length}
+              </strong>{' '}
+              • Tin đã đăng:{' '}
+              <strong className="text-[#F4D77B] tabular-nums">
+                {items.filter((i) => i.status === 'published').length}
+              </strong>
+            </span>
+            <span aria-hidden="true" className="hidden sm:inline text-white/30">
+              |
+            </span>
+            <span data-testid="admin-news-last-crawl">
+              Quét tự động gần nhất:{' '}
+              <strong
+                className={cn(
+                  'tabular-nums',
+                  lastCrawlStatus.state === 'error'
+                    ? 'text-rose-200'
+                    : lastCrawlStatus.state === 'partial'
+                      ? 'text-[#F4D77B]'
+                      : 'text-white',
+                )}
+              >
+                {lastCrawlStatus.hasRun && lastCrawlStatus.formattedTime
+                  ? `${lastCrawlStatus.formattedTime} • ${lastCrawlStatus.statusLabel}`
+                  : 'Chưa chạy'}
+              </strong>
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => setShowCronHint((v) => !v)}
-            className="inline-flex items-center gap-1 font-bold text-[#F4D77B] hover:underline"
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1 font-bold text-[#F4D77B] hover:underline"
           >
             <Terminal className="w-3.5 h-3.5" />
             <span>{showCronHint ? 'Ẩn lệnh Cron 30p' : 'Lệnh Cron 30p'}</span>
@@ -520,12 +567,36 @@ export function AdminNewsBotPanel() {
         </div>
 
         {showCronHint && (
-          <div className="rounded-xl bg-black/30 border border-white/15 p-3 text-[11px] text-emerald-50 space-y-1">
-            <p className="font-bold text-[#F4D77B]">
-              Cấu hình Coolify / Crontab tự động quét mỗi 30 phút:
-            </p>
-            <code className="block font-mono text-[11px] break-all text-white/95">
-              */30 * * * * curl -fsS -X POST https://pickgo.live/api/cron/news-bot -H &quot;Authorization: Bearer $CRON_SECRET&quot;
+          <div className="rounded-xl bg-black/30 border border-white/15 p-3 text-[11px] text-emerald-50 space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-bold text-[#F4D77B]">
+                  Tự động quét mỗi 30 phút (GitHub Actions + Crontab):
+                </p>
+                <p className="text-[11px] text-emerald-100/80 leading-relaxed">
+                  Workflow <code className="text-white">.github/workflows/pickgo-news-cron.yml</code> chạy định kỳ 30 phút. Chỉ cần cấu hình biến <code className="text-white">CRON_SECRET</code> giống nhau trên Vercel &amp; GitHub Secrets.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyCronCommand()}
+                className="shrink-0 inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 text-[11px] font-bold text-white transition"
+              >
+                {copiedCronCmd ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-[#F4D77B]" />
+                    <span>Đã copy</span>
+                  </>
+                ) : (
+                  <>
+                    <ClipboardCopy className="w-3.5 h-3.5 text-[#F4D77B]" />
+                    <span>Copy lệnh</span>
+                  </>
+                )}
+              </button>
+            </div>
+            <code className="block font-mono text-[11px] break-all rounded-lg bg-black/30 p-2 text-white/95">
+              */30 * * * * {cronShellCommand}
             </code>
           </div>
         )}
