@@ -1616,6 +1616,7 @@ export type Database = {
           team_id: string;
           roster_players: Json;
           lineup_slots: Json;
+          slot_assignments: Json;
           lineup_locked: boolean;
           updated_by: string | null;
           created_at: string;
@@ -1628,6 +1629,7 @@ export type Database = {
           team_id: string;
           roster_players?: Json;
           lineup_slots?: Json;
+          slot_assignments?: Json;
           lineup_locked?: boolean;
           updated_by?: string | null;
           created_at?: string;
@@ -1636,6 +1638,7 @@ export type Database = {
         Update: {
           roster_players?: Json;
           lineup_slots?: Json;
+          slot_assignments?: Json;
           lineup_locked?: boolean;
           updated_by?: string | null;
           updated_at?: string;
@@ -1777,6 +1780,11 @@ export type Database = {
           captain_player_id: string | null;
           withdrawn: boolean;
           is_fixed_pair: boolean;
+          captain_lineup_token: string | null;
+          captain_user_id: string | null;
+          lineup_submitted_at: string | null;
+          lineup_locked_at: string | null;
+          lineup_raw_text: string | null;
           created_at: string;
         };
         Insert: {
@@ -1789,6 +1797,11 @@ export type Database = {
           captain_player_id?: string | null;
           withdrawn?: boolean;
           is_fixed_pair?: boolean;
+          captain_lineup_token?: string | null;
+          captain_user_id?: string | null;
+          lineup_submitted_at?: string | null;
+          lineup_locked_at?: string | null;
+          lineup_raw_text?: string | null;
         };
         Update: {
           seed?: number | null;
@@ -1797,6 +1810,11 @@ export type Database = {
           captain_player_id?: string | null;
           withdrawn?: boolean;
           is_fixed_pair?: boolean;
+          captain_lineup_token?: string | null;
+          captain_user_id?: string | null;
+          lineup_submitted_at?: string | null;
+          lineup_locked_at?: string | null;
+          lineup_raw_text?: string | null;
         };
         Relationships: [];
       };

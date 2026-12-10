@@ -5,9 +5,11 @@ import {
   computeClubVsClubSummary,
   DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
   evaluateTeamBattleRelayState,
+  formatLineupToZaloText,
   generateClubBattleCrossMatches,
   isClubVsClubBattleConfig,
   parseClubVsClubBattleConfig,
+  parseZaloClubBattleLineup,
   validateClubBattleLineup,
   type ClubBattleLineupSlots,
   type ClubBattleRosterPlayer,
@@ -468,5 +470,61 @@ describe('Club vs Club + 75-Point Rally Team Battle Engine', () => {
     expect(summary.totalPointsA).toBe(5);
     expect(summary.totalPointsB).toBe(2);
     expect(summary.winnerSide).toBe('a');
+  });
+
+  it('parses real-world Zalo text (3 MD + 3 WD + 6 XD = 12 pairs, 11 players 6M/5F, merges A Hiển & Hiển) and formats back cleanly', () => {
+    const zaloSample = [
+      'Đôi Nam: Long - Tào, A Hiển - Huy, Trúc - Tú',
+      'Đôi Nữ: Hằng - Cúc, Thắm - Quỳnh, Thắm - Vân;',
+      'Đôi Nam - Nữ: Tú - Quỳnh, Hiển - Vân, Trúc - Hằng, Tào - Thắm, Long - Cúc, Huy - Hằng',
+    ].join('\n');
+
+    const result = parseZaloClubBattleLineup(zaloSample, [
+      { id: 'dir-hien', name: 'A Hiển', gender: 'male' },
+      { id: 'dir-long', name: 'Long', gender: 'male' },
+    ]);
+
+    expect(result.errors).toEqual([]);
+    expect(result.totalPairs).toBe(12);
+    expect(result.parsedCategories.find((c) => c.categoryCode === 'MD')?.pairs).toHaveLength(3);
+    expect(result.parsedCategories.find((c) => c.categoryCode === 'WD')?.pairs).toHaveLength(3);
+    expect(result.parsedCategories.find((c) => c.categoryCode === 'XD')?.pairs).toHaveLength(6);
+
+    // 11 unique players (6 Male, 5 Female, 0 unknown) — Hiển merged into A Hiển cleanly
+    expect(result.uniquePlayersSummary).toHaveLength(11);
+    expect(result.maleCount).toBe(6);
+    expect(result.femaleCount).toBe(5);
+    expect(result.unknownGenderCount).toBe(0);
+
+    const byName = new Map(result.uniquePlayersSummary.map((p) => [p.name, p]));
+    expect(byName.get('A Hiển')?.playerId).toBe('dir-hien');
+    expect(byName.get('A Hiển')?.totalSlots).toBe(2);
+    expect(byName.get('A Hiển')?.aliasesMerged).toContain('Hiển');
+    expect(byName.get('Long')?.playerId).toBe('dir-long');
+    expect(byName.get('Long')?.totalSlots).toBe(2);
+    expect(byName.get('Thắm')?.totalSlots).toBe(3);
+    expect(byName.get('Hằng')?.totalSlots).toBe(3);
+
+    // Gender deduction even for players ONLY appearing in XD (without MD/WD)
+    const xdOnly = parseZaloClubBattleLineup(
+      'Đôi Nam: Tú - Tuấn\nĐôi Nam - Nữ: Tú - Lan',
+    );
+    expect(xdOnly.errors).toEqual([]);
+    const lan = xdOnly.uniquePlayersSummary.find((p) => p.name === 'Lan');
+    expect(lan?.gender).toBe('female');
+
+    // Same player in same pair triggers clear error
+    const samePlayer = parseZaloClubBattleLineup('Đôi Nam: Long - Long');
+    expect(samePlayer.errors.length).toBeGreaterThan(0);
+
+    // Round-trip formatted Zalo text
+    const formatted = formatLineupToZaloText(result.parsedCategories);
+    expect(formatted).toBe(
+      [
+        'Đôi Nam: Long - Tào, A Hiển - Huy, Trúc - Tú',
+        'Đôi Nữ: Hằng - Cúc, Thắm - Quỳnh, Thắm - Vân',
+        'Đôi Nam - Nữ: Tú - Quỳnh, A Hiển - Vân, Trúc - Hằng, Tào - Thắm, Long - Cúc, Huy - Hằng',
+      ].join('\n'),
+    );
   });
 });

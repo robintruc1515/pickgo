@@ -4,13 +4,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   CalendarClock,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardCheck,
+  Copy,
   Flame,
+  Link2,
   Loader2,
+  Lock,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
+  RotateCw,
   Settings2,
   ShieldAlert,
   Swords,
@@ -36,10 +43,12 @@ import {
   type PickleballLiveStateJson,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { getPublicAppUrl } from '@/lib/app-url';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { CaptainClubBattleLineupForm } from '@/components/tournaments/captain-club-battle-lineup-form';
 import { ClubBattleConfigEditor } from '@/components/tournaments/club-battle-config-editor';
 import { ClubBattleLineupBuilder } from '@/components/tournaments/club-battle-lineup-builder';
 import {
@@ -74,7 +83,47 @@ interface ClubBattleRosterRow {
   team_id: string;
   roster_players: Array<{ player_id: string; name: string; gender: string }>;
   lineup_slots: ClubBattleLineupSlots;
+  slot_assignments?: Array<{ category_code: string }>;
   lineup_locked: boolean;
+}
+
+interface CaptainTeamMetaRow {
+  id: string;
+  name: string;
+  seed: number | null;
+  captain_lineup_token: string | null;
+  lineup_submitted_at: string | null;
+  lineup_locked_at: string | null;
+}
+
+function summarizeTeamCategoryCounts(
+  roster: ClubBattleRosterRow | undefined,
+): Record<ClubBattlePart1Category, number> {
+  const counts: Record<ClubBattlePart1Category, number> = {
+    MD: 0,
+    WD: 0,
+    XD: 0,
+    MS: 0,
+    WS: 0,
+  };
+  if (!roster) return counts;
+  if (Array.isArray(roster.slot_assignments) && roster.slot_assignments.length > 0) {
+    for (const item of roster.slot_assignments) {
+      const code = item.category_code as ClubBattlePart1Category;
+      if (code in counts) counts[code] += 1;
+    }
+    return counts;
+  }
+  const slots = roster.lineup_slots ?? {};
+  for (const code of CLUB_BATTLE_PART1_CATEGORY_ORDER) {
+    for (let i = 1; i <= 10; i++) {
+      const arr = slots[`${code}${i}`];
+      if (Array.isArray(arr) && arr.filter(Boolean).length > 0) {
+        counts[code] += 1;
+      }
+    }
+  }
+  return counts;
 }
 
 type Part1Filter = 'ALL' | ClubBattlePart1Category;
@@ -132,6 +181,12 @@ export function ClubBattleMatchCenter({
   const [cancelReason, setCancelReason] = useState('');
   const [submittingCancel, setSubmittingCancel] = useState(false);
 
+  // Captain Portal links & BTC assist editor
+  const [captainTeams, setCaptainTeams] = useState<CaptainTeamMetaRow[]>([]);
+  const [copiedTeamTokenId, setCopiedTeamTokenId] = useState<string | null>(null);
+  const [rotatingTokenTeamId, setRotatingTokenTeamId] = useState<string | null>(null);
+  const [btcAssistToken, setBtcAssistToken] = useState<string | null>(null);
+
   const [subMatches, setSubMatches] = useState<TeamBattleSubMatchRow[]>(initialSubMatches);
   const [rosters, setRosters] = useState<ClubBattleRosterRow[]>([]);
   const [subTab, setSubTab] = useState<'part1' | 'part2'>('part1');
@@ -155,7 +210,7 @@ export function ClubBattleMatchCenter({
   }, [initialSubMatches]);
 
   const reloadData = useCallback(async () => {
-    const [{ data: smRows }, { data: rosterRows }] = await Promise.all([
+    const [{ data: smRows }, { data: rosterRows }, { data: tmRows }] = await Promise.all([
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (supabase as any)
         .from('team_sub_matches')
@@ -165,8 +220,16 @@ export function ClubBattleMatchCenter({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (supabase as any)
         .from('club_battle_rosters')
-        .select('id, team_id, roster_players, lineup_slots, lineup_locked')
+        .select('id, team_id, roster_players, lineup_slots, slot_assignments, lineup_locked')
         .eq('event_id', eventId),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (supabase as any)
+        .from('teams')
+        .select('id, name, seed, captain_lineup_token, lineup_submitted_at, lineup_locked_at')
+        .eq('category_id', eventId)
+        .eq('withdrawn', false)
+        .order('seed', { ascending: true })
+        .order('created_at', { ascending: true }),
     ]);
 
     if (Array.isArray(smRows)) {
@@ -175,11 +238,33 @@ export function ClubBattleMatchCenter({
     if (Array.isArray(rosterRows)) {
       setRosters(rosterRows as ClubBattleRosterRow[]);
     }
+    if (Array.isArray(tmRows)) {
+      setCaptainTeams(tmRows as CaptainTeamMetaRow[]);
+    }
   }, [supabase, eventId]);
 
   useEffect(() => {
     void reloadData();
   }, [reloadData]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    const needsEnsure =
+      captainTeams.length < 2 || captainTeams.some((t) => !t.captain_lineup_token);
+    if (!needsEnsure) return;
+    let active = true;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    void (supabase as any)
+      .rpc('ensure_club_battle_teams', { p_event_id: eventId })
+      .then(({ data }: { data?: { teams?: CaptainTeamMetaRow[] } }) => {
+        if (active && Array.isArray(data?.teams)) {
+          setCaptainTeams(data.teams);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAdmin, supabase, eventId, captainTeams]);
 
   useRealtimeResync(
     `club-battle-${eventId}`,
@@ -323,6 +408,13 @@ export function ClubBattleMatchCenter({
           setActionError('Cần lưu đủ đội hình của cả 2 CLB trước khi sinh lịch.');
         } else if (msg.includes('SCHEDULE_ALREADY_HAS_RESULTS')) {
           setActionError('Đã có trận đang đánh hoặc đã chốt điểm — không thể sinh đè lịch mới.');
+        } else if (msg.includes('CATEGORY_PAIR_COUNT_MISMATCH:')) {
+          const parts = msg.split('CATEGORY_PAIR_COUNT_MISMATCH:')[1]?.split(':') ?? [];
+          const code = parts[0] as ClubBattlePart1Category | undefined;
+          const catTitle = (code && CLUB_BATTLE_CATEGORY_META[code]?.label) || code || 'nội dung';
+          setActionError(
+            `Số cặp ${catTitle} giữa 2 CLB đang lệch nhau (${parts[1] ?? '?'} vs ${parts[2] ?? '?'}). Nhờ Đội trưởng/BTC điều chỉnh cho khớp trước khi khóa lịch.`,
+          );
         } else {
           setActionError(msg);
         }
@@ -423,6 +515,47 @@ export function ClubBattleMatchCenter({
       onRefreshParent?.();
     } finally {
       setAddingExtra(false);
+    }
+  };
+
+  const handleCopyCaptainLink = async (teamRow: CaptainTeamMetaRow) => {
+    if (!teamRow.captain_lineup_token) return;
+    const baseUrl =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : getPublicAppUrl();
+    const link = `${baseUrl}/tournaments/lineup/${teamRow.captain_lineup_token}`;
+    const inviteText = [
+      `⚔️ Mời Đội trưởng "${teamRow.name}" nộp danh sách đội hình thi đấu Giao lưu 2 CLB trên PickGo:`,
+      link,
+      `(Vào link để chọn cặp hoặc dán trực tiếp tin nhắn Zalo để tách cặp tự động)`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(inviteText);
+      setCopiedTeamTokenId(teamRow.id);
+      window.setTimeout(() => setCopiedTeamTokenId(null), 2200);
+    } catch {
+      setActionNotice(`Link Đội trưởng ${teamRow.name}: ${link}`);
+    }
+  };
+
+  const handleRotateCaptainToken = async (teamRow: CaptainTeamMetaRow) => {
+    setActionError('');
+    setRotatingTokenTeamId(teamRow.id);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any).rpc(
+        'issue_or_rotate_captain_lineup_token',
+        { p_team_id: teamRow.id },
+      );
+      if (error) {
+        setActionError(error.message ?? 'Không thể đổi link Đội trưởng.');
+        return;
+      }
+      setActionNotice(`Đã cấp lại link mới cho "${teamRow.name}".`);
+      await reloadData();
+    } finally {
+      setRotatingTokenTeamId(null);
     }
   };
 
@@ -723,7 +856,7 @@ export function ClubBattleMatchCenter({
         </div>
       )}
 
-      {/* 2. QUẢN LÝ ĐỘI HÌNH 2 CLB & SINH LỊCH (BTC) */}
+      {/* 2. ĐIỀU PHỐI 2 ĐỘI TRƯỞNG (COPY LINK ZALO + BTC NHẬP HỘ + KHÓA & SINH LỊCH) */}
       {isAdmin && (
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
           <button
@@ -734,7 +867,7 @@ export function ClubBattleMatchCenter({
             <div className="flex items-center gap-2 min-w-0">
               <Users className="w-4 h-4 text-[#0F3D2E] shrink-0" />
               <span className="text-sm font-extrabold text-[#0F172A] truncate tabular-nums">
-                Đội hình 2 CLB ({rosters.length}/2 đã chốt) & Sinh lịch {configPreview.part1MatchesCount} trận
+                Đội hình & Link 2 Đội trưởng ({rosters.length}/2 đã chốt)
               </span>
             </div>
             {lineupPanelOpen ? (
@@ -745,51 +878,251 @@ export function ClubBattleMatchCenter({
           </button>
 
           {lineupPanelOpen && (
-            <div className="p-4 space-y-4 border-t border-slate-100">
-              <div className="grid grid-cols-2 gap-2">
+            <div className="p-3.5 sm:p-4 space-y-4 border-t border-slate-100">
+              {/* 2 Thẻ trạng thái Đội A & Đội B */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {[0, 1].map((idx) => {
-                  const tm = teams[idx];
-                  const active = activeClubEditIdx === idx;
-                  const saved = tm ? rosterByTeamId.has(tm.id) : false;
+                  const metaRow = captainTeams[idx];
+                  const fallbackTm = teams[idx];
+                  const tmId = metaRow?.id ?? fallbackTm?.id ?? '';
+                  const tmName = metaRow?.name ?? fallbackTm?.name ?? (idx === 0 ? 'CLB Đội Nhà' : 'CLB Đội Khách');
+                  const rosterRow = tmId ? rosterByTeamId.get(tmId) : undefined;
+                  const catCounts = summarizeTeamCategoryCounts(rosterRow);
+                  const totalPairsForTeam = Object.values(catCounts).reduce((a, b) => a + b, 0);
+                  const isSubmitted = Boolean(metaRow?.lineup_submitted_at || rosterRow);
+                  const isLocked = Boolean(metaRow?.lineup_locked_at || rosterRow?.lineup_locked);
+                  const tokenVal = metaRow?.captain_lineup_token ?? null;
+                  const isAssisting = Boolean(tokenVal && btcAssistToken === tokenVal);
+
+                  const catSummaryText = CLUB_BATTLE_PART1_CATEGORY_ORDER.filter(
+                    (c) => catCounts[c] > 0,
+                  )
+                    .map((c) => `${catCounts[c]} ${CLUB_BATTLE_CATEGORY_META[c].label}`)
+                    .join(' • ');
+
                   return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setActiveClubEditIdx(idx as 0 | 1)}
-                      className={`min-h-[44px] rounded-xl border px-3 text-xs font-extrabold transition ${
-                        active
-                          ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
-                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                      }`}
+                    <div
+                      key={tmId || idx}
+                      data-testid={`btc-captain-card-${idx}`}
+                      className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
                     >
-                      {tm?.name || (idx === 0 ? 'CLB 1 (Chưa có)' : 'CLB 2 (Chưa có)')}{' '}
-                      {saved ? '✓' : ''}
-                    </button>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                            Đội {idx === 0 ? 'A' : 'B'}
+                          </p>
+                          <p className="text-sm font-extrabold text-[#0F172A] truncate">
+                            {tmName}
+                          </p>
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-extrabold shrink-0 ${
+                            isLocked
+                              ? 'bg-emerald-100 text-[#0F3D2E]'
+                              : isSubmitted
+                                ? 'bg-[#ECFDF5] border border-[#0F3D2E]/25 text-[#0F3D2E]'
+                                : 'bg-amber-50 border border-amber-200 text-amber-800'
+                          }`}
+                        >
+                          {isLocked ? (
+                            <>
+                              <Lock className="w-3 h-3" /> Đã khóa
+                            </>
+                          ) : isSubmitted ? (
+                            <>
+                              <CheckCircle2 className="w-3 h-3" /> Đã nộp ({totalPairsForTeam} cặp)
+                            </>
+                          ) : (
+                            '⏳ Chưa nộp'
+                          )}
+                        </span>
+                      </div>
+
+                      {catSummaryText ? (
+                        <p className="text-[11px] font-semibold text-[#0F3D2E] tabular-nums">
+                          {catSummaryText} ({rosterRow?.roster_players.length ?? 0} VĐV)
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-slate-500">
+                          Gửi link bên dưới để Đội trưởng dán danh sách cặp từ Zalo.
+                        </p>
+                      )}
+
+                      {metaRow && tokenVal && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleCopyCaptainLink(metaRow)}
+                            data-testid={`btc-copy-captain-link-${idx}`}
+                            className="min-h-[40px] flex-1 rounded-xl border-[#0F3D2E]/30 bg-white text-[#0F3D2E] hover:bg-[#ECFDF5] text-xs font-extrabold"
+                          >
+                            {copiedTeamTokenId === metaRow.id ? (
+                              <ClipboardCheck className="w-3.5 h-3.5 mr-1" />
+                            ) : (
+                              <Link2 className="w-3.5 h-3.5 mr-1" />
+                            )}
+                            {copiedTeamTokenId === metaRow.id
+                              ? 'Đã copy link!'
+                              : 'Copy link Đội trưởng'}
+                          </Button>
+
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() =>
+                              setBtcAssistToken((cur) => (cur === tokenVal ? null : tokenVal))
+                            }
+                            data-testid={`btc-assist-captain-btn-${idx}`}
+                            className={`min-h-[40px] rounded-xl text-xs font-extrabold ${
+                              isAssisting
+                                ? 'bg-[#C81E3A] text-white'
+                                : 'bg-[#0F3D2E] hover:bg-[#165B43] text-white'
+                            }`}
+                          >
+                            <Pencil className="w-3.5 h-3.5 mr-1" />
+                            {isAssisting ? 'Đóng' : 'BTC nhập hộ'}
+                          </Button>
+
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={rotatingTokenTeamId === metaRow.id}
+                            onClick={() => void handleRotateCaptainToken(metaRow)}
+                            title="Cấp lại link mới cho Đội trưởng"
+                            className="min-h-[40px] rounded-xl text-slate-500 hover:text-slate-800 px-2"
+                          >
+                            <RotateCw
+                              className={`w-3.5 h-3.5 ${
+                                rotatingTokenTeamId === metaRow.id ? 'animate-spin' : ''
+                              }`}
+                            />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>
 
-              {(() => {
-                const editTeam = teams[activeClubEditIdx] ?? null;
-                const editRosterRow = editTeam ? rosterByTeamId.get(editTeam.id) : null;
-                return (
-                  <ClubBattleLineupBuilder
-                    key={`${editTeam?.id ?? `new-club-${activeClubEditIdx}`}-${configPreview.totalSlotsPerClub}-${cbCfg.max_categories_per_player}`}
-                    eventId={eventId}
-                    teamId={editTeam?.id ?? null}
-                    initialTeamName={editTeam?.name ?? ''}
-                    initialRoster={toBuilderRoster(editTeam?.id)}
-                    initialSlots={editRosterRow?.lineup_slots ?? {}}
-                    clubBattleConfig={cbCfg}
-                    lineupLocked={editRosterRow?.lineup_locked ?? false}
-                    isAdmin={isAdmin}
-                    onSaved={async () => {
+              {/* Form BTC nhập / sửa hộ dùng chung đúng Form Đội trưởng (hỗ trợ Dán nhanh Zalo) */}
+              {btcAssistToken && (
+                <div className="rounded-2xl border-2 border-[#C9A227]/60 bg-[#ECFDF5]/40 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#0F3D2E]">
+                      ✍️ Chế độ BTC nhập / dán hộ danh sách Zalo cho Đội trưởng
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setBtcAssistToken(null)}
+                      className="text-xs font-bold text-slate-600 hover:text-slate-900"
+                    >
+                      Đóng ✕
+                    </button>
+                  </div>
+                  <CaptainClubBattleLineupForm
+                    key={btcAssistToken}
+                    token={btcAssistToken}
+                    embedded
+                    onSubmitted={async () => {
+                      setBtcAssistToken(null);
                       await reloadData();
                       onRefreshParent?.();
                     }}
                   />
-                );
-              })()}
+                </div>
+              )}
+
+              {/* Đối chiếu nhanh số cặp giữa 2 CLB */}
+              {captainTeams.length === 2 && (
+                (() => {
+                  const rA = rosterByTeamId.get(captainTeams[0]!.id);
+                  const rB = rosterByTeamId.get(captainTeams[1]!.id);
+                  if (!rA && !rB) return null;
+                  const cA = summarizeTeamCategoryCounts(rA);
+                  const cB = summarizeTeamCategoryCounts(rB);
+                  const activeCodes = CLUB_BATTLE_PART1_CATEGORY_ORDER.filter(
+                    (c) => cA[c] > 0 || cB[c] > 0,
+                  );
+                  if (activeCodes.length === 0) return null;
+                  return (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-extrabold text-[#0F3D2E]">Đối chiếu cặp 2 CLB:</span>
+                      {activeCodes.map((c) => {
+                        const matched = cA[c] === cB[c] && cA[c] > 0;
+                        return (
+                          <span
+                            key={c}
+                            className={`rounded-lg px-2 py-0.5 font-bold tabular-nums ${
+                              matched
+                                ? 'bg-emerald-100 text-[#0F3D2E]'
+                                : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            {CLUB_BATTLE_CATEGORY_META[c].label}: {cA[c]} vs {cB[c]}{' '}
+                            {matched ? '✓' : '⚠'}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  );
+                })()
+              )}
+
+              {/* Chế độ chỉnh tay chi tiết theo slot cũ (thu gọn dự phòng) */}
+              <details className="rounded-xl border border-slate-200 bg-slate-50/40 p-2.5">
+                <summary className="cursor-pointer text-xs font-bold text-slate-600 select-none">
+                  Mở trình gán từng suất cố định theo cấu hình giải
+                </summary>
+                <div className="pt-3 space-y-3">
+                  <div className="grid grid-cols-2 gap-2">
+                    {[0, 1].map((idx) => {
+                      const tm = teams[idx];
+                      const active = activeClubEditIdx === idx;
+                      const saved = tm ? rosterByTeamId.has(tm.id) : false;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setActiveClubEditIdx(idx as 0 | 1)}
+                          className={`min-h-[44px] rounded-xl border px-3 text-xs font-extrabold transition ${
+                            active
+                              ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {tm?.name || (idx === 0 ? 'CLB 1 (Chưa có)' : 'CLB 2 (Chưa có)')}{' '}
+                          {saved ? '✓' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {(() => {
+                    const editTeam = teams[activeClubEditIdx] ?? null;
+                    const editRosterRow = editTeam ? rosterByTeamId.get(editTeam.id) : null;
+                    return (
+                      <ClubBattleLineupBuilder
+                        key={`${editTeam?.id ?? `new-club-${activeClubEditIdx}`}-${configPreview.totalSlotsPerClub}-${cbCfg.max_categories_per_player}`}
+                        eventId={eventId}
+                        teamId={editTeam?.id ?? null}
+                        initialTeamName={editTeam?.name ?? ''}
+                        initialRoster={toBuilderRoster(editTeam?.id)}
+                        initialSlots={editRosterRow?.lineup_slots ?? {}}
+                        clubBattleConfig={cbCfg}
+                        lineupLocked={editRosterRow?.lineup_locked ?? false}
+                        isAdmin={isAdmin}
+                        onSaved={async () => {
+                          await reloadData();
+                          onRefreshParent?.();
+                        }}
+                      />
+                    );
+                  })()}
+                </div>
+              </details>
 
               <div className="pt-2 border-t border-slate-100 space-y-2">
                 {actionError && (
@@ -813,12 +1146,9 @@ export function ClubBattleMatchCenter({
                   {generating ? (
                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                   ) : (
-                    <CalendarClock className="w-4 h-4 mr-2" />
+                    <Lock className="w-4 h-4 mr-2" />
                   )}
-                  ⚡ Sinh lịch {configPreview.part1MatchesCount} trận Đôi/Đơn
-                  {cbCfg.part2_team_battle.enabled
-                    ? ` + Team Battle ${cbCfg.part2_team_battle.target_score}đ`
-                    : ''}
+                  🔒 Khóa đội hình & Sinh lịch đấu
                 </Button>
               </div>
             </div>

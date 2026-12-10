@@ -69,6 +69,8 @@ export async function updateSession(request: NextRequest) {
     '/',
     '/login',
     '/register',
+    '/tournaments/claim',
+    '/tournaments/lineup',
     '/live',
     '/overlay',
     '/referee',

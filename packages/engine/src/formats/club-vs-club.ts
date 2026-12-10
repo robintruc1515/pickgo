@@ -18,6 +18,8 @@ export type ClubBattleRelayCode = 'MD' | 'XD1' | 'XD2' | 'WD' | 'MS' | 'WS';
 
 export type ClubBattleTurnRule = 'fixed_milestone' | 'delta_per_turn';
 
+export type ClubBattlePlayerLimitMode = 'soft_warning' | 'hard_block';
+
 export type ClubBattleTiebreakOnDraw =
   | 'part1_point_diff'
   | 'extra_rally_11'
@@ -298,6 +300,8 @@ export interface ClubVsClubBattleConfig {
     WS?: number;
   };
   max_categories_per_player: number | null;
+  player_limit_mode: ClubBattlePlayerLimitMode;
+  allow_captain_adjust_slot_count: boolean;
   part1_target_score: number;
   part1_win_by_two: boolean;
   part2_team_battle: {
@@ -324,6 +328,8 @@ export const DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG: ClubVsClubBattleConfig = {
     MS: 2,
   },
   max_categories_per_player: 2,
+  player_limit_mode: 'soft_warning',
+  allow_captain_adjust_slot_count: true,
   part1_target_score: 11,
   part1_win_by_two: false,
   part2_team_battle: {
@@ -466,6 +472,12 @@ export function parseClubVsClubBattleConfig(raw: unknown): ClubVsClubBattleConfi
     part1_categories: part1Categories,
     part1_slots: syncLegacyPart1Slots(part1Categories),
     max_categories_per_player: maxCats,
+    player_limit_mode:
+      obj.player_limit_mode === 'hard_block' ? 'hard_block' : 'soft_warning',
+    allow_captain_adjust_slot_count:
+      typeof obj.allow_captain_adjust_slot_count === 'boolean'
+        ? obj.allow_captain_adjust_slot_count
+        : true,
     part1_target_score: clampInt(obj.part1_target_score, 11, 7, 21),
     part1_win_by_two: typeof obj.part1_win_by_two === 'boolean' ? obj.part1_win_by_two : false,
     part2_team_battle: {
@@ -1308,4 +1320,492 @@ export function computeClubVsClubSummary(
     resolvedByTiebreak,
     resolutionNote,
   };
+}
+
+// ============================================================================
+// Zalo Smart Text Lineup Parser & Formatter for Captain Registration Form
+// ============================================================================
+
+export interface ClubBattleDirectoryPlayer {
+  id: string;
+  name: string;
+  gender?: 'male' | 'female' | 'other' | null;
+}
+
+export interface ClubBattleParsedPair {
+  id: string;
+  categoryCode: ClubBattlePart1Category;
+  slotIndex: number;
+  player1Id?: string | null;
+  player1Name: string;
+  player1Gender: 'male' | 'female' | null;
+  player2Id?: string | null;
+  player2Name?: string | null;
+  player2Gender?: 'male' | 'female' | null;
+}
+
+export interface ClubBattleParsedCategoryBlock {
+  categoryCode: ClubBattlePart1Category;
+  label: string;
+  pairs: ClubBattleParsedPair[];
+}
+
+export interface ClubBattleUniquePlayerSummary {
+  key: string;
+  playerId?: string | null;
+  name: string;
+  gender: 'male' | 'female' | null;
+  totalSlots: number;
+  categories: ClubBattlePart1Category[];
+  aliasesMerged: string[];
+}
+
+export interface ClubBattleZaloParseResult {
+  parsedCategories: ClubBattleParsedCategoryBlock[];
+  pairs: ClubBattleParsedPair[];
+  uniquePlayersSummary: ClubBattleUniquePlayerSummary[];
+  maleCount: number;
+  femaleCount: number;
+  unknownGenderCount: number;
+  totalPairs: number;
+  warnings: string[];
+  errors: string[];
+}
+
+const HONORIFIC_PREFIX_RE = /^(?:a|anh|c|chi|chị|e|em|chu|chú|co|cô|bac|bác)\s+/i;
+
+function foldVietnameseForMatch(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeDisplayName(raw: string): string {
+  return raw
+    .replace(/^\s*(?:\d+[.):]|[-•*])\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractCoreNameKey(name: string): string {
+  const folded = foldVietnameseForMatch(name);
+  const stripped = folded.replace(HONORIFIC_PREFIX_RE, '').trim();
+  return stripped || folded;
+}
+
+function detectCategoryHeader(
+  rawHeader: string,
+): ClubBattlePart1Category | null {
+  const cleaned = foldVietnameseForMatch(rawHeader)
+    .replace(/^\d+[.):]\s*/, '')
+    .replace(/\(.*?\)/g, '')
+    .replace(/\s*[-–—]+\s*/g, ' ')
+    .trim();
+
+  if (!cleaned) return null;
+
+  // Check Mixed Doubles BEFORE Men's / Women's Doubles
+  if (
+    cleaned.includes('doi nam nu') ||
+    cleaned.includes('nam nu') ||
+    /^xd\b/.test(cleaned)
+  ) {
+    return 'XD';
+  }
+  if (cleaned.includes('doi nam') || /^md\b/.test(cleaned)) {
+    return 'MD';
+  }
+  if (cleaned.includes('doi nu') || /^wd\b/.test(cleaned)) {
+    return 'WD';
+  }
+  if (cleaned.includes('don nam') || /^ms\b/.test(cleaned)) {
+    return 'MS';
+  }
+  if (cleaned.includes('don nu') || /^ws\b/.test(cleaned)) {
+    return 'WS';
+  }
+  return null;
+}
+
+const ZALO_CATEGORY_LABELS: Record<ClubBattlePart1Category, string> = {
+  MD: 'Đôi Nam',
+  WD: 'Đôi Nữ',
+  XD: 'Đôi Nam - Nữ',
+  MS: 'Đơn Nam',
+  WS: 'Đơn Nữ',
+};
+
+function choosePreferredDisplayName(existing: string, incoming: string): string {
+  const existingHasHonorific = HONORIFIC_PREFIX_RE.test(foldVietnameseForMatch(existing));
+  const incomingHasHonorific = HONORIFIC_PREFIX_RE.test(foldVietnameseForMatch(incoming));
+  if (incomingHasHonorific && !existingHasHonorific) return incoming;
+  if (existingHasHonorific && !incomingHasHonorific) return existing;
+  if (incoming.length > existing.length) return incoming;
+  return existing;
+}
+
+/**
+ * Parses captain-pasted Zalo text into structured pairs, infers gender from
+ * categories & mixed-doubles pairings, matches `clubDirectory`, and detects
+ * honorific aliases like `A Hiển` <-> `Hiển` so one person is never duplicated.
+ */
+export function parseZaloClubBattleLineup(
+  rawText: string,
+  clubDirectory: readonly ClubBattleDirectoryPlayer[] = [],
+): ClubBattleZaloParseResult {
+  const warnings: string[] = [];
+  const errors: string[] = [];
+
+  if (!rawText || !rawText.trim()) {
+    return {
+      parsedCategories: [],
+      pairs: [],
+      uniquePlayersSummary: [],
+      maleCount: 0,
+      femaleCount: 0,
+      unknownGenderCount: 0,
+      totalPairs: 0,
+      warnings,
+      errors,
+    };
+  }
+
+  // Build directory lookup (exact folded first, then unique core key if unambiguous)
+  const dirExactMap = new Map<string, ClubBattleDirectoryPlayer>();
+  const dirCoreGroups = new Map<string, ClubBattleDirectoryPlayer[]>();
+  for (const dp of clubDirectory) {
+    const clean = normalizeDisplayName(dp.name);
+    if (!clean) continue;
+    const exact = foldVietnameseForMatch(clean);
+    if (!dirExactMap.has(exact)) {
+      dirExactMap.set(exact, dp);
+    }
+    const core = extractCoreNameKey(clean);
+    const list = dirCoreGroups.get(core) ?? [];
+    list.push(dp);
+    dirCoreGroups.set(core, list);
+  }
+
+  const lines = rawText.replace(/\r\n/g, '\n').split('\n');
+  let activeCategory: ClubBattlePart1Category | null = null;
+  const rawChunks: Array<{ cat: ClubBattlePart1Category; chunk: string }> = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+
+    const colonIdx = line.indexOf(':');
+    if (colonIdx > 0) {
+      const possibleHeader = line.slice(0, colonIdx);
+      const detected = detectCategoryHeader(possibleHeader);
+      if (detected) {
+        activeCategory = detected;
+        const remainder = line.slice(colonIdx + 1).trim();
+        if (remainder) {
+          for (const part of remainder.split(/[;,]+/)) {
+            const p = part.trim();
+            if (p) rawChunks.push({ cat: detected, chunk: p });
+          }
+        }
+        continue;
+      }
+    }
+
+    const headerOnly = detectCategoryHeader(line);
+    if (headerOnly && !line.includes(',') && !line.includes(';')) {
+      // e.g. line is literally "Đôi Nam" without ":"
+      const withoutPrefix = foldVietnameseForMatch(line)
+        .replace(/^\d+[.):]\s*/, '')
+        .trim();
+      if (withoutPrefix.length <= 24) {
+        activeCategory = headerOnly;
+        continue;
+      }
+    }
+
+    const targetCat: ClubBattlePart1Category = activeCategory ?? 'MD';
+    if (!activeCategory) {
+      activeCategory = targetCat;
+      warnings.push(
+        `Dòng "${line}" chưa có tiêu đề nội dung — tạm xếp vào Đôi Nam.`,
+      );
+    }
+    for (const part of line.split(/[;,]+/)) {
+      const p = part.trim();
+      if (p) rawChunks.push({ cat: targetCat, chunk: p });
+    }
+  }
+
+  interface InternalPlayerNode {
+    key: string;
+    playerId: string | null;
+    name: string;
+    gender: 'male' | 'female' | null;
+    slots: number;
+    cats: Set<ClubBattlePart1Category>;
+    aliases: Set<string>;
+  }
+
+  const playerNodes = new Map<string, InternalPlayerNode>();
+  const touchPlayer = (rawName: string): InternalPlayerNode => {
+    const clean = normalizeDisplayName(rawName);
+    const exactKey = foldVietnameseForMatch(clean);
+    const coreKey = extractCoreNameKey(clean);
+
+    const exactDir = dirExactMap.get(exactKey);
+    const coreDirMatches = dirCoreGroups.get(coreKey) ?? [];
+    const uniqueDir =
+      exactDir ?? (coreDirMatches.length === 1 ? coreDirMatches[0] : undefined);
+
+    const nodeKey = uniqueDir ? `dir:${uniqueDir.id}` : `core:${coreKey}`;
+    let node = playerNodes.get(nodeKey);
+    if (!node) {
+      const initialGender =
+        uniqueDir?.gender === 'male' || uniqueDir?.gender === 'female'
+          ? uniqueDir.gender
+          : null;
+      node = {
+        key: nodeKey,
+        playerId: uniqueDir?.id ?? null,
+        name: uniqueDir ? uniqueDir.name : clean,
+        gender: initialGender,
+        slots: 0,
+        cats: new Set(),
+        aliases: new Set([clean]),
+      };
+      playerNodes.set(nodeKey, node);
+    } else {
+      node.aliases.add(clean);
+      if (!node.playerId) {
+        node.name = choosePreferredDisplayName(node.name, clean);
+      }
+    }
+    return node;
+  };
+
+  interface DraftPair {
+    id: string;
+    categoryCode: ClubBattlePart1Category;
+    slotIndex: number;
+    p1Key: string;
+    p2Key: string | null;
+  }
+
+  const draftPairs: DraftPair[] = [];
+  const slotCounters: Record<ClubBattlePart1Category, number> = {
+    MD: 0,
+    WD: 0,
+    XD: 0,
+    MS: 0,
+    WS: 0,
+  };
+
+  for (const { cat, chunk } of rawChunks) {
+    const cleanedChunk = normalizeDisplayName(chunk);
+    if (!cleanedChunk) continue;
+    const isSingles = cat === 'MS' || cat === 'WS';
+
+    if (isSingles) {
+      const p1 = touchPlayer(cleanedChunk);
+      p1.slots += 1;
+      p1.cats.add(cat);
+      if (cat === 'MS' && !p1.gender) p1.gender = 'male';
+      if (cat === 'WS' && !p1.gender) p1.gender = 'female';
+
+      slotCounters[cat] += 1;
+      draftPairs.push({
+        id: `${cat}-${slotCounters[cat]}`,
+        categoryCode: cat,
+        slotIndex: slotCounters[cat],
+        p1Key: p1.key,
+        p2Key: null,
+      });
+      continue;
+    }
+
+    const splitPlayers = cleanedChunk
+      .split(/\s*(?:-|–|—|\+|\/)\s*/)
+      .map((s) => normalizeDisplayName(s))
+      .filter(Boolean);
+
+    if (splitPlayers.length < 2) {
+      errors.push(
+        `Cặp "${cleanedChunk}" (${ZALO_CATEGORY_LABELS[cat]}) thiếu đủ 2 VĐV (cần phân cách bằng dấu "-").`,
+      );
+      continue;
+    }
+
+    const p1 = touchPlayer(splitPlayers[0]!);
+    const p2 = touchPlayer(splitPlayers[1]!);
+
+    if (p1.key === p2.key) {
+      errors.push(
+        `Cặp "${splitPlayers[0]} - ${splitPlayers[1]}" (${ZALO_CATEGORY_LABELS[cat]}) bị trùng cùng 1 VĐV.`,
+      );
+    }
+
+    p1.slots += 1;
+    p1.cats.add(cat);
+    p2.slots += 1;
+    p2.cats.add(cat);
+
+    if (cat === 'MD') {
+      if (!p1.gender) p1.gender = 'male';
+      if (!p2.gender) p2.gender = 'male';
+    } else if (cat === 'WD') {
+      if (!p1.gender) p1.gender = 'female';
+      if (!p2.gender) p2.gender = 'female';
+    }
+
+    slotCounters[cat] += 1;
+    draftPairs.push({
+      id: `${cat}-${slotCounters[cat]}`,
+      categoryCode: cat,
+      slotIndex: slotCounters[cat],
+      p1Key: p1.key,
+      p2Key: p2.key,
+    });
+  }
+
+  // Pass 3: Iterative gender inference across Mixed Doubles (XD) pairs
+  for (let pass = 0; pass < 5; pass++) {
+    let changed = false;
+    for (const dp of draftPairs) {
+      if (dp.categoryCode !== 'XD' || !dp.p2Key) continue;
+      const n1 = playerNodes.get(dp.p1Key);
+      const n2 = playerNodes.get(dp.p2Key);
+      if (!n1 || !n2) continue;
+      if (n1.gender === 'male' && !n2.gender) {
+        n2.gender = 'female';
+        changed = true;
+      } else if (n1.gender === 'female' && !n2.gender) {
+        n2.gender = 'male';
+        changed = true;
+      } else if (n2.gender === 'male' && !n1.gender) {
+        n1.gender = 'female';
+        changed = true;
+      } else if (n2.gender === 'female' && !n1.gender) {
+        n1.gender = 'male';
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+
+  const pairs: ClubBattleParsedPair[] = draftPairs.map((dp) => {
+    const n1 = playerNodes.get(dp.p1Key)!;
+    const n2 = dp.p2Key ? playerNodes.get(dp.p2Key)! : null;
+    return {
+      id: dp.id,
+      categoryCode: dp.categoryCode,
+      slotIndex: dp.slotIndex,
+      player1Id: n1.playerId,
+      player1Name: n1.name,
+      player1Gender: n1.gender,
+      player2Id: n2 ? n2.playerId : null,
+      player2Name: n2 ? n2.name : null,
+      player2Gender: n2 ? n2.gender : null,
+    };
+  });
+
+  const parsedCategories: ClubBattleParsedCategoryBlock[] = [];
+  for (const code of CLUB_BATTLE_PART1_CATEGORY_ORDER) {
+    const catPairs = pairs.filter((p) => p.categoryCode === code);
+    if (catPairs.length > 0) {
+      parsedCategories.push({
+        categoryCode: code,
+        label: ZALO_CATEGORY_LABELS[code],
+        pairs: catPairs,
+      });
+    }
+  }
+
+  const uniquePlayersSummary: ClubBattleUniquePlayerSummary[] = [];
+  let maleCount = 0;
+  let femaleCount = 0;
+  let unknownGenderCount = 0;
+
+  for (const node of playerNodes.values()) {
+    if (node.gender === 'male') maleCount++;
+    else if (node.gender === 'female') femaleCount++;
+    else unknownGenderCount++;
+
+    const aliasesMerged = Array.from(node.aliases).filter((a) => a !== node.name);
+    if (aliasesMerged.length > 0) {
+      warnings.push(
+        `Tự động gộp tên "${aliasesMerged.join(', ')}" vào "${node.name}".`,
+      );
+    }
+    if (node.slots >= 3) {
+      warnings.push(
+        `VĐV ${node.name} đang đăng ký ${node.slots} cặp (nhiều trận hơn mức 2 cặp thông thường).`,
+      );
+    }
+
+    uniquePlayersSummary.push({
+      key: node.key,
+      playerId: node.playerId,
+      name: node.name,
+      gender: node.gender,
+      totalSlots: node.slots,
+      categories: Array.from(node.cats),
+      aliasesMerged,
+    });
+  }
+
+  return {
+    parsedCategories,
+    pairs,
+    uniquePlayersSummary,
+    maleCount,
+    femaleCount,
+    unknownGenderCount,
+    totalPairs: pairs.length,
+    warnings,
+    errors,
+  };
+}
+
+/**
+ * Formats structured Part 1 pairs back into clean Zalo copy-paste text.
+ */
+export function formatLineupToZaloText(
+  input:
+    | readonly ClubBattleParsedCategoryBlock[]
+    | readonly ClubBattleParsedPair[],
+): string {
+  const grouped = new Map<ClubBattlePart1Category, ClubBattleParsedPair[]>();
+  for (const item of input) {
+    if ('pairs' in item) {
+      grouped.set(item.categoryCode, [...item.pairs]);
+    } else {
+      const list = grouped.get(item.categoryCode) ?? [];
+      list.push(item);
+      grouped.set(item.categoryCode, list);
+    }
+  }
+
+  const lines: string[] = [];
+  for (const code of CLUB_BATTLE_PART1_CATEGORY_ORDER) {
+    const catPairs = (grouped.get(code) ?? []).filter((p) => p.player1Name.trim());
+    if (catPairs.length === 0) continue;
+    const isSingles = code === 'MS' || code === 'WS';
+    const pairStrings = catPairs
+      .map((p) =>
+        isSingles
+          ? p.player1Name.trim()
+          : `${p.player1Name.trim()} - ${(p.player2Name ?? '').trim()}`,
+      )
+      .filter(Boolean);
+    if (pairStrings.length > 0) {
+      lines.push(`${ZALO_CATEGORY_LABELS[code]}: ${pairStrings.join(', ')}`);
+    }
+  }
+
+  return lines.join('\n');
 }

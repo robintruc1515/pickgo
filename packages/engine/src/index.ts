@@ -261,8 +261,11 @@ export {
   evaluateTeamBattleRelayState,
   advanceRelayTurnHistory,
   computeClubVsClubSummary,
+  parseZaloClubBattleLineup,
+  formatLineupToZaloText,
   type ClubBattlePart1Category,
   type ClubBattlePairingMode,
+  type ClubBattlePlayerLimitMode,
   type ClubBattlePart1CategoryConfig,
   type ClubBattleDynamicSlotDescriptor,
   type ClubBattleConfigPreview,
@@ -282,6 +285,11 @@ export {
   type ClubBattleRelayConfigInput,
   type ClubBattleSubMatchSummaryInput,
   type ClubVsClubMatchSummary,
+  type ClubBattleDirectoryPlayer,
+  type ClubBattleParsedPair,
+  type ClubBattleParsedCategoryBlock,
+  type ClubBattleUniquePlayerSummary,
+  type ClubBattleZaloParseResult,
 } from './formats/club-vs-club.js';
 
 // M7: Finance & Gala Split + VietQR
