@@ -2238,6 +2238,9 @@ export type Database = {
           version: number;
           confirmed_by: string | null;
           confirmed_at: string | null;
+          cancelled_reason: string | null;
+          cancelled_by: string | null;
+          cancelled_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -2266,6 +2269,9 @@ export type Database = {
           version?: number;
           confirmed_by?: string | null;
           confirmed_at?: string | null;
+          cancelled_reason?: string | null;
+          cancelled_by?: string | null;
+          cancelled_at?: string | null;
         };
         Update: {
           court_id?: string | null;
@@ -2280,6 +2286,9 @@ export type Database = {
           version?: number;
           team_a_player_ids?: string[];
           team_b_player_ids?: string[];
+          cancelled_reason?: string | null;
+          cancelled_by?: string | null;
+          cancelled_at?: string | null;
         };
         Relationships: [];
       };

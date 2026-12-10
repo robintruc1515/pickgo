@@ -32,6 +32,9 @@ export interface TeamBattleSubMatchRow {
   score_b: number;
   winner_side: 'a' | 'b' | null;
   live_state: Record<string, unknown> | null;
+  cancelled_reason?: string | null;
+  cancelled_by?: string | null;
+  cancelled_at?: string | null;
   substitution_logs: Array<{
     timestamp?: string;
     side?: 'a' | 'b';

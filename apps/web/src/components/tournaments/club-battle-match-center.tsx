@@ -8,7 +8,7 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
-  Copy,
+  Clock,
   Flame,
   Link2,
   Loader2,
@@ -17,6 +17,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   RotateCw,
   Settings2,
   ShieldAlert,
@@ -32,6 +33,7 @@ import {
   computeClubBattleConfigPreview,
   computeClubVsClubSummary,
   DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
+  estimateClubBattleDurationMinutes,
   evaluateTeamBattleRelayState,
   parseClubVsClubBattleConfig,
   type ClubBattleLineupSlots,
@@ -44,6 +46,7 @@ import {
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { getPublicAppUrl } from '@/lib/app-url';
+import { isClubVsClubBattleFormat } from '@/lib/utils';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -51,6 +54,10 @@ import { Input } from '@/components/ui/input';
 import { CaptainClubBattleLineupForm } from '@/components/tournaments/captain-club-battle-lineup-form';
 import { ClubBattleConfigEditor } from '@/components/tournaments/club-battle-config-editor';
 import { ClubBattleLineupBuilder } from '@/components/tournaments/club-battle-lineup-builder';
+import {
+  CLUB_BATTLE_TRIM_REASON_PRESETS,
+  ClubBattleTrimSheet,
+} from '@/components/tournaments/club-battle-trim-sheet';
 import {
   TournamentLandscapeRefereeModal,
   type TournamentRefereeMatchInput,
@@ -128,12 +135,6 @@ function summarizeTeamCategoryCounts(
 
 type Part1Filter = 'ALL' | ClubBattlePart1Category;
 
-const CANCEL_REASON_PRESETS = [
-  '2 đội thống nhất cắt bớt do thiếu VĐV',
-  'VĐV chấn thương / bận đột xuất',
-  'Quá giờ sân — thống nhất hủy trận',
-];
-
 export function ClubBattleMatchCenter({
   tournamentId,
   eventId,
@@ -146,6 +147,13 @@ export function ClubBattleMatchCenter({
   onRefreshParent,
 }: ClubBattleMatchCenterProps) {
   const supabase = useMemo(() => createClient(), []);
+  const isClubBattleEvent = useMemo(
+    () =>
+      isClubVsClubBattleFormat({
+        club_battle_config: clubBattleConfig,
+      }),
+    [clubBattleConfig],
+  );
   const parsedPropCfg = useMemo(
     () =>
       parseClubVsClubBattleConfig(clubBattleConfig) ??
@@ -176,10 +184,15 @@ export function ClubBattleMatchCenter({
   const [extraReason, setExtraReason] = useState('');
   const [addingExtra, setAddingExtra] = useState(false);
 
-  // Cancel match state
+  // Cancel / bulk trim / restore state
   const [cancellingId, setCancellingId] = useState<string | null>(null);
-  const [cancelReason, setCancelReason] = useState('');
+  const [cancelReason, setCancelReason] = useState<string>(
+    CLUB_BATTLE_TRIM_REASON_PRESETS[0],
+  );
   const [submittingCancel, setSubmittingCancel] = useState(false);
+  const [trimSheetOpen, setTrimSheetOpen] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [cancelledDrawerOpen, setCancelledDrawerOpen] = useState(false);
 
   // Captain Portal links & BTC assist editor
   const [captainTeams, setCaptainTeams] = useState<CaptainTeamMetaRow[]>([]);
@@ -329,10 +342,37 @@ export function ClubBattleMatchCenter({
     [part1Subs, teamBattleSub, cbCfg],
   );
 
+  const activePart1Subs = useMemo(
+    () => part1Subs.filter((sm) => sm.status !== 'cancelled'),
+    [part1Subs],
+  );
+
+  const cancelledPart1Subs = useMemo(
+    () => part1Subs.filter((sm) => sm.status === 'cancelled'),
+    [part1Subs],
+  );
+
+  const activeOperationalCourtsCount = useMemo(() => {
+    const openCount = courts.filter(
+      (c) => c.status !== 'maintenance' && c.status !== 'disabled' && c.is_active !== false,
+    ).length;
+    return Math.max(1, openCount || courts.length || 1);
+  }, [courts]);
+
+  const estimatedDurationMinutes = useMemo(
+    () =>
+      estimateClubBattleDurationMinutes(
+        activePart1Subs.length,
+        activeOperationalCourtsCount,
+        15,
+      ),
+    [activePart1Subs.length, activeOperationalCourtsCount],
+  );
+
   const filteredPart1 = useMemo(() => {
-    if (part1Filter === 'ALL') return part1Subs;
-    return part1Subs.filter((sm) => sm.sub_code.startsWith(`${part1Filter}_`));
-  }, [part1Subs, part1Filter]);
+    if (part1Filter === 'ALL') return activePart1Subs;
+    return activePart1Subs.filter((sm) => sm.sub_code.startsWith(`${part1Filter}_`));
+  }, [activePart1Subs, part1Filter]);
 
   const configPreview = useMemo(() => computeClubBattleConfigPreview(cbCfg), [cbCfg]);
 
@@ -562,6 +602,10 @@ export function ClubBattleMatchCenter({
   const handleConfirmCancelSubMatch = async (subMatchId: string) => {
     setActionError('');
     setActionNotice('');
+    if (!isClubBattleEvent) {
+      setActionError('Chức năng hủy trận chỉ áp dụng cho thể thức Giao lưu 2 CLB.');
+      return;
+    }
     if (!cancelReason.trim()) {
       setActionError('Vui lòng chọn hoặc nhập lý do hủy trận.');
       return;
@@ -569,26 +613,55 @@ export function ClubBattleMatchCenter({
     setSubmittingCancel(true);
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { error } = await (supabase as any).rpc('cancel_club_battle_sub_match', {
-        p_sub_match_id: subMatchId,
+      const { error } = await (supabase as any).rpc('cancel_club_battle_matches', {
+        p_event_id: eventId,
+        p_match_ids: [subMatchId],
         p_reason: cancelReason.trim(),
       });
       if (error) {
         const msg = error.message ?? 'Không thể hủy trận.';
-        setActionError(
+        if (
+          msg.includes('CANNOT_CANCEL_ACTIVE_OR_CONFIRMED_MATCH') ||
           msg.includes('CANNOT_CANCEL_ACTIVE_OR_FINALIZED_MATCH')
-            ? 'Không thể hủy trận đang đấu hoặc đã chốt điểm.'
-            : msg,
-        );
+        ) {
+          setActionError('Không thể hủy trận đang đấu hoặc đã chốt điểm.');
+        } else if (msg.includes('FORBIDDEN_FORMAT')) {
+          setActionError('Chức năng hủy trận chỉ áp dụng cho thể thức Giao lưu 2 CLB.');
+        } else {
+          setActionError(msg);
+        }
         return;
       }
       setCancellingId(null);
-      setCancelReason('');
+      setCancelReason(CLUB_BATTLE_TRIM_REASON_PRESETS[0]);
       setActionNotice('Đã hủy trận chưa đấu, trừ khỏi tổng điểm và lưu audit log.');
       await reloadData();
       onRefreshParent?.();
     } finally {
       setSubmittingCancel(false);
+    }
+  };
+
+  const handleRestoreSubMatch = async (subMatchId: string) => {
+    setActionError('');
+    setActionNotice('');
+    if (!isClubBattleEvent) return;
+    setRestoringId(subMatchId);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any).rpc('restore_club_battle_match', {
+        p_event_id: eventId,
+        p_match_id: subMatchId,
+      });
+      if (error) {
+        setActionError(error.message ?? 'Không thể khôi phục trận đấu.');
+        return;
+      }
+      setActionNotice('Đã khôi phục trận về lịch thi đấu và cộng lại vào tổng điểm.');
+      await reloadData();
+      onRefreshParent?.();
+    } finally {
+      setRestoringId(null);
     }
   };
 
@@ -1205,6 +1278,34 @@ export function ClubBattleMatchCenter({
       {/* TAB 1: CÁC TRẬN ĐÔI & ĐƠN + THÊM TRẬN BỔ SUNG / HỦY TRẬN CHƯA ĐẤU */}
       {subTab === 'part1' && (
         <div className="space-y-3">
+          {isAdmin && isClubBattleEvent && (
+            <div
+              data-testid="club-battle-duration-bar"
+              className="rounded-2xl border border-[#0F3D2E]/20 bg-[#ECFDF5]/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+            >
+              <div className="min-w-0 flex items-center gap-2 text-xs font-extrabold text-[#0F3D2E] tabular-nums">
+                <Clock className="w-4 h-4 text-[#165B43] shrink-0" />
+                <span>
+                  Còn {summary.part1Total} trận hiệu lực (~{estimatedDurationMinutes} phút trên{' '}
+                  {activeOperationalCourtsCount} sân) • Tổng điểm tối đa: {summary.maxTotalPoints}đ
+                </span>
+              </div>
+              {activePart1Subs.some((sm) =>
+                ['scheduled', 'pending', 'calling'].includes(sm.status),
+              ) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setTrimSheetOpen(true)}
+                  data-testid="open-trim-schedule-sheet-btn"
+                  className="min-h-[40px] rounded-xl bg-white hover:bg-rose-50 border border-[#C81E3A]/30 text-[#C81E3A] text-xs font-extrabold shrink-0"
+                >
+                  ⏱ Rút gọn lịch đấu
+                </Button>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-1">
               {(
@@ -1399,61 +1500,37 @@ export function ClubBattleMatchCenter({
                   .join(' / ');
                 const isDone = sm.status === 'confirmed' || sm.status === 'walkover';
                 const isLive = sm.status === 'in_progress' || sm.status === 'calling';
-                const isCancelled = sm.status === 'cancelled';
                 const canCancel =
-                  isAdmin && (sm.status === 'scheduled' || sm.status === 'calling');
-                const cancelReasonText = (
-                  sm.live_state as { cancel_reason?: string } | null | undefined
-                )?.cancel_reason;
+                  isAdmin &&
+                  isClubBattleEvent &&
+                  (sm.status === 'scheduled' || sm.status === 'pending' || sm.status === 'calling');
                 const courtName = sm.court_id ? courtMap.get(sm.court_id) : null;
 
                 return (
                   <div
                     key={sm.id}
                     data-testid={`club-battle-sub-card-${sm.sub_code}`}
-                    className={`rounded-2xl border p-3.5 shadow-xs space-y-2 ${
-                      isCancelled
-                        ? 'border-slate-200 bg-slate-50/80 opacity-75'
-                        : 'border-slate-200 bg-white'
-                    }`}
+                    className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         <span className="rounded-full bg-[#ECFDF5] px-2 py-0.5 font-extrabold text-[#0F3D2E] tabular-nums">
                           #{sm.slot_order}
                         </span>
-                        <span
-                          className={`font-bold truncate ${
-                            isCancelled ? 'line-through text-slate-400' : 'text-slate-700'
-                          }`}
-                        >
+                        <span className="font-bold truncate text-slate-700">
                           {sm.sub_label}
                         </span>
-                        {courtName && !isCancelled && (
+                        {courtName && (
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
                             {courtName}
                           </span>
                         )}
                       </div>
                       <Badge
-                        variant={
-                          isCancelled
-                            ? 'danger'
-                            : isDone
-                              ? 'success'
-                              : isLive
-                                ? 'warning'
-                                : 'default'
-                        }
+                        variant={isDone ? 'success' : isLive ? 'warning' : 'default'}
                         className="shrink-0"
                       >
-                        {isCancelled
-                          ? 'Đã hủy'
-                          : isDone
-                            ? 'Đã xong'
-                            : isLive
-                              ? 'Đang đấu'
-                              : 'Chờ đấu'}
+                        {isDone ? 'Đã xong' : isLive ? 'Đang đấu' : 'Chờ đấu'}
                       </Badge>
                     </div>
 
@@ -1461,27 +1538,19 @@ export function ClubBattleMatchCenter({
                       <div className="min-w-0">
                         <p
                           className={`text-xs sm:text-sm font-bold truncate ${
-                            isCancelled
-                              ? 'text-slate-400'
-                              : sm.winner_side === 'a'
-                                ? 'text-[#0F3D2E]'
-                                : 'text-slate-800'
+                            sm.winner_side === 'a' ? 'text-[#0F3D2E]' : 'text-slate-800'
                           }`}
                         >
                           {pANames || teamAName}
                         </p>
                       </div>
                       <div className="px-2 py-1 rounded-xl bg-slate-100 text-sm sm:text-base font-black text-[#0F172A] tabular-nums">
-                        {isCancelled ? '—' : `${sm.score_a} – ${sm.score_b}`}
+                        {`${sm.score_a} – ${sm.score_b}`}
                       </div>
                       <div className="min-w-0 text-right">
                         <p
                           className={`text-xs sm:text-sm font-bold truncate ${
-                            isCancelled
-                              ? 'text-slate-400'
-                              : sm.winner_side === 'b'
-                                ? 'text-[#0F3D2E]'
-                                : 'text-slate-800'
+                            sm.winner_side === 'b' ? 'text-[#0F3D2E]' : 'text-slate-800'
                           }`}
                         >
                           {pBNames || teamBName}
@@ -1489,13 +1558,7 @@ export function ClubBattleMatchCenter({
                       </div>
                     </div>
 
-                    {isCancelled && cancelReasonText && (
-                      <p className="text-[11px] font-semibold text-slate-500">
-                        Lý do hủy: {cancelReasonText}
-                      </p>
-                    )}
-
-                    {isAdmin && !isCancelled && (
+                    {isAdmin && (
                       <div className="space-y-2 pt-1">
                         <div className="flex flex-wrap items-center justify-end gap-2">
                           {canCancel && (
@@ -1506,12 +1569,12 @@ export function ClubBattleMatchCenter({
                               data-testid={`cancel-sub-btn-${sm.sub_code}`}
                               onClick={() => {
                                 setCancellingId((cur) => (cur === sm.id ? null : sm.id));
-                                setCancelReason('');
+                                setCancelReason(CLUB_BATTLE_TRIM_REASON_PRESETS[0]);
                               }}
                               className="min-h-[40px] rounded-xl text-xs font-bold border-rose-200 text-[#C81E3A] hover:bg-rose-50"
                             >
                               <Ban className="w-3.5 h-3.5 mr-1" />
-                              ✕ Hủy trận này
+                              ✕ Hủy
                             </Button>
                           )}
                           <Button
@@ -1532,7 +1595,7 @@ export function ClubBattleMatchCenter({
                               Xác nhận hủy trận này (trừ khỏi tổng điểm chung cuộc):
                             </p>
                             <div className="flex flex-wrap gap-1">
-                              {CANCEL_REASON_PRESETS.map((preset) => (
+                              {CLUB_BATTLE_TRIM_REASON_PRESETS.map((preset) => (
                                 <button
                                   key={preset}
                                   type="button"
@@ -1585,6 +1648,107 @@ export function ClubBattleMatchCenter({
                 );
               })}
             </div>
+          )}
+
+          {/* Ngăn Trận đã hủy (BTC có thể Khôi phục) */}
+          {isAdmin && isClubBattleEvent && cancelledPart1Subs.length > 0 && (
+            <div
+              data-testid="btc-cancelled-matches-drawer"
+              className="rounded-2xl border border-slate-200 bg-slate-50/80 overflow-hidden"
+            >
+              <button
+                type="button"
+                onClick={() => setCancelledDrawerOpen((v) => !v)}
+                className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-extrabold text-slate-700 hover:bg-slate-100/70 transition"
+              >
+                <span>Trận đã hủy ({cancelledPart1Subs.length})</span>
+                {cancelledDrawerOpen ? (
+                  <ChevronUp className="w-4 h-4 text-slate-500" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-500" />
+                )}
+              </button>
+
+              {cancelledDrawerOpen && (
+                <div className="px-3.5 pb-3.5 pt-1 space-y-2 border-t border-slate-200">
+                  {cancelledPart1Subs.map((sm) => {
+                    const pANames = (sm.team_a_player_ids ?? [])
+                      .map((id) => playerNameMap.get(id) ?? 'VĐV A')
+                      .join(' / ');
+                    const pBNames = (sm.team_b_player_ids ?? [])
+                      .map((id) => playerNameMap.get(id) ?? 'VĐV B')
+                      .join(' / ');
+                    const reasonText =
+                      sm.cancelled_reason ??
+                      (sm.live_state as { cancel_reason?: string } | null | undefined)
+                        ?.cancel_reason;
+                    return (
+                      <div
+                        key={sm.id}
+                        data-testid={`cancelled-sub-card-${sm.sub_code}`}
+                        className="rounded-xl border border-slate-200 bg-white p-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-xs font-bold text-slate-500 line-through truncate">
+                            #{sm.slot_order} {sm.sub_label}
+                          </p>
+                          <p className="text-[11px] font-semibold text-slate-700 truncate">
+                            {pANames || teamAName} vs {pBNames || teamBName}
+                          </p>
+                          {reasonText && (
+                            <p className="text-[11px] text-slate-500 truncate">
+                              Lý do: {reasonText}
+                            </p>
+                          )}
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={restoringId === sm.id}
+                          onClick={() => void handleRestoreSubMatch(sm.id)}
+                          data-testid={`restore-sub-btn-${sm.sub_code}`}
+                          className="min-h-[40px] rounded-xl border-[#0F3D2E]/30 text-[#0F3D2E] hover:bg-[#ECFDF5] text-xs font-extrabold shrink-0"
+                        >
+                          {restoringId === sm.id ? (
+                            <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
+                          ) : (
+                            <RotateCcw className="w-3.5 h-3.5 mr-1" />
+                          )}
+                          ↺ Khôi phục
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Thông báo rút gọn lịch công khai trên /live/[slug] */}
+          {!isAdmin && cancelledPart1Subs.length > 0 && (
+            <details
+              data-testid="public-cancelled-matches-notice"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600"
+            >
+              <summary className="cursor-pointer font-semibold select-none">
+                ℹ️ BTC đã rút gọn {cancelledPart1Subs.length} trận chưa đấu để đảm bảo thời lượng
+                thi đấu.
+              </summary>
+              <div className="mt-2 pt-2 border-t border-slate-200 space-y-1">
+                {cancelledPart1Subs.map((sm) => {
+                  const reasonText =
+                    sm.cancelled_reason ??
+                    (sm.live_state as { cancel_reason?: string } | null | undefined)?.cancel_reason;
+                  return (
+                    <p key={sm.id} className="text-[11px] text-slate-500">
+                      • #{sm.slot_order} {sm.sub_label}
+                      {reasonText ? ` (${reasonText})` : ''}
+                    </p>
+                  );
+                })}
+              </div>
+            </details>
           )}
         </div>
       )}
@@ -1754,6 +1918,28 @@ export function ClubBattleMatchCenter({
             </div>
           )}
         </div>
+      )}
+
+      {isAdmin && isClubBattleEvent && (
+        <ClubBattleTrimSheet
+          open={trimSheetOpen}
+          onClose={() => setTrimSheetOpen(false)}
+          eventId={eventId}
+          part1Matches={activePart1Subs}
+          activeCourtsCount={activeOperationalCourtsCount}
+          part2BonusPoints={
+            cbCfg.part2_team_battle.enabled ? cbCfg.part2_team_battle.bonus_points : 0
+          }
+          playerNameMap={playerNameMap}
+          teamAName={teamAName}
+          teamBName={teamBName}
+          onCancelled={async (notice) => {
+            setActionError('');
+            setActionNotice(notice);
+            await reloadData();
+            onRefreshParent?.();
+          }}
+        />
       )}
 
       <TournamentLandscapeRefereeModal

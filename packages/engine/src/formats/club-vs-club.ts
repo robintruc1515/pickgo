@@ -379,10 +379,43 @@ export function syncLegacyPart1Slots(
   };
 }
 
+export interface ClubVsClubFormatCheckInput {
+  format?: string | null;
+  format_type?: string | null;
+  club_battle_config?: unknown;
+  team_battle_config?: unknown;
+}
+
 export function isClubVsClubBattleConfig(raw: unknown): boolean {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
   const obj = raw as { enabled?: unknown; format_preset?: unknown };
   return obj.enabled === true && obj.format_preset === 'club_vs_club_battle';
+}
+
+/**
+ * Strict format guard: returns `true` ONLY for `club_vs_club_battle` events.
+ * Always returns `false` for `round_robin`, `knockout`, `rr_to_ko`,
+ * 4-player `team_battle`, and `mlb_mlp`.
+ */
+export function isClubVsClubBattleFormat(
+  event?: ClubVsClubFormatCheckInput | null,
+): boolean {
+  if (!event) return false;
+  const fmt = (event.format_type ?? event.format ?? '').toLowerCase().trim();
+  if (fmt === 'club_vs_club_battle') return true;
+  if (event.club_battle_config && typeof event.club_battle_config === 'object' && !Array.isArray(event.club_battle_config)) {
+    const cb = event.club_battle_config as { enabled?: unknown; format_preset?: unknown };
+    if (
+      cb.enabled === true &&
+      (cb.format_preset === undefined ||
+        cb.format_preset === null ||
+        cb.format_preset === 'club_vs_club_battle')
+    ) {
+      return true;
+    }
+  }
+  if (isClubVsClubBattleConfig(event.team_battle_config)) return true;
+  return false;
 }
 
 export function parseClubVsClubBattleConfig(raw: unknown): ClubVsClubBattleConfig | null {
@@ -1808,4 +1841,240 @@ export function formatLineupToZaloText(
   }
 
   return lines.join('\n');
+}
+
+// ============================================================================
+// Duration Estimator & Player-Balanced Match Trimming (`club_vs_club_battle`)
+// ============================================================================
+
+export function estimateClubBattleDurationMinutes(
+  activeMatchesCount: number,
+  activeCourtsCount: number,
+  minutesPerMatch = 15,
+): number {
+  if (!Number.isFinite(activeMatchesCount) || activeMatchesCount <= 0) {
+    return 0;
+  }
+  const courts =
+    Number.isFinite(activeCourtsCount) && activeCourtsCount > 0
+      ? Math.floor(activeCourtsCount)
+      : 1;
+  const mins =
+    Number.isFinite(minutesPerMatch) && minutesPerMatch > 0
+      ? Math.round(minutesPerMatch)
+      : 15;
+  return Math.ceil(activeMatchesCount / courts) * mins;
+}
+
+export interface ClubBattleTrimmableMatchInput {
+  id: string;
+  sub_code: string;
+  slot_order?: number | null;
+  status: string;
+  team_a_player_ids?: readonly string[] | null;
+  team_b_player_ids?: readonly string[] | null;
+}
+
+export interface ClubBattleTrimPlayerStat {
+  playerId: string;
+  beforeCount: number;
+  afterCount: number;
+  cancelledCount: number;
+}
+
+export interface ClubBattleTrimCategorySummary {
+  categoryCode: ClubBattlePart1Category;
+  label: string;
+  activeCount: number;
+  lockedCount: number;
+  cancellableCount: number;
+  targetCount: number;
+  cancelCount: number;
+}
+
+export interface ClubBattleTrimSuggestionResult {
+  recommendedCancelMatchIds: string[];
+  keptMatchIds: string[];
+  categorySummary: ClubBattleTrimCategorySummary[];
+  playerStats: ClubBattleTrimPlayerStat[];
+  zeroMatchPlayerIds: string[];
+}
+
+const CANCELLABLE_SUB_STATUSES = new Set(['scheduled', 'pending', 'calling']);
+
+/**
+ * Recommends which scheduled/calling Part 1 matches to cancel so that
+ * category targets are met while keeping remaining match counts across all
+ * athletes on both clubs as balanced as possible (avoiding dropping anyone to 0).
+ */
+export function suggestBalancedMatchTrims(
+  activeMatches: readonly ClubBattleTrimmableMatchInput[],
+  targetCountsByCategory: Partial<Record<ClubBattlePart1Category, number>>,
+): ClubBattleTrimSuggestionResult {
+  const part1Active = activeMatches.filter(
+    (m) =>
+      m.status !== 'cancelled' &&
+      m.sub_code !== 'TEAM_BATTLE_75' &&
+      m.sub_code !== 'EXTRA_RALLY_11',
+  );
+
+  interface NormalizedMatch {
+    id: string;
+    category: ClubBattlePart1Category;
+    slotOrder: number;
+    cancellable: boolean;
+    playerIds: string[];
+  }
+
+  const normalized: NormalizedMatch[] = part1Active.map((m) => {
+    const category = inferClubBattleCategoryFromKey(m.sub_code) ?? 'MD';
+    const uniquePlayers = Array.from(
+      new Set([...(m.team_a_player_ids ?? []), ...(m.team_b_player_ids ?? [])].filter(Boolean)),
+    );
+    return {
+      id: m.id,
+      category,
+      slotOrder: typeof m.slot_order === 'number' ? m.slot_order : 0,
+      cancellable: CANCELLABLE_SUB_STATUSES.has(m.status),
+      playerIds: uniquePlayers,
+    };
+  });
+
+  const beforePlayerTotal = new Map<string, number>();
+  const remainingTotal = new Map<string, number>();
+  const remainingByCat = new Map<string, number>();
+  const byCatAll = new Map<ClubBattlePart1Category, NormalizedMatch[]>();
+
+  for (const m of normalized) {
+    const list = byCatAll.get(m.category) ?? [];
+    list.push(m);
+    byCatAll.set(m.category, list);
+
+    for (const pid of m.playerIds) {
+      beforePlayerTotal.set(pid, (beforePlayerTotal.get(pid) ?? 0) + 1);
+      remainingTotal.set(pid, (remainingTotal.get(pid) ?? 0) + 1);
+      const catKey = `${m.category}:${pid}`;
+      remainingByCat.set(catKey, (remainingByCat.get(catKey) ?? 0) + 1);
+    }
+  }
+
+  const remainingToCancelByCat = new Map<ClubBattlePart1Category, number>();
+  const categorySummary: ClubBattleTrimCategorySummary[] = [];
+
+  for (const code of CLUB_BATTLE_PART1_CATEGORY_ORDER) {
+    const catList = byCatAll.get(code) ?? [];
+    if (catList.length === 0) continue;
+    const lockedCount = catList.filter((m) => !m.cancellable).length;
+    const cancellableCount = catList.length - lockedCount;
+    const rawTarget = targetCountsByCategory[code];
+    const targetCount =
+      typeof rawTarget === 'number' && Number.isFinite(rawTarget)
+        ? Math.min(catList.length, Math.max(lockedCount, Math.floor(rawTarget)))
+        : catList.length;
+    const cancelCount = Math.max(0, catList.length - targetCount);
+    if (cancelCount > 0) {
+      remainingToCancelByCat.set(code, cancelCount);
+    }
+    categorySummary.push({
+      categoryCode: code,
+      label: CLUB_BATTLE_CATEGORY_META[code].label,
+      activeCount: catList.length,
+      lockedCount,
+      cancellableCount,
+      targetCount,
+      cancelCount,
+    });
+  }
+
+  const cancelledSet = new Set<string>();
+  const pool = normalized.filter((m) => m.cancellable);
+
+  while (true) {
+    const candidates = pool.filter(
+      (m) => !cancelledSet.has(m.id) && (remainingToCancelByCat.get(m.category) ?? 0) > 0,
+    );
+    if (candidates.length === 0) break;
+
+    let best: NormalizedMatch | null = null;
+    let bestScore = Number.NEGATIVE_INFINITY;
+
+    for (const cand of candidates) {
+      let zeroedPlayers = 0;
+      let minTotalAfter = Number.POSITIVE_INFINITY;
+      let sumTotalAfter = 0;
+      let minCatAfter = Number.POSITIVE_INFINITY;
+
+      for (const pid of cand.playerIds) {
+        const afterTotal = (remainingTotal.get(pid) ?? 0) - 1;
+        if (afterTotal <= 0) zeroedPlayers++;
+        if (afterTotal < minTotalAfter) minTotalAfter = afterTotal;
+        sumTotalAfter += afterTotal;
+
+        const afterCat = (remainingByCat.get(`${cand.category}:${pid}`) ?? 0) - 1;
+        if (afterCat < minCatAfter) minCatAfter = afterCat;
+      }
+
+      if (cand.playerIds.length === 0) {
+        minTotalAfter = 999;
+        minCatAfter = 999;
+      }
+
+      // Deterministic score: avoid 0-match athletes first, then maximize min & sum remaining counts
+      const score =
+        -zeroedPlayers * 1_000_000 +
+        minTotalAfter * 10_000 +
+        sumTotalAfter * 100 +
+        minCatAfter * 50 +
+        cand.slotOrder * 0.001;
+
+      if (
+        score > bestScore ||
+        (score === bestScore && best !== null && cand.id.localeCompare(best.id) > 0)
+      ) {
+        bestScore = score;
+        best = cand;
+      }
+    }
+
+    if (!best) break;
+    cancelledSet.add(best.id);
+    remainingToCancelByCat.set(
+      best.category,
+      Math.max(0, (remainingToCancelByCat.get(best.category) ?? 0) - 1),
+    );
+    for (const pid of best.playerIds) {
+      remainingTotal.set(pid, Math.max(0, (remainingTotal.get(pid) ?? 0) - 1));
+      const catKey = `${best.category}:${pid}`;
+      remainingByCat.set(catKey, Math.max(0, (remainingByCat.get(catKey) ?? 0) - 1));
+    }
+  }
+
+  const recommendedCancelMatchIds = Array.from(cancelledSet);
+  const keptMatchIds = normalized
+    .filter((m) => !cancelledSet.has(m.id))
+    .map((m) => m.id);
+
+  const playerStats: ClubBattleTrimPlayerStat[] = Array.from(beforePlayerTotal.entries())
+    .map(([playerId, beforeCount]) => {
+      const afterCount = remainingTotal.get(playerId) ?? 0;
+      return {
+        playerId,
+        beforeCount,
+        afterCount,
+        cancelledCount: beforeCount - afterCount,
+      };
+    })
+    .sort((a, b) => a.afterCount - b.afterCount || a.playerId.localeCompare(b.playerId));
+
+  const zeroMatchPlayerIds = playerStats
+    .filter((p) => p.afterCount <= 0)
+    .map((p) => p.playerId);
+
+  return {
+    recommendedCancelMatchIds,
+    keptMatchIds,
+    categorySummary,
+    playerStats,
+    zeroMatchPlayerIds,
+  };
 }

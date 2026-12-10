@@ -54,6 +54,51 @@ export const ROLE_LABELS: Record<string, string> = {
   member: 'Thành viên',
 };
 
+export function isClubVsClubBattleFormat(
+  event?: {
+    format?: string | null;
+    format_type?: string | null;
+    club_battle_config?: unknown;
+    team_battle_config?: unknown;
+  } | null,
+): boolean {
+  if (!event) return false;
+  const fmt = (event.format_type ?? event.format ?? '').toLowerCase().trim();
+  if (fmt === 'club_vs_club_battle') return true;
+  if (
+    event.club_battle_config &&
+    typeof event.club_battle_config === 'object' &&
+    !Array.isArray(event.club_battle_config)
+  ) {
+    const cfg = event.club_battle_config as {
+      enabled?: unknown;
+      format_preset?: unknown;
+    };
+    if (
+      cfg.enabled === true &&
+      (cfg.format_preset === undefined ||
+        cfg.format_preset === null ||
+        cfg.format_preset === 'club_vs_club_battle')
+    ) {
+      return true;
+    }
+  }
+  if (
+    event.team_battle_config &&
+    typeof event.team_battle_config === 'object' &&
+    !Array.isArray(event.team_battle_config)
+  ) {
+    const cfg = event.team_battle_config as {
+      enabled?: unknown;
+      format_preset?: unknown;
+    };
+    if (cfg.enabled === true && cfg.format_preset === 'club_vs_club_battle') {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function isClubVsClubBattleCategory(
   cat?: { club_battle_config?: unknown; team_battle_config?: unknown } | null,
 ): boolean {

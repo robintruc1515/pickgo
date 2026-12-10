@@ -1097,7 +1097,8 @@ export function LivePortalClient({
                     ⚔️ GIAO LƯU 2 CLB • TỔNG {cbSum.maxTotalPoints} ĐIỂM
                   </span>
                   <span className="text-xs font-bold text-emerald-200 tabular-nums">
-                    Phần 1: {cbSum.part1Played}/{cbSum.part1Total} •{' '}
+                    Phần 1: {cbSum.part1Played}/{cbSum.part1Total}
+                    {cbSum.part1CancelledCount > 0 ? ` (${cbSum.part1CancelledCount} đã rút gọn)` : ''} •{' '}
                     {cbSum.part2Enabled
                       ? `Team Battle ${cbCfg.part2_team_battle.target_score}đ: ${cbSum.part2ScoreA}–${cbSum.part2ScoreB}`
                       : 'Không đánh Team Battle'}

@@ -4,16 +4,20 @@ import {
   computeClubBattleConfigPreview,
   computeClubVsClubSummary,
   DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
+  estimateClubBattleDurationMinutes,
   evaluateTeamBattleRelayState,
   formatLineupToZaloText,
   generateClubBattleCrossMatches,
   isClubVsClubBattleConfig,
+  isClubVsClubBattleFormat,
   parseClubVsClubBattleConfig,
   parseZaloClubBattleLineup,
+  suggestBalancedMatchTrims,
   validateClubBattleLineup,
   type ClubBattleLineupSlots,
   type ClubBattleRosterPlayer,
   type ClubBattleSubMatchSummaryInput,
+  type ClubBattleTrimmableMatchInput,
 } from '../club-vs-club.js';
 import { normalizeWaterScoringRules } from '../../water/water-match.js';
 
@@ -526,5 +530,114 @@ describe('Club vs Club + 75-Point Rally Team Battle Engine', () => {
         'Đôi Nam - Nữ: Tú - Quỳnh, A Hiển - Vân, Trúc - Hằng, Tào - Thắm, Long - Cúc, Huy - Hằng',
       ].join('\n'),
     );
+  });
+
+  it('strictly isolates isClubVsClubBattleFormat away from round_robin, knockout, rr_to_ko, team_battle 4, and mlb_mlp', () => {
+    expect(isClubVsClubBattleFormat({ format_type: 'club_vs_club_battle' })).toBe(true);
+    expect(isClubVsClubBattleFormat({ format: 'club_vs_club_battle' })).toBe(true);
+    expect(isClubVsClubBattleFormat({ club_battle_config: { enabled: true } })).toBe(true);
+    expect(
+      isClubVsClubBattleFormat({ team_battle_config: DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG }),
+    ).toBe(true);
+
+    expect(isClubVsClubBattleFormat({ format_type: 'round_robin' })).toBe(false);
+    expect(isClubVsClubBattleFormat({ format: 'knockout' })).toBe(false);
+    expect(isClubVsClubBattleFormat({ format: 'rr_to_ko' })).toBe(false);
+    expect(
+      isClubVsClubBattleFormat({
+        format: 'rr_to_ko',
+        team_battle_config: { enabled: true, team_size: 4 },
+      }),
+    ).toBe(false);
+    expect(
+      isClubVsClubBattleFormat({
+        format: 'rr_to_ko',
+        team_battle_config: { enabled: true, format_preset: 'mlb_mlp' },
+      }),
+    ).toBe(false);
+    expect(isClubVsClubBattleFormat(null)).toBe(false);
+  });
+
+  it('suggests balanced trims from 36 XD cross matches down to 12 with 0 zero-match athletes and respects locked/restored totals', () => {
+    const xdCfg = parseClubVsClubBattleConfig({
+      enabled: true,
+      format_preset: 'club_vs_club_battle',
+      max_categories_per_player: null,
+      part1_categories: [
+        { code: 'XD', label: 'Đôi nam nữ', enabled: true, slots_per_club: 6, pairing_mode: 'full_cross', points_per_win: 1 },
+      ],
+    })!;
+
+    const slotsA: ClubBattleLineupSlots = {
+      XD1: ['A-m1', 'A-f1'],
+      XD2: ['A-m2', 'A-f2'],
+      XD3: ['A-m3', 'A-f3'],
+      XD4: ['A-m4', 'A-f4'],
+      XD5: ['A-m5', 'A-f5'],
+      XD6: ['A-m6', 'A-f1'],
+    };
+    const slotsB: ClubBattleLineupSlots = {
+      XD1: ['B-m1', 'B-f1'],
+      XD2: ['B-m2', 'B-f2'],
+      XD3: ['B-m3', 'B-f3'],
+      XD4: ['B-m4', 'B-f4'],
+      XD5: ['B-m5', 'B-f5'],
+      XD6: ['B-m6', 'B-f1'],
+    };
+
+    const cross36 = generateClubBattleCrossMatches(slotsA, slotsB, xdCfg.part1_categories);
+    expect(cross36).toHaveLength(36);
+
+    const trimInput: ClubBattleTrimmableMatchInput[] = cross36.map((m, idx) => ({
+      id: `xd-${idx + 1}`,
+      sub_code: m.subCode,
+      slot_order: m.slotOrder,
+      status: idx === 0 ? 'confirmed' : 'scheduled', // lock match #1
+      team_a_player_ids: m.teamAPlayerIds,
+      team_b_player_ids: m.teamBPlayerIds,
+    }));
+
+    const trimResult = suggestBalancedMatchTrims(trimInput, { XD: 12 });
+    expect(trimResult.recommendedCancelMatchIds).toHaveLength(24);
+    expect(trimResult.keptMatchIds).toHaveLength(12);
+    // Locked confirmed match must never be suggested for cancellation
+    expect(trimResult.recommendedCancelMatchIds).not.toContain('xd-1');
+    // Every athlete keeps at least 1 match (zeroMatchPlayerIds === [])
+    expect(trimResult.zeroMatchPlayerIds).toEqual([]);
+    expect(trimResult.playerStats.every((p) => p.afterCount >= 1)).toBe(true);
+    expect(estimateClubBattleDurationMinutes(12, 4, 15)).toBe(45);
+
+    // Recompute summary before cancel, after 24 cancels, and after 1 restore
+    const initialSubs: ClubBattleSubMatchSummaryInput[] = trimInput.map((m) => ({
+      sub_code: m.sub_code,
+      status: m.status,
+      score_a: m.status === 'confirmed' ? 11 : 0,
+      score_b: m.status === 'confirmed' ? 7 : 0,
+      winner_side: m.status === 'confirmed' ? 'a' : null,
+    }));
+    const fullSum = computeClubVsClubSummary(initialSubs, null, xdCfg);
+    expect(fullSum.maxTotalPoints).toBe(41); // 36 + 5 TB
+
+    const cancelSet = new Set(trimResult.recommendedCancelMatchIds);
+    const trimmedSubs = initialSubs.map((s, idx) =>
+      cancelSet.has(`xd-${idx + 1}`) ? { ...s, status: 'cancelled' } : s,
+    );
+    const trimmedSum = computeClubVsClubSummary(trimmedSubs, null, xdCfg);
+    expect(trimmedSum.part1CancelledCount).toBe(24);
+    expect(trimmedSum.part1Total).toBe(12);
+    expect(trimmedSum.maxTotalPoints).toBe(17); // 12 + 5 TB
+
+    // Restore 1 cancelled match -> back to 13 active matches and 18 max points
+    const firstCancelledIdx = trimInput.findIndex((m) => cancelSet.has(m.id));
+    trimmedSubs[firstCancelledIdx] = { ...trimmedSubs[firstCancelledIdx]!, status: 'scheduled' };
+    const restoredSum = computeClubVsClubSummary(trimmedSubs, null, xdCfg);
+    expect(restoredSum.part1CancelledCount).toBe(23);
+    expect(restoredSum.part1Total).toBe(13);
+    expect(restoredSum.maxTotalPoints).toBe(18);
+
+    // Aggressive trim down to 1 match flags athletes reduced to 0 matches
+    const extremeTrim = suggestBalancedMatchTrims(trimInput, { XD: 1 });
+    expect(extremeTrim.recommendedCancelMatchIds).toHaveLength(35);
+    expect(extremeTrim.zeroMatchPlayerIds.length).toBeGreaterThan(0);
   });
 });
