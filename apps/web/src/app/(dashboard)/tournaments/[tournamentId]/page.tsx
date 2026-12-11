@@ -52,7 +52,7 @@ export default async function TournamentPage({
       () =>
         supabase
           .from('categories')
-          .select('id, name, type, format, team_size, team_battle_config, club_battle_config, rotation_config, scoring_rules, draw_rules, group_count, advancing_per_group')
+          .select('id, name, type, format, team_size, team_battle_config, club_battle_config, rotation_config, ranking_rules, scoring_rules, draw_rules, group_count, advancing_per_group')
           .eq('tournament_id', tournamentId)
           .order('created_at', { ascending: true }),
       [],

@@ -6,6 +6,14 @@
 // Scores and standings are tracked individually per athlete.
 // ============================================================================
 
+import {
+  calculateRotatingPartnerStandings,
+  DEFAULT_ROTATING_RANKING_MODE,
+  DEFAULT_ROTATING_TIEBREAK_NOTE,
+  normalizeRotatingRankingMode,
+  type RotatingRankingMode,
+} from '../ranking/rotating-partner-standings.js';
+
 export const RANDOM_PARTNER_8_SLOTS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] as const;
 
 export type RandomPartner8SlotCode = (typeof RANDOM_PARTNER_8_SLOTS)[number];
@@ -91,6 +99,7 @@ export interface RandomPartner8RotationConfig {
   assignment_mode: 'random_draw' | 'manual' | null;
   rng_seed: string | null;
   tiebreak_note: string;
+  individual_ranking_mode: RotatingRankingMode;
   replaced_players: RandomPartner8ReplacementRecord[];
 }
 
@@ -120,6 +129,7 @@ export function parseRandomPartner8RotationConfig(
       assignment_mode: null,
       rng_seed: null,
       tiebreak_note: 'Đối đầu trực tiếp / Bốc thăm',
+      individual_ranking_mode: DEFAULT_ROTATING_RANKING_MODE,
       replaced_players: [],
     };
   }
@@ -180,9 +190,12 @@ export function parseRandomPartner8RotationConfig(
         : null,
     rng_seed: typeof obj.rng_seed === 'string' && obj.rng_seed.trim() ? obj.rng_seed : null,
     tiebreak_note:
-      typeof obj.tiebreak_note === 'string' && obj.tiebreak_note.trim()
-        ? obj.tiebreak_note
-        : 'Đối đầu trực tiếp / Bốc thăm',
+      typeof obj.custom_tiebreak_note === 'string' && obj.custom_tiebreak_note.trim()
+        ? obj.custom_tiebreak_note
+        : typeof obj.tiebreak_note === 'string' && obj.tiebreak_note.trim()
+          ? obj.tiebreak_note
+          : 'Đối đầu trực tiếp / Bốc thăm',
+    individual_ranking_mode: normalizeRotatingRankingMode(obj.individual_ranking_mode),
     replaced_players: replaced,
   };
 }
@@ -339,204 +352,45 @@ export interface RandomPartner8StandingRow {
   tieBreakNote: string | null;
 }
 
-const CONFIRMED_MATCH_STATUSES = new Set(['confirmed', 'completed', 'walkover']);
-
-function resolveMatchTotals(m: RandomPartner8MatchScoreInput): {
-  valid: boolean;
-  pointsA: number;
-  pointsB: number;
-  winnerSide: 'a' | 'b' | null;
-} {
-  if (Array.isArray(m.scores) && m.scores.length > 0) {
-    let pointsA = 0;
-    let pointsB = 0;
-    let setsA = 0;
-    let setsB = 0;
-    for (const s of m.scores) {
-      const sA = Math.max(0, Number(s.team1_score ?? 0));
-      const sB = Math.max(0, Number(s.team2_score ?? 0));
-      pointsA += sA;
-      pointsB += sB;
-      if (sA > sB) setsA++;
-      else if (sB > sA) setsB++;
-    }
-    const winnerSide =
-      setsA > setsB
-        ? 'a'
-        : setsB > setsA
-          ? 'b'
-          : pointsA > pointsB
-            ? 'a'
-            : pointsB > pointsA
-              ? 'b'
-              : null;
-    return { valid: winnerSide !== null, pointsA, pointsB, winnerSide };
-  }
-
-  if (typeof m.score_a === 'number' && typeof m.score_b === 'number') {
-    const pointsA = Math.max(0, m.score_a);
-    const pointsB = Math.max(0, m.score_b);
-    const winnerSide = pointsA > pointsB ? 'a' : pointsB > pointsA ? 'b' : null;
-    return { valid: winnerSide !== null, pointsA, pointsB, winnerSide };
-  }
-
-  return { valid: false, pointsA: 0, pointsB: 0, winnerSide: null };
-}
-
 /**
  * Calculates individual leaderboard for Random Partner 8 Players.
- * Order:
- *  1. Wins (DESC)
- *  2. Point difference = points_for - points_against (DESC)
- *  3. Points scored = points_for (DESC)
- * Exact 3-metric ties with played > 0 flag `needsPlayoffOrDraw = true`.
+ * Delegates to the shared rotating partner standings engine supporting
+ * `hybrid_mixer` (default), `mixer`, and `americano`.
  */
 export function calculateRandomPartner8Standings(
   players: readonly RandomPartner8PlayerStandingInput[],
   matches: readonly RandomPartner8MatchScoreInput[],
-  customTieBreakNote = 'Đối đầu trực tiếp / Bốc thăm BTC quyết định',
+  customTieBreakNote = DEFAULT_ROTATING_TIEBREAK_NOTE,
+  mode: RotatingRankingMode = DEFAULT_ROTATING_RANKING_MODE,
 ): RandomPartner8StandingRow[] {
-  const map = new Map<string, RandomPartner8StandingRow>();
+  const standings = calculateRotatingPartnerStandings(
+    players.map((p) => ({
+      playerId: p.player_id,
+      displayName: p.display_name,
+      slotCode: p.slot_code ?? null,
+      isReplaced: p.is_replaced,
+    })),
+    matches,
+    {
+      mode,
+      customTieBreakNote,
+    },
+  );
 
-  for (const p of players) {
-    if (!p.player_id) continue;
-    map.set(p.player_id, {
-      rank: 0,
-      player_id: p.player_id,
-      display_name: p.display_name,
-      slot_code: p.slot_code ?? null,
-      is_replaced: Boolean(p.is_replaced),
-      played: 0,
-      wins: 0,
-      losses: 0,
-      totalScars: 0,
-      points_for: 0,
-      points_against: 0,
-      point_difference: 0,
-      needsPlayoffOrDraw: false,
-      tieBreakNote: null,
-    });
-  }
-
-  for (const m of matches) {
-    if (!CONFIRMED_MATCH_STATUSES.has(m.status)) continue;
-    if (m.status === 'completed' && m.is_confirmed === false) continue;
-
-    const { valid, pointsA, pointsB, winnerSide } = resolveMatchTotals(m);
-    if (!valid || !winnerSide) continue;
-    const matchScarValue = Math.max(1, Math.round(Number(m.scar_value ?? 1) || 1));
-
-    const sideA = (m.team_a_player_ids ?? []).filter(Boolean);
-    const sideB = (m.team_b_player_ids ?? []).filter(Boolean);
-
-    for (const pid of sideA) {
-      let row = map.get(pid);
-      if (!row) {
-        row = {
-          rank: 0,
-          player_id: pid,
-          display_name: 'VĐV',
-          slot_code: null,
-          is_replaced: false,
-          played: 0,
-          wins: 0,
-          losses: 0,
-          totalScars: 0,
-          points_for: 0,
-          points_against: 0,
-          point_difference: 0,
-          needsPlayoffOrDraw: false,
-          tieBreakNote: null,
-        };
-        map.set(pid, row);
-      }
-      row.played += 1;
-      if (winnerSide === 'a') {
-        row.wins += 1;
-      } else {
-        row.losses += 1;
-        row.totalScars += matchScarValue;
-      }
-      row.points_for += pointsA;
-      row.points_against += pointsB;
-      row.point_difference = row.points_for - row.points_against;
-    }
-
-    for (const pid of sideB) {
-      let row = map.get(pid);
-      if (!row) {
-        row = {
-          rank: 0,
-          player_id: pid,
-          display_name: 'VĐV',
-          slot_code: null,
-          is_replaced: false,
-          played: 0,
-          wins: 0,
-          losses: 0,
-          totalScars: 0,
-          points_for: 0,
-          points_against: 0,
-          point_difference: 0,
-          needsPlayoffOrDraw: false,
-          tieBreakNote: null,
-        };
-        map.set(pid, row);
-      }
-      row.played += 1;
-      if (winnerSide === 'b') {
-        row.wins += 1;
-      } else {
-        row.losses += 1;
-        row.totalScars += matchScarValue;
-      }
-      row.points_for += pointsB;
-      row.points_against += pointsA;
-      row.point_difference = row.points_for - row.points_against;
-    }
-  }
-
-  const rows = Array.from(map.values()).sort((a, b) => {
-    if (b.wins !== a.wins) return b.wins - a.wins;
-    if (b.point_difference !== a.point_difference) {
-      return b.point_difference - a.point_difference;
-    }
-    if (b.points_for !== a.points_for) return b.points_for - a.points_for;
-    if (a.slot_code && b.slot_code && a.slot_code !== b.slot_code) {
-      return a.slot_code.localeCompare(b.slot_code);
-    }
-    return a.display_name.localeCompare(b.display_name, 'vi');
-  });
-
-  // Group identical 3-metric ties when played > 0 and assign shared ranks if tied
-  const tieCounts = new Map<string, number>();
-  for (const r of rows) {
-    if (r.played <= 0) continue;
-    const key = `${r.wins}|${r.point_difference}|${r.points_for}`;
-    tieCounts.set(key, (tieCounts.get(key) ?? 0) + 1);
-  }
-
-  rows.forEach((r, idx) => {
-    if (r.played > 0) {
-      const key = `${r.wins}|${r.point_difference}|${r.points_for}`;
-      if ((tieCounts.get(key) ?? 0) > 1) {
-        r.needsPlayoffOrDraw = true;
-        r.tieBreakNote = customTieBreakNote;
-      }
-    }
-    if (idx === 0) {
-      r.rank = 1;
-    } else {
-      const prev = rows[idx - 1]!;
-      const sameMetrics =
-        r.played > 0 &&
-        prev.played > 0 &&
-        r.wins === prev.wins &&
-        r.point_difference === prev.point_difference &&
-        r.points_for === prev.points_for;
-      r.rank = sameMetrics ? prev.rank : idx + 1;
-    }
-  });
-
-  return rows;
+  return standings.map((s) => ({
+    rank: s.rank,
+    player_id: s.playerId,
+    display_name: s.displayName,
+    slot_code: (s.slotCode as RandomPartner8SlotCode | null) ?? null,
+    is_replaced: s.isReplaced,
+    played: s.played,
+    wins: s.wins,
+    losses: s.losses,
+    totalScars: s.totalScars,
+    points_for: s.pointsFor,
+    points_against: s.pointsAgainst,
+    point_difference: s.pointDifference,
+    needsPlayoffOrDraw: s.needsPlayoffOrDraw,
+    tieBreakNote: s.tieBreakNote,
+  }));
 }

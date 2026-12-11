@@ -1,4 +1,5 @@
 import type {
+  RotatingRankingMode,
   ScarExpenseItem,
   ScarRotationTopStandingItem,
   ScarSplitResult,
@@ -41,6 +42,8 @@ export async function renderScarSettlementCardPng(params: {
   expenseItems?: ScarExpenseItem[];
   split: ScarSplitResult;
   rotationTopStandings?: ScarRotationTopStandingItem[];
+  rankingMode?: RotatingRankingMode | null;
+  rankingModeLabel?: string | null;
 }): Promise<Blob | null> {
   if (typeof document === 'undefined') return null;
 
@@ -126,7 +129,13 @@ export async function renderScarSettlementCardPng(params: {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#F4D77B';
     ctx.font = `800 22px ${font}`;
-    ctx.fillText('TOP 3 BXH CÁ NHÂN (XOAY VÒNG)', 120, podiumY + 42);
+    ctx.fillText(
+      params.rankingModeLabel
+        ? `TOP 3 BXH CÁ NHÂN (${params.rankingModeLabel.toUpperCase()})`
+        : 'TOP 3 BXH CÁ NHÂN (XOAY VÒNG)',
+      120,
+      podiumY + 42,
+    );
 
     const top3 = params.rotationTopStandings!.slice(0, 3);
     top3.forEach((row, idx) => {
@@ -134,16 +143,20 @@ export async function renderScarSettlementCardPng(params: {
       const medal = row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : '🥉';
       const slotTag = row.slotCode ? `[${row.slotCode}] ` : '';
       const diffTxt = row.pointDiff > 0 ? `+${row.pointDiff}` : `${row.pointDiff}`;
+      const scoreLead =
+        params.rankingMode === 'americano' && typeof row.pointsFor === 'number'
+          ? `${row.pointsFor}đ • ${row.wins}T–${row.losses}B`
+          : `${row.wins}T–${row.losses}B`;
       ctx.textAlign = 'left';
       ctx.fillStyle = '#FFFFFF';
       ctx.font = `700 23px ${font}`;
-      ctx.fillText(`${medal} ${slotTag}${row.name.slice(0, 20)}`, 120, ry + 32);
+      ctx.fillText(`${medal} ${slotTag}${row.name.slice(0, 18)}`, 120, ry + 32);
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#A7F3D0';
       ctx.font = `700 21px ${font}`;
       ctx.fillText(
-        `${row.wins}T–${row.losses}B (HS ${diffTxt}) • ${row.totalScars} sẹo`,
+        `${scoreLead} (HS ${diffTxt}) • ${row.totalScars} sẹo`,
         W - 120,
         ry + 32,
       );

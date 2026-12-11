@@ -16,9 +16,12 @@ import {
 } from 'lucide-react';
 import {
   computeScarCostSplit,
+  extractRotatingRankingConfig,
   formatScarZaloSummary,
   isScarRotationPairingMode,
   parseScarRotationConfig,
+  rankRotatingPartnerTotals,
+  ROTATING_RANKING_MODE_META,
   type ScarExpenseItem,
   type ScarHostBankInfo,
   type ScarRotationTopStandingItem,
@@ -167,6 +170,11 @@ export function ScarSettlementSheet({
     () => (isRotationMode ? parseScarRotationConfig(session.rotation_config) : null),
     [isRotationMode, session.rotation_config],
   );
+  const rankingConfig = useMemo(
+    () => extractRotatingRankingConfig(null, session.rotation_config),
+    [session.rotation_config],
+  );
+  const rankingMeta = ROTATING_RANKING_MODE_META[rankingConfig.mode];
 
   const rotationTopStandings: ScarRotationTopStandingItem[] = useMemo(() => {
     if (!isRotationMode) return [];
@@ -177,27 +185,40 @@ export function ScarSettlementSheet({
       }
     }
     const eligible = participants.filter((p) => p.rsvp_status !== 'declined');
-    const sorted = [...eligible].sort((a, b) => {
-      if (b.matches_won !== a.matches_won) return b.matches_won - a.matches_won;
-      if (b.point_diff !== a.point_diff) return b.point_diff - a.point_diff;
-      if (b.points_for !== a.points_for) return b.points_for - a.points_for;
-      return a.total_scars - b.total_scars;
-    });
-    return sorted.slice(0, 3).map((p, idx) => ({
-      rank: idx + 1,
-      slotCode: slotMap.get(p.player_id) ?? null,
-      name: p.name,
-      wins: p.matches_won,
-      losses: p.matches_lost,
-      pointDiff: p.point_diff,
-      totalScars: p.total_scars,
+    const ranked = rankRotatingPartnerTotals(
+      eligible.map((p) => ({
+        playerId: p.player_id,
+        displayName: p.name,
+        slotCode: slotMap.get(p.player_id) ?? null,
+        played: p.matches_played,
+        wins: p.matches_won,
+        losses: p.matches_lost,
+        pointsFor: p.points_for,
+        pointsAgainst: p.points_against,
+        totalScars: p.total_scars,
+      })),
+      {
+        mode: rankingConfig.mode,
+        customTieBreakNote: rankingConfig.customTieBreakNote,
+      },
+    );
+    return ranked.slice(0, 3).map((r) => ({
+      rank: r.rank,
+      slotCode: r.slotCode,
+      name: r.displayName,
+      wins: r.wins,
+      losses: r.losses,
+      pointDiff: r.pointDifference,
+      totalScars: r.totalScars,
+      pointsFor: r.pointsFor,
+      pointsAgainst: r.pointsAgainst,
     }));
-  }, [isRotationMode, participants, rotConfig]);
+  }, [isRotationMode, participants, rankingConfig.customTieBreakNote, rankingConfig.mode, rotConfig]);
 
   const rotationSubtitle = useMemo(() => {
     if (!isRotationMode || !rotConfig) return null;
-    return `Xoay vòng ${rotConfig.player_count} người (${rotConfig.total_rounds} vòng)`;
-  }, [isRotationMode, rotConfig]);
+    return `Xoay vòng ${rotConfig.player_count} người (${rotConfig.total_rounds} vòng • ${rankingMeta.shortTitle})`;
+  }, [isRotationMode, rankingMeta.shortTitle, rotConfig]);
 
   if (!open) return null;
 
@@ -288,6 +309,8 @@ export function ScarSettlementSheet({
       sessionUrl: buildPublicAppUrl(`/scar-sessions/${session.id}`),
       rotationTopStandings,
       rotationSubtitle,
+      rankingMode: isRotationMode ? rankingConfig.mode : null,
+      rankingModeLabel: isRotationMode ? rankingMeta.shortTitle : null,
     });
 
     await navigator.clipboard.writeText(text);
@@ -307,6 +330,8 @@ export function ScarSettlementSheet({
         expenseItems: effectiveExpenses,
         split: splitResult,
         rotationTopStandings,
+        rankingMode: isRotationMode ? rankingConfig.mode : null,
+        rankingModeLabel: isRotationMode ? rankingMeta.shortTitle : null,
       });
       if (!blob) return;
       const url = URL.createObjectURL(blob);

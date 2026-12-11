@@ -95,7 +95,7 @@ export default async function LivePortalPage({
   ] = await Promise.all([
     supabase
       .from('categories')
-      .select('id, name, type, format, team_size, team_battle_config, club_battle_config, rotation_config, group_count, advancing_per_group, scoring_rules')
+      .select('id, name, type, format, team_size, team_battle_config, club_battle_config, rotation_config, ranking_rules, group_count, advancing_per_group, scoring_rules')
       .eq('tournament_id', tournament.id)
       .order('created_at', { ascending: true }),
     supabase

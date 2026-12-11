@@ -20,6 +20,8 @@ import {
   DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
   DEFAULT_MLB_MLP_PRO_CONFIG,
   DEFAULT_MLB_MLP_STANDARD_4_CONFIG,
+  DEFAULT_ROTATING_RANKING_MODE,
+  DEFAULT_ROTATING_TIEBREAK_NOTE,
   DEFAULT_TIE_BREAKERS,
   HEAD_TO_HEAD_FIRST_TIE_BREAKERS,
   isClubVsClubBattleConfig,
@@ -28,6 +30,7 @@ import {
   parseMlbMlpConfig,
   type ClubVsClubBattleConfig,
   type MlbMlpConfig,
+  type RotatingRankingMode,
   type RoundRobinVariant,
   type TeamBattleConfig,
 } from '@tournament-os/engine';
@@ -43,6 +46,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { ClubBattleConfigEditor } from '@/components/tournaments/club-battle-config-editor';
+import { RankingModeSelector } from '@/components/tournaments/ranking-mode-selector';
 import {
   ChristmasFairyLights,
   ChristmasHollyCorner,
@@ -82,6 +86,8 @@ interface DraftCategory {
   teamBattleEnabled?: boolean;
   teamBattleConfig?: TeamBattleConfig | MlbMlpConfig | null;
   clubBattleConfig?: ClubVsClubBattleConfig | null;
+  individualRankingMode?: RotatingRankingMode;
+  customTieBreakNote?: string;
 }
 
 type TournamentTemplateId =
@@ -491,6 +497,8 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           teamBattleEnabled: false,
           teamBattleConfig: null,
           clubBattleConfig: null,
+          individualRankingMode: DEFAULT_ROTATING_RANKING_MODE,
+          customTieBreakNote: DEFAULT_ROTATING_TIEBREAK_NOTE,
         },
       ]);
       handleCourtCountChange(2);
@@ -698,6 +706,10 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                 ? 1
                 : 2;
 
+      const isRp8 = !cbCfg && c.format === 'random_partner_8';
+      const rp8Mode: RotatingRankingMode = c.individualRankingMode ?? DEFAULT_ROTATING_RANKING_MODE;
+      const rp8Note = c.customTieBreakNote?.trim() || DEFAULT_ROTATING_TIEBREAK_NOTE;
+
       return {
         tournament_id: tournament.id,
         name: c.name.trim(),
@@ -710,6 +722,19 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         club_battle_config: cbCfg
           ? (JSON.parse(JSON.stringify(cbCfg)) as import('@/lib/supabase/database.types').Json)
           : null,
+        ...(isRp8
+          ? {
+              ranking_rules: {
+                individual_ranking_mode: rp8Mode,
+                custom_tiebreak_note: rp8Note,
+              } as import('@/lib/supabase/database.types').Json,
+              rotation_config: {
+                individual_ranking_mode: rp8Mode,
+                tiebreak_note: rp8Note,
+                custom_tiebreak_note: rp8Note,
+              } as import('@/lib/supabase/database.types').Json,
+            }
+          : {}),
         group_count: cbCfg || c.format === 'knockout' || c.format === 'random_partner_8' ? 1 : c.groupCount,
         advancing_per_group: c.advancingPerGroup,
         scoring_rules: {
@@ -1399,6 +1424,16 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                               Rally Scoring
                             </button>
                           </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-[#0F3D2E]/15">
+                          <RankingModeSelector
+                            testIdPrefix="wizard-ranking-mode"
+                            value={cat.individualRankingMode ?? DEFAULT_ROTATING_RANKING_MODE}
+                            onChange={(mode) =>
+                              updateCategory(cat.id, { individualRankingMode: mode })
+                            }
+                          />
                         </div>
                       </div>
                     )}

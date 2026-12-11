@@ -6,6 +6,11 @@
 // ============================================================================
 
 import { deterministicShuffle } from '../draw/blacklist-pair-draw.js';
+import {
+  DEFAULT_ROTATING_TIEBREAK_NOTE,
+  normalizeRotatingRankingMode,
+  type RotatingRankingMode,
+} from '../ranking/rotating-partner-standings.js';
 
 export const ROTATION_SLOT_CODES = [
   'A',
@@ -75,6 +80,8 @@ export interface ScarRotationConfig {
   total_rounds: number;
   short_cycle_for_10: boolean;
   court_names: [string, string];
+  individual_ranking_mode: RotatingRankingMode;
+  custom_tiebreak_note: string;
   generated_at: string | null;
   slots: Record<string, ScarRotationSlotPlayer>;
   round_byes: Record<string, ScarRotationByeEntry[]>;
@@ -514,6 +521,11 @@ export function parseScarRotationConfig(raw: unknown): ScarRotationConfig | null
         : meta.totalRounds,
     short_cycle_for_10: shortCycle,
     court_names: [c1, c2],
+    individual_ranking_mode: normalizeRotatingRankingMode(obj.individual_ranking_mode),
+    custom_tiebreak_note:
+      typeof obj.custom_tiebreak_note === 'string' && obj.custom_tiebreak_note.trim()
+        ? obj.custom_tiebreak_note.trim()
+        : DEFAULT_ROTATING_TIEBREAK_NOTE,
     generated_at: typeof obj.generated_at === 'string' ? obj.generated_at : null,
     slots,
     round_byes: roundByes,

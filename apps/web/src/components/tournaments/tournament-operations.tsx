@@ -113,6 +113,7 @@ export interface OpCategory {
   team_battle_config?: unknown;
   club_battle_config?: unknown;
   rotation_config?: unknown;
+  ranking_rules?: unknown;
   scoring_rules: unknown;
   draw_rules?: unknown;
   group_count: number;

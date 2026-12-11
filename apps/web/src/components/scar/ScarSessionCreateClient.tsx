@@ -14,10 +14,13 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_ROTATING_RANKING_MODE,
   getScarRotationPreviewMeta,
+  type RotatingRankingMode,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
+import { RankingModeSelector } from '@/components/tournaments/ranking-mode-selector';
 import { loadScarInviteCandidates } from '@/lib/scar/queries';
 import type { ScarCandidatePlayer } from '@/lib/scar/types';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
@@ -60,6 +63,10 @@ export function ScarSessionCreateClient({
   const [shortCycleFor10, setShortCycleFor10] = useState(false);
   const [court1Name, setCourt1Name] = useState('Sân 1');
   const [court2Name, setCourt2Name] = useState('Sân 2');
+  const [rankingMode, setRankingMode] = useState<RotatingRankingMode>(
+    DEFAULT_ROTATING_RANKING_MODE,
+  );
+  const [customTieBreakNote, setCustomTieBreakNote] = useState('');
 
   const [inviteTab, setInviteTab] = useState<'friends' | 'club' | 'guest'>(
     initialClubId ? 'club' : 'friends',
@@ -173,6 +180,8 @@ export function ScarSessionCreateClient({
       p_pairing_mode: pairingMode,
       p_short_cycle: shortCycleFor10,
       p_court_names: [court1Name.trim() || 'Sân 1', court2Name.trim() || 'Sân 2'],
+      p_ranking_mode: rankingMode,
+      p_custom_tiebreak_note: customTieBreakNote.trim() || null,
     });
 
     if (error || !data?.session_id) {
@@ -457,6 +466,17 @@ export function ScarSessionCreateClient({
                       className="h-10 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-semibold text-[#0F172A]"
                     />
                   </div>
+                </div>
+
+                <div className="pt-2 border-t border-[#0F3D2E]/15">
+                  <RankingModeSelector
+                    testIdPrefix="scar-create-ranking-mode"
+                    value={rankingMode}
+                    onChange={setRankingMode}
+                    tieBreakNote={customTieBreakNote}
+                    onTieBreakNoteChange={setCustomTieBreakNote}
+                    showTieBreakNoteInput={false}
+                  />
                 </div>
               </div>
             )}

@@ -1401,6 +1401,7 @@ export function TournamentOverviewClient({
                 eventName={activeRandomPartner8Cat.name}
                 isAdmin={isAdmin}
                 initialRotationConfig={activeRandomPartner8Cat.rotation_config ?? null}
+                initialRankingRules={activeRandomPartner8Cat.ranking_rules ?? null}
                 scoringRules={activeRandomPartner8Cat.scoring_rules ?? null}
                 courts={courts}
                 initialRegistrations={registrations.filter(

@@ -13,6 +13,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Settings,
   ShieldAlert,
   Sparkles,
   Trophy,
@@ -22,19 +23,24 @@ import {
 } from 'lucide-react';
 import {
   calculateRandomPartner8Standings,
+  DEFAULT_ROTATING_TIEBREAK_NOTE,
+  extractRotatingRankingConfig,
   parseRandomPartner8RotationConfig,
   RANDOM_PARTNER_8_SLOTS,
+  ROTATING_RANKING_MODE_META,
   type PickleballCourtPlayer,
   type PickleballLiveStateJson,
   type RandomPartner8PlayerStandingInput,
   type RandomPartner8SlotCode,
   type RandomPartner8SlotsMap,
+  type RotatingRankingMode,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { RankingModeSelector } from '@/components/tournaments/ranking-mode-selector';
 import {
   TournamentLandscapeRefereeModal,
   type TournamentRefereeMatchInput,
@@ -49,6 +55,7 @@ export interface RandomPartner8CenterProps {
   eventName: string;
   isAdmin: boolean;
   initialRotationConfig?: unknown;
+  initialRankingRules?: unknown;
   scoringRules?: unknown;
   courts: OpCourt[];
   initialRegistrations: OpRegistration[];
@@ -75,6 +82,7 @@ export function RandomPartner8Center({
   eventName,
   isAdmin,
   initialRotationConfig,
+  initialRankingRules,
   scoringRules,
   courts,
   initialRegistrations,
@@ -84,6 +92,7 @@ export function RandomPartner8Center({
 }: RandomPartner8CenterProps) {
   const supabase = useMemo(() => createClient(), []);
   const [rotConfigRaw, setRotConfigRaw] = useState<unknown>(initialRotationConfig ?? null);
+  const [rankingRulesRaw, setRankingRulesRaw] = useState<unknown>(initialRankingRules ?? null);
   const [registrations, setRegistrations] = useState<OpRegistration[]>(initialRegistrations);
   const [matches, setMatches] = useState<OpMatch[]>(initialMatches);
   const [clubDirectory, setClubDirectory] = useState<ClubDirectoryPlayerRow[]>([]);
@@ -91,6 +100,10 @@ export function RandomPartner8Center({
   useEffect(() => {
     setRotConfigRaw(initialRotationConfig ?? null);
   }, [initialRotationConfig]);
+
+  useEffect(() => {
+    setRankingRulesRaw(initialRankingRules ?? null);
+  }, [initialRankingRules]);
 
   useEffect(() => {
     setRegistrations(initialRegistrations);
@@ -141,12 +154,20 @@ export function RandomPartner8Center({
   const [actionError, setActionError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
 
+  // Ranking mode change modal state
+  const [rankingModalOpen, setRankingModalOpen] = useState(false);
+  const [draftRankingMode, setDraftRankingMode] = useState<RotatingRankingMode>('hybrid_mixer');
+  const [draftTieBreakNote, setDraftTieBreakNote] = useState(DEFAULT_ROTATING_TIEBREAK_NOTE);
+  const [draftRankingReason, setDraftRankingReason] = useState('');
+  const [savingRankingMode, setSavingRankingMode] = useState(false);
+  const [rankingModalError, setRankingModalError] = useState('');
+
   const reloadData = useCallback(async () => {
     const [{ data: catRow }, { data: regRows }, { data: mRows }] = await Promise.all([
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (supabase as any)
         .from('categories')
-        .select('rotation_config')
+        .select('rotation_config, ranking_rules')
         .eq('id', eventId)
         .maybeSingle(),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -165,8 +186,14 @@ export function RandomPartner8Center({
         .order('match_index', { ascending: true }),
     ]);
 
-    if (catRow && 'rotation_config' in catRow) {
-      setRotConfigRaw((catRow as { rotation_config?: unknown }).rotation_config ?? null);
+    if (catRow && typeof catRow === 'object') {
+      const rec = catRow as { rotation_config?: unknown; ranking_rules?: unknown };
+      if ('rotation_config' in rec) {
+        setRotConfigRaw(rec.rotation_config ?? null);
+      }
+      if ('ranking_rules' in rec) {
+        setRankingRulesRaw(rec.ranking_rules ?? null);
+      }
     }
     if (Array.isArray(regRows)) {
       setRegistrations(regRows as OpRegistration[]);
@@ -227,6 +254,14 @@ export function RandomPartner8Center({
     () => parseRandomPartner8RotationConfig(rotConfigRaw),
     [rotConfigRaw],
   );
+
+  const rankingConfig = useMemo(
+    () => extractRotatingRankingConfig(rankingRulesRaw, rotConfigRaw),
+    [rankingRulesRaw, rotConfigRaw],
+  );
+  const activeRankingMode = rankingConfig.mode;
+  const activeTieBreakNote = rankingConfig.customTieBreakNote;
+  const rankingMeta = ROTATING_RANKING_MODE_META[activeRankingMode];
 
   const eventMatches = useMemo(
     () =>
@@ -342,9 +377,10 @@ export function RandomPartner8Center({
       calculateRandomPartner8Standings(
         standingsPlayers,
         eventMatches,
-        rotConfig.tiebreak_note,
+        activeTieBreakNote,
+        activeRankingMode,
       ),
-    [standingsPlayers, eventMatches, rotConfig.tiebreak_note],
+    [standingsPlayers, eventMatches, activeTieBreakNote, activeRankingMode],
   );
 
   const completedCount = useMemo(
@@ -661,6 +697,58 @@ export function RandomPartner8Center({
     }
   };
 
+  const handleOpenRankingModal = () => {
+    setDraftRankingMode(activeRankingMode);
+    setDraftTieBreakNote(activeTieBreakNote);
+    setDraftRankingReason('');
+    setRankingModalError('');
+    setRankingModalOpen(true);
+  };
+
+  const handleSaveRankingMode = async () => {
+    if (!isAdmin || savingRankingMode) return;
+    if (completedCount > 0 && !draftRankingReason.trim()) {
+      setRankingModalError(
+        'Giải đã có trận hoàn thành. Vui lòng nhập lý do thay đổi để ghi nhận lịch sử minh bạch.',
+      );
+      return;
+    }
+
+    setSavingRankingMode(true);
+    setRankingModalError('');
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any).rpc('update_rotating_ranking_mode', {
+        p_target_type: 'event',
+        p_target_id: eventId,
+        p_ranking_mode: draftRankingMode,
+        p_reason: draftRankingReason.trim() || null,
+        p_custom_tiebreak_note: draftTieBreakNote.trim() || null,
+      });
+      if (error) {
+        if (error.message.includes('REASON_REQUIRED_AFTER_MATCHES_STARTED')) {
+          setRankingModalError(
+            'Giải đã có trận hoàn thành. Vui lòng nhập lý do thay đổi trước khi lưu.',
+          );
+        } else {
+          setRankingModalError(error.message);
+        }
+        return;
+      }
+
+      const nextMeta = ROTATING_RANKING_MODE_META[draftRankingMode];
+      setRankingModalOpen(false);
+      setActionError('');
+      setActionNotice(
+        `✓ Đã chuyển luật BXH sang ${nextMeta.emoji} ${nextMeta.shortTitle} (${nextMeta.shortRule}).`,
+      );
+      await reloadData();
+      onRefreshParent?.();
+    } finally {
+      setSavingRankingMode(false);
+    }
+  };
+
   const handleExportStandings9x16 = async () => {
     setExportingPng(true);
     setExportNotice('');
@@ -686,40 +774,47 @@ export function RandomPartner8Center({
       // Header
       ctx.fillStyle = '#FDE68A';
       ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
-      ctx.fillText('PICKGO • XOAY VÒNG 8 VĐV (RANDOM PARTNER)', 72, 118);
+      ctx.fillText('PICKGO • XOAY VÒNG 8 VĐV (RANDOM PARTNER)', 72, 110);
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 54px system-ui, -apple-system, sans-serif';
-      ctx.fillText(tournamentName.slice(0, 32), 72, 192);
+      ctx.font = '800 52px system-ui, -apple-system, sans-serif';
+      ctx.fillText(tournamentName.slice(0, 32), 72, 180);
 
       ctx.fillStyle = '#A7F3D0';
-      ctx.font = '600 32px system-ui, -apple-system, sans-serif';
-      ctx.fillText(`${eventName} • ${completedCount}/14 trận hoàn thành`, 72, 246);
+      ctx.font = '600 28px system-ui, -apple-system, sans-serif';
+      ctx.fillText(
+        `${eventName} • ${completedCount}/14 trận • ${rankingMeta.emoji} ${rankingMeta.shortTitle}`,
+        72,
+        232,
+      );
+      ctx.fillStyle = '#E2E8F0';
+      ctx.font = '600 24px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`Luật BXH: ${rankingMeta.shortRule}`, 72, 272);
 
       // White card body
       ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.roundRect(56, 300, 968, 1460, 36);
+      ctx.roundRect(56, 310, 968, 1450, 36);
       ctx.fill();
 
       // Table column headers
       ctx.fillStyle = '#0F3D2E';
       ctx.font = '800 28px system-ui, -apple-system, sans-serif';
-      ctx.fillText('HẠNG', 96, 375);
-      ctx.fillText('VẬN ĐỘNG VIÊN', 220, 375);
-      ctx.fillText('T–B', 650, 375);
-      ctx.fillText('ĐIỂM', 780, 375);
-      ctx.fillText('HS', 930, 375);
+      ctx.fillText('HẠNG', 96, 385);
+      ctx.fillText('VẬN ĐỘNG VIÊN', 220, 385);
+      ctx.fillText(rankingMeta.decisiveMetric === 'wins' ? 'T–B ★' : 'T–B', 636, 385);
+      ctx.fillText(rankingMeta.decisiveMetric === 'pointsFor' ? 'ĐIỂM ★' : 'ĐIỂM', 772, 385);
+      ctx.fillText('HS', 930, 385);
 
       ctx.strokeStyle = '#E2E8F0';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(86, 405);
-      ctx.lineTo(994, 405);
+      ctx.moveTo(86, 415);
+      ctx.lineTo(994, 415);
       ctx.stroke();
 
       standingsRows.slice(0, 10).forEach((row, idx) => {
-        const y = 485 + idx * 124;
+        const y = 492 + idx * 124;
         if (idx < 3) {
           ctx.fillStyle = idx === 0 ? '#FEF9C3' : idx === 1 ? '#F1F5F9' : '#FFF7ED';
           ctx.beginPath();
@@ -736,11 +831,18 @@ export function RandomPartner8Center({
         ctx.fillStyle = '#0F3D2E';
         ctx.fillText(`${slotTag}${row.display_name.slice(0, 20)}`, 220, y);
 
-        ctx.fillStyle = '#0F172A';
+        ctx.fillStyle = rankingMeta.decisiveMetric === 'wins' ? '#0F3D2E' : '#475569';
+        ctx.font =
+          rankingMeta.decisiveMetric === 'wins'
+            ? '900 34px system-ui, -apple-system, sans-serif'
+            : '700 30px system-ui, -apple-system, sans-serif';
         ctx.fillText(`${row.wins}–${row.losses}`, 648, y);
 
-        ctx.fillStyle = '#475569';
-        ctx.font = '700 30px system-ui, -apple-system, sans-serif';
+        ctx.fillStyle = rankingMeta.decisiveMetric === 'pointsFor' ? '#0F3D2E' : '#475569';
+        ctx.font =
+          rankingMeta.decisiveMetric === 'pointsFor'
+            ? '900 34px system-ui, -apple-system, sans-serif'
+            : '700 30px system-ui, -apple-system, sans-serif';
         ctx.fillText(`${row.points_for}–${row.points_against}`, 772, y);
 
         ctx.fillStyle = row.point_difference >= 0 ? '#0F3D2E' : '#C81E3A';
@@ -854,8 +956,12 @@ export function RandomPartner8Center({
           {leaderRow && leaderRow.played > 0 && (
             <div className="shrink-0 rounded-xl bg-black/25 border border-[#C9A227]/40 px-2.5 py-1.5 text-right">
               <p className="text-[10px] font-bold text-[#FDE68A]">TOP 1 HIỆN TẠI</p>
-              <p className="text-xs font-extrabold text-white truncate max-w-[130px] tabular-nums">
-                🥇 {leaderRow.display_name} ({leaderRow.wins}T)
+              <p className="text-xs font-extrabold text-white truncate max-w-[140px] tabular-nums">
+                🥇 {leaderRow.display_name} (
+                {rankingMeta.decisiveMetric === 'pointsFor'
+                  ? `${leaderRow.points_for}đ`
+                  : `${leaderRow.wins}T`}
+                )
               </p>
             </div>
           )}
@@ -1493,6 +1599,19 @@ export function RandomPartner8Center({
               BXH Cá nhân ({completedCount}/14 trận đã tính)
             </p>
             <div className="flex items-center gap-1.5">
+              {isAdmin && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleOpenRankingModal}
+                  data-testid="rp8-change-ranking-mode-btn"
+                  className="min-h-[40px] rounded-xl text-xs font-bold border-[#0F3D2E]/25 text-[#0F3D2E] hover:bg-[#ECFDF5]"
+                >
+                  <Settings className="w-3.5 h-3.5 mr-1" />
+                  Đổi luật
+                </Button>
+              )}
               <Button
                 type="button"
                 size="sm"
@@ -1515,9 +1634,28 @@ export function RandomPartner8Center({
                 ) : (
                   <Camera className="w-3.5 h-3.5 mr-1.5" />
                 )}
-                Xuất BXH Cá nhân 9:16
+                Xuất 9:16
               </Button>
             </div>
+          </div>
+
+          <div
+            data-testid="rp8-ranking-mode-pill"
+            className="rounded-xl border border-[#0F3D2E]/20 bg-[#ECFDF5] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <div className="flex items-center gap-1.5 font-extrabold text-[#0F3D2E] min-w-0">
+              <span>{rankingMeta.emoji}</span>
+              <span>{rankingMeta.shortTitle}</span>
+              <span className="text-slate-400 font-normal">•</span>
+              <span className="font-semibold text-[#165B43] truncate">
+                {rankingMeta.shortRule}
+              </span>
+            </div>
+            {rankingMeta.badge && (
+              <span className="rounded-full border border-[#C9A227]/45 bg-[#C9A227]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#8A690E]">
+                {rankingMeta.badge}
+              </span>
+            )}
           </div>
 
           {exportNotice && (
@@ -1537,12 +1675,28 @@ export function RandomPartner8Center({
               >
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-slate-500 whitespace-nowrap">
-                    <th className="py-2.5 px-1.5 sm:px-2.5 text-center w-8">#</th>
-                    <th className="py-2.5 px-1.5 sm:px-2">VĐV</th>
-                    <th className="py-2.5 px-1 sm:px-1.5 text-center">Tr</th>
-                    <th className="py-2.5 px-1 sm:px-1.5 text-center">T–B</th>
-                    <th className="py-2.5 px-1 sm:px-2 text-center">Điểm</th>
-                    <th className="py-2.5 px-1.5 sm:px-2.5 text-right">HS</th>
+                    <th className="py-2.5 px-1 sm:px-2 text-center w-7">#</th>
+                    <th className="py-2.5 px-1 sm:px-2">VĐV</th>
+                    <th className="py-2.5 px-1 text-center">Tr</th>
+                    <th
+                      className={`py-2.5 px-1 text-center ${
+                        rankingMeta.decisiveMetric === 'wins'
+                          ? 'bg-[#0F3D2E]/10 text-[#0F3D2E]'
+                          : ''
+                      }`}
+                    >
+                      T–B
+                    </th>
+                    <th
+                      className={`py-2.5 px-1 text-center ${
+                        rankingMeta.decisiveMetric === 'pointsFor'
+                          ? 'bg-[#0F3D2E]/10 text-[#0F3D2E]'
+                          : ''
+                      }`}
+                    >
+                      Điểm
+                    </th>
+                    <th className="py-2.5 px-1 sm:px-2 text-right">HS</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs tabular-nums">
@@ -1552,7 +1706,7 @@ export function RandomPartner8Center({
                       data-testid={`rp8-standing-row-${row.slot_code ?? row.player_id}`}
                       className={row.rank === 1 && row.played > 0 ? 'bg-amber-50/50' : 'bg-white'}
                     >
-                      <td className="py-2.5 px-1.5 sm:px-2.5 text-center font-black whitespace-nowrap">
+                      <td className="py-2 px-1 sm:px-2 text-center font-black whitespace-nowrap">
                         {row.rank === 1
                           ? '🥇'
                           : row.rank === 2
@@ -1561,32 +1715,70 @@ export function RandomPartner8Center({
                               ? '🥉'
                               : `#${row.rank}`}
                       </td>
-                      <td className="py-2.5 px-1.5 sm:px-2 font-extrabold text-[#0F172A]">
+                      <td className="py-2 px-1 sm:px-2 font-extrabold text-[#0F172A]">
                         <div className="flex items-center gap-1 min-w-0">
                           {row.slot_code && (
                             <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#0F3D2E] text-[#FDE68A] text-[10px] font-black shrink-0">
                               {row.slot_code}
                             </span>
                           )}
-                          <span className="truncate max-w-[100px] sm:max-w-none">{row.display_name}</span>
+                          <span className="truncate max-w-[84px] sm:max-w-none">
+                            {row.display_name}
+                          </span>
                           {row.is_replaced && (
                             <span className="rounded bg-slate-100 px-1 py-0.5 text-[9px] font-bold text-slate-500 shrink-0">
                               Rút
                             </span>
                           )}
                         </div>
+                        {row.tieBreakNote && row.played > 0 && (
+                          <div
+                            data-testid={`rp8-tiebreak-note-${row.slot_code ?? row.player_id}`}
+                            className="text-[9.5px] font-semibold text-amber-800 leading-tight mt-0.5 max-w-[125px] sm:max-w-none truncate"
+                            title={row.tieBreakNote}
+                          >
+                            ⓘ {row.tieBreakNote}
+                          </div>
+                        )}
                       </td>
-                      <td className="py-2.5 px-1 sm:px-1.5 text-center font-bold text-slate-600 whitespace-nowrap">
+                      <td className="py-2 px-1 text-center font-bold text-slate-600 whitespace-nowrap">
                         {row.played}
                       </td>
-                      <td className="py-2.5 px-1 sm:px-1.5 text-center font-extrabold text-[#0F3D2E] whitespace-nowrap">
-                        {row.wins}–{row.losses}
+                      <td className="py-2 px-1 text-center whitespace-nowrap">
+                        {rankingMeta.decisiveMetric === 'wins' ? (
+                          <span
+                            data-testid="rp8-decisive-wins"
+                            className="inline-flex items-center justify-center rounded-md bg-[#0F3D2E] text-[#FDE68A] px-1.5 py-0.5 text-[11px] font-black"
+                          >
+                            {row.wins}–{row.losses}
+                          </span>
+                        ) : (
+                          <span className="font-bold text-slate-700">
+                            {row.wins}–{row.losses}
+                          </span>
+                        )}
                       </td>
-                      <td className="py-2.5 px-1 sm:px-2 text-center font-semibold text-slate-700 whitespace-nowrap">
-                        {row.points_for}–{row.points_against}
+                      <td className="py-2 px-1 text-center whitespace-nowrap">
+                        {rankingMeta.decisiveMetric === 'pointsFor' ? (
+                          <span className="inline-flex items-center gap-0.5">
+                            <span
+                              data-testid="rp8-decisive-points"
+                              className="inline-flex items-center justify-center rounded-md bg-[#0F3D2E] text-[#FDE68A] px-1.5 py-0.5 text-[11px] font-black"
+                            >
+                              {row.points_for}
+                            </span>
+                            <span className="text-[10px] font-semibold text-slate-400">
+                              –{row.points_against}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-slate-700">
+                            {row.points_for}–{row.points_against}
+                          </span>
+                        )}
                       </td>
                       <td
-                        className={`py-2.5 px-1.5 sm:px-2.5 text-right font-black whitespace-nowrap ${
+                        className={`py-2 px-1 sm:px-2 text-right font-black whitespace-nowrap ${
                           row.point_difference >= 0 ? 'text-[#0F3D2E]' : 'text-[#C81E3A]'
                         }`}
                       >
@@ -1602,11 +1794,113 @@ export function RandomPartner8Center({
           </div>
 
           {standingsRows.some((r) => r.needsPlayoffOrDraw) && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-              ℹ️ Có VĐV bằng cả 3 chỉ số (Trận thắng, Hiệu số, Điểm ghi):{' '}
-              {rotConfig.tiebreak_note}
+            <div
+              data-testid="rp8-tiebreak-alert"
+              className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900"
+            >
+              ℹ️ Có VĐV đồng hạng theo luật <strong>{rankingMeta.shortTitle}</strong>:{' '}
+              {activeTieBreakNote}
             </div>
           )}
+        </div>
+      )}
+
+      {rankingModalOpen && (
+        <div
+          className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 backdrop-blur-xs sm:items-center sm:p-4"
+          data-testid="rp8-ranking-mode-modal"
+          onClick={() => !savingRankingMode && setRankingModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-t-3xl bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl space-y-3.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#0F172A]">
+                  ⚙️ Đổi phương thức tính điểm
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Áp dụng ngay lên BXH cá nhân &amp; ghi lịch sử kiểm toán giải đấu.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingRankingMode}
+                onClick={() => setRankingModalOpen(false)}
+                className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {completedCount > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                ⚠️ Đã có <strong>{completedCount}/14</strong> trận hoàn thành. Bắt buộc nhập lý do thay đổi để minh bạch với VĐV.
+              </div>
+            )}
+
+            <RankingModeSelector
+              testIdPrefix="rp8-modal-ranking-mode"
+              value={draftRankingMode}
+              onChange={setDraftRankingMode}
+              tieBreakNote={draftTieBreakNote}
+              onTieBreakNoteChange={setDraftTieBreakNote}
+              showTieBreakNoteInput
+              disabled={savingRankingMode}
+            />
+
+            {completedCount > 0 && (
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-slate-700">
+                  Lý do thay đổi luật giữa giải *
+                </label>
+                <input
+                  type="text"
+                  value={draftRankingReason}
+                  disabled={savingRankingMode}
+                  onChange={(e) => {
+                    setDraftRankingReason(e.target.value);
+                    if (rankingModalError) setRankingModalError('');
+                  }}
+                  placeholder="VD: BTC thống nhất đổi sang Americano"
+                  data-testid="rp8-ranking-reason-input"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-base text-[#0F172A] focus:outline-none focus:border-[#0F3D2E]"
+                />
+              </div>
+            )}
+
+            {rankingModalError && (
+              <div
+                data-testid="rp8-ranking-mode-error"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-[#C81E3A]"
+              >
+                {rankingModalError}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={savingRankingMode}
+                onClick={() => setRankingModalOpen(false)}
+                className="min-h-[44px] rounded-xl text-xs font-bold"
+              >
+                Hủy
+              </Button>
+              <Button
+                type="button"
+                disabled={savingRankingMode}
+                data-testid="rp8-ranking-mode-save-btn"
+                onClick={() => void handleSaveRankingMode()}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-extrabold"
+              >
+                {savingRankingMode && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
+                Lưu phương thức tính điểm
+              </Button>
+            </div>
+          </div>
         </div>
       )}
 

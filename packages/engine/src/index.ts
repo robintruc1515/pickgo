@@ -464,3 +464,19 @@ export {
   type RotatingPartnerScheduleResult,
   type ScarRotationPreviewMeta,
 } from './formats/random-partner-rotation.js';
+
+export {
+  DEFAULT_ROTATING_RANKING_MODE,
+  DEFAULT_ROTATING_TIEBREAK_NOTE,
+  ROTATING_RANKING_MODE_META,
+  normalizeRotatingRankingMode,
+  extractRotatingRankingConfig,
+  rankRotatingPartnerTotals,
+  calculateRotatingPartnerStandings,
+  type RotatingRankingMode,
+  type RotatingRankingModeMeta,
+  type RotatingStandingPlayerInput,
+  type RotatingStandingPrecomputedInput,
+  type RotatingStandingMatchInput,
+  type RotatingPlayerStanding,
+} from './ranking/rotating-partner-standings.js';

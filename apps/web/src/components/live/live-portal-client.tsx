@@ -125,6 +125,7 @@ interface LiveCategory {
   team_battle_config?: unknown;
   club_battle_config?: unknown;
   rotation_config?: unknown;
+  ranking_rules?: unknown;
   group_count?: number;
   advancing_per_group?: number;
   scoring_rules: unknown;
@@ -2198,6 +2199,7 @@ export function LivePortalClient({
                 eventName={selectedCategory.name}
                 isAdmin={false}
                 initialRotationConfig={selectedCategory.rotation_config ?? null}
+                initialRankingRules={selectedCategory.ranking_rules ?? null}
                 scoringRules={selectedCategory.scoring_rules ?? null}
                 courts={courtsState.map((c, idx) => ({
                   id: c.id,
@@ -2572,6 +2574,7 @@ export function LivePortalClient({
                 eventName={selectedCategory.name}
                 isAdmin={false}
                 initialRotationConfig={selectedCategory.rotation_config ?? null}
+                initialRankingRules={selectedCategory.ranking_rules ?? null}
                 scoringRules={selectedCategory.scoring_rules ?? null}
                 courts={courtsState.map((c, idx) => ({
                   id: c.id,

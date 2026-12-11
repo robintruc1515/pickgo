@@ -278,6 +278,8 @@ function formatVnd(amount: number): string {
   return `${Math.round(amount).toLocaleString('vi-VN')}đ`;
 }
 
+import type { RotatingRankingMode } from '../ranking/rotating-partner-standings.js';
+
 export interface ScarRotationTopStandingItem {
   rank: number;
   slotCode?: string | null;
@@ -286,6 +288,8 @@ export interface ScarRotationTopStandingItem {
   losses: number;
   pointDiff: number;
   totalScars: number;
+  pointsFor?: number;
+  pointsAgainst?: number;
 }
 
 /**
@@ -302,6 +306,8 @@ export function formatScarZaloSummary(params: {
   sessionUrl?: string | null;
   rotationTopStandings?: ScarRotationTopStandingItem[];
   rotationSubtitle?: string | null;
+  rankingMode?: RotatingRankingMode | null;
+  rankingModeLabel?: string | null;
 }): string {
   const { split } = params;
   const lines: string[] = [
@@ -332,13 +338,18 @@ export function formatScarZaloSummary(params: {
   }
 
   if (params.rotationTopStandings && params.rotationTopStandings.length > 0) {
-    lines.push(``, `🏆 TOP 3 BXH CÁ NHÂN:`);
+    const modeSuffix = params.rankingModeLabel ? ` (${params.rankingModeLabel})` : '';
+    lines.push(``, `🏆 TOP 3 BXH CÁ NHÂN${modeSuffix}:`);
     params.rotationTopStandings.slice(0, 3).forEach((row) => {
       const medal = row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : row.rank === 3 ? '🥉' : `#${row.rank}`;
       const slotTag = row.slotCode ? `[${row.slotCode}] ` : '';
       const diffText = row.pointDiff > 0 ? `+${row.pointDiff}` : `${row.pointDiff}`;
+      const scoreLead =
+        params.rankingMode === 'americano' && typeof row.pointsFor === 'number'
+          ? `${row.pointsFor} điểm • ${row.wins}T–${row.losses}B`
+          : `${row.wins}T–${row.losses}B`;
       lines.push(
-        `${medal} ${slotTag}${row.name} • ${row.wins}T–${row.losses}B (HS ${diffText}) • ${row.totalScars} sẹo`,
+        `${medal} ${slotTag}${row.name} • ${scoreLead} (HS ${diffText}) • ${row.totalScars} sẹo`,
       );
     });
   }

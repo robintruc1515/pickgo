@@ -10,6 +10,7 @@ import {
   Loader2,
   Play,
   RefreshCw,
+  Settings,
   Shield,
   Trophy,
   UserPlus,
@@ -17,12 +18,18 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_ROTATING_TIEBREAK_NOTE,
+  extractRotatingRankingConfig,
   getScarRotationPreviewMeta,
   getScarRotationSlotCodes,
   parseScarRotationConfig,
+  rankRotatingPartnerTotals,
+  ROTATING_RANKING_MODE_META,
+  type RotatingRankingMode,
   type RotationSlotCode,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { RankingModeSelector } from '@/components/tournaments/ranking-mode-selector';
 import type {
   ScarMatchView,
   ScarParticipantView,
@@ -119,6 +126,14 @@ export function ScarRotationPanel({
   const [injuryGuestName, setInjuryGuestName] = useState('');
   const [injuryReason, setInjuryReason] = useState('Chấn thương / Về sớm');
   const [replacingInjury, setReplacingInjury] = useState(false);
+
+  // Ranking mode modal state
+  const [rankingModalOpen, setRankingModalOpen] = useState(false);
+  const [draftRankingMode, setDraftRankingMode] = useState<RotatingRankingMode>('hybrid_mixer');
+  const [draftTieBreakNote, setDraftTieBreakNote] = useState(DEFAULT_ROTATING_TIEBREAK_NOTE);
+  const [draftRankingReason, setDraftRankingReason] = useState('');
+  const [savingRankingMode, setSavingRankingMode] = useState(false);
+  const [rankingModalError, setRankingModalError] = useState('');
 
   const startedOrCompletedCount = useMemo(
     () =>
@@ -217,16 +232,53 @@ export function ScarRotationPanel({
     return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
   }, [rotationMatches]);
 
-  // Individual leaderboard sorted strictly by Wins DESC -> Point Diff DESC -> Points For DESC -> Fewer Scars
+  const rankingConfig = useMemo(
+    () => extractRotatingRankingConfig(null, session.rotation_config),
+    [session.rotation_config],
+  );
+  const activeRankingMode = rankingConfig.mode;
+  const activeTieBreakNote = rankingConfig.customTieBreakNote;
+  const rankingMeta = ROTATING_RANKING_MODE_META[activeRankingMode];
+
+  // Individual leaderboard driven by shared rotating ranking engine
   const leaderboardRows = useMemo(() => {
-    return [...eligibleParticipants].sort((a, b) => {
-      if (b.matches_won !== a.matches_won) return b.matches_won - a.matches_won;
-      if (b.point_diff !== a.point_diff) return b.point_diff - a.point_diff;
-      if (b.points_for !== a.points_for) return b.points_for - a.points_for;
-      if (a.total_scars !== b.total_scars) return a.total_scars - b.total_scars;
-      return b.matches_played - a.matches_played;
+    const participantMap = new Map(eligibleParticipants.map((p) => [p.player_id, p]));
+    const ranked = rankRotatingPartnerTotals(
+      eligibleParticipants.map((p) => ({
+        playerId: p.player_id,
+        displayName: p.name,
+        slotCode: slotByPlayerId.get(p.player_id) ?? null,
+        isReplaced: replacedOldPlayerIds.has(p.player_id),
+        played: p.matches_played,
+        wins: p.matches_won,
+        losses: p.matches_lost,
+        pointsFor: p.points_for,
+        pointsAgainst: p.points_against,
+        totalScars: p.total_scars,
+      })),
+      {
+        mode: activeRankingMode,
+        customTieBreakNote: activeTieBreakNote,
+      },
+    );
+    return ranked.map((r) => {
+      const p = participantMap.get(r.playerId)!;
+      return {
+        ...p,
+        rank: r.rank,
+        slotCode: r.slotCode,
+        isReplaced: r.isReplaced,
+        needsPlayoffOrDraw: r.needsPlayoffOrDraw,
+        tieBreakNote: r.tieBreakNote,
+      };
     });
-  }, [eligibleParticipants]);
+  }, [
+    activeRankingMode,
+    activeTieBreakNote,
+    eligibleParticipants,
+    replacedOldPlayerIds,
+    slotByPlayerId,
+  ]);
 
   // Scar Ledger sorted by fewest scars ASC -> Wins DESC
   const scarLedgerRows = useMemo(() => {
@@ -270,6 +322,8 @@ export function ScarRotationPanel({
       p_rng_seed: params.rngSeed ?? null,
       p_short_cycle: params.shortCycle ?? shortCycleFor10,
       p_court_names: [court1Label, court2Label],
+      p_ranking_mode: activeRankingMode,
+      p_custom_tiebreak_note: activeTieBreakNote,
     });
 
     setBusy(false);
@@ -288,6 +342,53 @@ export function ScarRotationPanel({
     setNotice(params.successMessage);
     await onReload();
     if (params.switchToSchedule) setSubTab('schedule');
+  };
+
+  const handleOpenRankingModal = () => {
+    setDraftRankingMode(activeRankingMode);
+    setDraftTieBreakNote(activeTieBreakNote);
+    setDraftRankingReason('');
+    setRankingModalError('');
+    setRankingModalOpen(true);
+  };
+
+  const handleSaveRankingMode = async () => {
+    if (!isHost || savingRankingMode) return;
+    if (completedCount > 0 && !draftRankingReason.trim()) {
+      setRankingModalError(
+        'Đã có trận hoàn thành. Vui lòng nhập lý do thay đổi để ghi nhận lịch sử.',
+      );
+      return;
+    }
+
+    setSavingRankingMode(true);
+    setRankingModalError('');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any).rpc('update_rotating_ranking_mode', {
+      p_target_type: 'scar_session',
+      p_target_id: session.id,
+      p_ranking_mode: draftRankingMode,
+      p_reason: draftRankingReason.trim() || null,
+      p_custom_tiebreak_note: draftTieBreakNote.trim() || null,
+    });
+    setSavingRankingMode(false);
+
+    if (error) {
+      if (error.message.includes('REASON_REQUIRED_AFTER_MATCHES_STARTED')) {
+        setRankingModalError('Đã có trận hoàn thành. Vui lòng nhập lý do thay đổi trước khi lưu.');
+      } else {
+        setRankingModalError(error.message);
+      }
+      return;
+    }
+
+    const nextMeta = ROTATING_RANKING_MODE_META[draftRankingMode];
+    setRankingModalOpen(false);
+    setErrorMsg(null);
+    setNotice(
+      `✓ Đã chuyển luật BXH sang ${nextMeta.emoji} ${nextMeta.shortTitle} (${nextMeta.shortRule}).`,
+    );
+    await onReload();
   };
 
   const handleManualSwap = async (targetSlot: RotationSlotCode, newPlayerId: string) => {
@@ -1086,6 +1187,31 @@ export function ScarRotationPanel({
       {/* TAB 4: INDIVIDUAL LEADERBOARD (BXH CÁ NHÂN) */}
       {subTab === 'board' && (
         <div className="space-y-3" data-testid="scar-rotation-board">
+          <div
+            data-testid="scar-ranking-mode-pill"
+            className="rounded-xl border border-[#0F3D2E]/20 bg-[#ECFDF5] px-3 py-2 flex items-center justify-between gap-2 text-xs"
+          >
+            <div className="flex items-center gap-1.5 font-extrabold text-[#0F3D2E] min-w-0">
+              <span>{rankingMeta.emoji}</span>
+              <span>{rankingMeta.shortTitle}</span>
+              <span className="text-slate-400 font-normal">•</span>
+              <span className="font-semibold text-[#165B43] truncate">
+                {rankingMeta.shortRule}
+              </span>
+            </div>
+            {isHost && session.status !== 'cancelled' && (
+              <button
+                type="button"
+                onClick={handleOpenRankingModal}
+                data-testid="scar-change-ranking-mode-btn"
+                className="min-h-[34px] shrink-0 rounded-lg border border-[#0F3D2E]/25 bg-white px-2.5 text-[11px] font-extrabold text-[#0F3D2E] hover:bg-slate-50 inline-flex items-center gap-1"
+              >
+                <Settings className="w-3 h-3" />
+                <span>Đổi luật</span>
+              </button>
+            )}
+          </div>
+
           <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
             <table
               className="w-full text-left border-collapse"
@@ -1093,41 +1219,66 @@ export function ScarRotationPanel({
             >
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-slate-500 whitespace-nowrap">
-                  <th className="py-2.5 px-1.5 text-center w-8">#</th>
-                  <th className="py-2.5 px-1.5">VĐV</th>
-                  <th className="py-2.5 px-1 text-center">T–B</th>
-                  <th className="py-2.5 px-1 text-center">Điểm</th>
+                  <th className="py-2.5 px-1 text-center w-7">#</th>
+                  <th className="py-2.5 px-1">VĐV</th>
+                  <th
+                    className={`py-2.5 px-1 text-center ${
+                      rankingMeta.decisiveMetric === 'wins'
+                        ? 'bg-[#0F3D2E]/10 text-[#0F3D2E]'
+                        : ''
+                    }`}
+                  >
+                    T–B
+                  </th>
+                  <th
+                    className={`py-2.5 px-1 text-center ${
+                      rankingMeta.decisiveMetric === 'pointsFor'
+                        ? 'bg-[#0F3D2E]/10 text-[#0F3D2E]'
+                        : ''
+                    }`}
+                  >
+                    Điểm
+                  </th>
                   <th className="py-2.5 px-1 text-center">HS</th>
-                  <th className="py-2.5 px-1.5 text-right">Sẹo</th>
+                  <th className="py-2.5 px-1 text-right">Sẹo</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs tabular-nums">
-                {leaderboardRows.map((p, idx) => {
-                  const slotCode = slotByPlayerId.get(p.player_id);
-                  const isReplaced = replacedOldPlayerIds.has(p.player_id);
+                {leaderboardRows.map((p) => {
+                  const slotCode = p.slotCode;
+                  const isReplaced = p.isReplaced;
                   return (
                     <tr
                       key={p.player_id}
                       data-testid={`scar-lb-row-${slotCode ?? p.player_id}`}
-                      className={idx === 0 && p.matches_played > 0 ? 'bg-amber-50/40' : 'bg-white'}
+                      className={p.rank === 1 && p.matches_played > 0 ? 'bg-amber-50/40' : 'bg-white'}
                     >
-                      <td className="py-2.5 px-1.5 text-center font-black whitespace-nowrap">
-                        {idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`}
+                      <td className="py-2 px-1 text-center font-black whitespace-nowrap">
+                        {p.rank === 1 ? '🥇' : p.rank === 2 ? '🥈' : p.rank === 3 ? '🥉' : `#${p.rank}`}
                       </td>
-                      <td className="py-2.5 px-1.5 font-extrabold text-[#0F172A]">
+                      <td className="py-2 px-1 font-extrabold text-[#0F172A]">
                         <div className="flex items-center gap-1 min-w-0">
                           {slotCode && (
                             <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#0F3D2E] text-[#FDE68A] text-[10px] font-black shrink-0">
                               {slotCode}
                             </span>
                           )}
-                          <span className="truncate max-w-[92px] sm:max-w-none">{p.name}</span>
+                          <span className="truncate max-w-[78px] sm:max-w-none">{p.name}</span>
                           {isReplaced && (
                             <span className="rounded bg-slate-100 px-1 py-0.5 text-[9px] font-bold text-slate-500 shrink-0">
                               Rút
                             </span>
                           )}
                         </div>
+                        {p.tieBreakNote && p.matches_played > 0 && (
+                          <div
+                            data-testid={`scar-tiebreak-note-${slotCode ?? p.player_id}`}
+                            className="text-[9.5px] font-semibold text-amber-800 leading-tight mt-0.5 max-w-[116px] sm:max-w-none truncate"
+                            title={p.tieBreakNote}
+                          >
+                            ⓘ {p.tieBreakNote}
+                          </div>
+                        )}
                         {session.total_cost_vnd > 0 && (
                           <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
                             {p.amount_due_vnd === 0
@@ -1136,28 +1287,55 @@ export function ScarRotationPanel({
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-1 text-center font-extrabold text-[#0F3D2E] whitespace-nowrap">
-                        {p.matches_won}–{p.matches_lost}
+                      <td className="py-2 px-1 text-center whitespace-nowrap">
+                        {rankingMeta.decisiveMetric === 'wins' ? (
+                          <span
+                            data-testid="scar-decisive-wins"
+                            className="inline-flex items-center justify-center rounded-md bg-[#0F3D2E] text-[#FDE68A] px-1.5 py-0.5 text-[11px] font-black"
+                          >
+                            {p.matches_won}–{p.matches_lost}
+                          </span>
+                        ) : (
+                          <span className="font-bold text-slate-700">
+                            {p.matches_won}–{p.matches_lost}
+                          </span>
+                        )}
                       </td>
-                      <td className="py-2.5 px-1 text-center font-semibold text-slate-700 whitespace-nowrap">
-                        {p.points_for}–{p.points_against}
+                      <td className="py-2 px-1 text-center whitespace-nowrap">
+                        {rankingMeta.decisiveMetric === 'pointsFor' ? (
+                          <span className="inline-flex items-center gap-0.5">
+                            <span
+                              data-testid="scar-decisive-points"
+                              className="inline-flex items-center justify-center rounded-md bg-[#0F3D2E] text-[#FDE68A] px-1.5 py-0.5 text-[11px] font-black"
+                            >
+                              {p.points_for}
+                            </span>
+                            <span className="text-[10px] font-semibold text-slate-400">
+                              –{p.points_against}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-slate-700">
+                            {p.points_for}–{p.points_against}
+                          </span>
+                        )}
                       </td>
                       <td
-                        className={`py-2.5 px-1 text-center font-bold whitespace-nowrap ${
+                        className={`py-2 px-1 text-center font-bold whitespace-nowrap ${
                           p.point_diff >= 0 ? 'text-[#0F3D2E]' : 'text-[#C81E3A]'
                         }`}
                       >
                         {p.point_diff > 0 ? `+${p.point_diff}` : p.point_diff}
                       </td>
-                      <td className="py-2.5 px-1.5 text-right whitespace-nowrap">
+                      <td className="py-2 px-1 text-right whitespace-nowrap">
                         <span
-                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+                          className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[10.5px] font-extrabold ${
                             p.total_scars === 0
                               ? 'bg-[#ECFDF5] text-[#0F3D2E] border border-emerald-200'
                               : 'bg-red-50 text-[#C81E3A] border border-red-200'
                           }`}
                         >
-                          {p.total_scars === 0 ? '0 🩹' : `${p.total_scars} 🩹`}
+                          {p.total_scars === 0 ? '0🩹' : `${p.total_scars}🩹`}
                         </span>
                       </td>
                     </tr>
@@ -1167,11 +1345,120 @@ export function ScarRotationPanel({
             </table>
           </div>
 
+          {leaderboardRows.some((r) => r.needsPlayoffOrDraw) && (
+            <div
+              data-testid="scar-tiebreak-alert"
+              className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900"
+            >
+              ℹ️ Có VĐV đồng hạng theo luật <strong>{rankingMeta.shortTitle}</strong>:{' '}
+              {activeTieBreakNote}
+            </div>
+          )}
+
           <div className="rounded-xl border border-emerald-200/70 bg-[#ECFDF5]/60 px-3 py-2 text-[11px] font-semibold text-[#0F3D2E] flex items-center gap-1.5">
             <Trophy className="w-3.5 h-3.5 shrink-0 text-[#C9A227]" />
             <span>
-              BXH xếp theo: Số trận thắng → Hiệu số điểm (`HS`) → Tổng điểm ghi (`Điểm`).
+              BXH {rankingMeta.shortTitle} xếp theo: {rankingMeta.shortRule}.
             </span>
+          </div>
+        </div>
+      )}
+
+      {/* RANKING MODE MODAL */}
+      {rankingModalOpen && (
+        <div
+          className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 backdrop-blur-xs sm:items-center sm:p-4"
+          data-testid="scar-ranking-mode-modal"
+          onClick={() => !savingRankingMode && setRankingModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-t-3xl bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl space-y-3.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#0F172A]">
+                  ⚙️ Đổi luật tính điểm BXH
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Tính lại thứ hạng BXH ngay lập tức; giữ nguyên Sổ Sẹo &amp; chia tiền sân.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingRankingMode}
+                onClick={() => setRankingModalOpen(false)}
+                className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {completedCount > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                ⚠️ Đã có <strong>{completedCount}</strong> trận hoàn thành. Bắt buộc nhập lý do thay đổi để ghi nhận lịch sử.
+              </div>
+            )}
+
+            <RankingModeSelector
+              testIdPrefix="scar-modal-ranking-mode"
+              value={draftRankingMode}
+              onChange={setDraftRankingMode}
+              tieBreakNote={draftTieBreakNote}
+              onTieBreakNoteChange={setDraftTieBreakNote}
+              showTieBreakNoteInput
+              disabled={savingRankingMode}
+            />
+
+            {completedCount > 0 && (
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-slate-700">
+                  Lý do thay đổi luật *
+                </label>
+                <input
+                  type="text"
+                  value={draftRankingReason}
+                  disabled={savingRankingMode}
+                  onChange={(e) => {
+                    setDraftRankingReason(e.target.value);
+                    if (rankingModalError) setRankingModalError('');
+                  }}
+                  placeholder="VD: Đổi sang Americano tích lũy điểm"
+                  data-testid="scar-ranking-reason-input"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 text-base text-[#0F172A] focus:outline-none focus:border-[#0F3D2E]"
+                />
+              </div>
+            )}
+
+            {rankingModalError && (
+              <div
+                data-testid="scar-ranking-mode-error"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-[#C81E3A]"
+              >
+                {rankingModalError}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={savingRankingMode}
+                onClick={() => setRankingModalOpen(false)}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={savingRankingMode}
+                data-testid="scar-ranking-mode-save-btn"
+                onClick={() => void handleSaveRankingMode()}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-45"
+              >
+                {savingRankingMode && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>Lưu luật BXH</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
