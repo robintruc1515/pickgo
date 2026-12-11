@@ -300,6 +300,30 @@ export {
   type ClubBattleTrimSuggestionResult,
 } from './formats/club-vs-club.js';
 
+// Random Partner – 8 Players (`random_partner_8`) Rotating Doubles
+export {
+  RANDOM_PARTNER_8_SLOTS,
+  RANDOM_PARTNER_8_MATRIX,
+  isRandomPartner8Format,
+  createEmptyRandomPartner8Slots,
+  parseRandomPartner8RotationConfig,
+  shuffleRandomPartner8Players,
+  assignRandomPartner8Slots,
+  generateRandomPartner8Schedule,
+  calculateRandomPartner8Standings,
+  type RandomPartner8SlotCode,
+  type RandomPartner8FormatCheckInput,
+  type RandomPartner8MatrixSlot,
+  type RandomPartner8SlotPlayer,
+  type RandomPartner8SlotsMap,
+  type RandomPartner8ReplacementRecord,
+  type RandomPartner8RotationConfig,
+  type RandomPartner8GeneratedMatch,
+  type RandomPartner8PlayerStandingInput,
+  type RandomPartner8MatchScoreInput,
+  type RandomPartner8StandingRow,
+} from './formats/random-partner-8.js';
+
 // M7: Finance & Gala Split + VietQR
 export {
   computeGalaCostSplit,

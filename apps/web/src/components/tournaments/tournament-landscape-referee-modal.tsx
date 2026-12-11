@@ -42,6 +42,7 @@ export interface TournamentRefereeMatchInput {
     rotation?: ClubBattleRelayCode[];
   } | null;
   court_name?: string;
+  allow_null_teams?: boolean;
   version?: number;
   scoring_rules?: Record<string, unknown> | null;
   live_court_state?: Partial<PickleballLiveStateJson> | null;
@@ -442,12 +443,15 @@ export function TournamentLandscapeRefereeModal({
       await persistQueueRef.current;
 
       const winnerSide = determineWaterMatchWinner(sets, scoringRules.best_of_sets);
-      if (!winnerSide || !match.team1_id || !match.team2_id) {
+      if (!winnerSide || (!match.allow_null_teams && (!match.team1_id || !match.team2_id))) {
         setErrorMsg('Chưa phân định được đội thắng hợp lệ để chốt trận.');
         return;
       }
 
-      const winnerId = winnerSide === 'a' ? match.team1_id : match.team2_id;
+      const winnerId =
+        winnerSide === 'a'
+          ? (match.team1_id ?? undefined)
+          : (match.team2_id ?? undefined);
       const winnerName = winnerSide === 'a' ? match.team1_name : match.team2_name;
 
       if (match.sub_match_id) {

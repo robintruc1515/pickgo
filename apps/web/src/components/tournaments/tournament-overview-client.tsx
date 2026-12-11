@@ -49,10 +49,12 @@ import { ChangeVenueSheet } from './change-venue-sheet';
 import {
   hasTeamBattleFormat,
   isClubVsClubBattleCategory,
+  isRandomPartner8Format,
   isTeamBattle4Category,
 } from '@/lib/utils';
 import { TeamBattleMatchCenter } from './team-battle-match-center';
 import { ClubBattleMatchCenter } from './club-battle-match-center';
+import { RandomPartner8Center } from './random-partner-8-center';
 import type { TeamBattleSubMatchRow } from './team-battle-standings-grid';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
@@ -187,6 +189,7 @@ type DashboardTab =
   | 'registrations'
   | 'draw'
   | 'team_battle'
+  | 'random_partner_8'
   | 'schedule'
   | 'operator'
   | 'standings'
@@ -244,7 +247,9 @@ export function TournamentOverviewClient({
   const router = useRouter();
   const supabase = createClient();
 
-  const [tab, setTab] = useState<DashboardTab>('overview');
+  const [tab, setTab] = useState<DashboardTab>(() =>
+    categories.some((c) => isRandomPartner8Format(c)) ? 'random_partner_8' : 'overview',
+  );
   useRealtimeResync(
     `tournament-ops-${tournament.id}`,
     () => router.refresh(),
@@ -528,12 +533,28 @@ export function TournamentOverviewClient({
     [teamBattleCategories, selectedCatId],
   );
 
+  const randomPartner8Categories = useMemo(
+    () => categoriesState.filter((c) => isRandomPartner8Format(c)),
+    [categoriesState],
+  );
+  const isRandomPartner8Tournament = randomPartner8Categories.length > 0;
+  const activeRandomPartner8Cat = useMemo(
+    () =>
+      randomPartner8Categories.find((c) => c.id === selectedCatId) ??
+      randomPartner8Categories[0] ??
+      null,
+    [randomPartner8Categories, selectedCatId],
+  );
+
   const commandGridTabs: Array<{
     id: DashboardTab;
     label: string;
     icon: typeof Users;
     badgeAlert?: string;
   }> = [
+    ...(isRandomPartner8Tournament
+      ? [{ id: 'random_partner_8' as const, label: 'Xoay vòng 8 VĐV', icon: Shuffle }]
+      : []),
     {
       id: 'overview',
       label: `Đội (${teamQuotaText})`,
@@ -1347,6 +1368,50 @@ export function TournamentOverviewClient({
           )}
 
           {/* Tab 3b: Team Battle Match Center (only present when hasTeamBattleFormat is true) */}
+          {tab === 'random_partner_8' && activeRandomPartner8Cat && (
+            <div className="space-y-3" data-testid="tournament-rp8-panel">
+              {randomPartner8Categories.length >= 2 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {randomPartner8Categories.map((cat) => {
+                    const active = cat.id === activeRandomPartner8Cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setSelectedCatId(cat.id)}
+                        className={cn(
+                          'min-h-[38px] px-3.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-colors shrink-0',
+                          active
+                            ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50',
+                        )}
+                      >
+                        🔄 {cat.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <RandomPartner8Center
+                tournamentId={tournament.id}
+                tournamentName={tournament.name}
+                clubId={tournament.clubId}
+                eventId={activeRandomPartner8Cat.id}
+                eventName={activeRandomPartner8Cat.name}
+                isAdmin={isAdmin}
+                initialRotationConfig={activeRandomPartner8Cat.rotation_config ?? null}
+                scoringRules={activeRandomPartner8Cat.scoring_rules ?? null}
+                courts={courts}
+                initialRegistrations={registrations.filter(
+                  (r) => r.category_id === activeRandomPartner8Cat.id,
+                )}
+                initialMatches={matches.filter((m) => m.category_id === activeRandomPartner8Cat.id)}
+                onRefreshParent={() => router.refresh()}
+              />
+            </div>
+          )}
+
           {tab === 'team_battle' && activeTeamBattleCat && (
             <div className="space-y-3" data-testid="tournament-team-battle-panel">
               {teamBattleCategories.length >= 2 && (

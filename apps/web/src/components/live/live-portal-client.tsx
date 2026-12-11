@@ -22,6 +22,7 @@ import {
   computeStandings,
   DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
   parseClubVsClubBattleConfig,
+  parseRandomPartner8RotationConfig,
   parseScoringRules,
   type Match as EngineMatch,
   type ScoringRules,
@@ -60,6 +61,7 @@ import {
   formatDateVN,
   isClubVsClubBattleCategory,
   isMlbMlpCategory,
+  isRandomPartner8Format,
   isTeamBattle4Category,
   STATUS_LABELS,
 } from '@/lib/utils';
@@ -74,6 +76,8 @@ import {
 } from '@/components/tournaments/team-battle-standings-grid';
 import { TeamBattleMatchCenter } from '@/components/tournaments/team-battle-match-center';
 import { ClubBattleMatchCenter } from '@/components/tournaments/club-battle-match-center';
+import { RandomPartner8Center } from '@/components/tournaments/random-partner-8-center';
+import type { OpMatch, OpRegistration } from '@/components/tournaments/tournament-operations';
 import {
   ChristmasFairyLights,
   FestiveHeaderRibbon,
@@ -120,6 +124,7 @@ interface LiveCategory {
   team_size?: number;
   team_battle_config?: unknown;
   club_battle_config?: unknown;
+  rotation_config?: unknown;
   group_count?: number;
   advancing_per_group?: number;
   scoring_rules: unknown;
@@ -187,6 +192,11 @@ interface LiveMatch {
   resolved_by_dreambreaker?: boolean;
   resolution_note?: string | null;
   bracket_meta?: Record<string, unknown> | null;
+  team_a_player_ids?: string[] | null;
+  team_b_player_ids?: string[] | null;
+  team_a_slot_labels?: string[] | null;
+  team_b_slot_labels?: string[] | null;
+  court_label?: string | null;
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
 }
 
@@ -218,6 +228,7 @@ export function LivePortalClient({
   groups,
   initialMatches,
   initialSubMatches = [],
+  initialRegistrations = [],
   standingsSnapshots = [],
 }: {
   tournament: LiveTournament;
@@ -239,6 +250,7 @@ export function LivePortalClient({
   groups: LiveGroup[];
   initialMatches: LiveMatch[];
   initialSubMatches?: TeamBattleSubMatchRow[];
+  initialRegistrations?: OpRegistration[];
   standingsSnapshots?: Array<{ category_id: string; version: number; finalized_at: string }>;
 }) {
   const router = useRouter();
@@ -643,7 +655,7 @@ export function LivePortalClient({
     const { data } = await supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, team_a_player_ids, team_b_player_ids, team_a_slot_labels, team_b_slot_labels, court_label, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournament.id)
       .order('round', { ascending: true })
@@ -680,6 +692,16 @@ export function LivePortalClient({
           bracket_meta:
             (m as unknown as { bracket_meta?: Record<string, unknown> | null }).bracket_meta ??
             null,
+          team_a_player_ids:
+            (m as unknown as { team_a_player_ids?: string[] | null }).team_a_player_ids ?? [],
+          team_b_player_ids:
+            (m as unknown as { team_b_player_ids?: string[] | null }).team_b_player_ids ?? [],
+          team_a_slot_labels:
+            (m as unknown as { team_a_slot_labels?: string[] | null }).team_a_slot_labels ?? [],
+          team_b_slot_labels:
+            (m as unknown as { team_b_slot_labels?: string[] | null }).team_b_slot_labels ?? [],
+          court_label:
+            (m as unknown as { court_label?: string | null }).court_label ?? null,
           scores: (
             (m.game_scores as unknown as Array<{
               game_number: number;
@@ -931,6 +953,52 @@ export function LivePortalClient({
     }
     return map;
   }, [subMatches]);
+
+  const rp8PlayerNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of initialRegistrations) {
+      const pid = r.player_id ?? r.id;
+      if (pid && r.player_name) map.set(pid, r.player_name);
+    }
+    for (const c of categories) {
+      if (!isRandomPartner8Format(c)) continue;
+      const cfg = parseRandomPartner8RotationConfig(c.rotation_config);
+      for (const s of Object.values(cfg.slots)) {
+        if (s?.player_id && s.display_name) map.set(s.player_id, s.display_name);
+      }
+      for (const rep of cfg.replaced_players ?? []) {
+        if (rep.old_player_id && rep.old_display_name && !map.has(rep.old_player_id)) {
+          map.set(rep.old_player_id, rep.old_display_name);
+        }
+        if (rep.new_player_id && rep.new_display_name && !map.has(rep.new_player_id)) {
+          map.set(rep.new_player_id, rep.new_display_name);
+        }
+      }
+    }
+    return map;
+  }, [categories, initialRegistrations]);
+
+  const resolveLiveSideName = useCallback(
+    (m: LiveMatch, side: 'a' | 'b') => {
+      const teamId = side === 'a' ? m.team1_id : m.team2_id;
+      if (teamId) return teamMap.get(teamId) ?? 'TBD';
+      const slots = side === 'a' ? (m.team_a_slot_labels ?? []) : (m.team_b_slot_labels ?? []);
+      const pids = side === 'a' ? (m.team_a_player_ids ?? []) : (m.team_b_player_ids ?? []);
+      if (slots.length === 0 && pids.length === 0) return 'TBD';
+      const count = Math.max(slots.length, pids.length);
+      const parts: string[] = [];
+      for (let i = 0; i < count; i += 1) {
+        const s = slots[i];
+        const pid = pids[i];
+        const nm = pid ? rp8PlayerNameById.get(pid) : undefined;
+        if (s && nm) parts.push(`[${s}] ${nm}`);
+        else if (nm) parts.push(nm);
+        else if (s) parts.push(`[${s}]`);
+      }
+      return parts.join(' + ') || 'TBD';
+    },
+    [rp8PlayerNameById, teamMap],
+  );
 
   const myTeamIds = useMemo(() => {
     if (!currentUserId) return new Set<string>();
@@ -1845,7 +1913,7 @@ export function LivePortalClient({
                           <div className="space-y-1.5 text-xs">
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-bold text-[#0F172A] truncate">
-                                {teamMap.get(courtMatch.team1_id ?? '') ?? 'TBD'}
+                                {resolveLiveSideName(courtMatch, 'a')}
                               </span>
                               <span className="font-mono font-extrabold text-[#0F3D2E] tabular-nums shrink-0">
                                 {courtMatch.scores.map((s) => s.team1_score).join(' | ') || '0'}
@@ -1853,7 +1921,7 @@ export function LivePortalClient({
                             </div>
                             <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
                               <span className="font-bold text-[#0F172A] truncate">
-                                {teamMap.get(courtMatch.team2_id ?? '') ?? 'TBD'}
+                                {resolveLiveSideName(courtMatch, 'b')}
                               </span>
                               <span className="font-mono font-extrabold text-amber-700 tabular-nums shrink-0">
                                 {courtMatch.scores.map((s) => s.team2_score).join(' | ') || '0'}
@@ -1926,7 +1994,7 @@ export function LivePortalClient({
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-3">
                         <TeamPlayersStack
-                          teamName={teamMap.get(m.team1_id ?? '') ?? 'TBD'}
+                          teamName={resolveLiveSideName(m, 'a')}
                           players={(rosterByTeam.get(m.team1_id ?? '') ?? []).map(
                             (mb) => mb.player_name,
                           )}
@@ -1956,7 +2024,7 @@ export function LivePortalClient({
                       </div>
                       <div className="flex items-center justify-between gap-3 pt-1 border-t border-slate-100">
                         <TeamPlayersStack
-                          teamName={teamMap.get(m.team2_id ?? '') ?? 'TBD'}
+                          teamName={resolveLiveSideName(m, 'b')}
                           players={(rosterByTeam.get(m.team2_id ?? '') ?? []).map(
                             (mb) => mb.player_name,
                           )}
@@ -2119,6 +2187,60 @@ export function LivePortalClient({
                 onRefreshParent={() => {
                   void refetchMatches();
                   void refetchSubMatches();
+                }}
+              />
+            ) : selectedCategory && isRandomPartner8Format(selectedCategory) ? (
+              <RandomPartner8Center
+                tournamentId={tournament.id}
+                tournamentName={tournament.name}
+                clubId={tournament.clubId ?? null}
+                eventId={selectedCategory.id}
+                eventName={selectedCategory.name}
+                isAdmin={false}
+                initialRotationConfig={selectedCategory.rotation_config ?? null}
+                scoringRules={selectedCategory.scoring_rules ?? null}
+                courts={courtsState.map((c, idx) => ({
+                  id: c.id,
+                  name: c.name,
+                  display_order: idx + 1,
+                  is_active: c.is_active ?? true,
+                  status: c.status ?? null,
+                }))}
+                initialRegistrations={initialRegistrations.filter(
+                  (r) => r.category_id === selectedCategory.id,
+                )}
+                initialMatches={catMatches.map((m) => ({
+                  id: m.id,
+                  category_id: m.category_id,
+                  group_id: m.group_id,
+                  round: m.round,
+                  match_index: m.match_index,
+                  bracket_round: null,
+                  bracket_position: null,
+                  team1_id: m.team1_id,
+                  team2_id: m.team2_id,
+                  winner_id: m.winner_id,
+                  loser_id: null,
+                  status: m.status,
+                  court_id: m.court_id,
+                  scheduled_time: m.scheduled_time,
+                  walkover: m.walkover,
+                  walkover_winner_id: null,
+                  feeder_match1_id: null,
+                  feeder_match2_id: null,
+                  feeder_match1_slot: 'winner',
+                  feeder_match2_slot: 'winner',
+                  live_court_state: (m.live_court_state ?? null) as OpMatch['live_court_state'],
+                  team_a_player_ids: m.team_a_player_ids ?? [],
+                  team_b_player_ids: m.team_b_player_ids ?? [],
+                  team_a_slot_labels: m.team_a_slot_labels ?? [],
+                  team_b_slot_labels: m.team_b_slot_labels ?? [],
+                  court_label: m.court_label ?? null,
+                  scores: m.scores,
+                }))}
+                initialSubTab="standings"
+                onRefreshParent={() => {
+                  void refetchMatches();
                 }}
               />
             ) : selectedCategory && isTeamBattle4Category(selectedCategory) ? (
@@ -2359,7 +2481,12 @@ export function LivePortalClient({
         {tab === 'schedule' && (
           <div className="space-y-4">
             {categories.length > 1 &&
-              categories.some((c) => isClubVsClubBattleCategory(c) || isTeamBattle4Category(c)) && (
+              categories.some(
+                (c) =>
+                  isClubVsClubBattleCategory(c) ||
+                  isTeamBattle4Category(c) ||
+                  isRandomPartner8Format(c),
+              ) && (
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                 {categories.map((c) => {
                   const active = c.id === selectedCatId;
@@ -2374,7 +2501,11 @@ export function LivePortalClient({
                           : 'bg-white text-slate-700 border-slate-200'
                       }`}
                     >
-                      {isClubVsClubBattleCategory(c) || isTeamBattle4Category(c) ? `⚔️ ${c.name}` : c.name}
+                      {isClubVsClubBattleCategory(c) || isTeamBattle4Category(c)
+                        ? `⚔️ ${c.name}`
+                        : isRandomPartner8Format(c)
+                          ? `🔄 ${c.name}`
+                          : c.name}
                     </button>
                   );
                 })}
@@ -2430,6 +2561,60 @@ export function LivePortalClient({
                 onRefreshParent={() => {
                   void refetchMatches();
                   void refetchSubMatches();
+                }}
+              />
+            ) : selectedCategory && isRandomPartner8Format(selectedCategory) ? (
+              <RandomPartner8Center
+                tournamentId={tournament.id}
+                tournamentName={tournament.name}
+                clubId={tournament.clubId ?? null}
+                eventId={selectedCategory.id}
+                eventName={selectedCategory.name}
+                isAdmin={false}
+                initialRotationConfig={selectedCategory.rotation_config ?? null}
+                scoringRules={selectedCategory.scoring_rules ?? null}
+                courts={courtsState.map((c, idx) => ({
+                  id: c.id,
+                  name: c.name,
+                  display_order: idx + 1,
+                  is_active: c.is_active ?? true,
+                  status: c.status ?? null,
+                }))}
+                initialRegistrations={initialRegistrations.filter(
+                  (r) => r.category_id === selectedCategory.id,
+                )}
+                initialMatches={catMatches.map((m) => ({
+                  id: m.id,
+                  category_id: m.category_id,
+                  group_id: m.group_id,
+                  round: m.round,
+                  match_index: m.match_index,
+                  bracket_round: null,
+                  bracket_position: null,
+                  team1_id: m.team1_id,
+                  team2_id: m.team2_id,
+                  winner_id: m.winner_id,
+                  loser_id: null,
+                  status: m.status,
+                  court_id: m.court_id,
+                  scheduled_time: m.scheduled_time,
+                  walkover: m.walkover,
+                  walkover_winner_id: null,
+                  feeder_match1_id: null,
+                  feeder_match2_id: null,
+                  feeder_match1_slot: 'winner',
+                  feeder_match2_slot: 'winner',
+                  live_court_state: (m.live_court_state ?? null) as OpMatch['live_court_state'],
+                  team_a_player_ids: m.team_a_player_ids ?? [],
+                  team_b_player_ids: m.team_b_player_ids ?? [],
+                  team_a_slot_labels: m.team_a_slot_labels ?? [],
+                  team_b_slot_labels: m.team_b_slot_labels ?? [],
+                  court_label: m.court_label ?? null,
+                  scores: m.scores,
+                }))}
+                initialSubTab="schedule"
+                onRefreshParent={() => {
+                  void refetchMatches();
                 }}
               />
             ) : selectedCategory && isTeamBattle4Category(selectedCategory) ? (

@@ -112,6 +112,7 @@ export interface OpCategory {
   team_size?: number;
   team_battle_config?: unknown;
   club_battle_config?: unknown;
+  rotation_config?: unknown;
   scoring_rules: unknown;
   draw_rules?: unknown;
   group_count: number;
@@ -187,6 +188,11 @@ export interface OpMatch {
   match_index: number;
   team1_id: string | null;
   team2_id: string | null;
+  team_a_player_ids?: string[] | null;
+  team_b_player_ids?: string[] | null;
+  team_a_slot_labels?: string[] | null;
+  team_b_slot_labels?: string[] | null;
+  court_label?: string | null;
   winner_id: string | null;
   loser_id: string | null;
   status: string;
@@ -252,6 +258,7 @@ export interface OpRegistration {
   partner_dispute_reason?: string | null;
   merged_into_registration_id?: string | null;
   player_name: string;
+  gender?: string | null;
   phone: string | null;
   partner_name: string | null;
   bill_image_url: string | null;

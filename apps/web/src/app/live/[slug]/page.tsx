@@ -95,7 +95,7 @@ export default async function LivePortalPage({
   ] = await Promise.all([
     supabase
       .from('categories')
-      .select('id, name, type, format, team_size, team_battle_config, club_battle_config, group_count, advancing_per_group, scoring_rules')
+      .select('id, name, type, format, team_size, team_battle_config, club_battle_config, rotation_config, group_count, advancing_per_group, scoring_rules')
       .eq('tournament_id', tournament.id)
       .order('created_at', { ascending: true }),
     supabase
@@ -112,7 +112,7 @@ export default async function LivePortalPage({
     supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, round, match_index, team1_id, team2_id, team_a_player_ids, team_b_player_ids, team_a_slot_labels, team_b_slot_labels, court_label, winner_id, status, court_id, scheduled_time, walkover, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournament.id)
       .order('round', { ascending: true })
@@ -149,7 +149,11 @@ export default async function LivePortalPage({
   const categoryIds = (categories ?? []).map((c) => c.id);
   const teamIds = (teams ?? []).map((t) => t.id);
 
-  const [groupsRes, rosterRes, profileRes, membershipRes] = await Promise.all([
+  const hasRp8Cat = (categories ?? []).some(
+    (c) => (c.format as string | undefined) === 'random_partner_8',
+  );
+
+  const [groupsRes, rosterRes, profileRes, membershipRes, rp8RegRes] = await Promise.all([
     categoryIds.length > 0
       ? supabase
           .from('groups')
@@ -181,6 +185,14 @@ export default async function LivePortalPage({
           .limit(1)
           .maybeSingle()
       : Promise.resolve({ data: null }),
+    hasRp8Cat
+      ? supabase
+          .from('registrations')
+          .select('id, category_id, player_id, player_name, gender, status, created_at')
+          .eq('tournament_id', tournament.id)
+          .eq('status', 'approved')
+          .order('created_at', { ascending: true })
+      : Promise.resolve({ data: [] }),
   ]);
 
   const activeClubId =
@@ -261,6 +273,11 @@ export default async function LivePortalPage({
     match_index: m.match_index,
     team1_id: m.team1_id,
     team2_id: m.team2_id,
+    team_a_player_ids: (m as unknown as { team_a_player_ids?: string[] | null }).team_a_player_ids ?? null,
+    team_b_player_ids: (m as unknown as { team_b_player_ids?: string[] | null }).team_b_player_ids ?? null,
+    team_a_slot_labels: (m as unknown as { team_a_slot_labels?: string[] | null }).team_a_slot_labels ?? null,
+    team_b_slot_labels: (m as unknown as { team_b_slot_labels?: string[] | null }).team_b_slot_labels ?? null,
+    court_label: (m as unknown as { court_label?: string | null }).court_label ?? null,
     winner_id: m.winner_id,
     status: m.status,
     court_id: m.court_id,
@@ -417,6 +434,21 @@ export default async function LivePortalPage({
         groups={groupsData}
         initialMatches={formattedMatches}
         initialSubMatches={(rawTeamSubMatches ?? []) as TeamBattleSubMatchRow[]}
+        initialRegistrations={
+          (rp8RegRes.data ?? []).map((r) => ({
+            id: r.id,
+            category_id: r.category_id,
+            player_id: r.player_id ?? null,
+            player_name: r.player_name,
+            gender: r.gender ?? null,
+            phone: null,
+            partner_name: null,
+            bill_image_url: null,
+            status: r.status,
+            notes: null,
+            created_at: r.created_at,
+          }))
+        }
         standingsSnapshots={standingsSnapshots}
       />
 

@@ -37,6 +37,7 @@ export const FORMAT_LABELS: Record<string, string> = {
   kings_court: "Vua Sân (King's Court)",
   club_dual_meet: 'Giao Lưu 2 CLB + Team Battle',
   team_round_robin: 'Đồng đội Đa nội dung',
+  random_partner_8: 'Xoay Vòng 8 VĐV (Random Partner)',
 };
 
 export const STATUS_LABELS: Record<string, string> = {
@@ -53,6 +54,14 @@ export const ROLE_LABELS: Record<string, string> = {
   admin: 'Quản trị',
   member: 'Thành viên',
 };
+
+export function isRandomPartner8Format(
+  event?: { format?: string | null; format_type?: string | null } | null,
+): boolean {
+  if (!event) return false;
+  const fmt = (event.format_type ?? event.format ?? '').toLowerCase().trim();
+  return fmt === 'random_partner_8';
+}
 
 export function isClubVsClubBattleFormat(
   event?: {

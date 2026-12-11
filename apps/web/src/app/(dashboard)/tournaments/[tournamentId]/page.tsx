@@ -52,7 +52,7 @@ export default async function TournamentPage({
       () =>
         supabase
           .from('categories')
-          .select('id, name, type, format, team_size, team_battle_config, club_battle_config, scoring_rules, draw_rules, group_count, advancing_per_group')
+          .select('id, name, type, format, team_size, team_battle_config, club_battle_config, rotation_config, scoring_rules, draw_rules, group_count, advancing_per_group')
           .eq('tournament_id', tournamentId)
           .order('created_at', { ascending: true }),
       [],
@@ -82,7 +82,7 @@ export default async function TournamentPage({
         supabase
           .from('matches')
           .select(
-            'id, category_id, group_id, bracket_round, bracket_position, round, match_index, team1_id, team2_id, winner_id, loser_id, status, court_id, scheduled_time, walkover, walkover_winner_id, feeder_match1_id, feeder_match2_id, feeder_match1_slot, feeder_match2_slot, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, version, is_confirmed, submitted_by_user_id, submitted_by_side, submitted_at, rejection_reason, game_scores(game_number, team1_score, team2_score)',
+            'id, category_id, group_id, bracket_round, bracket_position, round, match_index, team1_id, team2_id, team_a_player_ids, team_b_player_ids, team_a_slot_labels, team_b_slot_labels, court_label, winner_id, loser_id, status, court_id, scheduled_time, walkover, walkover_winner_id, feeder_match1_id, feeder_match2_id, feeder_match1_slot, feeder_match2_slot, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, version, is_confirmed, submitted_by_user_id, submitted_by_side, submitted_at, rejection_reason, game_scores(game_number, team1_score, team2_score)',
           )
           .eq('tournament_id', tournamentId)
           .order('round', { ascending: true })
@@ -189,6 +189,7 @@ export default async function TournamentPage({
     partner_dispute_reason: (r as unknown as { partner_dispute_reason?: string | null }).partner_dispute_reason ?? null,
     merged_into_registration_id: (r as unknown as { merged_into_registration_id?: string | null }).merged_into_registration_id ?? null,
     player_name: r.player_name,
+    gender: (r as unknown as { gender?: string | null }).gender ?? null,
     phone: isAdmin ? (r.phone || (r.user_id ? (registrantPhoneMap.get(r.user_id) ?? null) : null)) : null,
     partner_name: r.partner_name,
     bill_image_url: r.bill_image_url,
@@ -272,6 +273,11 @@ export default async function TournamentPage({
     match_index: m.match_index,
     team1_id: m.team1_id,
     team2_id: m.team2_id,
+    team_a_player_ids: (m as unknown as { team_a_player_ids?: string[] | null }).team_a_player_ids ?? null,
+    team_b_player_ids: (m as unknown as { team_b_player_ids?: string[] | null }).team_b_player_ids ?? null,
+    team_a_slot_labels: (m as unknown as { team_a_slot_labels?: string[] | null }).team_a_slot_labels ?? null,
+    team_b_slot_labels: (m as unknown as { team_b_slot_labels?: string[] | null }).team_b_slot_labels ?? null,
+    court_label: (m as unknown as { court_label?: string | null }).court_label ?? null,
     winner_id: m.winner_id,
     loser_id: m.loser_id,
     status: m.status,

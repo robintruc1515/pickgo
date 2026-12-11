@@ -25,6 +25,7 @@ import {
   validateMlbSubMatchScore,
   parseClubVsClubBattleConfig,
   parseMlbMlpConfig,
+  parseRandomPartner8RotationConfig,
   isMatchComplete,
   determineMatchWinner,
   parseScoringRules,
@@ -70,6 +71,9 @@ interface RefMatch {
   status: string;
   team1_id: string | null;
   team2_id: string | null;
+  allow_null_teams?: boolean;
+  team1_name_override?: string;
+  team2_name_override?: string;
   team1_players?: PickleballCourtPlayer[];
   team2_players?: PickleballCourtPlayer[];
   squad_roster_a?: Array<PickleballCourtPlayer & { gender?: string | null }>;
@@ -87,6 +91,8 @@ interface RefMatch {
 interface RefCategory {
   id: string;
   name: string;
+  format?: string;
+  rotation_config?: unknown;
   scoring_rules: unknown;
   team_battle_config?: unknown;
   club_battle_config?: unknown;
@@ -187,7 +193,7 @@ export default function RefereeScoringPage() {
         supabase
           .from('matches')
           .select(
-            'id, round, match_index, status, team1_id, team2_id, court_id, scheduled_time, category_id, version, live_court_state, lineup_state, game_scores(game_number, team1_score, team2_score)',
+            'id, round, match_index, status, team1_id, team2_id, court_id, scheduled_time, category_id, version, live_court_state, lineup_state, team_a_player_ids, team_b_player_ids, team_a_slot_labels, team_b_slot_labels, court_label, game_scores(game_number, team1_score, team2_score)',
           )
           .eq('tournament_id', tournamentId)
           .in('status', ['pending', 'scheduled', 'calling', 'in_progress'])
@@ -195,7 +201,7 @@ export default function RefereeScoringPage() {
           .order('round', { ascending: true }),
         supabase
           .from('categories')
-          .select('id, name, scoring_rules, team_battle_config, club_battle_config')
+          .select('id, name, format, rotation_config, scoring_rules, team_battle_config, club_battle_config')
           .eq('tournament_id', tournamentId),
         supabase
           .from('courts')
@@ -260,30 +266,78 @@ export default function RefereeScoringPage() {
 
       const parentById = new Map((mData ?? []).map((m) => [m.id, m]));
 
+      const rp8CatNameMap = new Map<string, Map<string, string>>();
+      for (const c of (cData ?? []) as RefCategory[]) {
+        if (c.format !== 'random_partner_8') continue;
+        const cfg = parseRandomPartner8RotationConfig(c.rotation_config);
+        const nameMap = new Map<string, string>();
+        for (const s of Object.values(cfg.slots)) {
+          if (s?.player_id && s.display_name) nameMap.set(s.player_id, s.display_name);
+        }
+        for (const rep of cfg.replaced_players ?? []) {
+          if (rep.old_player_id && rep.old_display_name && !nameMap.has(rep.old_player_id)) {
+            nameMap.set(rep.old_player_id, rep.old_display_name);
+          }
+          if (rep.new_player_id && rep.new_display_name && !nameMap.has(rep.new_player_id)) {
+            nameMap.set(rep.new_player_id, rep.new_display_name);
+          }
+        }
+        rp8CatNameMap.set(c.id, nameMap);
+      }
+
       const regularMatches: RefMatch[] = (mData ?? [])
         .filter((m) => !tbCatIds.has(m.category_id))
-        .map((m) => ({
-          id: m.id,
-          round: m.round,
-          match_index: (m as unknown as { match_index?: number }).match_index ?? 0,
-          status: m.status,
-          team1_id: m.team1_id,
-          team2_id: m.team2_id,
-          court_id: m.court_id,
-          scheduled_time: m.scheduled_time,
-          category_id: m.category_id,
-          version: (m as unknown as { version?: number }).version ?? 1,
-          live_court_state:
-            ((m as unknown as { live_court_state?: Partial<PickleballLiveStateJson> | null })
-              .live_court_state ?? null),
-          scores: (
-            (m.game_scores as unknown as Array<{
-              game_number: number;
-              team1_score: number;
-              team2_score: number;
-            }>) ?? []
-          ).sort((a, b) => a.game_number - b.game_number),
-        }));
+        .map((m) => {
+          const rp8Names = rp8CatNameMap.get(m.category_id);
+          const rawAIds = ((m as unknown as { team_a_player_ids?: string[] | null }).team_a_player_ids ?? []);
+          const rawBIds = ((m as unknown as { team_b_player_ids?: string[] | null }).team_b_player_ids ?? []);
+          const rawASlots = ((m as unknown as { team_a_slot_labels?: string[] | null }).team_a_slot_labels ?? []);
+          const rawBSlots = ((m as unknown as { team_b_slot_labels?: string[] | null }).team_b_slot_labels ?? []);
+          const isRp8 = Boolean(rp8Names && (rawASlots.length > 0 || rawAIds.length > 0));
+          const buildRp8Side = (pids: string[], slots: string[]) => {
+            const count = Math.max(pids.length, slots.length);
+            const players: PickleballCourtPlayer[] = [];
+            const labels: string[] = [];
+            for (let i = 0; i < count; i += 1) {
+              const pid = pids[i] ?? `slot-${slots[i] ?? i}`;
+              const slot = slots[i];
+              const name = rp8Names?.get(pid) ?? (slot ? `Vị trí ${slot}` : `VĐV ${i + 1}`);
+              players.push({ id: pid, name });
+              labels.push(slot ? `[${slot}] ${name}` : name);
+            }
+            return { players, label: labels.join(' + ') };
+          };
+          const sideA = isRp8 ? buildRp8Side(rawAIds, rawASlots) : null;
+          const sideB = isRp8 ? buildRp8Side(rawBIds, rawBSlots) : null;
+
+          return {
+            id: m.id,
+            round: m.round,
+            match_index: (m as unknown as { match_index?: number }).match_index ?? 0,
+            status: m.status,
+            team1_id: m.team1_id,
+            team2_id: m.team2_id,
+            allow_null_teams: isRp8,
+            team1_name_override: sideA?.label || undefined,
+            team2_name_override: sideB?.label || undefined,
+            team1_players: sideA?.players,
+            team2_players: sideB?.players,
+            court_id: m.court_id,
+            scheduled_time: m.scheduled_time,
+            category_id: m.category_id,
+            version: (m as unknown as { version?: number }).version ?? 1,
+            live_court_state:
+              ((m as unknown as { live_court_state?: Partial<PickleballLiveStateJson> | null })
+                .live_court_state ?? null),
+            scores: (
+              (m.game_scores as unknown as Array<{
+                game_number: number;
+                team1_score: number;
+                team2_score: number;
+              }>) ?? []
+            ).sort((a, b) => a.game_number - b.game_number),
+          };
+        });
 
       const subRefMatches: RefMatch[] = (
         (subData ?? []) as Array<{
@@ -809,7 +863,7 @@ export default function RefereeScoringPage() {
 
   const activeMatch = matches.find((m) => m.id === activeMatchId);
   const filteredMatches = matches.filter((m) => {
-    if (!m.team1_id || !m.team2_id) return false;
+    if ((!m.team1_id || !m.team2_id) && !m.allow_null_teams) return false;
     if (selectedCourtId !== 'all') {
       return m.court_id === selectedCourtId;
     }
@@ -908,7 +962,9 @@ export default function RefereeScoringPage() {
             Tất cả ({visibleCourts.length} sân)
           </button>
           {visibleCourts.map((c) => {
-            const courtMatches = matches.filter((m) => m.court_id === c.id && m.team1_id && m.team2_id);
+            const courtMatches = matches.filter(
+              (m) => m.court_id === c.id && ((m.team1_id && m.team2_id) || m.allow_null_teams),
+            );
             const hasLive = courtMatches.some((m) => m.status === 'in_progress');
             const hasCalling = courtMatches.some((m) => m.status === 'calling');
             const statusText = hasLive ? 'Đang đấu' : hasCalling ? 'Chờ gọi' : `${courtMatches.length} trận`;
@@ -964,8 +1020,7 @@ export default function RefereeScoringPage() {
                 (m) =>
                   m.id !== finalizedBanner.matchId &&
                   (!finalizedBanner.courtId || m.court_id === finalizedBanner.courtId) &&
-                  m.team1_id &&
-                  m.team2_id,
+                  ((m.team1_id && m.team2_id) || m.allow_null_teams),
               );
               const courtLbl = finalizedBanner.courtId
                 ? (courtMap.get(finalizedBanner.courtId) ?? 'Sân')
@@ -1040,14 +1095,16 @@ export default function RefereeScoringPage() {
                         </Badge>
                       </div>
                       <div className="flex items-center justify-between text-base font-semibold">
-                        <span className="truncate">{teamMap.get(m.team1_id ?? '') ?? 'TBD'}</span>
+                        <span className="truncate">
+                          {m.team1_name_override ?? teamMap.get(m.team1_id ?? '') ?? 'TBD'}
+                        </span>
                         <span className="text-xs text-gray-500 px-2">VS</span>
                         <span className="truncate text-right">
-                          {teamMap.get(m.team2_id ?? '') ?? 'TBD'}
+                          {m.team2_name_override ?? teamMap.get(m.team2_id ?? '') ?? 'TBD'}
                         </span>
                       </div>
                     </button>
-                    {m.team1_id && m.team2_id && (
+                    {((m.team1_id && m.team2_id) || m.allow_null_teams) && (
                       <Button
                         type="button"
                         onClick={() => {
@@ -1081,10 +1138,10 @@ export default function RefereeScoringPage() {
                 {activeMatch.court_id ? courtMap.get(activeMatch.court_id) : 'Tại sân'}
               </p>
               <h2 className="text-lg font-bold">
-                {teamMap.get(activeMatch.team1_id ?? '')} vs{' '}
-                {teamMap.get(activeMatch.team2_id ?? '')}
+                {activeMatch.team1_name_override ?? teamMap.get(activeMatch.team1_id ?? '')} vs{' '}
+                {activeMatch.team2_name_override ?? teamMap.get(activeMatch.team2_id ?? '')}
               </h2>
-              {activeMatch.team1_id && activeMatch.team2_id && (
+              {((activeMatch.team1_id && activeMatch.team2_id) || activeMatch.allow_null_teams) && (
                 <div className="pt-2">
                   <Button
                     type="button"
@@ -1123,7 +1180,7 @@ export default function RefereeScoringPage() {
                   {/* Team 1 */}
                   <div className="flex flex-col items-center space-y-3">
                     <p className="text-xs text-gray-300 font-medium truncate max-w-full">
-                      {teamMap.get(activeMatch.team1_id ?? '')}
+                      {activeMatch.team1_name_override ?? teamMap.get(activeMatch.team1_id ?? '')}
                     </p>
                     <button
                       type="button"
@@ -1155,7 +1212,7 @@ export default function RefereeScoringPage() {
                   {/* Team 2 */}
                   <div className="flex flex-col items-center space-y-3">
                     <p className="text-xs text-gray-300 font-medium truncate max-w-full">
-                      {teamMap.get(activeMatch.team2_id ?? '')}
+                      {activeMatch.team2_name_override ?? teamMap.get(activeMatch.team2_id ?? '')}
                     </p>
                     <button
                       type="button"
@@ -1318,8 +1375,11 @@ export default function RefereeScoringPage() {
                     match_index: landMatch.match_index,
                     team1_id: landMatch.team1_id,
                     team2_id: landMatch.team2_id,
-                    team1_name: teamMap.get(landMatch.team1_id ?? '') ?? 'Đội 1',
-                    team2_name: teamMap.get(landMatch.team2_id ?? '') ?? 'Đội 2',
+                    allow_null_teams: landMatch.allow_null_teams,
+                    team1_name:
+                      landMatch.team1_name_override ?? teamMap.get(landMatch.team1_id ?? '') ?? 'Đội 1',
+                    team2_name:
+                      landMatch.team2_name_override ?? teamMap.get(landMatch.team2_id ?? '') ?? 'Đội 2',
                     team1_players: landMatch.team1_players,
                     team2_players: landMatch.team2_players,
                     squad_roster_a: landMatch.squad_roster_a,

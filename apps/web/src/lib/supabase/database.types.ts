@@ -1571,6 +1571,7 @@ export type Database = {
           team_size: number;
           team_battle_config: Json | null;
           club_battle_config: Json | null;
+          rotation_config: Json | null;
           ranking_rules: Json | null;
           scoring_rules: Json;
           draw_rules: Json;
@@ -1587,6 +1588,7 @@ export type Database = {
           team_size?: number;
           team_battle_config?: Json | null;
           club_battle_config?: Json | null;
+          rotation_config?: Json | null;
           ranking_rules?: Json | null;
           scoring_rules?: Json;
           draw_rules?: Json;
@@ -1600,6 +1602,7 @@ export type Database = {
           team_size?: number;
           team_battle_config?: Json | null;
           club_battle_config?: Json | null;
+          rotation_config?: Json | null;
           ranking_rules?: Json | null;
           scoring_rules?: Json;
           draw_rules?: Json;
@@ -1874,6 +1877,11 @@ export type Database = {
           match_index: number;
           team1_id: string | null;
           team2_id: string | null;
+          team_a_player_ids: string[] | null;
+          team_b_player_ids: string[] | null;
+          team_a_slot_labels: string[] | null;
+          team_b_slot_labels: string[] | null;
+          court_label: string | null;
           winner_id: string | null;
           loser_id: string | null;
           status: Database['public']['Enums']['match_status'];
@@ -1918,6 +1926,11 @@ export type Database = {
           match_index?: number;
           team1_id?: string | null;
           team2_id?: string | null;
+          team_a_player_ids?: string[] | null;
+          team_b_player_ids?: string[] | null;
+          team_a_slot_labels?: string[] | null;
+          team_b_slot_labels?: string[] | null;
+          court_label?: string | null;
           winner_id?: string | null;
           loser_id?: string | null;
           status?: Database['public']['Enums']['match_status'];
@@ -1945,6 +1958,11 @@ export type Database = {
           match_index?: number;
           team1_id?: string | null;
           team2_id?: string | null;
+          team_a_player_ids?: string[] | null;
+          team_b_player_ids?: string[] | null;
+          team_a_slot_labels?: string[] | null;
+          team_b_slot_labels?: string[] | null;
+          court_label?: string | null;
           winner_id?: string | null;
           loser_id?: string | null;
           status?: Database['public']['Enums']['match_status'];
@@ -4532,7 +4550,7 @@ export type Database = {
       club_role: 'owner' | 'admin' | 'member';
       tournament_status: 'draft' | 'registration' | 'in_progress' | 'completed' | 'cancelled';
       category_type: 'mens_singles' | 'womens_singles' | 'mens_doubles' | 'womens_doubles' | 'mixed_doubles';
-      tournament_format: 'round_robin' | 'knockout' | 'round_robin_knockout' | 'kings_court' | 'club_dual_meet' | 'team_round_robin';
+      tournament_format: 'round_robin' | 'knockout' | 'round_robin_knockout' | 'kings_court' | 'club_dual_meet' | 'team_round_robin' | 'random_partner_8';
       match_status: 'pending' | 'scheduled' | 'in_progress' | 'completed' | 'walkover' | 'cancelled' | 'calling' | 'submitted';
       registration_status: 'pending' | 'approved' | 'rejected';
       feeder_slot: 'winner' | 'loser';

@@ -59,13 +59,15 @@ interface DraftCategory {
     | 'round_robin_knockout'
     | 'kings_court'
     | 'club_dual_meet'
-    | 'team_round_robin';
+    | 'team_round_robin'
+    | 'random_partner_8';
   groupCount: number;
   advancingPerGroup: number;
   pointsToWin: number;
   mustWinByTwo: boolean;
   maxPoints: number | null;
   gamesPerMatch: 1 | 3 | 5;
+  scoringMode?: 'side_out' | 'rally';
   winPoints: 1 | 2 | 3;
   tieBreakerMode: 'point_diff_first' | 'head_to_head_first';
   walkoverPolicy: 'default_score' | 'remove_results';
@@ -89,7 +91,8 @@ type TournamentTemplateId =
   | 'club_dual_meet'
   | 'team_round_robin'
   | 'team_battle_4'
-  | 'mlb_mlp';
+  | 'mlb_mlp'
+  | 'random_partner_8';
 
 const TOURNAMENT_TEMPLATES: Array<{
   id: TournamentTemplateId;
@@ -140,6 +143,13 @@ const TOURNAMENT_TEMPLATES: Array<{
     subtitle:
       'Chuyên nghiệp 4–6 VĐV/đội (dự bị xoay tua) • 4 trận đôi + DREAMBREAKER™ luân phiên 4 điểm • BXH 3-2-1-0',
     badge: 'Pro Team',
+  },
+  {
+    id: 'random_partner_8',
+    title: '🔄 Xoay Vòng Đồng Đội (Random Partner – 8 VĐV)',
+    subtitle:
+      '8 VĐV • 2 sân • 7 vòng (14 trận), mỗi VĐV bắt cặp đúng 1 lần với 7 người còn lại • BXH cá nhân',
+    badge: '8 VĐV',
   },
 ];
 
@@ -453,6 +463,37 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         },
       ]);
       handleCourtCountChange(4);
+    } else if (tpl === 'random_partner_8') {
+      setCategories([
+        {
+          id: crypto.randomUUID(),
+          name: 'Xoay Vòng 8 VĐV (Random Partner)',
+          type: 'mixed_doubles',
+          format: 'random_partner_8',
+          groupCount: 1,
+          advancingPerGroup: 2,
+          pointsToWin: 11,
+          mustWinByTwo: false,
+          maxPoints: 11,
+          gamesPerMatch: 1,
+          scoringMode: 'side_out',
+          winPoints: 1,
+          tieBreakerMode: 'point_diff_first',
+          walkoverPolicy: 'default_score',
+          teamFormationMode: 'random_draw',
+          rrVariant: 'random_partner',
+          enforceBlacklist: false,
+          blacklistSeriesKey: '',
+          blacklistTopN: 3,
+          blacklistScope: 'permanent',
+          blacklistLastNSeasons: 3,
+          deadlockFallbackPolicy: 'block_and_ask',
+          teamBattleEnabled: false,
+          teamBattleConfig: null,
+          clubBattleConfig: null,
+        },
+      ]);
+      handleCourtCountChange(2);
     }
   };
 
@@ -651,9 +692,11 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           ? mlbCfg.min_roster_size
           : isTb4
             ? (tbCfg as TeamBattleConfig).roster_size
-            : c.type === 'mens_singles' || c.type === 'womens_singles'
+            : c.format === 'random_partner_8'
               ? 1
-              : 2;
+              : c.type === 'mens_singles' || c.type === 'womens_singles'
+                ? 1
+                : 2;
 
       return {
         tournament_id: tournament.id,
@@ -667,13 +710,15 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         club_battle_config: cbCfg
           ? (JSON.parse(JSON.stringify(cbCfg)) as import('@/lib/supabase/database.types').Json)
           : null,
-        group_count: cbCfg || c.format === 'knockout' ? 1 : c.groupCount,
+        group_count: cbCfg || c.format === 'knockout' || c.format === 'random_partner_8' ? 1 : c.groupCount,
         advancing_per_group: c.advancingPerGroup,
         scoring_rules: {
           pointsToWin: c.pointsToWin,
           mustWinByTwo: c.mustWinByTwo,
           maxPoints: c.maxPoints,
           gamesPerMatch: c.gamesPerMatch,
+          scoring_mode: c.scoringMode === 'rally' ? 'rally' : 'side_out',
+          rally_scoring: c.scoringMode === 'rally',
           winPoints: c.winPoints,
           win_points: c.winPoints,
           lossPoints: 0,
@@ -1015,13 +1060,16 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                 cat.teamBattleEnabled &&
                 cat.teamBattleConfig?.enabled,
             );
+            const isRandomPartner8 = cat.format === 'random_partner_8';
             const isAnyTeamBattle = isMlbMlp || isTeamBattle4 || isClubVsClub;
             const isLegacySpecialFormat =
               !isAnyTeamBattle &&
+              !isRandomPartner8 &&
               (cat.format === 'kings_court' ||
                 cat.format === 'club_dual_meet' ||
                 cat.format === 'team_round_robin');
-            const showGroupSettings = !isClubVsClub && cat.format === 'round_robin_knockout';
+            const showGroupSettings =
+              !isClubVsClub && !isRandomPartner8 && cat.format === 'round_robin_knockout';
 
             const updateCbCfg = (nextCbCfg: ClubVsClubBattleConfig) => {
               updateCategory(cat.id, {
@@ -1255,6 +1303,45 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                         ⚔️ Giao lưu 2 CLB + Team Battle (31 trận + Rally 75đ)
                       </button>
 
+                      <button
+                        type="button"
+                        data-testid="format-pill-random_partner_8"
+                        onClick={() => {
+                          updateCategory(cat.id, {
+                            name:
+                              cat.name === 'Đôi Nam Phong Trào' || !cat.name.trim()
+                                ? 'Xoay Vòng 8 VĐV (Random Partner)'
+                                : cat.name,
+                            format: 'random_partner_8',
+                            type: 'mixed_doubles',
+                            groupCount: 1,
+                            pointsToWin: 11,
+                            mustWinByTwo: false,
+                            maxPoints: 11,
+                            gamesPerMatch: 1,
+                            scoringMode: 'side_out',
+                            winPoints: 1,
+                            teamFormationMode: 'random_draw',
+                            rrVariant: 'random_partner',
+                            enforceBlacklist: false,
+                            teamBattleEnabled: false,
+                            teamBattleConfig: null,
+                            clubBattleConfig: null,
+                          });
+                          setSelectedTemplate('random_partner_8');
+                          if (courtCount < 2) {
+                            handleCourtCountChange(2);
+                          }
+                        }}
+                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                          isRandomPartner8
+                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                        }`}
+                      >
+                        🔄 Xoay Vòng Đồng Đội (Random Partner – 8 VĐV)
+                      </button>
+
                       {isLegacySpecialFormat && (
                         <button
                           type="button"
@@ -1271,6 +1358,48 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                         className="rounded-xl border border-[#0F3D2E]/20 bg-[#ECFDF5] p-3 text-sm text-[#0F3D2E] font-medium leading-relaxed"
                       >
                         4 VĐV/đội (2 Nam – 2 Nữ) • Vòng bảng 3 ND (Nam, Nữ, Nam Nữ) • Knockout 4 ND (Hòa 2–2: Hiệu số → Final Battle chạm 11)
+                      </div>
+                    )}
+
+                    {isRandomPartner8 && (
+                      <div
+                        data-testid="rp8-summary-card"
+                        className="rounded-xl border border-[#0F3D2E]/20 bg-[#ECFDF5] p-3 text-sm text-[#0F3D2E] font-medium space-y-2"
+                      >
+                        <p className="font-bold">
+                          🔄 8 VĐV (A–H) • 2 Sân • 7 Vòng (14 Trận) — Mỗi VĐV đánh 7 trận với 7 đồng đội khác nhau • Bảng xếp hạng cá nhân
+                        </p>
+                        <div className="space-y-1">
+                          <Label className="text-xs font-bold text-[#0F3D2E]">
+                            Kiểu tính điểm
+                          </Label>
+                          <div className="grid grid-cols-2 gap-1 rounded-xl bg-white/80 p-1 border border-[#0F3D2E]/15">
+                            <button
+                              type="button"
+                              data-testid="rp8-scoring-sideout"
+                              onClick={() => updateCategory(cat.id, { scoringMode: 'side_out' })}
+                              className={`h-9 rounded-lg text-xs font-bold transition ${
+                                cat.scoringMode !== 'rally'
+                                  ? 'bg-[#0F3D2E] text-white shadow-xs'
+                                  : 'text-slate-600'
+                              }`}
+                            >
+                              Quốc tế (Side-out)
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="rp8-scoring-rally"
+                              onClick={() => updateCategory(cat.id, { scoringMode: 'rally' })}
+                              className={`h-9 rounded-lg text-xs font-bold transition ${
+                                cat.scoringMode === 'rally'
+                                  ? 'bg-[#0F3D2E] text-white shadow-xs'
+                                  : 'text-slate-600'
+                              }`}
+                            >
+                              Rally Scoring
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     )}
 
@@ -1496,10 +1625,10 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                     )}
                   </div>
 
-                  {/* Tên nội dung & Thể loại (ẩn Thể loại khi chọn Đồng đội) */}
+                  {/* Tên nội dung & Thể loại (ẩn Thể loại khi chọn Đồng đội hoặc Xoay vòng 8) */}
                   <div
                     className={
-                      isAnyTeamBattle
+                      isAnyTeamBattle || isRandomPartner8
                         ? 'grid grid-cols-1 gap-4'
                         : 'grid grid-cols-1 sm:grid-cols-2 gap-4'
                     }
@@ -1515,7 +1644,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                       />
                     </div>
 
-                    {!isAnyTeamBattle && (
+                    {!isAnyTeamBattle && !isRandomPartner8 && (
                       <div className="space-y-1.5">
                         <Label>Thể loại</Label>
                         <select
