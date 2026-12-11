@@ -58,6 +58,10 @@ export default async function ScarSessionDetailPage({
     session_id: string;
     match_number: number;
     match_format: 'singles' | 'doubles';
+    round_number?: number | null;
+    court_number?: number | null;
+    team_a_slot_labels?: string[] | null;
+    team_b_slot_labels?: string[] | null;
     sets: WaterSetScore[];
     winner_side: 'a' | 'b' | null;
     scar_value: number;
@@ -95,20 +99,40 @@ export default async function ScarSessionDetailPage({
   }
 
   const completedMatches = rawMatches.filter((m) => m.status === 'completed');
-  const recordMap = new Map<string, { played: number; won: number; lost: number }>();
+  const recordMap = new Map<
+    string,
+    { played: number; won: number; lost: number; pointsFor: number; pointsAgainst: number }
+  >();
   completedMatches.forEach((m) => {
+    const setsArr = Array.isArray(m.sets) ? m.sets : [];
+    const totalA = setsArr.reduce((sum, st) => sum + Math.max(0, Number(st.score_a) || 0), 0);
+    const totalB = setsArr.reduce((sum, st) => sum + Math.max(0, Number(st.score_b) || 0), 0);
     (m.scar_match_participants ?? []).forEach((mp) => {
-      const cur = recordMap.get(mp.player_id) ?? { played: 0, won: 0, lost: 0 };
+      const cur = recordMap.get(mp.player_id) ?? {
+        played: 0,
+        won: 0,
+        lost: 0,
+        pointsFor: 0,
+        pointsAgainst: 0,
+      };
       cur.played += 1;
       if (mp.is_winner) cur.won += 1;
       else cur.lost += 1;
+      cur.pointsFor += mp.side === 'a' ? totalA : totalB;
+      cur.pointsAgainst += mp.side === 'a' ? totalB : totalA;
       recordMap.set(mp.player_id, cur);
     });
   });
 
   const participants: ScarParticipantView[] = rawParts.map((r) => {
     const uid = r.players?.profile_id ?? null;
-    const rec = recordMap.get(r.player_id) ?? { played: 0, won: 0, lost: 0 };
+    const rec = recordMap.get(r.player_id) ?? {
+      played: 0,
+      won: 0,
+      lost: 0,
+      pointsFor: 0,
+      pointsAgainst: 0,
+    };
     return {
       id: r.id,
       session_id: r.session_id,
@@ -126,6 +150,9 @@ export default async function ScarSessionDetailPage({
       matches_played: rec.played,
       matches_won: rec.won,
       matches_lost: rec.lost,
+      points_for: rec.pointsFor,
+      points_against: rec.pointsAgainst,
+      point_diff: rec.pointsFor - rec.pointsAgainst,
     };
   });
 
@@ -134,6 +161,10 @@ export default async function ScarSessionDetailPage({
     session_id: m.session_id,
     match_number: m.match_number,
     match_format: m.match_format,
+    round_number: m.round_number ?? null,
+    court_number: m.court_number ?? null,
+    team_a_slot_labels: Array.isArray(m.team_a_slot_labels) ? m.team_a_slot_labels : [],
+    team_b_slot_labels: Array.isArray(m.team_b_slot_labels) ? m.team_b_slot_labels : [],
     sets: Array.isArray(m.sets) ? m.sets : [],
     winner_side: m.winner_side,
     scar_value: m.scar_value,

@@ -13,6 +13,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {
+  getScarRotationPreviewMeta,
+} from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { loadScarInviteCandidates } from '@/lib/scar/queries';
@@ -50,6 +53,10 @@ export function ScarSessionCreateClient({
   const [clubId, setClubId] = useState<string>(initialClubId ?? '');
   const [targetScore, setTargetScore] = useState<11 | 15>(11);
   const [winByTwo, setWinByTwo] = useState(false);
+  const [pairingMode, setPairingMode] = useState<'free_pairing' | 'random_partner_rotation'>(
+    'free_pairing',
+  );
+  const [shortCycleFor10, setShortCycleFor10] = useState(false);
 
   const [inviteTab, setInviteTab] = useState<'friends' | 'club' | 'guest'>(
     initialClubId ? 'club' : 'friends',
@@ -86,6 +93,10 @@ export function ScarSessionCreateClient({
   const selectedList = useMemo(() => Object.values(selectedMap), [selectedMap]);
   const totalSelectedCount = 1 + selectedList.length + guestNames.length; // +1 for Host
   const isUnderRecommended = totalSelectedCount < 6;
+  const rotationPreview = useMemo(
+    () => getScarRotationPreviewMeta(totalSelectedCount, shortCycleFor10),
+    [totalSelectedCount, shortCycleFor10],
+  );
 
   const visibleCandidates = useMemo(() => {
     const source = inviteTab === 'friends' ? friends : clubMembers;
@@ -156,6 +167,8 @@ export function ScarSessionCreateClient({
       p_invited_user_ids: invitedUserIds,
       p_invite_sources: inviteSources,
       p_guest_names: guestNames,
+      p_pairing_mode: pairingMode,
+      p_short_cycle: shortCycleFor10,
     });
 
     if (error || !data?.session_id) {
@@ -200,6 +213,7 @@ export function ScarSessionCreateClient({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="VD: Kèo Thứ 5 Sân 123 Cầu Giấy"
+              data-testid="scar-title-input"
               required
               className="w-full h-11 rounded-xl border border-slate-200 px-3.5 text-base text-[#0F172A] focus:outline-none focus:border-[#0F3D2E] focus:ring-2 focus:ring-[#0F3D2E]/20"
             />
@@ -297,6 +311,94 @@ export function ScarSessionCreateClient({
             />
             <span>Phải thắng cách biệt 2 điểm</span>
           </label>
+
+          {/* Pairing mode selection: Free vs Flexible 6-10 Rotating Partner */}
+          <div className="pt-2 border-t border-slate-100 space-y-2">
+            <label className="block text-xs font-bold text-slate-600">
+              Chế độ bắt cặp
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                data-testid="scar-mode-free"
+                onClick={() => setPairingMode('free_pairing')}
+                className={`min-h-[48px] rounded-xl border px-3 py-2.5 text-left transition ${
+                  pairingMode === 'free_pairing'
+                    ? 'border-[#0F3D2E] bg-[#ECFDF5] ring-1 ring-[#0F3D2E]'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                }`}
+              >
+                <div className="text-xs font-extrabold text-[#0F172A]">⚔️ Tự bắt cặp tự do</div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  Lên sân tự chọn 1v1 hoặc 2v2 từng trận
+                </div>
+              </button>
+
+              <button
+                type="button"
+                data-testid="scar-mode-rotation"
+                onClick={() => setPairingMode('random_partner_rotation')}
+                className={`min-h-[48px] rounded-xl border px-3 py-2.5 text-left transition ${
+                  pairingMode === 'random_partner_rotation'
+                    ? 'border-[#0F3D2E] bg-[#ECFDF5] ring-1 ring-[#0F3D2E]'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                }`}
+              >
+                <div className="text-xs font-extrabold text-[#0F172A]">
+                  🔄 Xoay vòng Đồng đội (6–10 người)
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5">
+                  0% trùng đồng đội • Cân bằng trận &amp; lượt nghỉ
+                </div>
+              </button>
+            </div>
+
+            {pairingMode === 'random_partner_rotation' && (
+              <div
+                data-testid="scar-rotation-preview"
+                className={`rounded-xl border px-3 py-2.5 space-y-2 ${
+                  rotationPreview.valid
+                    ? 'border-[#0F3D2E]/25 bg-[#ECFDF5]/80 text-[#0F3D2E]'
+                    : 'border-amber-200 bg-amber-50/80 text-amber-900'
+                }`}
+              >
+                <p className="text-xs font-extrabold tabular-nums">
+                  {totalSelectedCount === 10
+                    ? '10 người • 2 sân • Chọn chu kỳ đấu:'
+                    : rotationPreview.summaryText}
+                </p>
+
+                {totalSelectedCount === 10 && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="scar-10p-full-btn"
+                      onClick={() => setShortCycleFor10(false)}
+                      className={`min-h-[40px] rounded-lg px-2 text-xs font-extrabold border transition ${
+                        !shortCycleFor10
+                          ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      10 vòng (20 trận)
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="scar-10p-short-btn"
+                      onClick={() => setShortCycleFor10(true)}
+                      className={`min-h-[40px] rounded-lg px-2 text-xs font-extrabold border transition ${
+                        shortCycleFor10
+                          ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                          : 'bg-white text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      5 vòng nhanh (10 trận)
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </section>
 
         {/* 2. Invite & Roster Picker */}
@@ -332,6 +434,7 @@ export function ScarSessionCreateClient({
           <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
             <button
               type="button"
+              data-testid="scar-invite-tab-friends"
               onClick={() => setInviteTab('friends')}
               className={`min-h-[44px] rounded-lg text-xs font-bold transition ${
                 inviteTab === 'friends'
@@ -343,6 +446,7 @@ export function ScarSessionCreateClient({
             </button>
             <button
               type="button"
+              data-testid="scar-invite-tab-club"
               onClick={() => setInviteTab('club')}
               className={`min-h-[44px] rounded-lg text-xs font-bold transition ${
                 inviteTab === 'club'
@@ -354,6 +458,7 @@ export function ScarSessionCreateClient({
             </button>
             <button
               type="button"
+              data-testid="scar-invite-tab-guest"
               onClick={() => setInviteTab('guest')}
               className={`min-h-[44px] rounded-lg text-xs font-bold transition ${
                 inviteTab === 'guest'
@@ -378,11 +483,13 @@ export function ScarSessionCreateClient({
                       handleAddGuest();
                     }
                   }}
+                  data-testid="scar-guest-input"
                   placeholder="Nhập tên khách vãng lai (Ghost Player)"
                   className="flex-1 h-11 rounded-xl border border-slate-200 px-3 text-base focus:outline-none focus:border-[#0F3D2E]"
                 />
                 <button
                   type="button"
+                  data-testid="scar-guest-add-btn"
                   onClick={handleAddGuest}
                   className="min-h-[44px] px-4 rounded-xl bg-[#0F3D2E] text-white text-xs font-bold flex items-center gap-1.5 hover:bg-[#165B43]"
                 >
@@ -516,6 +623,7 @@ export function ScarSessionCreateClient({
           <button
             type="submit"
             disabled={submitting || !title.trim()}
+            data-testid="scar-submit-btn"
             className="w-full min-h-[52px] rounded-2xl bg-[#0F3D2E] hover:bg-[#165B43] active:scale-[0.99] text-white font-bold text-[15px] shadow-lg flex items-center justify-center gap-2 transition disabled:opacity-50"
           >
             {submitting ? (

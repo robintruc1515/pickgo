@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import {
   determineWaterMatchWinner,
+  isScarRotationPairingMode,
   type PickleballCourtPlayer,
   type PickleballLiveStateJson,
   type WaterSetScore,
@@ -32,6 +33,7 @@ import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { LandscapeRefereeCourt } from '@/components/court/landscape-referee-court';
 import { ScarMatchCreateSheet } from './ScarMatchCreateSheet';
 import { ScarSettlementSheet } from './ScarSettlementSheet';
+import { ScarRotationPanel } from './ScarRotationPanel';
 import { loadScarInviteCandidates } from '@/lib/scar/queries';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import type {
@@ -90,6 +92,7 @@ export function ScarSessionDetailClient({
   const [invitingUserId, setInvitingUserId] = useState<string | null>(null);
 
   const isHost = session.created_by === currentUserId;
+  const isRotationMode = isScarRotationPairingMode(session.pairing_mode);
   const myParticipant = useMemo(
     () => participants.find((p) => p.user_id === currentUserId) ?? null,
     [currentUserId, participants],
@@ -137,6 +140,10 @@ export function ScarSessionDetailClient({
       session_id: string;
       match_number: number;
       match_format: 'singles' | 'doubles';
+      round_number?: number | null;
+      court_number?: number | null;
+      team_a_slot_labels?: string[] | null;
+      team_b_slot_labels?: string[] | null;
       sets: WaterSetScore[];
       winner_side: 'a' | 'b' | null;
       scar_value: number;
@@ -173,20 +180,40 @@ export function ScarSessionDetailClient({
     }
 
     const completedMatches = rawMatches.filter((m) => m.status === 'completed');
-    const recordMap = new Map<string, { played: number; won: number; lost: number }>();
+    const recordMap = new Map<
+      string,
+      { played: number; won: number; lost: number; pointsFor: number; pointsAgainst: number }
+    >();
     completedMatches.forEach((m) => {
+      const setsArr = Array.isArray(m.sets) ? m.sets : [];
+      const totalA = setsArr.reduce((sum, st) => sum + Math.max(0, Number(st.score_a) || 0), 0);
+      const totalB = setsArr.reduce((sum, st) => sum + Math.max(0, Number(st.score_b) || 0), 0);
       (m.scar_match_participants ?? []).forEach((mp) => {
-        const cur = recordMap.get(mp.player_id) ?? { played: 0, won: 0, lost: 0 };
+        const cur = recordMap.get(mp.player_id) ?? {
+          played: 0,
+          won: 0,
+          lost: 0,
+          pointsFor: 0,
+          pointsAgainst: 0,
+        };
         cur.played += 1;
         if (mp.is_winner) cur.won += 1;
         else cur.lost += 1;
+        cur.pointsFor += mp.side === 'a' ? totalA : totalB;
+        cur.pointsAgainst += mp.side === 'a' ? totalB : totalA;
         recordMap.set(mp.player_id, cur);
       });
     });
 
     const mappedParts: ScarParticipantView[] = rawParts.map((r) => {
       const uid = r.players?.profile_id ?? null;
-      const rec = recordMap.get(r.player_id) ?? { played: 0, won: 0, lost: 0 };
+      const rec = recordMap.get(r.player_id) ?? {
+        played: 0,
+        won: 0,
+        lost: 0,
+        pointsFor: 0,
+        pointsAgainst: 0,
+      };
       return {
         id: r.id,
         session_id: r.session_id,
@@ -204,6 +231,9 @@ export function ScarSessionDetailClient({
         matches_played: rec.played,
         matches_won: rec.won,
         matches_lost: rec.lost,
+        points_for: rec.pointsFor,
+        points_against: rec.pointsAgainst,
+        point_diff: rec.pointsFor - rec.pointsAgainst,
       };
     });
 
@@ -212,6 +242,10 @@ export function ScarSessionDetailClient({
       session_id: m.session_id,
       match_number: m.match_number,
       match_format: m.match_format,
+      round_number: m.round_number ?? null,
+      court_number: m.court_number ?? null,
+      team_a_slot_labels: Array.isArray(m.team_a_slot_labels) ? m.team_a_slot_labels : [],
+      team_b_slot_labels: Array.isArray(m.team_b_slot_labels) ? m.team_b_slot_labels : [],
       sets: Array.isArray(m.sets) ? m.sets : [],
       winner_side: m.winner_side,
       scar_value: m.scar_value,
@@ -512,8 +546,22 @@ export function ScarSessionDetailClient({
         </div>
       )}
 
-      {/* 2 Tabs: Sổ Sẹo Trực Tiếp vs Trận đã đấu */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 shadow-xs">
+      {/* Main Content: Rotating 6–10 Partner Mode vs Free Pairing */}
+      {isRotationMode ? (
+        <ScarRotationPanel
+          session={session}
+          participants={participants}
+          matches={matches}
+          isHost={isHost}
+          currentUserId={currentUserId}
+          onOpenReferee={(matchId) => setRefereeMatchId(matchId)}
+          onOpenShare={openShareModal}
+          onReload={reloadSession}
+        />
+      ) : (
+        <>
+          {/* 2 Tabs: Sổ Sẹo Trực Tiếp vs Trận đã đấu */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 shadow-xs">
         <button
           type="button"
           onClick={() => setActiveTab('board')}
@@ -713,23 +761,37 @@ export function ScarSessionDetailClient({
           )}
         </div>
       )}
+        </>
+      )}
 
       {/* Sticky Bottom CTA Bar (clears mobile ZaloBottomNav completely) */}
       <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-4 z-30 rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-md p-2 shadow-lg">
         <div className="grid grid-cols-2 gap-2">
+          {isRotationMode ? (
+            <button
+              type="button"
+              onClick={openShareModal}
+              className="min-h-[48px] rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 text-[#0F3D2E] font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs transition"
+            >
+              <Share2 className="w-4 h-4 text-[#0F3D2E]" />
+              <span>Mời / Thêm người</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setRematchTarget(null);
+                setCreateMatchOpen(true);
+              }}
+              className="min-h-[48px] rounded-2xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm transition"
+            >
+              <Plus className="w-4 h-4 text-[#F4D77B]" />
+              <span>+ Bắt cặp &amp; Tạo trận</span>
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => {
-              setRematchTarget(null);
-              setCreateMatchOpen(true);
-            }}
-            className="min-h-[48px] rounded-2xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm transition"
-          >
-            <Plus className="w-4 h-4 text-[#F4D77B]" />
-            <span>+ Bắt cặp &amp; Tạo trận</span>
-          </button>
-          <button
-            type="button"
+            data-testid="scar-settle-open-btn"
             onClick={() => setSettlementOpen(true)}
             className="min-h-[48px] rounded-2xl border border-[#C9A227] bg-[#FFFDF5] hover:bg-amber-50 text-[#0F3D2E] font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs transition"
           >

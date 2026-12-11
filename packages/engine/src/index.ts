@@ -443,3 +443,22 @@ export {
   type PickleballServeAction,
   type InitPickleballServeOptions,
 } from './pickleball/serve-engine.js';
+
+export {
+  ROTATION_SLOT_CODES,
+  isScarRotationPairingMode,
+  getScarRotationSlotCodes,
+  getScarRotationPreviewMeta,
+  generateRotatingPartnerSchedule,
+  parseScarRotationConfig,
+  type RotationSlotCode,
+  type SupportedRotationPlayerCount,
+  type RotatingPartnerPlayerInput,
+  type RotatingPartnerMatch,
+  type RotatingPartnerRoundBye,
+  type ScarRotationSlotPlayer,
+  type ScarRotationByeEntry,
+  type ScarRotationConfig,
+  type RotatingPartnerScheduleResult,
+  type ScarRotationPreviewMeta,
+} from './formats/random-partner-rotation.js';

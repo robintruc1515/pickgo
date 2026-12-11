@@ -340,6 +340,7 @@ export function ScarSettlementSheet({
                   onChange={(e) => setSingleTotalVnd(e.target.value)}
                   placeholder="500000"
                   aria-label="Tổng chi phí (VNĐ)"
+                  data-testid="scar-settle-total-input"
                   className="w-full h-12 rounded-xl border border-slate-300 bg-white px-3.5 pr-14 text-lg font-extrabold text-[#0F3D2E] focus:outline-none focus:border-[#0F3D2E]"
                 />
                 <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
@@ -412,6 +413,7 @@ export function ScarSettlementSheet({
               <div className="pt-1 border-t border-slate-200/80">
                 <button
                   type="button"
+                  data-testid="scar-settle-options-btn"
                   onClick={() => setOptionsOpen((v) => !v)}
                   className="w-full min-h-[44px] flex items-center justify-between text-xs font-bold text-slate-600 py-1"
                 >
@@ -450,6 +452,7 @@ export function ScarSettlementSheet({
                       </label>
                       <select
                         value={roundingMode}
+                        data-testid="scar-settle-rounding-select"
                         onChange={(e) => setRoundingMode(e.target.value as ScarRoundingMode)}
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-2.5 text-base font-semibold text-[#0F172A]"
                       >
@@ -515,7 +518,10 @@ export function ScarSettlementSheet({
             </div>
             <div className="rounded-xl border border-slate-200 bg-white p-2.5">
               <div className="text-[10px] font-bold uppercase text-slate-400">Tổng thu dự kiến</div>
-              <div className="text-sm font-extrabold text-[#0F3D2E] tabular-nums mt-0.5">
+              <div
+                data-testid="scar-settle-projected-total"
+                className="text-sm font-extrabold text-[#0F3D2E] tabular-nums mt-0.5"
+              >
                 {formatVnd(splitResult.totalProjectedVnd)}
               </div>
             </div>
@@ -623,6 +629,7 @@ export function ScarSettlementSheet({
             <button
               type="button"
               disabled={saving || effectiveTotalCost <= 0}
+              data-testid="scar-settle-save-btn"
               onClick={() => void handleSaveSettlement()}
               className="w-full min-h-[48px] rounded-2xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-bold text-sm flex items-center justify-center gap-2 transition disabled:opacity-45"
             >

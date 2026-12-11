@@ -1,6 +1,7 @@
 import type {
   ScarExpenseItem,
   ScarHostBankInfo,
+  ScarRotationConfig,
   ScarRoundingMode,
   WaterScoringRules,
   WaterSetScore,
@@ -16,7 +17,8 @@ export type ScarSessionStatus =
 export type ScarInviteSource = 'host' | 'friend' | 'club' | 'link' | 'guest';
 export type ScarRsvpStatus = 'invited' | 'accepted' | 'declined' | 'checked_in';
 export type ScarPaymentStatus = 'unpaid' | 'paid' | 'waived';
-export type ScarMatchStatus = 'playing' | 'pending_confirm' | 'completed' | 'cancelled';
+export type ScarMatchStatus = 'scheduled' | 'playing' | 'pending_confirm' | 'completed' | 'cancelled';
+export type ScarPairingMode = 'free_pairing' | 'random_partner_8' | 'random_partner_rotation';
 
 export interface ScarSessionRow {
   id: string;
@@ -26,6 +28,8 @@ export interface ScarSessionRow {
   location: string | null;
   scheduled_at: string;
   min_players: number;
+  pairing_mode?: ScarPairingMode;
+  rotation_config?: ScarRotationConfig | unknown | null;
   scoring_rules: Partial<WaterScoringRules>;
   status: ScarSessionStatus;
   expense_items: ScarExpenseItem[];
@@ -57,6 +61,9 @@ export interface ScarParticipantView {
   matches_played: number;
   matches_won: number;
   matches_lost: number;
+  points_for: number;
+  points_against: number;
+  point_diff: number;
 }
 
 export interface ScarMatchParticipantView {
@@ -74,6 +81,10 @@ export interface ScarMatchView {
   session_id: string;
   match_number: number;
   match_format: 'singles' | 'doubles';
+  round_number?: number | null;
+  court_number?: number | null;
+  team_a_slot_labels?: string[];
+  team_b_slot_labels?: string[];
   sets: WaterSetScore[];
   winner_side: 'a' | 'b' | null;
   scar_value: number;

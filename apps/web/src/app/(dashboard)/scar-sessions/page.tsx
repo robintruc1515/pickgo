@@ -28,7 +28,7 @@ export default async function ScarSessionsPage({
     .from('scar_sessions')
     .select(
       `
-      id, club_id, invite_code, title, location, scheduled_at, status, total_cost_vnd,
+      id, club_id, invite_code, title, location, scheduled_at, status, total_cost_vnd, pairing_mode,
       clubs(name),
       scar_session_participants(player_id, total_scars, players(profile_id)),
       scar_matches(id, status)
@@ -54,6 +54,7 @@ export default async function ScarSessionsPage({
       scheduled_at: string;
       status: ScarSessionListCardItem['status'];
       total_cost_vnd: number;
+      pairing_mode?: string | null;
       clubs?: { name?: string | null } | null;
       scar_session_participants?: Array<{
         player_id: string;
@@ -76,6 +77,7 @@ export default async function ScarSessionsPage({
       scheduled_at: row.scheduled_at,
       status: row.status,
       total_cost_vnd: row.total_cost_vnd,
+      pairing_mode: row.pairing_mode ?? 'free_pairing',
       participant_count: parts.length,
       matches_count: activeMatches.length,
       my_scars: myPart ? myPart.total_scars : null,

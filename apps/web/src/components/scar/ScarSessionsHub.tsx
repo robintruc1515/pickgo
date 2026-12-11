@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { CalendarClock, ChevronRight, MapPin, Plus, ShieldCheck, Swords, Users } from 'lucide-react';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
+import { isScarRotationPairingMode } from '@tournament-os/engine';
 import type { ScarSessionStatus } from '@/lib/scar/types';
 
 export interface ScarSessionListCardItem {
@@ -16,6 +17,7 @@ export interface ScarSessionListCardItem {
   scheduled_at: string;
   status: ScarSessionStatus;
   total_cost_vnd: number;
+  pairing_mode?: string | null;
   participant_count: number;
   matches_count: number;
   my_scars: number | null;
@@ -102,6 +104,11 @@ export function ScarSessionsHub({
                       >
                         {badge.label}
                       </span>
+                      {isScarRotationPairingMode(s.pairing_mode) && (
+                        <span className="inline-flex items-center rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/25 px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D2E]">
+                          🔄 Xoay vòng {s.participant_count} VĐV
+                        </span>
+                      )}
                       {s.club_name && (
                         <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
                           {s.club_name}
