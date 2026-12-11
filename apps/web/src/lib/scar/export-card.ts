@@ -1,4 +1,8 @@
-import type { ScarExpenseItem, ScarSplitResult } from '@tournament-os/engine';
+import type {
+  ScarExpenseItem,
+  ScarRotationTopStandingItem,
+  ScarSplitResult,
+} from '@tournament-os/engine';
 
 function drawRoundRect(
   ctx: CanvasRenderingContext2D,
@@ -36,6 +40,7 @@ export async function renderScarSettlementCardPng(params: {
   totalMatches: number;
   expenseItems?: ScarExpenseItem[];
   split: ScarSplitResult;
+  rotationTopStandings?: ScarRotationTopStandingItem[];
 }): Promise<Blob | null> {
   if (typeof document === 'undefined') return null;
 
@@ -105,20 +110,63 @@ export async function renderScarSettlementCardPng(params: {
       : `Tổng ${params.split.totalScars} sẹo  •  Đơn giá ~${formatVnd(params.split.costPerScarRoundedVnd)} / sẹo`;
   ctx.fillText(rateSummary, 124, 512);
 
+  const hasTop3 = Boolean(params.rotationTopStandings && params.rotationTopStandings.length > 0);
+  let boardY = 590;
+
+  if (hasTop3) {
+    const podiumY = 582;
+    const podiumH = 228;
+    ctx.fillStyle = 'rgba(201, 162, 39, 0.14)';
+    drawRoundRect(ctx, 84, podiumY, W - 168, podiumH, 30);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(201, 162, 39, 0.5)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#F4D77B';
+    ctx.font = `800 22px ${font}`;
+    ctx.fillText('TOP 3 BXH CÁ NHÂN (XOAY VÒNG)', 120, podiumY + 42);
+
+    const top3 = params.rotationTopStandings!.slice(0, 3);
+    top3.forEach((row, idx) => {
+      const ry = podiumY + 62 + idx * 52;
+      const medal = row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : '🥉';
+      const slotTag = row.slotCode ? `[${row.slotCode}] ` : '';
+      const diffTxt = row.pointDiff > 0 ? `+${row.pointDiff}` : `${row.pointDiff}`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `700 23px ${font}`;
+      ctx.fillText(`${medal} ${slotTag}${row.name.slice(0, 20)}`, 120, ry + 32);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#A7F3D0';
+      ctx.font = `700 21px ${font}`;
+      ctx.fillText(
+        `${row.wins}T–${row.losses}B (HS ${diffTxt}) • ${row.totalScars} sẹo`,
+        W - 120,
+        ry + 32,
+      );
+    });
+
+    boardY = podiumY + podiumH + 26;
+  }
+
   // Main Board Card
-  const boardY = 590;
-  const boardH = 1110;
+  const boardH = 1760 - boardY;
   ctx.fillStyle = '#F8FAFC';
   drawRoundRect(ctx, 84, boardY, W - 168, boardH, 34);
   ctx.fill();
 
+  ctx.textAlign = 'left';
   ctx.fillStyle = '#0F172A';
   ctx.font = `800 30px ${font}`;
-  ctx.fillText('SỔ SẸO & PHÂN BỔ CHI PHÍ', 124, boardY + 68);
+  ctx.fillText('SỔ SẸO & PHÂN BỔ CHI PHÍ', 124, boardY + 66);
 
-  const visibleRows = params.split.participants.slice(0, 12);
-  const rowStartY = boardY + 106;
-  const rowGap = 78;
+  const rowGap = hasTop3 ? 74 : 78;
+  const maxRows = Math.max(6, Math.floor((boardH - 130) / rowGap));
+  const visibleRows = params.split.participants.slice(0, maxRows);
+  const rowStartY = boardY + 102;
 
   visibleRows.forEach((row, idx) => {
     const ry = rowStartY + idx * rowGap;

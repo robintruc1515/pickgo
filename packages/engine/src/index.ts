@@ -352,6 +352,7 @@ export {
   type ScarSplitInput,
   type ScarParticipantSplitResult,
   type ScarSplitResult,
+  type ScarRotationTopStandingItem,
 } from './finance/scar-splitter.js';
 
 // Zalo Post Formatters
@@ -458,6 +459,7 @@ export {
   type RotatingPartnerRoundBye,
   type ScarRotationSlotPlayer,
   type ScarRotationByeEntry,
+  type ScarRotationReplacementRecord,
   type ScarRotationConfig,
   type RotatingPartnerScheduleResult,
   type ScarRotationPreviewMeta,

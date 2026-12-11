@@ -278,6 +278,16 @@ function formatVnd(amount: number): string {
   return `${Math.round(amount).toLocaleString('vi-VN')}đ`;
 }
 
+export interface ScarRotationTopStandingItem {
+  rank: number;
+  slotCode?: string | null;
+  name: string;
+  wins: number;
+  losses: number;
+  pointDiff: number;
+  totalScars: number;
+}
+
 /**
  * Formats an App-Store-safe Zalo recap message ("Giao lưu Kiếm Sẹo — Chia chi phí sân bóng").
  */
@@ -290,12 +300,14 @@ export function formatScarZaloSummary(params: {
   split: ScarSplitResult;
   bankHint?: string | null;
   sessionUrl?: string | null;
+  rotationTopStandings?: ScarRotationTopStandingItem[];
+  rotationSubtitle?: string | null;
 }): string {
   const { split } = params;
   const lines: string[] = [
     `⚔️ GIAO LƯU KIẾM SẸO — CHIA CHI PHÍ SÂN BÓNG`,
     `🏟️ ${params.sessionTitle}${params.location ? ` • ${params.location}` : ''}`,
-    `${params.playedDateLabel ? `📅 ${params.playedDateLabel} • ` : ''}${params.totalMatches} trận đã đấu`,
+    `${params.playedDateLabel ? `📅 ${params.playedDateLabel} • ` : ''}${params.totalMatches} trận đã đấu${params.rotationSubtitle ? ` • ${params.rotationSubtitle}` : ''}`,
     ``,
     `💰 Tổng chi phí buổi: ${formatVnd(split.totalCostVnd)}`,
   ];
@@ -317,6 +329,18 @@ export function formatScarZaloSummary(params: {
     if (split.baseFeeVnd > 0) {
       lines.push(`🎟️ Phí sân tối thiểu: ${formatVnd(split.baseFeeVnd)}/người`);
     }
+  }
+
+  if (params.rotationTopStandings && params.rotationTopStandings.length > 0) {
+    lines.push(``, `🏆 TOP 3 BXH CÁ NHÂN:`);
+    params.rotationTopStandings.slice(0, 3).forEach((row) => {
+      const medal = row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : row.rank === 3 ? '🥉' : `#${row.rank}`;
+      const slotTag = row.slotCode ? `[${row.slotCode}] ` : '';
+      const diffText = row.pointDiff > 0 ? `+${row.pointDiff}` : `${row.pointDiff}`;
+      lines.push(
+        `${medal} ${slotTag}${row.name} • ${row.wins}T–${row.losses}B (HS ${diffText}) • ${row.totalScars} sẹo`,
+      );
+    });
   }
 
   lines.push(``, `📊 SỔ SẸO & ĐÓNG GÓP:`);

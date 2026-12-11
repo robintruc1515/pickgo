@@ -53,10 +53,13 @@ export function ScarSessionCreateClient({
   const [clubId, setClubId] = useState<string>(initialClubId ?? '');
   const [targetScore, setTargetScore] = useState<11 | 15>(11);
   const [winByTwo, setWinByTwo] = useState(false);
+  const [scoringMode, setScoringMode] = useState<'side_out' | 'rally'>('side_out');
   const [pairingMode, setPairingMode] = useState<'free_pairing' | 'random_partner_rotation'>(
     'free_pairing',
   );
   const [shortCycleFor10, setShortCycleFor10] = useState(false);
+  const [court1Name, setCourt1Name] = useState('Sân 1');
+  const [court2Name, setCourt2Name] = useState('Sân 2');
 
   const [inviteTab, setInviteTab] = useState<'friends' | 'club' | 'guest'>(
     initialClubId ? 'club' : 'friends',
@@ -160,8 +163,8 @@ export function ScarSessionCreateClient({
         best_of_sets: 1,
         target_score: targetScore,
         win_by_two: winByTwo,
-        rally_scoring: false,
-        scoring_mode: 'side_out',
+        rally_scoring: scoringMode === 'rally',
+        scoring_mode: scoringMode,
       },
       p_invited_player_ids: invitedPlayerIds,
       p_invited_user_ids: invitedUserIds,
@@ -169,6 +172,7 @@ export function ScarSessionCreateClient({
       p_guest_names: guestNames,
       p_pairing_mode: pairingMode,
       p_short_cycle: shortCycleFor10,
+      p_court_names: [court1Name.trim() || 'Sân 1', court2Name.trim() || 'Sân 2'],
     });
 
     if (error || !data?.session_id) {
@@ -302,15 +306,44 @@ export function ScarSessionCreateClient({
             </div>
           </div>
 
-          <label className="flex items-center gap-2 pt-0.5 text-xs font-semibold text-slate-600 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={winByTwo}
-              onChange={(e) => setWinByTwo(e.target.checked)}
-              className="h-4 w-4 rounded accent-[#0F3D2E]"
-            />
-            <span>Phải thắng cách biệt 2 điểm</span>
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={winByTwo}
+                onChange={(e) => setWinByTwo(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#0F3D2E]"
+              />
+              <span>Cách biệt 2 điểm</span>
+            </label>
+
+            <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                data-testid="scar-scoring-sideout"
+                onClick={() => setScoringMode('side_out')}
+                className={`min-h-[34px] rounded-lg px-2.5 text-[11px] font-bold transition ${
+                  scoringMode === 'side_out'
+                    ? 'bg-[#0F3D2E] text-white shadow-xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                Quốc tế (Side-out)
+              </button>
+              <button
+                type="button"
+                data-testid="scar-scoring-rally"
+                onClick={() => setScoringMode('rally')}
+                className={`min-h-[34px] rounded-lg px-2.5 text-[11px] font-bold transition ${
+                  scoringMode === 'rally'
+                    ? 'bg-[#0F3D2E] text-white shadow-xs'
+                    : 'text-slate-600'
+                }`}
+              >
+                Rally
+              </button>
+            </div>
+          </div>
 
           {/* Pairing mode selection: Free vs Flexible 6-10 Rotating Partner */}
           <div className="pt-2 border-t border-slate-100 space-y-2">
@@ -396,6 +429,35 @@ export function ScarSessionCreateClient({
                     </button>
                   </div>
                 )}
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">
+                      Tên sân 1
+                    </label>
+                    <input
+                      type="text"
+                      value={court1Name}
+                      onChange={(e) => setCourt1Name(e.target.value)}
+                      data-testid="scar-court1-input"
+                      placeholder="Sân 1"
+                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-semibold text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">
+                      Tên sân 2 (nếu ≥ 8 người)
+                    </label>
+                    <input
+                      type="text"
+                      value={court2Name}
+                      onChange={(e) => setCourt2Name(e.target.value)}
+                      data-testid="scar-court2-input"
+                      placeholder="Sân 2"
+                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-semibold text-[#0F172A]"
+                    />
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -420,7 +482,11 @@ export function ScarSessionCreateClient({
                   : 'bg-[#ECFDF5] text-[#0F3D2E] border border-emerald-200'
               }`}
             >
-              Đã chọn {totalSelectedCount}/6+ người
+              Đã chọn{' '}
+              {pairingMode === 'random_partner_rotation'
+                ? `${totalSelectedCount}/${totalSelectedCount <= 8 ? 8 : 10}`
+                : `${totalSelectedCount}/6+`}{' '}
+              người
             </span>
           </div>
 

@@ -5,7 +5,11 @@ import {
   isScarRotationPairingMode,
   parseScarRotationConfig,
 } from '../random-partner-rotation.js';
-import { computeScarCostSplit } from '../../finance/scar-splitter.js';
+import {
+  calculateRandomPartner8Standings,
+  RANDOM_PARTNER_8_MATRIX,
+} from '../random-partner-8.js';
+import { computeScarCostSplit, formatScarZaloSummary } from '../../finance/scar-splitter.js';
 
 function makePlayers(count: number) {
   return Array.from({ length: count }, (_, idx) => ({
@@ -243,5 +247,101 @@ describe('Flexible 6–10 Player Rotating Partner Engine (random_partner_rotatio
     expect(split.totalProjectedVnd).toBe(500_000);
     expect(split.roundingDiffVnd).toBe(0);
     expect(split.participants).toHaveLength(10);
+  });
+
+  it('reuses RANDOM_PARTNER_8_MATRIX for 8 players (14 matches = 28 scars, 5-round early stop = 20 scars), computes 0đ undefeated & Top 3 Zalo recap', () => {
+    expect(RANDOM_PARTNER_8_MATRIX).toHaveLength(14);
+    const players = makePlayers(8);
+    const schedule = generateRotatingPartnerSchedule(players, {
+      rngSeed: 'scar-rp8-800k-test',
+    });
+    expect(schedule.matches).toHaveLength(14);
+
+    // Ensure slot H ('p-8' after preserveOrder=true) wins all 7 matches -> 0 scars
+    const orderedSchedule = generateRotatingPartnerSchedule(players, {
+      preserveOrder: true,
+    });
+    const completedMatches = orderedSchedule.matches.map((m) => {
+      const hInA = m.teamAPlayerIds.includes('p-8');
+      return {
+        status: 'completed',
+        scar_value: 1,
+        team_a_player_ids: m.teamAPlayerIds,
+        team_b_player_ids: m.teamBPlayerIds,
+        score_a: hInA ? 11 : 6,
+        score_b: hInA ? 6 : 11,
+      };
+    });
+
+    const standings = calculateRandomPartner8Standings(
+      players.map((p, idx) => ({
+        player_id: p.id,
+        display_name: p.name,
+        slot_code: (['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] as const)[idx],
+      })),
+      completedMatches,
+    );
+
+    const totalScarsFull = standings.reduce((sum, r) => sum + r.totalScars, 0);
+    expect(totalScarsFull).toBe(28); // 2 losers * 14 completed matches
+
+    const champ = standings.find((r) => r.player_id === 'p-8')!;
+    expect(champ.rank).toBe(1);
+    expect(champ.wins).toBe(7);
+    expect(champ.totalScars).toBe(0);
+
+    // Early stop after 5 rounds (10 matches = 20 scars)
+    const earlyMatches = completedMatches.slice(0, 10);
+    const earlyStandings = calculateRandomPartner8Standings(
+      players.map((p, idx) => ({
+        player_id: p.id,
+        display_name: p.name,
+        slot_code: (['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] as const)[idx],
+      })),
+      earlyMatches,
+    );
+    expect(earlyStandings.reduce((sum, r) => sum + r.totalScars, 0)).toBe(20);
+
+    const split800k = computeScarCostSplit({
+      sessionTitle: 'Xoay vòng 8 người',
+      totalCostVnd: 800_000,
+      baseFeeVnd: 0,
+      roundingMode: 'max_scar_player',
+      participants: standings.map((r) => ({
+        playerId: r.player_id,
+        name: r.display_name,
+        rsvpStatus: 'checked_in',
+        totalScars: r.totalScars,
+        matchesPlayed: r.played,
+        matchesWon: r.wins,
+        matchesLost: r.losses,
+      })),
+    });
+
+    expect(split800k.totalScars).toBe(28);
+    expect(split800k.totalProjectedVnd).toBe(800_000);
+    expect(split800k.roundingDiffVnd).toBe(0);
+    const champSplit = split800k.participants.find((p) => p.playerId === 'p-8')!;
+    expect(champSplit.amountDueVnd).toBe(0);
+    expect(champSplit.isWaived).toBe(true);
+
+    const recap = formatScarZaloSummary({
+      sessionTitle: 'Xoay vòng 8 người',
+      totalMatches: 14,
+      split: split800k,
+      rotationSubtitle: 'Xoay vòng 8 người (7 vòng)',
+      rotationTopStandings: standings.slice(0, 3).map((r) => ({
+        rank: r.rank,
+        slotCode: r.slot_code,
+        name: r.display_name,
+        wins: r.wins,
+        losses: r.losses,
+        pointDiff: r.point_difference,
+        totalScars: r.totalScars,
+      })),
+    });
+    expect(recap).toContain('TOP 3 BXH CÁ NHÂN');
+    expect(recap).toContain('CHIA CHI PHÍ SÂN BÓNG');
+    expect(recap).toContain('🥇 [H]');
   });
 });

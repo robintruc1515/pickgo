@@ -59,13 +59,26 @@ export interface ScarRotationByeEntry {
   display_name: string;
 }
 
+export interface ScarRotationReplacementRecord {
+  slot_code: RotationSlotCode;
+  old_player_id: string;
+  old_display_name: string;
+  new_player_id: string;
+  new_display_name: string;
+  reason: string;
+  replaced_at: string;
+}
+
 export interface ScarRotationConfig {
   player_count: SupportedRotationPlayerCount;
   court_count: 1 | 2;
   total_rounds: number;
   short_cycle_for_10: boolean;
+  court_names: [string, string];
+  generated_at: string | null;
   slots: Record<string, ScarRotationSlotPlayer>;
   round_byes: Record<string, ScarRotationByeEntry[]>;
+  replaced_players: ScarRotationReplacementRecord[];
   assignment_mode: 'random_draw' | 'manual' | null;
   rng_seed: string | null;
 }
@@ -467,6 +480,31 @@ export function parseScarRotationConfig(raw: unknown): ScarRotationConfig | null
   const shortCycle = Boolean(obj.short_cycle_for_10);
   const meta = getScarRotationPreviewMeta(playerCount, shortCycle);
 
+  const rawCourtNames = Array.isArray(obj.court_names) ? obj.court_names : [];
+  const c1 =
+    typeof rawCourtNames[0] === 'string' && rawCourtNames[0].trim()
+      ? rawCourtNames[0].trim()
+      : 'Sân 1';
+  const c2 =
+    typeof rawCourtNames[1] === 'string' && rawCourtNames[1].trim()
+      ? rawCourtNames[1].trim()
+      : 'Sân 2';
+
+  const replacedPlayers: ScarRotationReplacementRecord[] = Array.isArray(obj.replaced_players)
+    ? obj.replaced_players
+        .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+        .map((r) => ({
+          slot_code: String(r.slot_code ?? 'A') as RotationSlotCode,
+          old_player_id: String(r.old_player_id ?? ''),
+          old_display_name: String(r.old_display_name ?? ''),
+          new_player_id: String(r.new_player_id ?? ''),
+          new_display_name: String(r.new_display_name ?? ''),
+          reason: String(r.reason ?? ''),
+          replaced_at: String(r.replaced_at ?? ''),
+        }))
+        .filter((r) => Boolean(r.old_player_id && r.new_player_id))
+    : [];
+
   return {
     player_count: playerCount,
     court_count: obj.court_count === 1 || obj.court_count === 2 ? obj.court_count : meta.courtCount,
@@ -475,8 +513,11 @@ export function parseScarRotationConfig(raw: unknown): ScarRotationConfig | null
         ? obj.total_rounds
         : meta.totalRounds,
     short_cycle_for_10: shortCycle,
+    court_names: [c1, c2],
+    generated_at: typeof obj.generated_at === 'string' ? obj.generated_at : null,
     slots,
     round_byes: roundByes,
+    replaced_players: replacedPlayers,
     assignment_mode:
       obj.assignment_mode === 'manual' || obj.assignment_mode === 'random_draw'
         ? obj.assignment_mode

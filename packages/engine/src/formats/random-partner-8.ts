@@ -310,6 +310,7 @@ export interface RandomPartner8MatchScoreInput {
   id?: string;
   status: string;
   is_confirmed?: boolean | null;
+  scar_value?: number | null;
   team_a_player_ids?: readonly string[] | null;
   team_b_player_ids?: readonly string[] | null;
   score_a?: number | null;
@@ -330,6 +331,7 @@ export interface RandomPartner8StandingRow {
   played: number;
   wins: number;
   losses: number;
+  totalScars: number;
   points_for: number;
   points_against: number;
   point_difference: number;
@@ -407,6 +409,7 @@ export function calculateRandomPartner8Standings(
       played: 0,
       wins: 0,
       losses: 0,
+      totalScars: 0,
       points_for: 0,
       points_against: 0,
       point_difference: 0,
@@ -421,6 +424,7 @@ export function calculateRandomPartner8Standings(
 
     const { valid, pointsA, pointsB, winnerSide } = resolveMatchTotals(m);
     if (!valid || !winnerSide) continue;
+    const matchScarValue = Math.max(1, Math.round(Number(m.scar_value ?? 1) || 1));
 
     const sideA = (m.team_a_player_ids ?? []).filter(Boolean);
     const sideB = (m.team_b_player_ids ?? []).filter(Boolean);
@@ -437,6 +441,7 @@ export function calculateRandomPartner8Standings(
           played: 0,
           wins: 0,
           losses: 0,
+          totalScars: 0,
           points_for: 0,
           points_against: 0,
           point_difference: 0,
@@ -446,8 +451,12 @@ export function calculateRandomPartner8Standings(
         map.set(pid, row);
       }
       row.played += 1;
-      if (winnerSide === 'a') row.wins += 1;
-      else row.losses += 1;
+      if (winnerSide === 'a') {
+        row.wins += 1;
+      } else {
+        row.losses += 1;
+        row.totalScars += matchScarValue;
+      }
       row.points_for += pointsA;
       row.points_against += pointsB;
       row.point_difference = row.points_for - row.points_against;
@@ -465,6 +474,7 @@ export function calculateRandomPartner8Standings(
           played: 0,
           wins: 0,
           losses: 0,
+          totalScars: 0,
           points_for: 0,
           points_against: 0,
           point_difference: 0,
@@ -474,8 +484,12 @@ export function calculateRandomPartner8Standings(
         map.set(pid, row);
       }
       row.played += 1;
-      if (winnerSide === 'b') row.wins += 1;
-      else row.losses += 1;
+      if (winnerSide === 'b') {
+        row.wins += 1;
+      } else {
+        row.losses += 1;
+        row.totalScars += matchScarValue;
+      }
       row.points_for += pointsB;
       row.points_against += pointsA;
       row.point_difference = row.points_for - row.points_against;

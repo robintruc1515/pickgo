@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import {
+  Bandage,
   CalendarClock,
   CheckCircle2,
   Coffee,
@@ -13,6 +14,7 @@ import {
   Trophy,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import {
   getScarRotationPreviewMeta,
@@ -95,7 +97,7 @@ export function ScarRotationPanel({
     [matches],
   );
 
-  const [subTab, setSubTab] = useState<'schedule' | 'slots' | 'board'>(
+  const [subTab, setSubTab] = useState<'schedule' | 'slots' | 'scars' | 'board'>(
     rotationMatches.length > 0 ? 'schedule' : 'slots',
   );
   const [busy, setBusy] = useState(false);
@@ -111,12 +113,23 @@ export function ScarRotationPanel({
   const [savingQuickId, setSavingQuickId] = useState<string | null>(null);
   const [confirmingMatchId, setConfirmingMatchId] = useState<string | null>(null);
 
+  // Mid-session injury replacement modal state
+  const [injuryModalOpen, setInjuryModalOpen] = useState(false);
+  const [injurySlot, setInjurySlot] = useState<RotationSlotCode>('A');
+  const [injuryGuestName, setInjuryGuestName] = useState('');
+  const [injuryReason, setInjuryReason] = useState('Chấn thương / Về sớm');
+  const [replacingInjury, setReplacingInjury] = useState(false);
+
   const startedOrCompletedCount = useMemo(
     () =>
       matches.filter((m) =>
         ['playing', 'pending_confirm', 'completed'].includes(m.status),
       ).length,
     [matches],
+  );
+  const completedCount = useMemo(
+    () => rotationMatches.filter((m) => m.status === 'completed').length,
+    [rotationMatches],
   );
   const canModifyRotation =
     isHost &&
@@ -125,10 +138,6 @@ export function ScarRotationPanel({
     session.status !== 'cancelled';
 
   const eligibleCount = eligibleParticipants.length;
-  const activeCount =
-    eligibleCount >= 6 && eligibleCount <= 10
-      ? eligibleCount
-      : (rotConfig?.player_count ?? eligibleCount);
 
   const shortCycleFor10 = Boolean(
     rotConfig?.short_cycle_for_10 ??
@@ -137,20 +146,22 @@ export function ScarRotationPanel({
         (session.rotation_config as { short_cycle_for_10?: boolean }).short_cycle_for_10),
   );
 
-  const previewMeta = useMemo(
-    () => getScarRotationPreviewMeta(activeCount, shortCycleFor10),
-    [activeCount, shortCycleFor10],
-  );
-
   const slotCodes = useMemo(
-    () => getScarRotationSlotCodes(activeCount),
-    [activeCount],
+    () => getScarRotationSlotCodes(rotConfig?.player_count ?? eligibleCount),
+    [eligibleCount, rotConfig?.player_count],
   );
 
   const lastSlotLetter = slotCodes[slotCodes.length - 1] ?? 'H';
+  const court1Label = rotConfig?.court_names?.[0] ?? 'Sân 1';
+  const court2Label = rotConfig?.court_names?.[1] ?? 'Sân 2';
 
   const slotByPlayerId = useMemo(() => {
     const map = new Map<string, RotationSlotCode>();
+    for (const rep of rotConfig?.replaced_players ?? []) {
+      if (rep.old_player_id && !map.has(rep.old_player_id)) {
+        map.set(rep.old_player_id, rep.slot_code);
+      }
+    }
     if (rotConfig?.slots) {
       for (const [code, pl] of Object.entries(rotConfig.slots)) {
         if (pl?.player_id) map.set(pl.player_id, code as RotationSlotCode);
@@ -159,13 +170,41 @@ export function ScarRotationPanel({
     return map;
   }, [rotConfig]);
 
+  const replacedOldPlayerIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const rep of rotConfig?.replaced_players ?? []) {
+      if (rep.old_player_id) set.add(rep.old_player_id);
+    }
+    return set;
+  }, [rotConfig]);
+
+  const activeRosterCount = useMemo(
+    () => eligibleParticipants.filter((p) => !replacedOldPlayerIds.has(p.player_id)).length,
+    [eligibleParticipants, replacedOldPlayerIds],
+  );
+
+  const activeCount =
+    rotConfig && (rotationMatches.length > 0 || replacedOldPlayerIds.size > 0 || completedCount > 0)
+      ? rotConfig.player_count
+      : activeRosterCount >= 6 && activeRosterCount <= 10
+        ? activeRosterCount
+        : (rotConfig?.player_count ?? activeRosterCount);
+
+  const previewMeta = useMemo(
+    () => getScarRotationPreviewMeta(activeCount, shortCycleFor10),
+    [activeCount, shortCycleFor10],
+  );
+
   const rosterChangedSinceSchedule = useMemo(() => {
     if (eligibleCount < 6 || eligibleCount > 10) return false;
     if (!rotConfig || rotationMatches.length === 0) return true;
-    if (rotConfig.player_count !== eligibleCount) return true;
+    const unreplacedEligible = eligibleParticipants.filter(
+      (p) => !replacedOldPlayerIds.has(p.player_id),
+    );
+    if (rotConfig.player_count !== unreplacedEligible.length) return true;
     const slottedIds = new Set(Object.values(rotConfig.slots).map((s) => s.player_id));
-    return eligibleParticipants.some((p) => !slottedIds.has(p.player_id));
-  }, [eligibleCount, eligibleParticipants, rotConfig, rotationMatches.length]);
+    return unreplacedEligible.some((p) => !slottedIds.has(p.player_id));
+  }, [eligibleCount, eligibleParticipants, replacedOldPlayerIds, rotConfig, rotationMatches.length]);
 
   const roundsGrouped = useMemo(() => {
     const map = new Map<number, ScarMatchView[]>();
@@ -178,15 +217,37 @@ export function ScarRotationPanel({
     return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
   }, [rotationMatches]);
 
+  // Individual leaderboard sorted strictly by Wins DESC -> Point Diff DESC -> Points For DESC -> Fewer Scars
   const leaderboardRows = useMemo(() => {
     return [...eligibleParticipants].sort((a, b) => {
-      if (a.total_scars !== b.total_scars) return a.total_scars - b.total_scars;
       if (b.matches_won !== a.matches_won) return b.matches_won - a.matches_won;
       if (b.point_diff !== a.point_diff) return b.point_diff - a.point_diff;
       if (b.points_for !== a.points_for) return b.points_for - a.points_for;
+      if (a.total_scars !== b.total_scars) return a.total_scars - b.total_scars;
       return b.matches_played - a.matches_played;
     });
   }, [eligibleParticipants]);
+
+  // Scar Ledger sorted by fewest scars ASC -> Wins DESC
+  const scarLedgerRows = useMemo(() => {
+    return [...eligibleParticipants].sort((a, b) => {
+      if (a.total_scars !== b.total_scars) return a.total_scars - b.total_scars;
+      if (b.matches_won !== a.matches_won) return b.matches_won - a.matches_won;
+      return b.point_diff - a.point_diff;
+    });
+  }, [eligibleParticipants]);
+
+  const undefeatedScarRows = useMemo(
+    () =>
+      scarLedgerRows.filter(
+        (p) => p.total_scars === 0 && (p.matches_played > 0 || p.rsvp_status === 'checked_in'),
+      ),
+    [scarLedgerRows],
+  );
+  const scarredLedgerRows = useMemo(
+    () => scarLedgerRows.filter((p) => p.total_scars > 0),
+    [scarLedgerRows],
+  );
 
   const runGenerateRpc = async (params: {
     mode: 'random_draw' | 'manual';
@@ -208,6 +269,7 @@ export function ScarRotationPanel({
       p_manual_slots: params.manualSlots ?? null,
       p_rng_seed: params.rngSeed ?? null,
       p_short_cycle: params.shortCycle ?? shortCycleFor10,
+      p_court_names: [court1Label, court2Label],
     });
 
     setBusy(false);
@@ -277,6 +339,37 @@ export function ScarRotationPanel({
     await onReload();
   };
 
+  const handleReplaceInjurySubmit = async () => {
+    const cleanName = injuryGuestName.trim();
+    if (!cleanName || replacingInjury || !isHost) return;
+    setReplacingInjury(true);
+    setErrorMsg(null);
+    setNotice(null);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (supabase as any).rpc('replace_scar_rotation_player', {
+      p_session_id: session.id,
+      p_slot_code: injurySlot,
+      p_new_player_id: null,
+      p_reason: injuryReason.trim() || 'Chấn thương / Về sớm',
+      p_new_guest_name: cleanName,
+    });
+
+    setReplacingInjury(false);
+    if (error) {
+      setErrorMsg(error.message || 'Không thể thay người chấn thương.');
+      return;
+    }
+
+    const updatedCount = Number((data as { updated_matches_count?: number } | null)?.updated_matches_count ?? 0);
+    setInjuryModalOpen(false);
+    setInjuryGuestName('');
+    setNotice(
+      `Đã đổi vị trí [${injurySlot}] → ${cleanName} (${Math.max(0, Math.round(updatedCount / 1))} lượt đấu chưa đánh đã cập nhật; các trận đã xong giữ nguyên kết quả & sẹo người cũ).`,
+    );
+    await onReload();
+  };
+
   const handleQuickScoreSave = async (m: ScarMatchView) => {
     if (savingQuickId) return;
     const sA = Math.max(0, Math.round(Number(quickA) || 0));
@@ -331,7 +424,7 @@ export function ScarRotationPanel({
 
   return (
     <div className="space-y-3.5" data-testid="scar-rotation-panel">
-      {/* Info / Roster Change Prompt */}
+      {/* Info & Progress Banner */}
       <div className="rounded-2xl border border-[#0F3D2E]/20 bg-[#ECFDF5]/70 px-3.5 py-2.5 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-extrabold text-[#0F3D2E]">
@@ -368,7 +461,7 @@ export function ScarRotationPanel({
           </button>
         )}
 
-        {isHost && (eligibleCount < 6 || eligibleCount > 10) && (
+        {isHost && rotationMatches.length === 0 && (eligibleCount < 6 || eligibleCount > 10) && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
             <span>
               {eligibleCount < 6
@@ -399,13 +492,13 @@ export function ScarRotationPanel({
         </div>
       )}
 
-      {/* 3 Compact Mobile Sub-tabs */}
-      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs">
+      {/* 4 Compact Mobile Sub-tabs */}
+      <div className="grid grid-cols-4 gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-xs">
         <button
           type="button"
           data-testid="scar-rot-tab-schedule"
           onClick={() => setSubTab('schedule')}
-          className={`min-h-[44px] rounded-xl px-1.5 text-xs font-extrabold transition flex items-center justify-center gap-1 whitespace-nowrap ${
+          className={`min-h-[44px] rounded-xl px-1 text-[11px] sm:text-xs font-extrabold transition flex items-center justify-center gap-1 whitespace-nowrap ${
             subTab === 'schedule'
               ? 'bg-[#0F3D2E] text-white shadow-xs'
               : 'text-slate-700 hover:bg-slate-50'
@@ -419,40 +512,77 @@ export function ScarRotationPanel({
           type="button"
           data-testid="scar-rot-tab-slots"
           onClick={() => setSubTab('slots')}
-          className={`min-h-[44px] rounded-xl px-1.5 text-xs font-extrabold transition flex items-center justify-center gap-1 whitespace-nowrap ${
+          className={`min-h-[44px] rounded-xl px-1 text-[11px] sm:text-xs font-extrabold transition flex items-center justify-center gap-1 whitespace-nowrap ${
             subTab === 'slots'
               ? 'bg-[#0F3D2E] text-white shadow-xs'
               : 'text-slate-700 hover:bg-slate-50'
           }`}
         >
           <Users className="w-3.5 h-3.5 shrink-0" />
-          <span>Vị trí A–{lastSlotLetter}</span>
+          <span>Vị trí</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="scar-rot-tab-scars"
+          onClick={() => setSubTab('scars')}
+          className={`min-h-[44px] rounded-xl px-1 text-[11px] sm:text-xs font-extrabold transition flex items-center justify-center gap-1 whitespace-nowrap ${
+            subTab === 'scars'
+              ? 'bg-[#0F3D2E] text-white shadow-xs'
+              : 'text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <Shield className="w-3.5 h-3.5 shrink-0" />
+          <span>Sổ Sẹo</span>
         </button>
 
         <button
           type="button"
           data-testid="scar-rot-tab-board"
           onClick={() => setSubTab('board')}
-          className={`min-h-[44px] rounded-xl px-1.5 text-xs font-extrabold transition flex items-center justify-center gap-1 whitespace-nowrap ${
+          className={`min-h-[44px] rounded-xl px-1 text-[11px] sm:text-xs font-extrabold transition flex items-center justify-center gap-1 whitespace-nowrap ${
             subTab === 'board'
               ? 'bg-[#0F3D2E] text-white shadow-xs'
               : 'text-slate-700 hover:bg-slate-50'
           }`}
         >
           <Trophy className="w-3.5 h-3.5 shrink-0" />
-          <span>BXH &amp; Sẹo</span>
+          <span>BXH</span>
         </button>
       </div>
 
       {/* TAB 1: SCHEDULE */}
       {subTab === 'schedule' && (
         <div className="space-y-3" data-testid="scar-rotation-schedule">
+          {rotationMatches.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs">
+              <span className="font-extrabold text-[#0F172A] tabular-nums">
+                Đã xong {completedCount}/{rotationMatches.length} trận • {court1Label}
+                {(rotConfig?.court_count ?? 1) >= 2 ? ` & ${court2Label}` : ''}
+              </span>
+              {isHost && session.status !== 'completed' && session.status !== 'cancelled' && (
+                <button
+                  type="button"
+                  data-testid="scar-injury-open-btn"
+                  onClick={() => {
+                    setInjurySlot(slotCodes[0] ?? 'A');
+                    setInjuryModalOpen(true);
+                  }}
+                  className="min-h-[36px] px-2.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[11px] font-extrabold text-amber-900 inline-flex items-center gap-1"
+                >
+                  <Bandage className="w-3.5 h-3.5" />
+                  <span>Đổi người chấn thương</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {roundsGrouped.length === 0 ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center space-y-2.5">
               <CalendarClock className="w-8 h-8 text-slate-400 mx-auto" />
               <p className="text-sm font-bold text-slate-800">Chưa sinh lịch xoay vòng</p>
               <p className="text-xs text-slate-500">
-                Vào tab <strong>Vị trí A–{lastSlotLetter}</strong> hoặc bấm nút cập nhật quân số khi đủ 6–10 người.
+                Vào tab <strong>Vị trí</strong> (A–{lastSlotLetter}) hoặc bấm cập nhật quân số khi đủ 6–10 người.
               </p>
             </div>
           ) : (
@@ -482,14 +612,13 @@ export function ScarRotationPanel({
                         <Coffee className="w-3.5 h-3.5 text-slate-500" />
                         ☕ Nghỉ lượt này:
                       </span>
-                      {roundByes.map((b, idx) => (
+                      {roundByes.map((b) => (
                         <span
                           key={`${roundNum}-${b.slot_code}-${b.player_id}`}
                           className="inline-flex items-center gap-1 rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-700"
                         >
                           <span className="text-[#0F3D2E] font-black">[{b.slot_code}]</span>
                           <span>{b.display_name}</span>
-                          {idx < roundByes.length - 1 ? '' : ''}
                         </span>
                       ))}
                     </div>
@@ -499,6 +628,8 @@ export function ScarRotationPanel({
                     {roundMatches.map((m) => {
                       const courtNum = m.court_number ?? 1;
                       const testKey = `r${roundNum}-c${courtNum}`;
+                      const courtTitle =
+                        courtNum === 1 ? court1Label : courtNum === 2 ? court2Label : `Sân ${courtNum}`;
                       const sideA = orderSideParticipantsBySlots(
                         m.participants.filter((p) => p.side === 'a'),
                         m.team_a_slot_labels,
@@ -543,7 +674,7 @@ export function ScarRotationPanel({
                         >
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <span className="rounded-md bg-[#0F3D2E]/10 px-2 py-0.5 font-extrabold text-[#0F3D2E]">
-                              Sân {courtNum}
+                              {courtTitle}
                             </span>
                             <span
                               className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
@@ -610,7 +741,7 @@ export function ScarRotationPanel({
                                       className="min-h-[40px] px-3 rounded-xl bg-[#0F3D2E] text-white text-xs font-bold inline-flex items-center gap-1"
                                     >
                                       <Play className="w-3.5 h-3.5 text-[#F4D77B]" />
-                                      <span>Bàn Trọng Tài</span>
+                                      <span>Bắt trận (Sân Ngang)</span>
                                     </button>
                                     <button
                                       type="button"
@@ -626,7 +757,7 @@ export function ScarRotationPanel({
                                       }}
                                       className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
                                     >
-                                      ⚡ Nhập điểm
+                                      ⚡ Nhập tỷ số
                                     </button>
                                   </>
                                 )}
@@ -774,7 +905,6 @@ export function ScarRotationPanel({
             </div>
           )}
 
-          {/* Adaptive 2-col Slot Grid A..F..J */}
           <div className="grid grid-cols-2 gap-2" data-testid="scar-slots-grid">
             {slotCodes.map((code) => {
               const slotPlayer = rotConfig?.slots?.[code];
@@ -813,7 +943,6 @@ export function ScarRotationPanel({
             })}
           </div>
 
-          {/* Quick add guest player before locking */}
           {canModifyRotation && eligibleCount < 10 && (
             <div className="rounded-2xl border border-dashed border-[#0F3D2E]/30 bg-white p-3.5 space-y-2">
               <p className="text-xs font-extrabold text-[#0F3D2E]">
@@ -844,7 +973,117 @@ export function ScarRotationPanel({
         </div>
       )}
 
-      {/* TAB 3: INDIVIDUAL LEADERBOARD & SCARS */}
+      {/* TAB 3: DEDICATED SCAR LEDGER (SỔ SẸO) */}
+      {subTab === 'scars' && (
+        <div className="space-y-4" data-testid="scar-rotation-scars-tab">
+          {undefeatedScarRows.length > 0 && (
+            <section className="space-y-2" data-testid="scar-undefeated-group">
+              <h3 className="px-1 text-xs font-extrabold uppercase tracking-wider text-[#0F3D2E] flex items-center gap-1.5">
+                <Shield className="w-4 h-4 text-[#0F3D2E]" />
+                <span>🛡️ 0 SẸO (BẤT BẠI • {undefeatedScarRows.length})</span>
+              </h3>
+              <div className="space-y-2">
+                {undefeatedScarRows.map((p) => {
+                  const slotCode = slotByPlayerId.get(p.player_id);
+                  const isReplaced = replacedOldPlayerIds.has(p.player_id);
+                  return (
+                    <div
+                      key={p.player_id}
+                      data-testid={`scar-ledger-row-${slotCode ?? p.player_id}`}
+                      className="rounded-2xl border border-emerald-200/80 bg-white px-3.5 py-3 shadow-xs flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          {slotCode && (
+                            <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#0F3D2E] text-[#FDE68A] text-[10px] font-black shrink-0">
+                              {slotCode}
+                            </span>
+                          )}
+                          <span className="text-sm font-bold text-[#0F172A] truncate">{p.name}</span>
+                          {isReplaced && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
+                              Rút
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                          {p.matches_won}T–{p.matches_lost}B • HS {p.point_diff > 0 ? `+${p.point_diff}` : p.point_diff}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {session.total_cost_vnd > 0 && (
+                          <span className="text-xs font-extrabold text-[#16A34A] tabular-nums">
+                            {p.amount_due_vnd === 0 ? '0đ' : `${Math.round(p.amount_due_vnd).toLocaleString('vi-VN')}đ`}
+                          </span>
+                        )}
+                        <span className="rounded-full bg-[#ECFDF5] border border-emerald-200 px-2.5 py-1 text-xs font-extrabold text-[#0F3D2E]">
+                          0 sẹo
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          <section className="space-y-2" data-testid="scar-scarred-group">
+            <h3 className="px-1 text-xs font-extrabold uppercase tracking-wider text-[#C81E3A]">
+              🩹 DANH SÁCH TÍCH SẸO ({scarredLedgerRows.length})
+            </h3>
+            {scarredLedgerRows.length === 0 ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 text-center text-xs text-slate-500">
+                Chưa có ai dính sẹo. Bấm <strong>Bắt trận</strong> hoặc <strong>⚡ Nhập tỷ số</strong> trên tab Lịch!
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {scarredLedgerRows.map((p) => {
+                  const slotCode = slotByPlayerId.get(p.player_id);
+                  const isReplaced = replacedOldPlayerIds.has(p.player_id);
+                  return (
+                    <div
+                      key={p.player_id}
+                      data-testid={`scar-ledger-row-${slotCode ?? p.player_id}`}
+                      className="rounded-2xl border border-slate-200/80 bg-white px-3.5 py-3 shadow-xs flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          {slotCode && (
+                            <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-[#0F3D2E] text-[#FDE68A] text-[10px] font-black shrink-0">
+                              {slotCode}
+                            </span>
+                          )}
+                          <span className="text-sm font-bold text-[#0F172A] truncate">{p.name}</span>
+                          {isReplaced && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">
+                              Rút
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                          {p.matches_won}T–{p.matches_lost}B • HS {p.point_diff > 0 ? `+${p.point_diff}` : p.point_diff}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {session.total_cost_vnd > 0 && (
+                          <span className="text-xs font-extrabold text-[#0F3D2E] tabular-nums">
+                            {p.amount_due_vnd === 0 ? '0đ' : `${Math.round(p.amount_due_vnd).toLocaleString('vi-VN')}đ`}
+                          </span>
+                        )}
+                        <span className="rounded-full bg-red-50 border border-red-200 px-2.5 py-1 text-xs font-extrabold text-[#C81E3A]">
+                          {p.total_scars} 🩹
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* TAB 4: INDIVIDUAL LEADERBOARD (BXH CÁ NHÂN) */}
       {subTab === 'board' && (
         <div className="space-y-3" data-testid="scar-rotation-board">
           <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
@@ -856,8 +1095,8 @@ export function ScarRotationPanel({
                 <tr className="bg-slate-50 border-b border-slate-200 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-slate-500 whitespace-nowrap">
                   <th className="py-2.5 px-1.5 text-center w-8">#</th>
                   <th className="py-2.5 px-1.5">VĐV</th>
-                  <th className="py-2.5 px-1 text-center">Tr</th>
                   <th className="py-2.5 px-1 text-center">T–B</th>
+                  <th className="py-2.5 px-1 text-center">Điểm</th>
                   <th className="py-2.5 px-1 text-center">HS</th>
                   <th className="py-2.5 px-1.5 text-right">Sẹo</th>
                 </tr>
@@ -865,6 +1104,7 @@ export function ScarRotationPanel({
               <tbody className="divide-y divide-slate-100 text-xs tabular-nums">
                 {leaderboardRows.map((p, idx) => {
                   const slotCode = slotByPlayerId.get(p.player_id);
+                  const isReplaced = replacedOldPlayerIds.has(p.player_id);
                   return (
                     <tr
                       key={p.player_id}
@@ -881,7 +1121,12 @@ export function ScarRotationPanel({
                               {slotCode}
                             </span>
                           )}
-                          <span className="truncate max-w-[100px] sm:max-w-none">{p.name}</span>
+                          <span className="truncate max-w-[92px] sm:max-w-none">{p.name}</span>
+                          {isReplaced && (
+                            <span className="rounded bg-slate-100 px-1 py-0.5 text-[9px] font-bold text-slate-500 shrink-0">
+                              Rút
+                            </span>
+                          )}
                         </div>
                         {session.total_cost_vnd > 0 && (
                           <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
@@ -891,11 +1136,11 @@ export function ScarRotationPanel({
                           </div>
                         )}
                       </td>
-                      <td className="py-2.5 px-1 text-center font-bold text-slate-600 whitespace-nowrap">
-                        {p.matches_played}
-                      </td>
                       <td className="py-2.5 px-1 text-center font-extrabold text-[#0F3D2E] whitespace-nowrap">
                         {p.matches_won}–{p.matches_lost}
+                      </td>
+                      <td className="py-2.5 px-1 text-center font-semibold text-slate-700 whitespace-nowrap">
+                        {p.points_for}–{p.points_against}
                       </td>
                       <td
                         className={`py-2.5 px-1 text-center font-bold whitespace-nowrap ${
@@ -923,10 +1168,115 @@ export function ScarRotationPanel({
           </div>
 
           <div className="rounded-xl border border-emerald-200/70 bg-[#ECFDF5]/60 px-3 py-2 text-[11px] font-semibold text-[#0F3D2E] flex items-center gap-1.5">
-            <Shield className="w-3.5 h-3.5 shrink-0" />
+            <Trophy className="w-3.5 h-3.5 shrink-0 text-[#C9A227]" />
             <span>
-              Thứ hạng ưu tiên: Ít sẹo nhất → Trận thắng → Hiệu số điểm (`HS`).
+              BXH xếp theo: Số trận thắng → Hiệu số điểm (`HS`) → Tổng điểm ghi (`Điểm`).
             </span>
+          </div>
+        </div>
+      )}
+
+      {/* INJURY REPLACEMENT MODAL */}
+      {injuryModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 backdrop-blur-xs sm:items-center sm:p-4"
+          data-testid="scar-injury-modal"
+          onClick={() => setInjuryModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-3xl bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl space-y-3.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-800">
+                  <Bandage className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#0F172A]">
+                    Đổi người chấn thương / về sớm
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Giữ nguyên trận đã đấu &amp; sẹo của người cũ; chỉ cập nhật các trận chưa đánh.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInjuryModalOpen(false)}
+                className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Chọn vị trí cần thay
+                </label>
+                <select
+                  value={injurySlot}
+                  onChange={(e) => setInjurySlot(e.target.value as RotationSlotCode)}
+                  data-testid="scar-injury-slot-select"
+                  className="w-full h-11 rounded-xl border border-slate-200 bg-white px-3 text-base font-semibold text-[#0F172A]"
+                >
+                  {slotCodes.map((code) => (
+                    <option key={code} value={code}>
+                      [{code}] {rotConfig?.slots?.[code]?.display_name ?? `Vị trí ${code}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Tên người vào thay (Ghost Player) *
+                </label>
+                <input
+                  type="text"
+                  value={injuryGuestName}
+                  onChange={(e) => setInjuryGuestName(e.target.value)}
+                  data-testid="scar-injury-guest-input"
+                  placeholder="VD: Hùng Thay Thế"
+                  className="w-full h-11 rounded-xl border border-slate-200 px-3 text-base"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">
+                  Lý do (tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  value={injuryReason}
+                  onChange={(e) => setInjuryReason(e.target.value)}
+                  data-testid="scar-injury-reason-input"
+                  placeholder="Chấn thương / Về sớm"
+                  className="w-full h-11 rounded-xl border border-slate-200 px-3 text-base"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setInjuryModalOpen(false)}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={replacingInjury || !injuryGuestName.trim()}
+                data-testid="scar-injury-confirm-btn"
+                onClick={() => void handleReplaceInjurySubmit()}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-45"
+              >
+                {replacingInjury && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>✓ Xác nhận thay vị trí [{injurySlot}]</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

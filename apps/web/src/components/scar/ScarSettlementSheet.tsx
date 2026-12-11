@@ -17,8 +17,11 @@ import {
 import {
   computeScarCostSplit,
   formatScarZaloSummary,
+  isScarRotationPairingMode,
+  parseScarRotationConfig,
   type ScarExpenseItem,
   type ScarHostBankInfo,
+  type ScarRotationTopStandingItem,
   type ScarRoundingMode,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
@@ -159,6 +162,43 @@ export function ScarSettlementSheet({
     [baseFeeEnabled, baseFeeVnd, effectiveExpenses, effectiveTotalCost, hostBank, participants, roundingMode, session.location, session.title],
   );
 
+  const isRotationMode = isScarRotationPairingMode(session.pairing_mode);
+  const rotConfig = useMemo(
+    () => (isRotationMode ? parseScarRotationConfig(session.rotation_config) : null),
+    [isRotationMode, session.rotation_config],
+  );
+
+  const rotationTopStandings: ScarRotationTopStandingItem[] = useMemo(() => {
+    if (!isRotationMode) return [];
+    const slotMap = new Map<string, string>();
+    if (rotConfig?.slots) {
+      for (const [code, s] of Object.entries(rotConfig.slots)) {
+        if (s?.player_id) slotMap.set(s.player_id, code);
+      }
+    }
+    const eligible = participants.filter((p) => p.rsvp_status !== 'declined');
+    const sorted = [...eligible].sort((a, b) => {
+      if (b.matches_won !== a.matches_won) return b.matches_won - a.matches_won;
+      if (b.point_diff !== a.point_diff) return b.point_diff - a.point_diff;
+      if (b.points_for !== a.points_for) return b.points_for - a.points_for;
+      return a.total_scars - b.total_scars;
+    });
+    return sorted.slice(0, 3).map((p, idx) => ({
+      rank: idx + 1,
+      slotCode: slotMap.get(p.player_id) ?? null,
+      name: p.name,
+      wins: p.matches_won,
+      losses: p.matches_lost,
+      pointDiff: p.point_diff,
+      totalScars: p.total_scars,
+    }));
+  }, [isRotationMode, participants, rotConfig]);
+
+  const rotationSubtitle = useMemo(() => {
+    if (!isRotationMode || !rotConfig) return null;
+    return `Xoay vòng ${rotConfig.player_count} người (${rotConfig.total_rounds} vòng)`;
+  }, [isRotationMode, rotConfig]);
+
   if (!open) return null;
 
   const participantMap = new Map(participants.map((p) => [p.player_id, p]));
@@ -246,6 +286,8 @@ export function ScarSettlementSheet({
       split: splitResult,
       bankHint: bankLabel,
       sessionUrl: buildPublicAppUrl(`/scar-sessions/${session.id}`),
+      rotationTopStandings,
+      rotationSubtitle,
     });
 
     await navigator.clipboard.writeText(text);
@@ -264,6 +306,7 @@ export function ScarSettlementSheet({
         totalMatches: totalCompletedMatches,
         expenseItems: effectiveExpenses,
         split: splitResult,
+        rotationTopStandings,
       });
       if (!blob) return;
       const url = URL.createObjectURL(blob);
@@ -645,6 +688,7 @@ export function ScarSettlementSheet({
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
+              data-testid="scar-settle-copy-zalo-btn"
               onClick={() => void handleCopyZalo()}
               className="min-h-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#0F172A] flex items-center justify-center gap-1.5"
             >
@@ -654,6 +698,7 @@ export function ScarSettlementSheet({
             <button
               type="button"
               disabled={exportingPng}
+              data-testid="scar-settle-export-png-btn"
               onClick={() => void handleExportPng()}
               className="min-h-[44px] rounded-xl border border-[#C9A227]/60 bg-[#FFFDF5] hover:bg-amber-50 text-xs font-bold text-[#0F3D2E] flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
