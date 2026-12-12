@@ -51,6 +51,7 @@ import { ClubLeaderboardPanel } from './club-leaderboard-panel';
 import { ClubLogoUploadSheet } from './club-logo-upload-sheet';
 import { ClubJoinPolicySwitch } from './club-join-policy-switch';
 import { ClubRolesSheet } from './club-roles-sheet';
+import { ClubFeatureGate } from './club-feature-gate';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import {
   ChristmasFairyLights,
@@ -1099,7 +1100,14 @@ export function ClubDetailClient({
         {/* TAB 3: TOURNAMENTS */}
         {tab === 'leaderboard' && (
           <div className="px-3 pt-3 md:p-0">
-            <ClubLeaderboardPanel clubId={club.id} isStaff={isStaff} />
+            <ClubFeatureGate
+              clubId={club.id}
+              feature="club_leaderboard_balanced_pairs"
+              allowReadOnlyHistory={true}
+              historyButtonLabel="Xem BXH mùa cũ (chỉ đọc)"
+            >
+              <ClubLeaderboardPanel clubId={club.id} isStaff={isStaff} />
+            </ClubFeatureGate>
           </div>
         )}
 

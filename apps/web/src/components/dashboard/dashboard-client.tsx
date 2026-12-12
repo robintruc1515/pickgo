@@ -42,6 +42,7 @@ export interface MyClubItem {
   slug: string;
   logo_url: string | null;
   role: string;
+  planBadge?: 'free' | 'pro' | 'enterprise' | 'expired' | null;
 }
 
 export interface RecruitingClubItem {
@@ -56,6 +57,7 @@ export interface RecruitingClubItem {
   member_count: number;
   my_status: string | null;
   my_role: string | null;
+  planBadge?: 'free' | 'pro' | 'enterprise' | 'expired' | null;
 }
 
 interface DashboardClientProps {
@@ -179,6 +181,7 @@ export function DashboardClient({
           member_count: 0,
           my_status: 'active',
           my_role: c.role,
+          planBadge: c.planBadge ?? null,
           isPrivateOnly: true,
         });
       }
@@ -436,9 +439,29 @@ export function DashboardClient({
                         <h3 className="line-clamp-2 text-[17px] font-bold leading-snug text-[#0F172A]">
                           {club.name}
                         </h3>
-                        <span className={cn(HUB_STATUS_PILL_BASE, statusTone)}>
-                          {statusLabel}
-                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isPlatformAdmin && clubBypassEnabled && club.planBadge && (
+                            <span
+                              className={cn(
+                                'rounded-full px-2 py-0.5 text-[10px] font-extrabold border whitespace-nowrap',
+                                club.planBadge === 'pro' || club.planBadge === 'enterprise'
+                                  ? 'bg-[#C9A227]/15 text-[#8A6D0B] border-[#C9A227]/40'
+                                  : club.planBadge === 'expired'
+                                    ? 'bg-rose-50 text-[#C81E3A] border-rose-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200',
+                              )}
+                            >
+                              {club.planBadge === 'pro' || club.planBadge === 'enterprise'
+                                ? '💎 PRO'
+                                : club.planBadge === 'expired'
+                                  ? 'HẾT HẠN'
+                                  : 'FREE'}
+                            </span>
+                          )}
+                          <span className={cn(HUB_STATUS_PILL_BASE, statusTone)}>
+                            {statusLabel}
+                          </span>
+                        </div>
                       </div>
 
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] text-slate-600">

@@ -23,12 +23,47 @@ export default async function ClubsHubPage() {
 
   const recruitingRes = await supabase.rpc('list_recruiting_clubs', { p_search: null });
 
+  const planBadgeMap = new Map<string, 'free' | 'pro' | 'enterprise' | 'expired'>();
+  if (ctx.isPlatformAdmin) {
+    const { data: entRows } = await (
+      supabase as unknown as {
+        from: (tbl: string) => {
+          select: (cols: string) => Promise<{
+            data: Array<{
+              club_id: string;
+              plan_code: string;
+              status: string;
+              expires_at: string | null;
+            }> | null;
+          }>;
+        };
+      }
+    )
+      .from('club_entitlements')
+      .select('club_id, plan_code, status, expires_at');
+
+    for (const row of entRows ?? []) {
+      const expired =
+        row.plan_code !== 'free' &&
+        (row.status === 'expired' ||
+          (Boolean(row.expires_at) && new Date(row.expires_at!).getTime() < Date.now()));
+      if (expired) {
+        planBadgeMap.set(row.club_id, 'expired');
+      } else if (row.plan_code === 'pro' || row.plan_code === 'enterprise') {
+        planBadgeMap.set(row.club_id, row.plan_code);
+      } else {
+        planBadgeMap.set(row.club_id, 'free');
+      }
+    }
+  }
+
   const myClubs: MyClubItem[] = clubs.map((c) => ({
     id: c.id,
     name: c.name,
     slug: c.slug,
     logo_url: c.logo_url,
     role: c.role,
+    planBadge: planBadgeMap.get(c.id) ?? null,
   }));
 
   let recruitingClubs: RecruitingClubItem[] = [];
@@ -46,6 +81,7 @@ export default async function ClubsHubPage() {
         member_count: Number(r.member_count ?? 0),
         my_status: r.my_status ?? null,
         my_role: r.my_role ?? null,
+        planBadge: planBadgeMap.get(r.id) ?? null,
       }))
       .filter((c) => c.member_count > 0);
   } else {

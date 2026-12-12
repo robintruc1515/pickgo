@@ -24,6 +24,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { ClubFinanceV11Panel } from '@/components/clubs/club-finance-v11-panel';
+import { ClubFeatureGate } from '@/components/clubs/club-feature-gate';
 
 interface ChannelRow {
   id: string;
@@ -556,7 +557,14 @@ export function ClubFundPanel({
           </div>
         </div>
       )}
-      <ClubFinanceV11Panel clubId={clubId} isAdmin={isAdmin} />
+      <ClubFeatureGate
+        clubId={clubId}
+        feature="club_finance_pro"
+        allowReadOnlyHistory={true}
+        historyButtonLabel="Xem sổ quỹ lịch sử (chỉ đọc)"
+      >
+        <ClubFinanceV11Panel clubId={clubId} isAdmin={isAdmin} />
+      </ClubFeatureGate>
     </div>
   );
 }

@@ -7,6 +7,8 @@ import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { ClubFeatureGate } from '@/components/clubs/club-feature-gate';
+import type { ClubEffectiveEntitlements } from '@/lib/clubs/club-entitlements';
 
 interface ClubHonorsAdminPanelProps {
   clubId: string;
@@ -28,6 +30,7 @@ interface ClubHonorsAdminPanelProps {
     note: string | null;
   }>;
   completedTournaments: Array<{ id: string; name: string }>;
+  initialEntitlements?: ClubEffectiveEntitlements | null;
 }
 
 const FUNCTIONAL_ROLES = [
@@ -46,6 +49,7 @@ export function ClubHonorsAdminPanel({
   badges,
   recentAwards,
   completedTournaments,
+  initialEntitlements = null,
 }: ClubHonorsAdminPanelProps) {
   const supabase = createClient();
   const router = useRouter();
@@ -159,6 +163,12 @@ export function ClubHonorsAdminPanel({
   };
 
   return (
+    <ClubFeatureGate
+      clubId={clubId}
+      feature="awards_titles_custom"
+      initialEntitlements={initialEntitlements}
+      allowReadOnlyHistory={recentAwards.length > 0}
+    >
     <div className="max-w-3xl mx-auto mt-6 space-y-4">
       {notice && (
         <div className="rounded-xl bg-[#ECFDF5] border border-[#0F3D2E]/20 px-3.5 py-2.5 text-xs font-semibold text-[#0F3D2E] flex items-center gap-2">
@@ -337,5 +347,6 @@ export function ClubHonorsAdminPanel({
         </Card>
       )}
     </div>
+    </ClubFeatureGate>
   );
 }

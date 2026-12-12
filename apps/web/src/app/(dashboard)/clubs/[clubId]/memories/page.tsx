@@ -5,6 +5,8 @@ import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { ClubMemoriesTab } from '@/components/clubs/club-memories-tab';
 import { ClubHeroWall } from '@/components/social/club-hero-wall';
 import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
+import { ClubFeatureGate } from '@/components/clubs/club-feature-gate';
+import { loadClubEffectiveEntitlements } from '@/lib/clubs/load-club-entitlements';
 import { loadClubHeroData } from '@/components/social/load-club-hero-data';
 
 export default async function ClubMemoriesPage({
@@ -17,7 +19,7 @@ export default async function ClubMemoriesPage({
   if (!ctx) redirect('/login');
   const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
-  const [{ data: membership }, hero] = await Promise.all([
+  const [{ data: membership }, hero, clubEntitlements] = await Promise.all([
     supabase
       .from('club_members')
       .select('role, functional_role, status')
@@ -25,6 +27,7 @@ export default async function ClubMemoriesPage({
       .eq('user_id', user.id)
       .maybeSingle(),
     loadClubHeroData(clubId),
+    loadClubEffectiveEntitlements(clubId),
   ]);
 
   const access = evaluateClubEntryAccess({
@@ -63,7 +66,15 @@ export default async function ClubMemoriesPage({
       />
 
       <div className="px-3 pt-3 md:p-0">
-        <ClubMemoriesTab clubId={clubId} isStaff={isStaff} currentUserId={user.id} />
+        <ClubFeatureGate
+          clubId={clubId}
+          feature="memory_vault_extended"
+          initialEntitlements={clubEntitlements}
+          allowReadOnlyHistory={true}
+          historyButtonLabel="Xem lại ảnh kỷ niệm cũ"
+        >
+          <ClubMemoriesTab clubId={clubId} isStaff={isStaff} currentUserId={user.id} />
+        </ClubFeatureGate>
       </div>
     </div>
   );

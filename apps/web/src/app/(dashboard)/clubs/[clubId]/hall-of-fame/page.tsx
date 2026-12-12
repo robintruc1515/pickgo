@@ -11,6 +11,8 @@ import { loadClubHeroData } from '@/components/social/load-club-hero-data';
 import { ClubAwardsManager } from '@/components/social/club-awards-manager';
 import { ClubTitlesPanel } from '@/components/social/club-titles-panel';
 import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
+import { ClubFeatureGate } from '@/components/clubs/club-feature-gate';
+import { loadClubEffectiveEntitlements } from '@/lib/clubs/load-club-entitlements';
 import {
   HallOfFamePanel,
   type ClubBadgeCatalogItem,
@@ -50,6 +52,7 @@ export default async function ClubHallOfFamePage({
     { data: recordRows },
     { data: passSeason },
     { data: challengeRows },
+    clubEntitlements,
   ] = await Promise.all([
     supabase
       .from('club_members')
@@ -116,6 +119,7 @@ export default async function ClubHallOfFamePage({
       .eq('club_id', clubId)
       .eq('status', 'active')
       .limit(6),
+    loadClubEffectiveEntitlements(clubId),
   ]);
 
   const access = evaluateClubEntryAccess({
@@ -339,8 +343,17 @@ export default async function ClubHallOfFamePage({
           challenges={challengeRows ?? []}
         />
 
-        <ClubAwardsManager clubId={clubId} isStaff={isStaff} />
-        <ClubTitlesPanel clubId={clubId} isStaff={isStaff} />
+        <ClubFeatureGate
+          clubId={clubId}
+          feature="awards_titles_custom"
+          initialEntitlements={clubEntitlements}
+          allowReadOnlyHistory={true}
+        >
+          <div className="space-y-4">
+            <ClubAwardsManager clubId={clubId} isStaff={isStaff} />
+            <ClubTitlesPanel clubId={clubId} isStaff={isStaff} />
+          </div>
+        </ClubFeatureGate>
       </div>
     </div>
   );

@@ -3,6 +3,8 @@ import { createClient } from '@/lib/supabase/server';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { evaluateClubEntryAccess, isClubUuid } from '@/lib/clubs/club-access';
 import { ClubLiveHubClient } from '@/components/club-live/club-live-hub-client';
+import { ClubFeatureGate } from '@/components/clubs/club-feature-gate';
+import { loadClubEffectiveEntitlements } from '@/lib/clubs/load-club-entitlements';
 import { normalizeClubLiveScoreboard, type ClubLiveRoomItem } from '@/lib/club-live';
 
 export const dynamic = 'force-dynamic';
@@ -39,7 +41,7 @@ export default async function ClubLiveHubPage({
     notFound();
   }
 
-  const [{ data: membership }, { data: activeMembersRows }, { data: rawRooms }] =
+  const [{ data: membership }, { data: activeMembersRows }, { data: rawRooms }, clubEntitlements] =
     await Promise.all([
       supabase
         .from('club_members')
@@ -59,6 +61,7 @@ export default async function ClubLiveHubPage({
         .eq('club_id', club.id)
         .order('started_at', { ascending: false })
         .limit(30),
+      loadClubEffectiveEntitlements(club.id),
     ]);
 
   const access = evaluateClubEntryAccess({
@@ -98,14 +101,24 @@ export default async function ClubLiveHubPage({
   }));
 
   return (
-    <ClubLiveHubClient
-      clubId={club.id}
-      clubName={club.name}
-      clubPathSegment={club.slug || club.id}
-      currentUserId={user.id}
-      initialRooms={initialRooms}
-      members={members}
-      initialCreateOpen={rawCreate === '1' || rawCreate === 'true'}
-    />
+    <div className="w-full md:max-w-3xl md:mx-auto p-3 md:p-0">
+      <ClubFeatureGate
+        clubId={club.id}
+        feature="club_live_rooms"
+        initialEntitlements={clubEntitlements}
+        allowReadOnlyHistory={initialRooms.length > 0}
+        historyButtonLabel="Xem các phòng Live cũ"
+      >
+        <ClubLiveHubClient
+          clubId={club.id}
+          clubName={club.name}
+          clubPathSegment={club.slug || club.id}
+          currentUserId={user.id}
+          initialRooms={initialRooms}
+          members={members}
+          initialCreateOpen={rawCreate === '1' || rawCreate === 'true'}
+        />
+      </ClubFeatureGate>
+    </div>
   );
 }

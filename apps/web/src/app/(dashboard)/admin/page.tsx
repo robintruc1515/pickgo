@@ -142,10 +142,14 @@ export default async function PlatformSuperAdminPage({
   const initialTab =
     rawTab === 'members' ||
     rawTab === 'clubs' ||
+    rawTab === 'plans' ||
+    rawTab === 'entitlements' ||
     rawTab === 'ghosts' ||
     rawTab === 'news' ||
     rawTab === 'overview'
-      ? rawTab
+      ? rawTab === 'entitlements'
+        ? 'plans'
+        : rawTab
       : 'overview';
 
   return (

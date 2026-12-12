@@ -45,6 +45,7 @@ import {
   type DuplicatePhoneGroupsPayload,
 } from '@/components/admin/duplicate-phone-merge-panel';
 import { AdminNewsBotPanel } from '@/components/admin/admin-news-bot-panel';
+import { AdminClubEntitlementsPanel } from '@/components/admin/admin-club-entitlements-panel';
 import {
   DeleteGuestPlayerModal,
   type DeleteGuestTarget,
@@ -227,7 +228,7 @@ interface PlatformAdminConsoleProps {
   initialClubBypassEnabled?: boolean;
 }
 
-type AdminTab = 'overview' | 'members' | 'clubs' | 'ghosts' | 'news';
+type AdminTab = 'overview' | 'members' | 'clubs' | 'plans' | 'ghosts' | 'news';
 type MemberStatusFilter = 'all' | 'active' | 'suspended' | 'admin' | 'duplicates' | 'guests';
 type ClubPlanFilter = 'all' | 'club_pro' | 'free' | 'archived';
 type GrowthMetric = 'new_users' | 'completed_matches' | 'new_tournaments';
@@ -745,9 +746,9 @@ export function PlatformAdminConsole({
         </div>
       </section>
 
-      {/* Tab Switcher — scrollable pills on 390px, 5-col grid on sm+ */}
+      {/* Tab Switcher — scrollable pills on 390px, 6-col grid on sm+ */}
       <div className="sticky top-[calc(3.25rem+env(safe-area-inset-top))] z-20 -mx-1 px-1 py-1 bg-[#F4F6F9]/90 backdrop-blur-md">
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-5 rounded-2xl bg-white p-1.5 border border-slate-200/80 shadow-xs">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-6 rounded-2xl bg-white p-1.5 border border-slate-200/80 shadow-xs">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
@@ -806,6 +807,20 @@ export function PlatformAdminConsole({
             >
               {totals.total_clubs}
             </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('plans')}
+            data-testid="admin-tab-plans"
+            className={cn(
+              'min-h-[44px] shrink-0 rounded-xl px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition',
+              activeTab === 'plans'
+                ? 'bg-[#0F3D2E] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-50',
+            )}
+          >
+            <Crown className="hidden sm:block w-4 h-4 text-[#C9A227] shrink-0" />
+            <span className="whitespace-nowrap">💎 Gói &amp; Quyền</span>
           </button>
           <button
             type="button"
@@ -2051,6 +2066,21 @@ export function PlatformAdminConsole({
             </div>
           )}
         </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* TAB: GÓI & PHÂN QUYỀN TÍNH NĂNG CLB                                   */}
+      {/* ===================================================================== */}
+      {activeTab === 'plans' && (
+        <AdminClubEntitlementsPanel
+          onToast={showToast}
+          onChanged={async () => {
+            await Promise.all([
+              fetchOverview(),
+              fetchClubs(clubSearch, clubPlan, clubOffset),
+            ]);
+          }}
+        />
       )}
 
       {/* ===================================================================== */}

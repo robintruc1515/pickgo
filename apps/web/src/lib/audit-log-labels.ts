@@ -99,6 +99,8 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   auto_delete_empty_club: 'Tự động lưu trữ CLB 0 thành viên',
   super_admin_archive_club: 'Lưu trữ / xóa mềm CLB (Super Admin)',
   super_admin_restore_club: 'Khôi phục CLB đã lưu trữ (Super Admin)',
+  super_admin_update_plan_config: 'Cập nhật cấu hình gói chuẩn CLB',
+  super_admin_update_club_entitlement: 'Cập nhật gói & quyền tính năng CLB',
   delete_guest_player: 'Xóa vĩnh viễn hồ sơ khách (Ghost)',
   archive_guest_player: 'Gỡ hồ sơ khách khỏi danh bạ CLB',
   super_admin_merge_duplicate_phone_profile: 'Gộp hồ sơ trùng SĐT (Super Admin)',

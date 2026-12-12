@@ -5,6 +5,8 @@ import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { ClubOptionsPanel, type ClubPermissions } from '@/components/clubs/club-options-panel';
 import { ClubHonorsAdminPanel } from '@/components/clubs/club-honors-admin-panel';
 import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
+import { ClubPlanStatusCard } from '@/components/clubs/club-plan-status-card';
+import { loadClubEffectiveEntitlements } from '@/lib/clubs/load-club-entitlements';
 
 const DEFAULT_PERMS: ClubPermissions = {
   edit_club_info: 'staff_only',
@@ -31,6 +33,7 @@ export default async function ClubSettingsPage({
     { data: membership },
     { data: memberRows },
     { data: memberProfiles },
+    clubEntitlements,
   ] = await Promise.all([
     supabase
       .from('clubs')
@@ -51,6 +54,7 @@ export default async function ClubSettingsPage({
       .from('v_club_member_profiles')
       .select('user_id, display_name')
       .eq('club_id', clubId),
+    loadClubEffectiveEntitlements(clubId),
   ]);
 
   const access = evaluateClubEntryAccess({
@@ -144,6 +148,7 @@ export default async function ClubSettingsPage({
           bypassEnabled={superAdminClubBypassEnabled}
         />
       )}
+      <ClubPlanStatusCard entitlements={clubEntitlements} />
       <ClubOptionsPanel
         club={{
           ...club,
@@ -164,6 +169,7 @@ export default async function ClubSettingsPage({
           badges={badgeRes.data ?? []}
           recentAwards={recentAwards}
           completedTournaments={tourRes.data ?? []}
+          initialEntitlements={clubEntitlements}
         />
       )}
     </div>

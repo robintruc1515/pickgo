@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { ClubFeatureGate } from '@/components/clubs/club-feature-gate';
 
 export type ClubRoleKey =
   | 'owner'
@@ -239,6 +240,11 @@ export function ClubRolesSheet({
         </div>
 
         <div className="p-4 space-y-4">
+          <ClubFeatureGate
+            clubId={clubId}
+            feature="board_tasks_advanced_roles"
+            compact
+          >
           {error && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
               {error}
@@ -323,6 +329,7 @@ export function ClubRolesSheet({
               })}
             </div>
           )}
+          </ClubFeatureGate>
         </div>
       </div>
     </div>
