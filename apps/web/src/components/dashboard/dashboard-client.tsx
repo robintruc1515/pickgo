@@ -12,6 +12,7 @@ import {
   MapPin,
   Plus,
   Shield,
+  Trash2,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -30,6 +31,10 @@ import {
 } from '@/components/layout/hub-template';
 import { ClubActionCenter, type PendingJoinRequestItem } from './club-action-center';
 import { SuperAdminClubBypassToggle } from '@/components/clubs/super-admin-club-bypass-toggle';
+import {
+  AdminArchiveClubSheet,
+  type ArchiveClubTarget,
+} from '@/components/clubs/admin-archive-club-sheet';
 
 export interface MyClubItem {
   id: string;
@@ -106,6 +111,7 @@ export function DashboardClient({
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ClubFilterKey>('all');
   const [busyClubId, setBusyClubId] = useState<string | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<ArchiveClubTarget | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const loadMoreMyClubs = async () => {
@@ -464,22 +470,48 @@ export function DashboardClient({
 
                   {/* Unified Bottom Action Row (44px rounded-xl) */}
                   <div className="mt-3.5 pt-3 border-t border-slate-100">
-                    {isActive ? (
+                    {isPlatformAdmin && clubBypassEnabled ? (
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href={`/clubs/${club.id}`}
+                          data-testid={
+                            isActive
+                              ? `enter-club-${club.id}`
+                              : `super-admin-enter-club-${club.id}`
+                          }
+                          className="inline-flex h-[44px] flex-1 min-w-0 items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-[14px] font-semibold text-white transition-colors hover:bg-[#165B43]"
+                        >
+                          {!isActive && (
+                            <Shield className="h-4 w-4 shrink-0 text-[#C9A227]" />
+                          )}
+                          <span className="truncate">
+                            {isActive ? 'Vào CLB' : 'Vào CLB (Super Admin)'}
+                          </span>
+                          <ArrowRight className="h-4 w-4 shrink-0" />
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setArchiveTarget({
+                              id: club.id,
+                              name: club.name,
+                              slug: club.slug,
+                            })
+                          }
+                          aria-label="Xóa hoặc lưu trữ CLB"
+                          title="Xóa / Lưu trữ nhanh CLB"
+                          data-testid={`super-admin-archive-club-${club.id}`}
+                          className="inline-flex min-w-[44px] min-h-[44px] shrink-0 items-center justify-center rounded-xl border border-[#C81E3A]/30 bg-red-50/70 px-3 text-[#C81E3A] transition-colors hover:bg-red-100"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ) : isActive ? (
                       <Link
                         href={`/clubs/${club.id}`}
                         className="inline-flex h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-[14px] font-semibold text-white transition-colors hover:bg-[#165B43]"
                       >
                         <span>Vào CLB</span>
-                        <ArrowRight className="h-4 w-4 shrink-0" />
-                      </Link>
-                    ) : isPlatformAdmin && clubBypassEnabled ? (
-                      <Link
-                        href={`/clubs/${club.id}`}
-                        data-testid={`super-admin-enter-club-${club.id}`}
-                        className="inline-flex h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-[14px] font-semibold text-white transition-colors hover:bg-[#165B43]"
-                      >
-                        <Shield className="h-4 w-4 shrink-0 text-[#C9A227]" />
-                        <span>Vào CLB (Super Admin)</span>
                         <ArrowRight className="h-4 w-4 shrink-0" />
                       </Link>
                     ) : isPending ? (
@@ -536,6 +568,42 @@ export function DashboardClient({
           </div>
         )}
       </div>
+
+      <AdminArchiveClubSheet
+        open={Boolean(archiveTarget)}
+        club={archiveTarget}
+        onClose={() => setArchiveTarget(null)}
+        onArchived={(res) => {
+          setArchiveTarget(null);
+          setMyClubs((prev) => prev.filter((c) => c.id !== res.club_id));
+          setRecruitingClubs((prev) => prev.filter((c) => c.id !== res.club_id));
+          try {
+            const rawPins = localStorage.getItem('pickgo_pinned_club_ids');
+            if (rawPins) {
+              const parsed = JSON.parse(rawPins);
+              if (Array.isArray(parsed)) {
+                localStorage.setItem(
+                  'pickgo_pinned_club_ids',
+                  JSON.stringify(parsed.filter((id) => id !== res.club_id)),
+                );
+              }
+            }
+            if (localStorage.getItem('pickgo_last_chat_club_id') === res.club_id) {
+              localStorage.removeItem('pickgo_last_chat_club_id');
+            }
+            if (localStorage.getItem('pickgo_last_posted_club_id') === res.club_id) {
+              localStorage.removeItem('pickgo_last_posted_club_id');
+            }
+          } catch {
+            // ignore localStorage errors
+          }
+          showToast(
+            `Đã lưu trữ CLB ${res.club_name} — có thể khôi phục trong /admin`,
+            'ok',
+          );
+          router.refresh();
+        }}
+      />
     </HubPageFrame>
   );
 }

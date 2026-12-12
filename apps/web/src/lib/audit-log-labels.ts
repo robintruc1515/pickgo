@@ -97,6 +97,8 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   merge_ghost_player: 'Gộp hồ sơ VĐV chưa liên kết',
   super_admin_link_ghost_player: 'Liên kết hồ sơ Ghost vào tài khoản (Super Admin)',
   auto_delete_empty_club: 'Tự động lưu trữ CLB 0 thành viên',
+  super_admin_archive_club: 'Lưu trữ / xóa mềm CLB (Super Admin)',
+  super_admin_restore_club: 'Khôi phục CLB đã lưu trữ (Super Admin)',
   delete_guest_player: 'Xóa vĩnh viễn hồ sơ khách (Ghost)',
   archive_guest_player: 'Gỡ hồ sơ khách khỏi danh bạ CLB',
   super_admin_merge_duplicate_phone_profile: 'Gộp hồ sơ trùng SĐT (Super Admin)',
