@@ -156,6 +156,14 @@ const TournamentPlayerProfileSheet = dynamic(
     ),
   { ssr: false },
 );
+const LinkGhostAccountModal = dynamic(
+  () =>
+    import('@/components/admin/link-ghost-account-modal').then(
+      (m) => m.LinkGhostAccountModal,
+    ),
+  { ssr: false },
+);
+import type { LinkGhostTarget } from '@/components/admin/link-ghost-account-modal';
 
 interface TournamentData {
   id: string;
@@ -209,6 +217,7 @@ const STATUS_SELECT_OPTIONS: Array<{ value: string; label: string }> = [
 export function TournamentOverviewClient({
   tournament,
   isAdmin,
+  isPlatformAdmin = false,
   currentUserId = null,
   entitlement,
   categories,
@@ -224,6 +233,7 @@ export function TournamentOverviewClient({
 }: {
   tournament: TournamentData;
   isAdmin: boolean;
+  isPlatformAdmin?: boolean;
   currentUserId?: string | null;
   entitlement?: EntitlementStatus;
   categories: OpCategory[];
@@ -292,6 +302,7 @@ export function TournamentOverviewClient({
   const [claimLinksSheetOpen, setClaimLinksSheetOpen] = useState(false);
   const [inviteSheetOpen, setInviteSheetOpen] = useState(false);
   const [tappedPlayer, setTappedPlayer] = useState<TappedPlayerTarget | null>(null);
+  const [linkGhostTarget, setLinkGhostTarget] = useState<LinkGhostTarget | null>(null);
   const [utilitiesOpen, setUtilitiesOpen] = useState(false);
   const [btcSettingsOpen, setBtcSettingsOpen] = useState(false);
   const [changeVenueOpen, setChangeVenueOpen] = useState(false);
@@ -1227,6 +1238,37 @@ export function TournamentOverviewClient({
                                 </span>
                               )}
 
+                              {isPlatformAdmin &&
+                                displayPlayers
+                                  .filter((mb) => !mb.profile_id && Boolean(mb.player_id))
+                                  .map((mb, uIdx) => (
+                                    <button
+                                      key={`${t.id}-link-ghost-${uIdx}`}
+                                      type="button"
+                                      data-testid={`team-link-ghost-${t.id}-${uIdx}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setLinkGhostTarget({
+                                          player_id: mb.player_id!,
+                                          display_name: mb.name,
+                                          gender: mb.gender ?? null,
+                                          source_scope: tournament.clubId
+                                            ? 'club'
+                                            : 'standalone_tournament',
+                                          club_name: tournament.clubName || null,
+                                          tournament_names: [tournament.name],
+                                          tournaments_count: 1,
+                                        });
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 min-h-[28px] rounded-full bg-emerald-50 hover:bg-emerald-100 border border-[#0F3D2E]/25 text-[#0F3D2E] text-[11px] font-bold transition-colors"
+                                    >
+                                      <Link2 className="w-3 h-3 shrink-0" />
+                                      <span className="truncate max-w-[120px]">
+                                        Liên kết {mb.name}
+                                      </span>
+                                    </button>
+                                  ))}
+
                               {t.is_fixed_pair && (
                                 <span className="font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 text-[#0F3D2E]">
                                   🔒 Cố định
@@ -1954,6 +1996,19 @@ export function TournamentOverviewClient({
       <TournamentPlayerProfileSheet
         target={tappedPlayer}
         isAdmin={isAdmin}
+        isPlatformAdmin={isPlatformAdmin}
+        onRequestLinkGhost={(tp) => {
+          if (!tp.playerId) return;
+          setLinkGhostTarget({
+            player_id: tp.playerId,
+            display_name: tp.name,
+            gender: tp.gender ?? null,
+            source_scope: tournament.clubId ? 'club' : 'standalone_tournament',
+            club_name: tournament.clubName || null,
+            tournament_names: [tournament.name],
+            tournaments_count: 1,
+          });
+        }}
         matches={
           tappedPlayer
             ? matches
@@ -1991,6 +2046,19 @@ export function TournamentOverviewClient({
             : []
         }
         onClose={() => setTappedPlayer(null)}
+      />
+
+      <LinkGhostAccountModal
+        open={Boolean(linkGhostTarget)}
+        ghost={linkGhostTarget}
+        onClose={() => setLinkGhostTarget(null)}
+        onLinked={(res) => {
+          setLinkGhostTarget(null);
+          setHonorNotice(
+            `Đã liên kết ${res.ghost_name} → ${res.target_display_name} (${res.mode === 'merge_into_existing' ? 'gộp hồ sơ' : 'gắn tài khoản mới'}).`,
+          );
+          router.refresh();
+        }}
       />
 
       {/* Invite & Registration Links Sheet (Link ĐK tổng + Link nhận tên VĐV) */}

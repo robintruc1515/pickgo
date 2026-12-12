@@ -14,6 +14,7 @@ import {
   Ghost,
   GitMerge,
   History,
+  Link2,
   Lock,
   Mail,
   MessageSquare,
@@ -47,6 +48,10 @@ import {
   DeleteGuestPlayerModal,
   type DeleteGuestTarget,
 } from '@/components/clubs/delete-guest-player-modal';
+import {
+  LinkGhostAccountModal,
+  type LinkGhostTarget,
+} from '@/components/admin/link-ghost-account-modal';
 
 export interface PlatformOverviewTotals {
   total_users: number;
@@ -148,14 +153,22 @@ export interface AdminClubsPage {
 
 export interface AdminGhostItem {
   player_id: string;
+  display_name?: string;
   name: string;
-  club_id: string;
-  club_name: string;
+  club_id: string | null;
+  club_name: string | null;
+  club_names?: string[];
+  tournament_names?: string[];
+  source_scope?: 'club' | 'standalone_tournament' | 'orphan' | string;
   gender: string | null;
+  skill_tier_code?: string | null;
   phone: string | null;
+  contact_phone?: string | null;
   dupr_rating: number | null;
   created_at: string;
+  tournaments_count?: number;
   tournaments_played: number;
+  matches_count?: number;
   matches_played: number;
   matches_won: number;
   win_rate: number | string;
@@ -168,6 +181,11 @@ export interface AdminGhostsPage {
   total: number;
   limit: number;
   offset: number;
+  counts?: {
+    all: number;
+    standalone: number;
+    club: number;
+  };
 }
 
 interface PlatformAdminConsoleProps {
@@ -259,18 +277,14 @@ export function PlatformAdminConsole({
   const [clubOffset, setClubOffset] = useState(0);
   const [clubsLoading, setClubsLoading] = useState(false);
 
-  // Ghosts filters & merge modal
+  // Ghosts filters & link modal
   const [ghostSearch, setGhostSearch] = useState('');
+  const [ghostScope, setGhostScope] = useState<'all' | 'standalone' | 'club'>('all');
   const [ghostClubId, setGhostClubId] = useState<string>('all');
   const [ghostOffset, setGhostOffset] = useState(0);
   const [ghostsLoading, setGhostsLoading] = useState(false);
 
-  const [mergeGhostTarget, setMergeGhostTarget] = useState<AdminGhostItem | null>(null);
-  const [mergeMemberQuery, setMergeMemberQuery] = useState('');
-  const [mergeCandidates, setMergeCandidates] = useState<AdminMemberItem[]>(initialMembers.items);
-  const [mergeCandidatesLoading, setMergeCandidatesLoading] = useState(false);
-  const [selectedMergeUser, setSelectedMergeUser] = useState<AdminMemberItem | null>(null);
-  const [mergeSubmitting, setMergeSubmitting] = useState(false);
+  const [linkGhostTarget, setLinkGhostTarget] = useState<LinkGhostTarget | null>(null);
 
   // Feedback toast
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
@@ -310,13 +324,19 @@ export function PlatformAdminConsole({
   }, [callRpc, showToast]);
 
   const fetchGhosts = useCallback(
-    async (search: string, clubId: string, offset: number) => {
+    async (
+      search: string,
+      scope: 'all' | 'standalone' | 'club',
+      clubId: string,
+      offset: number,
+    ) => {
       setGhostsLoading(true);
-      const { data, error } = await callRpc('admin_list_ghost_players', {
+      const { data, error } = await callRpc('admin_list_all_ghost_players', {
+        p_scope: scope,
         p_search: search.trim() || null,
-        p_club_id: clubId === 'all' ? null : clubId,
         p_limit: PAGE_SIZE,
         p_offset: offset,
+        p_club_id: scope === 'club' && clubId !== 'all' ? clubId : null,
       });
       setGhostsLoading(false);
       if (error) {
@@ -335,7 +355,7 @@ export function PlatformAdminConsole({
         return;
       }
       if (status === 'guests') {
-        await fetchGhosts(search, 'all', offset);
+        await fetchGhosts(search, 'all', 'all', offset);
         return;
       }
       setMembersLoading(true);
@@ -408,29 +428,10 @@ export function PlatformAdminConsole({
       return;
     }
     const timer = setTimeout(() => {
-      void fetchGhosts(ghostSearch, ghostClubId, ghostOffset);
+      void fetchGhosts(ghostSearch, ghostScope, ghostClubId, ghostOffset);
     }, 250);
     return () => clearTimeout(timer);
-  }, [ghostSearch, ghostClubId, ghostOffset, fetchGhosts]);
-
-  // Debounced target member search inside Merge Ghost modal
-  useEffect(() => {
-    if (!mergeGhostTarget) return;
-    const timer = setTimeout(async () => {
-      setMergeCandidatesLoading(true);
-      const { data } = await callRpc('admin_list_members', {
-        p_search: mergeMemberQuery.trim() || null,
-        p_status: 'active',
-        p_limit: 15,
-        p_offset: 0,
-      });
-      setMergeCandidatesLoading(false);
-      if (data && typeof data === 'object' && 'items' in data) {
-        setMergeCandidates((data as AdminMembersPage).items);
-      }
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [mergeGhostTarget, mergeMemberQuery, callRpc]);
+  }, [ghostSearch, ghostScope, ghostClubId, ghostOffset, fetchGhosts]);
 
   const handleRefreshAll = async () => {
     setRefreshing(true);
@@ -439,7 +440,7 @@ export function PlatformAdminConsole({
       fetchMembers(memberSearch, memberStatus, memberOffset),
       fetchDuplicatePhones(),
       fetchClubs(clubSearch, clubPlan, clubOffset),
-      fetchGhosts(ghostSearch, ghostClubId, ghostOffset),
+      fetchGhosts(ghostSearch, ghostScope, ghostClubId, ghostOffset),
     ]);
     setRefreshing(false);
     showToast('success', 'Đã đồng bộ số liệu toàn hệ thống');
@@ -475,43 +476,19 @@ export function PlatformAdminConsole({
     return { ok: true };
   };
 
-  const handleOpenMergeModal = (ghost: AdminGhostItem) => {
-    setMergeGhostTarget(ghost);
-    setMergeMemberQuery('');
-    setSelectedMergeUser(null);
-    setMergeCandidates(membersPage.items.filter((m) => !m.is_suspended));
-  };
-
-  const handleConfirmMergeGhost = async () => {
-    if (!mergeGhostTarget || !selectedMergeUser) return;
-    setMergeSubmitting(true);
-    const { data, error } = await callRpc('admin_merge_ghost_player', {
-      p_ghost_player_id: mergeGhostTarget.player_id,
-      p_target_user_id: selectedMergeUser.id,
+  const handleOpenLinkModal = (ghost: AdminGhostItem) => {
+    setLinkGhostTarget({
+      player_id: ghost.player_id,
+      display_name: ghost.display_name || ghost.name,
+      gender: ghost.gender,
+      source_scope: ghost.source_scope,
+      club_name: ghost.club_name,
+      tournament_names: ghost.tournament_names ?? [],
+      tournaments_count: ghost.tournaments_count ?? ghost.tournaments_played ?? 0,
+      matches_count: ghost.matches_count ?? ghost.matches_played ?? 0,
+      trophy_count: ghost.trophy_count ?? 0,
+      contact_phone: ghost.contact_phone ?? ghost.phone,
     });
-    setMergeSubmitting(false);
-    if (error) {
-      showToast('error', `Gộp hồ sơ thất bại: ${error.message}`);
-      return;
-    }
-    const res = data as {
-      from_ghost_name?: string;
-      to_display_name?: string;
-      stats?: { tournaments_played?: number; matches_played?: number };
-    } | null;
-    setMergeGhostTarget(null);
-    setSelectedMergeUser(null);
-    setMergeMemberQuery('');
-    showToast(
-      'success',
-      `Đã gộp "${res?.from_ghost_name ?? mergeGhostTarget.name}" → "${res?.to_display_name ?? selectedMergeUser.display_name}" (${res?.stats?.matches_played ?? mergeGhostTarget.matches_played} trận)`,
-    );
-    await Promise.all([
-      fetchOverview(),
-      fetchGhosts(ghostSearch, ghostClubId, ghostOffset),
-      fetchMembers(memberSearch, memberStatus, memberOffset),
-      fetchClubs(clubSearch, clubPlan, clubOffset),
-    ]);
   };
 
   const handleConfirmSuspend = async () => {
@@ -1065,14 +1042,18 @@ export function PlatformAdminConsole({
                             </span>
                           </div>
                           <p className="text-xs font-semibold text-[#0F3D2E] truncate">
-                            {g.club_name}
+                            {g.source_scope === 'club'
+                              ? g.club_name || 'Thuộc CLB'
+                              : g.tournament_names && g.tournament_names.length > 0
+                                ? `🏆 Giải độc lập • ${g.tournament_names.join(', ')}`
+                                : 'Giải độc lập / Chưa gắn CLB'}
                           </p>
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 tabular-nums pt-0.5">
                             <span className="rounded-lg bg-[#F8FAFC] border border-slate-200/70 px-2 py-0.5 font-semibold">
-                              {g.tournaments_played} giải
+                              {g.tournaments_count ?? g.tournaments_played} giải
                             </span>
                             <span className="rounded-lg bg-[#F8FAFC] border border-slate-200/70 px-2 py-0.5 font-semibold">
-                              {g.matches_played} trận • {g.matches_won} thắng ({Number(g.win_rate || 0).toFixed(1)}%)
+                              {g.matches_count ?? g.matches_played} trận
                             </span>
                             {g.trophy_count > 0 && (
                               <span className="inline-flex items-center gap-1 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 px-2 py-0.5 font-extrabold text-[#8A6D0B]">
@@ -1090,11 +1071,11 @@ export function PlatformAdminConsole({
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
-                            onClick={() => handleOpenMergeModal(g)}
+                            onClick={() => handleOpenLinkModal(g)}
                             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-xs font-bold text-white hover:bg-[#165B43] active:scale-[0.98] transition"
                           >
-                            <GitMerge className="w-3.5 h-3.5 text-[#F4D77B]" />
-                            <span>Gộp</span>
+                            <Link2 className="w-3.5 h-3.5 text-[#F4D77B]" />
+                            <span>Liên kết</span>
                           </button>
                           <button
                             type="button"
@@ -1123,7 +1104,7 @@ export function PlatformAdminConsole({
                       onClick={() => {
                         const nextOffset = Math.max(0, memberOffset - PAGE_SIZE);
                         setMemberOffset(nextOffset);
-                        void fetchGhosts(memberSearch, 'all', nextOffset);
+                        void fetchGhosts(memberSearch, 'all', 'all', nextOffset);
                       }}
                       className="min-h-[44px] px-3 rounded-xl border border-slate-200 disabled:opacity-40"
                     >
@@ -1138,7 +1119,7 @@ export function PlatformAdminConsole({
                       onClick={() => {
                         const nextOffset = memberOffset + PAGE_SIZE;
                         setMemberOffset(nextOffset);
-                        void fetchGhosts(memberSearch, 'all', nextOffset);
+                        void fetchGhosts(memberSearch, 'all', 'all', nextOffset);
                       }}
                       className="min-h-[44px] px-3 rounded-xl border border-slate-200 disabled:opacity-40"
                     >
@@ -1575,7 +1556,8 @@ export function PlatformAdminConsole({
                   setGhostSearch(e.target.value);
                   setGhostOffset(0);
                 }}
-                placeholder="Tìm tên Ghost VĐV, tên CLB hoặc SĐT..."
+                placeholder="Tìm tên Ghost VĐV, tên giải đấu, CLB hoặc SĐT..."
+                data-testid="ghost-search-input"
                 className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-11 text-base text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
               />
               {ghostSearch && (
@@ -1593,46 +1575,99 @@ export function PlatformAdminConsole({
               )}
             </div>
 
+            {/* Scope Filter Pills: All / Standalone / Club */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
               <button
                 type="button"
+                data-testid="ghost-scope-all"
                 onClick={() => {
+                  setGhostScope('all');
                   setGhostClubId('all');
                   setGhostOffset(0);
                 }}
                 className={cn(
-                  'min-h-[34px] px-3 rounded-full text-xs font-bold whitespace-nowrap transition border',
-                  ghostClubId === 'all'
+                  'min-h-[38px] px-3 rounded-full text-xs font-bold whitespace-nowrap transition border',
+                  ghostScope === 'all'
                     ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50',
                 )}
               >
-                Tất cả CLB
+                Tất cả Ghost ({ghostsPage.counts?.all ?? ghostsPage.total})
               </button>
-              {clubsPage.items
-                .filter((c) => c.ghost_player_count > 0)
-                .map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      setGhostClubId(c.id);
-                      setGhostOffset(0);
-                    }}
-                    className={cn(
-                      'min-h-[34px] px-3 rounded-full text-xs font-bold whitespace-nowrap transition border',
-                      ghostClubId === c.id
-                        ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
-                    )}
-                  >
-                    {c.name} ({c.ghost_player_count})
-                  </button>
-                ))}
-              <span className="ml-auto text-xs font-semibold text-slate-400 whitespace-nowrap tabular-nums">
-                {ghostsPage.total} Ghost
-              </span>
+              <button
+                type="button"
+                data-testid="ghost-scope-standalone"
+                onClick={() => {
+                  setGhostScope('standalone');
+                  setGhostClubId('all');
+                  setGhostOffset(0);
+                }}
+                className={cn(
+                  'min-h-[38px] px-3 rounded-full text-xs font-bold whitespace-nowrap transition border',
+                  ghostScope === 'standalone'
+                    ? 'bg-[#0F3D2E] text-[#FDE68A] border-[#0F3D2E]'
+                    : 'bg-amber-50/70 text-amber-900 border-[#C9A227]/40 hover:bg-amber-100/70',
+                )}
+              >
+                🏆 Giải độc lập ({ghostsPage.counts?.standalone ?? 0})
+              </button>
+              <button
+                type="button"
+                data-testid="ghost-scope-club"
+                onClick={() => {
+                  setGhostScope('club');
+                  setGhostOffset(0);
+                }}
+                className={cn(
+                  'min-h-[38px] px-3 rounded-full text-xs font-bold whitespace-nowrap transition border',
+                  ghostScope === 'club'
+                    ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50',
+                )}
+              >
+                👥 Thuộc CLB ({ghostsPage.counts?.club ?? 0})
+              </button>
             </div>
+
+            {ghostScope === 'club' && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGhostClubId('all');
+                    setGhostOffset(0);
+                  }}
+                  className={cn(
+                    'min-h-[34px] px-3 rounded-full text-xs font-bold whitespace-nowrap transition border',
+                    ghostClubId === 'all'
+                      ? 'bg-[#165B43] text-white border-[#165B43]'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                  )}
+                >
+                  Tất cả CLB
+                </button>
+                {clubsPage.items
+                  .filter((c) => c.ghost_player_count > 0)
+                  .map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setGhostClubId(c.id);
+                        setGhostOffset(0);
+                      }}
+                      className={cn(
+                        'min-h-[34px] px-3 rounded-full text-xs font-bold whitespace-nowrap transition border',
+                        ghostClubId === c.id
+                          ? 'bg-[#165B43] text-white border-[#165B43]'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                      )}
+                    >
+                      {c.name} ({c.ghost_player_count})
+                    </button>
+                  ))}
+              </div>
+            )}
           </div>
 
           {/* Ghost Player Cards */}
@@ -1647,76 +1682,118 @@ export function PlatformAdminConsole({
               <p className="text-xs text-slate-500">Tất cả hồ sơ VĐV đã được liên kết sạch sẽ.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {ghostsPage.items.map((g) => (
-                <div
-                  key={g.player_id}
-                  className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-xs flex flex-col justify-between gap-3"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200/80 flex items-center justify-center font-extrabold text-sm shrink-0">
-                      <Ghost className="w-5 h-5" />
-                    </div>
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
-                          {g.name}
-                        </h3>
-                        <span className="rounded-full bg-amber-100 border border-amber-200 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
-                          Ghost
-                        </span>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="admin-ghosts-grid">
+              {ghostsPage.items.map((g) => {
+                const displayName = g.display_name || g.name;
+                const isStandalone = g.source_scope !== 'club';
+                const tourCount = g.tournaments_count ?? g.tournaments_played ?? 0;
+                const matchCount = g.matches_count ?? g.matches_played ?? 0;
+                const phone = g.contact_phone ?? g.phone;
+                const tournamentLabel =
+                  g.tournament_names && g.tournament_names.length > 0
+                    ? g.tournament_names.join(', ')
+                    : null;
+
+                return (
+                  <div
+                    key={g.player_id}
+                    data-testid={`admin-ghost-card-${g.player_id}`}
+                    className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-xs flex flex-col justify-between gap-3"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200/80 flex items-center justify-center font-extrabold text-sm shrink-0">
+                        <Ghost className="w-5 h-5" />
                       </div>
-                      <p className="text-xs font-semibold text-[#0F3D2E] truncate">
-                        {g.club_name}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 tabular-nums pt-0.5">
-                        <span className="rounded-lg bg-[#F8FAFC] border border-slate-200/70 px-2 py-0.5 font-semibold">
-                          {g.tournaments_played} giải
-                        </span>
-                        <span className="rounded-lg bg-[#F8FAFC] border border-slate-200/70 px-2 py-0.5 font-semibold">
-                          {g.matches_played} trận • {g.matches_won} thắng ({Number(g.win_rate || 0).toFixed(1)}%)
-                        </span>
-                        {g.trophy_count > 0 && (
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 px-2 py-0.5 font-extrabold text-[#8A6D0B]">
-                            <Trophy className="w-3 h-3" />
-                            {g.trophy_count} Cúp
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <h3 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                            {displayName}
+                          </h3>
+                          {g.gender && (
+                            <span
+                              className={cn(
+                                'rounded-full px-2 py-0.5 text-[10px] font-bold',
+                                g.gender === 'male'
+                                  ? 'bg-sky-50 text-sky-700 border border-sky-200'
+                                  : g.gender === 'female'
+                                    ? 'bg-pink-50 text-pink-700 border border-pink-200'
+                                    : 'bg-slate-100 text-slate-600',
+                              )}
+                            >
+                              {g.gender === 'male' ? 'Nam' : g.gender === 'female' ? 'Nữ' : 'Khác'}
+                            </span>
+                          )}
+                        </div>
+
+                        {isStandalone ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-[#C9A227]/45 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-900 max-w-full">
+                            <Trophy className="w-3 h-3 text-[#C9A227] shrink-0" />
+                            <span className="truncate">
+                              {tournamentLabel
+                                ? `Giải độc lập • ${tournamentLabel}`
+                                : 'Chưa gắn CLB / Giải'}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] border border-emerald-200 px-2.5 py-0.5 text-[11px] font-extrabold text-[#0F3D2E] max-w-full">
+                            <Building2 className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{g.club_name || 'Thuộc CLB'}</span>
                           </span>
                         )}
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600 tabular-nums pt-0.5">
+                          <span className="rounded-lg bg-[#F8FAFC] border border-slate-200/70 px-2 py-0.5 font-semibold">
+                            {tourCount} giải • {matchCount} trận
+                          </span>
+                          {phone && (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 font-bold text-[#0F3D2E]">
+                              <Phone className="w-3 h-3" />
+                              {phone}
+                            </span>
+                          )}
+                          {g.trophy_count > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-[#C9A227]/15 border border-[#C9A227]/40 px-2 py-0.5 font-extrabold text-[#8A6D0B]">
+                              <Trophy className="w-3 h-3" />
+                              {g.trophy_count} Cúp
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <span className="text-[10px] font-mono text-slate-400 truncate">
+                        ID: {g.player_id.slice(0, 8)}...
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          data-testid={`ghost-link-btn-${g.player_id}`}
+                          onClick={() => handleOpenLinkModal(g)}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-bold text-white hover:bg-[#165B43] active:scale-[0.98] transition shrink-0"
+                        >
+                          <Link2 className="w-3.5 h-3.5 text-[#F4D77B]" />
+                          <span>Liên kết tài khoản</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDeleteGuestTarget({
+                              id: g.player_id,
+                              name: displayName,
+                              clubId: g.club_id ?? null,
+                            })
+                          }
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 text-xs font-bold text-[#C81E3A] hover:bg-rose-100 active:scale-[0.98] transition shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Xóa</span>
+                        </button>
                       </div>
                     </div>
                   </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                    <span className="text-[10px] font-mono text-slate-400 truncate">
-                      ID: {g.player_id.slice(0, 8)}...
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenMergeModal(g)}
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-bold text-white hover:bg-[#165B43] active:scale-[0.98] transition shrink-0"
-                      >
-                        <GitMerge className="w-3.5 h-3.5 text-[#F4D77B]" />
-                        <span>Gộp vào tài khoản</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDeleteGuestTarget({
-                            id: g.player_id,
-                            name: g.name,
-                            clubId: g.club_id ?? null,
-                          })
-                        }
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 text-xs font-bold text-[#C81E3A] hover:bg-rose-100 active:scale-[0.98] transition shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Xóa</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -1754,170 +1831,30 @@ export function PlatformAdminConsole({
       {/* ===================================================================== */}
       {activeTab === 'news' && <AdminNewsBotPanel />}
 
-      {/* Merge Ghost Player Modal / Bottom Sheet */}
-      {mergeGhostTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4"
-          onClick={() => !mergeSubmitting && setMergeGhostTarget(null)}
-        >
-          <div
-            className="w-full max-w-lg max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden pb-[max(1rem,env(safe-area-inset-bottom))]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <GitMerge className="w-4 h-4 text-[#F4D77B] shrink-0" />
-                <h3 className="text-sm sm:text-base font-extrabold truncate">
-                  Gộp hồ sơ Ghost: {mergeGhostTarget.name}
-                </h3>
-              </div>
-              <button
-                type="button"
-                disabled={mergeSubmitting}
-                onClick={() => setMergeGhostTarget(null)}
-                className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center text-white hover:bg-white/25"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Body */}
-            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
-              {/* Source Ghost Summary */}
-              <div className="rounded-2xl bg-amber-50/70 border border-amber-200/80 p-3.5 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-amber-900">
-                    Hồ sơ nguồn (Giữ nguyên player_id)
-                  </span>
-                  <span className="text-[11px] font-bold text-[#0F3D2E]">
-                    {mergeGhostTarget.club_name}
-                  </span>
-                </div>
-                <p className="text-sm font-extrabold text-slate-900">
-                  {mergeGhostTarget.name}
-                </p>
-                <p className="text-xs text-slate-600 tabular-nums">
-                  {mergeGhostTarget.tournaments_played} giải • {mergeGhostTarget.matches_played} trận •{' '}
-                  {mergeGhostTarget.matches_won} thắng • {mergeGhostTarget.trophy_count} Cúp
-                </p>
-              </div>
-
-              {/* Search Target Member */}
-              <div className="space-y-2">
-                <label className="text-xs font-extrabold text-slate-700">
-                  Chọn tài khoản PickGo đích để liên kết
-                </label>
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={mergeMemberQuery}
-                    onChange={(e) => setMergeMemberQuery(e.target.value)}
-                    placeholder="Gõ tên, email hoặc SĐT thành viên..."
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-3 text-base focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
-                  />
-                </div>
-
-                <div className="max-h-56 overflow-y-auto space-y-1.5 rounded-2xl border border-slate-200/80 p-2 bg-[#F8FAFC]">
-                  {mergeCandidatesLoading ? (
-                    <p className="text-xs text-slate-400 text-center py-6">
-                      Đang tìm tài khoản...
-                    </p>
-                  ) : mergeCandidates.length === 0 ? (
-                    <p className="text-xs text-slate-400 text-center py-6">
-                      Không tìm thấy tài khoản phù hợp.
-                    </p>
-                  ) : (
-                    mergeCandidates.map((cand) => {
-                      const active = selectedMergeUser?.id === cand.id;
-                      return (
-                        <button
-                          key={cand.id}
-                          type="button"
-                          onClick={() => setSelectedMergeUser(cand)}
-                          className={cn(
-                            'w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition border',
-                            active
-                              ? 'bg-[#0F3D2E] text-white border-[#0F3D2E] shadow-xs'
-                              : 'bg-white text-slate-800 border-slate-100 hover:border-slate-300',
-                          )}
-                        >
-                          <div
-                            className={cn(
-                              'w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-xs shrink-0 overflow-hidden',
-                              active ? 'bg-white/20 text-white' : 'bg-[#0F3D2E]/10 text-[#0F3D2E]',
-                            )}
-                          >
-                            {cand.avatar_url ? (
-                              <img
-                                src={resolveMediaUrl(cand.avatar_url) ?? undefined}
-                                alt={cand.display_name}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              cand.display_name.charAt(0).toUpperCase()
-                            )}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="text-xs sm:text-sm font-bold truncate">
-                              {cand.display_name}
-                            </p>
-                            <p
-                              className={cn(
-                                'text-[11px] truncate tabular-nums',
-                                active ? 'text-emerald-100' : 'text-slate-500',
-                              )}
-                            >
-                              {cand.phone_number || cand.email || 'Chưa có SĐT/Email'}
-                            </p>
-                          </div>
-                          {active && (
-                            <CheckCircle2 className="w-4 h-4 text-[#F4D77B] shrink-0" />
-                          )}
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              {/* Preview before confirm */}
-              {selectedMergeUser && (
-                <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5 text-xs text-[#0F3D2E] space-y-1">
-                  <p className="font-extrabold">
-                    Xác nhận gộp: &ldquo;{mergeGhostTarget.name}&rdquo; → &ldquo;{selectedMergeUser.display_name}&rdquo;
-                  </p>
-                  <p className="text-emerald-900/80">
-                    Toàn bộ lịch sử thi đấu, đội hình, Cúp, danh hiệu và BXH của CLB{' '}
-                    <strong>{mergeGhostTarget.club_name}</strong> sẽ gắn vào tài khoản này.
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="px-4 sm:px-5 pt-3 border-t border-slate-100 flex items-center gap-2 bg-white shrink-0">
-              <button
-                type="button"
-                disabled={mergeSubmitting}
-                onClick={() => setMergeGhostTarget(null)}
-                className="flex-1 min-h-[44px] rounded-xl bg-slate-100 text-slate-700 text-sm font-bold hover:bg-slate-200 transition"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={!selectedMergeUser || mergeSubmitting}
-                onClick={() => void handleConfirmMergeGhost()}
-                className="flex-1 min-h-[44px] rounded-xl bg-[#0F3D2E] text-white text-sm font-bold hover:bg-[#165B43] transition disabled:opacity-45"
-              >
-                {mergeSubmitting ? 'Đang gộp hồ sơ...' : 'Xác nhận gộp hồ sơ'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <LinkGhostAccountModal
+        open={Boolean(linkGhostTarget)}
+        ghost={linkGhostTarget}
+        onClose={() => setLinkGhostTarget(null)}
+        onLinked={(res) => {
+          showToast(
+            'success',
+            res.mode === 'merge_into_existing'
+              ? `Đã gộp "${res.ghost_name}" vào hồ sơ chính của "${res.target_display_name}".`
+              : `Đã liên kết "${res.ghost_name}" → tài khoản "${res.target_display_name}".`,
+          );
+          void Promise.all([
+            fetchOverview(),
+            fetchGhosts(
+              memberStatus === 'guests' ? memberSearch : ghostSearch,
+              memberStatus === 'guests' ? 'all' : ghostScope,
+              memberStatus === 'guests' ? 'all' : ghostClubId,
+              memberStatus === 'guests' ? memberOffset : ghostOffset,
+            ),
+            fetchMembers(memberSearch, memberStatus, memberOffset),
+            fetchClubs(clubSearch, clubPlan, clubOffset),
+          ]);
+        }}
+      />
 
       {/* Suspend / Unsuspend Confirmation Sheet */}
       {suspendTarget && (
@@ -2005,6 +1942,7 @@ export function PlatformAdminConsole({
           void fetchOverview();
           void fetchGhosts(
             memberStatus === 'guests' ? memberSearch : ghostSearch,
+            memberStatus === 'guests' ? 'all' : ghostScope,
             memberStatus === 'guests' ? 'all' : ghostClubId,
             memberStatus === 'guests' ? memberOffset : ghostOffset,
           );
@@ -2020,7 +1958,7 @@ export function PlatformAdminConsole({
           const ghostItem = ghostsPage.items.find((item) => item.player_id === targetId);
           setDeleteGuestTarget(null);
           if (ghostItem) {
-            handleOpenMergeModal(ghostItem);
+            handleOpenLinkModal(ghostItem);
           }
         }}
       />

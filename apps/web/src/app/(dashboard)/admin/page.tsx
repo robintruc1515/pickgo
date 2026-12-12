@@ -81,11 +81,12 @@ export default async function PlatformSuperAdminPage({
       p_limit: 25,
       p_offset: 0,
     }),
-    callRpc('admin_list_ghost_players', {
+    callRpc('admin_list_all_ghost_players', {
+      p_scope: 'all',
       p_search: null,
-      p_club_id: null,
       p_limit: 25,
       p_offset: 0,
+      p_club_id: null,
     }),
     callRpc('admin_list_duplicate_phone_profiles'),
   ]);
@@ -131,6 +132,7 @@ export default async function PlatformSuperAdminPage({
     total: 0,
     limit: 25,
     offset: 0,
+    counts: { all: 0, standalone: 0, club: 0 },
   };
   const initialDuplicatePhones = (dupPhonesRes.data as DuplicatePhoneGroupsPayload | null) ?? {
     groups: [],

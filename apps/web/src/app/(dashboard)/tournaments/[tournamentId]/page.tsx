@@ -28,14 +28,24 @@ export default async function TournamentPage({
 
   if (!tournament) notFound();
 
-  const { data: isManagerRes } = await safeSupabaseQuery(
-    () =>
-      supabase.rpc('is_tournament_manager', {
-        p_tournament_id: tournamentId,
-      }),
-    false,
-  );
+  const [{ data: isManagerRes }, { data: isPlatformAdminRes }] = await Promise.all([
+    safeSupabaseQuery(
+      () =>
+        supabase.rpc('is_tournament_manager', {
+          p_tournament_id: tournamentId,
+        }),
+      false,
+    ),
+    safeSupabaseQuery(
+      () =>
+        (supabase as unknown as {
+          rpc: (fn: string) => Promise<{ data: boolean | null; error: { message: string } | null }>;
+        }).rpc('is_platform_admin'),
+      false,
+    ),
+  ]);
   const isAdmin = Boolean(isManagerRes);
+  const isPlatformAdmin = Boolean(isPlatformAdminRes);
 
   const [
     { data: categories },
@@ -509,6 +519,7 @@ export default async function TournamentPage({
         },
       }}
       isAdmin={isAdmin}
+      isPlatformAdmin={isPlatformAdmin}
       currentUserId={user.id}
       entitlement={entitlement}
       categories={(categories ?? []).map((c) => ({

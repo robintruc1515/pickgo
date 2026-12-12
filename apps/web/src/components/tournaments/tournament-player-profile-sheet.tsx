@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Link2,
   Loader2,
   Trophy,
   UserCheck,
@@ -43,6 +44,8 @@ interface TournamentPlayerProfileSheetProps {
   target: TappedPlayerTarget | null;
   matches?: PlayerMatchSummary[];
   isAdmin?: boolean;
+  isPlatformAdmin?: boolean;
+  onRequestLinkGhost?: (target: TappedPlayerTarget) => void;
   onClose: () => void;
 }
 
@@ -50,6 +53,8 @@ export function TournamentPlayerProfileSheet({
   target,
   matches = [],
   isAdmin = false,
+  isPlatformAdmin = false,
+  onRequestLinkGhost,
   onClose,
 }: TournamentPlayerProfileSheetProps) {
   const supabase = useMemo(() => createClient(), []);
@@ -323,6 +328,22 @@ export function TournamentPlayerProfileSheet({
                 <ExternalLink className="w-4 h-4 ml-1.5" />
               </Button>
             </Link>
+          )}
+
+          {!isLinked && isPlatformAdmin && target.playerId && onRequestLinkGhost && (
+            <Button
+              type="button"
+              onClick={() => {
+                const currentTarget = target;
+                onClose();
+                onRequestLinkGhost(currentTarget);
+              }}
+              data-testid="sheet-link-ghost-btn"
+              className="w-full min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-sm font-bold"
+            >
+              <Link2 className="w-4 h-4 mr-1.5" />
+              Liên kết tài khoản PickGo
+            </Button>
           )}
 
           {!isLinked && isAdmin && target.rosterId && (
