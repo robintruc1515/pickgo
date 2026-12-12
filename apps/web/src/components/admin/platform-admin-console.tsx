@@ -60,6 +60,7 @@ export interface PlatformOverviewTotals {
   suspended_users: number;
   platform_admins: number;
   total_clubs: number;
+  archived_clubs?: number;
   pro_clubs: number;
   total_tournaments: number;
   active_tournaments: number;
@@ -132,6 +133,9 @@ export interface AdminClubItem {
   logo_url: string | null;
   created_at: string;
   created_by: string | null;
+  deleted_at?: string | null;
+  archived_at?: string | null;
+  club_status?: string | null;
   owner_name: string;
   owner_email: string | null;
   plan: 'free' | 'club_pro';
@@ -149,6 +153,7 @@ export interface AdminClubsPage {
   total: number;
   limit: number;
   offset: number;
+  archived_count?: number;
 }
 
 export interface AdminGhostItem {
@@ -201,7 +206,7 @@ interface PlatformAdminConsoleProps {
 
 type AdminTab = 'overview' | 'members' | 'clubs' | 'ghosts' | 'news';
 type MemberStatusFilter = 'all' | 'active' | 'suspended' | 'admin' | 'duplicates' | 'guests';
-type ClubPlanFilter = 'all' | 'club_pro' | 'free';
+type ClubPlanFilter = 'all' | 'club_pro' | 'free' | 'archived';
 type GrowthMetric = 'new_users' | 'completed_matches' | 'new_tournaments';
 
 const PAGE_SIZE = 25;
@@ -276,6 +281,7 @@ export function PlatformAdminConsole({
   const [clubPlan, setClubPlan] = useState<ClubPlanFilter>('all');
   const [clubOffset, setClubOffset] = useState(0);
   const [clubsLoading, setClubsLoading] = useState(false);
+  const [cleanupLoading, setCleanupLoading] = useState(false);
 
   // Ghosts filters & link modal
   const [ghostSearch, setGhostSearch] = useState('');
@@ -393,6 +399,28 @@ export function PlatformAdminConsole({
     },
     [callRpc, showToast],
   );
+
+  const handleCleanupEmptyClubs = useCallback(async () => {
+    setCleanupLoading(true);
+    const { data, error } = await callRpc('cleanup_empty_clubs', { p_dry_run: false });
+    setCleanupLoading(false);
+    if (error) {
+      showToast('error', `Không quét được CLB 0 thành viên: ${error.message}`);
+      return;
+    }
+    const res = data as { archived_count?: number } | null;
+    const archivedCount = Number(res?.archived_count ?? 0);
+    showToast(
+      'success',
+      archivedCount > 0
+        ? `Đã tự động lưu trữ ${archivedCount} CLB có 0 thành viên hoạt động.`
+        : 'Không có CLB nào bị bỏ trống quá 10 phút cần lưu trữ thêm.',
+    );
+    await Promise.all([
+      fetchClubs(clubSearch, clubPlan, clubOffset),
+      fetchOverview(),
+    ]);
+  }, [callRpc, clubOffset, clubPlan, clubSearch, fetchClubs, fetchOverview, showToast]);
 
   // Debounced member search
   const memberMountRef = useRef(true);
@@ -1368,6 +1396,10 @@ export function PlatformAdminConsole({
                   { id: 'all', label: 'Tất cả CLB' },
                   { id: 'club_pro', label: 'Club Pro' },
                   { id: 'free', label: 'Miễn phí' },
+                  {
+                    id: 'archived',
+                    label: `Đã lưu trữ (${clubsPage.archived_count ?? overview.totals.archived_clubs ?? 0})`,
+                  },
                 ] as const
               ).map((f) => (
                 <button
@@ -1390,6 +1422,21 @@ export function PlatformAdminConsole({
               <span className="ml-auto text-xs font-semibold text-slate-400 whitespace-nowrap tabular-nums">
                 {clubsPage.total} CLB
               </span>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+              <p className="text-[11px] text-slate-500">
+                CLB 0 thành viên (&gt;10 phút hoặc thành viên cuối rời CLB) sẽ tự động lưu trữ an toàn.
+              </p>
+              <button
+                type="button"
+                disabled={cleanupLoading}
+                onClick={() => void handleCleanupEmptyClubs()}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 px-3 text-xs font-bold text-amber-900 disabled:opacity-60 transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{cleanupLoading ? 'Đang quét...' : '🧹 Quét CLB 0 thành viên'}</span>
+              </button>
             </div>
           </div>
 
@@ -1427,16 +1474,23 @@ export function PlatformAdminConsole({
                         <h3 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
                           {c.name}
                         </h3>
-                        <span
-                          className={cn(
-                            'rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shrink-0 border',
-                            c.plan === 'club_pro'
-                              ? 'bg-[#C9A227]/15 text-[#8A6D0B] border-[#C9A227]/40'
-                              : 'bg-slate-100 text-slate-600 border-slate-200',
+                        <div className="flex items-center gap-1 shrink-0">
+                          {(c.deleted_at || c.club_status === 'archived') && (
+                            <span className="rounded-full px-2 py-0.5 text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                              Đã lưu trữ (0 TV)
+                            </span>
                           )}
-                        >
-                          {c.plan === 'club_pro' ? 'CLUB PRO' : 'FREE'}
-                        </span>
+                          <span
+                            className={cn(
+                              'rounded-full px-2.5 py-0.5 text-[10px] font-extrabold border',
+                              c.plan === 'club_pro'
+                                ? 'bg-[#C9A227]/15 text-[#8A6D0B] border-[#C9A227]/40'
+                                : 'bg-slate-100 text-slate-600 border-slate-200',
+                            )}
+                          >
+                            {c.plan === 'club_pro' ? 'CLUB PRO' : 'FREE'}
+                          </span>
+                        </div>
                       </div>
                       <p className="text-xs text-slate-500 truncate">
                         Chủ CLB: <span className="font-semibold text-slate-700">{c.owner_name}</span>

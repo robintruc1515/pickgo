@@ -1,4 +1,4 @@
-import { notFound, redirect } from 'next/navigation';
+import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { evaluateClubEntryAccess, isClubUuid } from '@/lib/clubs/club-access';
@@ -45,13 +45,19 @@ export default async function ClubDetailPage({
     .select(
       'id, name, slug, logo_url, description, invite_code, invite_link_enabled, require_member_approval, chat_wallpaper_url, permissions, is_recruiting, location_label, recruiting_note',
     )
-    .is('deleted_at', null);
+    .is('deleted_at', null)
+    .neq('status', 'archived');
 
   const { data: club } = await (
     isClubUuid(clubParam)
       ? baseClubQuery.eq('id', clubParam.trim())
       : baseClubQuery.eq('slug', clubParam.trim())
   ).maybeSingle();
+
+  const fallbackClubHref =
+    ctx.activeClubId && ctx.activeClubId !== clubParam.trim()
+      ? `/clubs/${ctx.activeClubId}`
+      : '/clubs';
 
   const renderSuperAdminGuestPreview = async () => {
     const { data: previewRaw } = await (
@@ -64,7 +70,7 @@ export default async function ClubDetailPage({
     ).rpc('get_club_guest_preview', { p_club_ref: clubParam.trim() });
     const preview = previewRaw as ClubGuestPreviewData | null;
     if (!preview?.found || !preview.club) {
-      notFound();
+      redirect(fallbackClubHref);
     }
     return (
       <ClubGuestPreviewClient
@@ -78,7 +84,7 @@ export default async function ClubDetailPage({
     if (isPlatformAdmin) {
       return renderSuperAdminGuestPreview();
     }
-    notFound();
+    redirect(fallbackClubHref);
   }
 
   const resolvedClubId = club.id;

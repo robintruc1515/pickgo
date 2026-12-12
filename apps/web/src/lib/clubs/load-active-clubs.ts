@@ -6,9 +6,11 @@ export async function loadActiveClubsForUser(userId: string): Promise<ActiveClub
 
   const { data: memberships } = await supabase
     .from('club_members')
-    .select('club_id, role, functional_role, clubs(id, name, slug, logo_url)')
+    .select('club_id, role, functional_role, clubs!inner(id, name, slug, logo_url, deleted_at, status)')
     .eq('user_id', userId)
     .eq('status', 'active')
+    .is('clubs.deleted_at', null)
+    .neq('clubs.status', 'archived')
     .order('joined_at', { ascending: true });
 
   const rawClubs = (memberships ?? [])
@@ -18,8 +20,10 @@ export async function loadActiveClubsForUser(userId: string): Promise<ActiveClub
         name: string;
         slug: string;
         logo_url: string | null;
+        deleted_at?: string | null;
+        status?: string | null;
       } | null;
-      if (!club) return null;
+      if (!club || club.deleted_at || club.status === 'archived') return null;
       return {
         id: club.id,
         name: club.name,

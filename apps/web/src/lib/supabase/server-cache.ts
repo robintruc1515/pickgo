@@ -59,9 +59,11 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
         () =>
           supabase
             .from('club_members')
-            .select('role, clubs(id, name, slug, logo_url)')
+            .select('role, clubs!inner(id, name, slug, logo_url, deleted_at, status)')
             .eq('user_id', user.id)
             .eq('status', 'active')
+            .is('clubs.deleted_at', null)
+            .neq('clubs.status', 'archived')
             .order('joined_at', { ascending: true }),
         [],
       ),
@@ -92,8 +94,10 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
         name: string;
         slug: string;
         logo_url: string | null;
+        deleted_at?: string | null;
+        status?: string | null;
       } | null;
-      if (!club) return null;
+      if (!club || club.deleted_at || club.status === 'archived') return null;
       return {
         id: club.id,
         name: club.name,

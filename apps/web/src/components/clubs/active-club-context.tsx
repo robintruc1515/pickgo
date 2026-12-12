@@ -111,6 +111,40 @@ export function ActiveClubProvider({
 
   const activeIdSet = useMemo(() => new Set(clubs.map((c) => c.id)), [clubs]);
 
+  useEffect(() => {
+    if (!isHydrated) return;
+    setPinnedClubIds((prev) => {
+      const next = prev.filter((id) => activeIdSet.has(id));
+      if (next.length === prev.length) return prev;
+      try {
+        localStorage.setItem(PINNED_CLUBS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    if (lastChatClubId && !activeIdSet.has(lastChatClubId)) {
+      const fallback = clubs[0]?.id ?? null;
+      setLastChatClubState(fallback);
+      try {
+        if (fallback) localStorage.setItem(LAST_CHAT_CLUB_KEY, fallback);
+        else localStorage.removeItem(LAST_CHAT_CLUB_KEY);
+      } catch {
+        // ignore
+      }
+    }
+    if (lastPostedClubId && !activeIdSet.has(lastPostedClubId)) {
+      const fallback = clubs[0]?.id ?? null;
+      setLastPostedClubState(fallback);
+      try {
+        if (fallback) localStorage.setItem(LAST_POSTED_CLUB_KEY, fallback);
+        else localStorage.removeItem(LAST_POSTED_CLUB_KEY);
+      } catch {
+        // ignore
+      }
+    }
+  }, [isHydrated, activeIdSet, clubs, lastChatClubId, lastPostedClubId]);
+
   const resolveDefaultChatClubId = useCallback((): string | null => {
     if (lastChatClubId && activeIdSet.has(lastChatClubId)) return lastChatClubId;
     const firstPinned = sortedClubs.find((c) => pinnedClubIds.includes(c.id));

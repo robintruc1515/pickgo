@@ -51,7 +51,12 @@ export default async function SuperAdminSaasPage() {
   }
 
   const [{ data: clubs }, { data: subs }, { data: tours }, { data: passes }] = await Promise.all([
-    supabase.from('clubs').select('id, name, slug').order('created_at', { ascending: false }),
+    supabase
+      .from('clubs')
+      .select('id, name, slug')
+      .is('deleted_at', null)
+      .neq('status', 'archived')
+      .order('created_at', { ascending: false }),
     supabase.from('club_subscriptions').select('club_id, plan, status'),
     supabase.from('tournaments').select('id, name, club_id, clubs!tournaments_club_id_fkey(name)').order('created_at', { ascending: false }),
     supabase.from('tournament_passes').select('tournament_id, is_active'),

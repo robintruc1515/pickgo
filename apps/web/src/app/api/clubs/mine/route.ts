@@ -20,11 +20,13 @@ export async function GET(req: NextRequest) {
   const { data: rows, error, count } = await supabase
     .from('club_members')
     .select(
-      'id, club_id, role, status, joined_at, clubs(id, name, slug, logo_url, location_label), club_membership_roles(role_key, revoked_at)',
+      'id, club_id, role, status, joined_at, clubs!inner(id, name, slug, logo_url, location_label, deleted_at, status), club_membership_roles(role_key, revoked_at)',
       { count: 'exact' },
     )
     .eq('user_id', user.id)
     .eq('status', 'active')
+    .is('clubs.deleted_at', null)
+    .neq('clubs.status', 'archived')
     .order('joined_at', { ascending: false })
     .range(offset, offset + limit - 1);
 

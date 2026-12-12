@@ -33,40 +33,46 @@ export default async function ClubsHubPage() {
 
   let recruitingClubs: RecruitingClubItem[] = [];
   if (!recruitingRes.error && Array.isArray(recruitingRes.data)) {
-    recruitingClubs = recruitingRes.data.map((r) => ({
-      id: r.id,
-      name: r.name,
-      slug: r.slug,
-      logo_url: r.logo_url ?? null,
-      description: r.description ?? null,
-      location_label: r.location_label ?? null,
-      recruiting_note: r.recruiting_note ?? null,
-      require_member_approval: Boolean(r.require_member_approval),
-      member_count: Number(r.member_count ?? 0),
-      my_status: r.my_status ?? null,
-      my_role: r.my_role ?? null,
-    }));
+    recruitingClubs = recruitingRes.data
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        slug: r.slug,
+        logo_url: r.logo_url ?? null,
+        description: r.description ?? null,
+        location_label: r.location_label ?? null,
+        recruiting_note: r.recruiting_note ?? null,
+        require_member_approval: Boolean(r.require_member_approval),
+        member_count: Number(r.member_count ?? 0),
+        my_status: r.my_status ?? null,
+        my_role: r.my_role ?? null,
+      }))
+      .filter((c) => c.member_count > 0);
   } else {
     const { data: fallbackClubs } = await supabase
       .from('clubs')
       .select('id, name, slug, logo_url, description, require_member_approval')
+      .is('deleted_at', null)
+      .neq('status', 'archived')
       .order('created_at', { ascending: false })
       .limit(20);
 
     const myClubRoleMap = new Map(myClubs.map((c) => [c.id, c.role]));
-    recruitingClubs = (fallbackClubs ?? []).map((c) => ({
-      id: c.id,
-      name: c.name,
-      slug: c.slug,
-      logo_url: c.logo_url ?? null,
-      description: c.description ?? null,
-      location_label: null,
-      recruiting_note: null,
-      require_member_approval: Boolean(c.require_member_approval),
-      member_count: 0,
-      my_status: myClubRoleMap.has(c.id) ? 'active' : null,
-      my_role: myClubRoleMap.get(c.id) ?? null,
-    }));
+    recruitingClubs = (fallbackClubs ?? [])
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        slug: c.slug,
+        logo_url: c.logo_url ?? null,
+        description: c.description ?? null,
+        location_label: null,
+        recruiting_note: null,
+        require_member_approval: Boolean(c.require_member_approval),
+        member_count: myClubRoleMap.has(c.id) ? 1 : 0,
+        my_status: myClubRoleMap.has(c.id) ? 'active' : null,
+        my_role: myClubRoleMap.get(c.id) ?? null,
+      }))
+      .filter((c) => c.member_count > 0);
   }
 
   const staffClubIds = myClubs
