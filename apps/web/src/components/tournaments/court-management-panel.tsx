@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { translateClubEntitlementError } from '@/lib/clubs/club-entitlements';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -85,7 +86,8 @@ export function CourtManagementPanel({
         p_count: count,
       });
       if (error) {
-        setNotice({ type: 'err', text: `Không thể thêm sân: ${error.message}` });
+        const friendly = translateClubEntitlementError(error.message);
+        setNotice({ type: 'err', text: friendly ?? `Không thể thêm sân: ${error.message}` });
         return;
       }
       setNotice({ type: 'ok', text: `Đã thêm ${count} sân mới vào giải đấu.` });

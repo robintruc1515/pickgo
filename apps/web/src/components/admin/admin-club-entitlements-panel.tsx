@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   Crown,
   Loader2,
   Save,
@@ -11,6 +12,7 @@ import {
   Settings2,
   SlidersHorizontal,
   Sparkles,
+  Trophy,
   Users,
   X,
 } from 'lucide-react';
@@ -20,13 +22,12 @@ import { cn } from '@/lib/utils';
 import {
   CLUB_FEATURE_CATALOG,
   CLUB_LIMIT_CATALOG,
+  TOURNAMENT_FORMAT_CATALOG,
   formatClubExpiryDateVN,
   getRemainingDays,
   type AdminClubEntitlementItem,
   type AdminClubsEntitlementsPayload,
   type ClubEntitlementStatus,
-  type ClubFeatureKey,
-  type ClubLimitKey,
   type ClubPlanCode,
   type ClubPlanConfigRow,
 } from '@/lib/clubs/club-entitlements';
@@ -79,6 +80,7 @@ export function AdminClubEntitlementsPanel({
   // Plan Template Editor state
   const [selectedTemplatePlan, setSelectedTemplatePlan] = useState<ClubPlanCode>('free');
   const [draftFeatures, setDraftFeatures] = useState<Record<string, boolean>>({});
+  const [draftFormats, setDraftFormats] = useState<Record<string, boolean>>({});
   const [draftLimits, setDraftLimits] = useState<Record<string, number>>({});
   const [draftPriceVnd, setDraftPriceVnd] = useState<string>('0');
   const [savingTemplate, setSavingTemplate] = useState(false);
@@ -93,12 +95,15 @@ export function AdminClubEntitlementsPanel({
   const [editStatus, setEditStatus] = useState<ClubEntitlementStatus>('active');
   const [editExpiresDate, setEditExpiresDate] = useState<string>('');
   const [editOverrides, setEditOverrides] = useState<Record<string, OverrideTriState>>({});
+  const [editFormatOverrides, setEditFormatOverrides] = useState<Record<string, OverrideTriState>>({});
+  const [showFormatOverrides, setShowFormatOverrides] = useState(true);
   const [editNote, setEditNote] = useState<string>('');
   const [savingClub, setSavingClub] = useState(false);
 
   const syncDraftFromConfig = useCallback((cfg: ClubPlanConfigRow | undefined) => {
     if (!cfg) return;
     setDraftFeatures({ ...cfg.features });
+    setDraftFormats({ ...(cfg.allowed_tournament_formats ?? {}) });
     setDraftLimits({ ...cfg.limits });
     setDraftPriceVnd(String(cfg.monthly_price_vnd ?? 0));
   }, []);
@@ -158,6 +163,7 @@ export function AdminClubEntitlementsPanel({
       p_limits: draftLimits,
       p_monthly_price_vnd: parsedPrice,
       p_reason: 'Cập nhật từ bảng điều khiển Super Admin',
+      p_allowed_tournament_formats: draftFormats,
     });
     setSavingTemplate(false);
     if (error) {
@@ -184,6 +190,13 @@ export function AdminClubEntitlementsPanel({
       map[f.key] = val === true ? 'force_on' : val === false ? 'force_off' : 'inherit';
     }
     setEditOverrides(map);
+    const fmtMap: Record<string, OverrideTriState> = {};
+    for (const fmt of TOURNAMENT_FORMAT_CATALOG) {
+      const val = item.format_overrides?.[fmt.key];
+      fmtMap[fmt.key] = val === true ? 'force_on' : val === false ? 'force_off' : 'inherit';
+    }
+    setEditFormatOverrides(fmtMap);
+    setShowFormatOverrides(true);
   };
 
   const handleSaveClubEntitlement = async () => {
@@ -193,6 +206,13 @@ export function AdminClubEntitlementsPanel({
       const state = editOverrides[f.key] ?? 'inherit';
       if (state === 'force_on') overridesObj[f.key] = true;
       else if (state === 'force_off') overridesObj[f.key] = false;
+    }
+
+    const formatOverridesObj: Record<string, boolean> = {};
+    for (const fmt of TOURNAMENT_FORMAT_CATALOG) {
+      const state = editFormatOverrides[fmt.key] ?? 'inherit';
+      if (state === 'force_on') formatOverridesObj[fmt.key] = true;
+      else if (state === 'force_off') formatOverridesObj[fmt.key] = false;
     }
 
     const expiresAtIso =
@@ -211,6 +231,7 @@ export function AdminClubEntitlementsPanel({
       p_feature_overrides: overridesObj,
       p_limit_overrides: editingClub.limit_overrides ?? {},
       p_admin_note: editNote.trim() || null,
+      p_format_overrides: formatOverridesObj,
     });
     setSavingClub(false);
     if (error) {
@@ -344,6 +365,59 @@ export function AdminClubEntitlementsPanel({
                         setDraftFeatures((prev) => ({
                           ...prev,
                           [f.key]: !enabled,
+                        }))
+                      }
+                      className={cn(
+                        'relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border transition-colors p-1',
+                        enabled
+                          ? 'bg-[#0F3D2E] border-[#0F3D2E]'
+                          : 'bg-slate-200 border-slate-300',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'inline-block h-6 w-6 rounded-full bg-white shadow transition-transform',
+                          enabled ? 'translate-x-6' : 'translate-x-0',
+                        )}
+                      />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 8 Tournament Formats Toggle List */}
+          <div className="space-y-2">
+            <p className="text-xs font-extrabold uppercase tracking-wide text-slate-600 flex items-center gap-1.5">
+              <Trophy className="w-3.5 h-3.5 text-[#C9A227]" />
+              <span>🏆 Thể lệ giải đấu được phép tạo ({selectedTemplatePlan.toUpperCase()})</span>
+            </p>
+            <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-white overflow-hidden">
+              {TOURNAMENT_FORMAT_CATALOG.map((fmt) => {
+                const enabled = draftFormats[fmt.key] === true;
+                return (
+                  <div
+                    key={fmt.key}
+                    className="flex items-center justify-between gap-3 px-3.5 py-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs sm:text-sm font-bold text-[#0F172A]">
+                        {fmt.label}
+                      </p>
+                      <p className="text-[11px] text-slate-500 leading-snug">
+                        {fmt.description}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={enabled}
+                      data-testid={`template-format-toggle-${fmt.key}`}
+                      onClick={() =>
+                        setDraftFormats((prev) => ({
+                          ...prev,
+                          [fmt.key]: !enabled,
                         }))
                       }
                       className={cn(
@@ -794,6 +868,85 @@ export function AdminClubEntitlementsPanel({
                     );
                   })}
                 </div>
+              </div>
+
+              {/* 3B. Per-Tournament-Format 3-State Overrides */}
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  data-testid="toggle-format-overrides-section"
+                  onClick={() => setShowFormatOverrides((v) => !v)}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3.5 py-2 text-left"
+                >
+                  <div className="flex items-center gap-2">
+                    <Trophy className="h-4 w-4 text-[#C9A227] shrink-0" />
+                    <span className="text-xs font-extrabold uppercase tracking-wide text-slate-700">
+                      🏆 Ghi đè Thể lệ giải đấu cho riêng CLB này
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={cn(
+                      'h-4 w-4 text-slate-500 transition-transform shrink-0',
+                      showFormatOverrides ? 'rotate-180' : '',
+                    )}
+                  />
+                </button>
+
+                {showFormatOverrides && (
+                  <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 overflow-hidden">
+                    {TOURNAMENT_FORMAT_CATALOG.map((fmt) => {
+                      const state = editFormatOverrides[fmt.key] ?? 'inherit';
+                      const planCfg = payload.plan_configs.find((c) => c.plan_code === editPlan);
+                      const baseVal = Boolean(planCfg?.allowed_tournament_formats?.[fmt.key]);
+                      return (
+                        <div key={fmt.key} className="p-3 space-y-2 bg-white">
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#0F172A]">{fmt.label}</p>
+                            <p className="text-[11px] text-slate-500">
+                              Mặc định gói {editPlan.toUpperCase()}:{' '}
+                              <span className={baseVal ? 'text-[#0F3D2E] font-bold' : 'text-slate-500 font-semibold'}>
+                                {baseVal ? 'Được tạo' : 'Khóa (Pro)'}
+                              </span>
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(
+                              [
+                                { id: 'inherit', label: 'Theo gói' },
+                                { id: 'force_on', label: 'Mở riêng ✓' },
+                                { id: 'force_off', label: 'Khóa riêng ✕' },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                data-testid={`format-override-${fmt.key}-${opt.id}`}
+                                onClick={() =>
+                                  setEditFormatOverrides((prev) => ({
+                                    ...prev,
+                                    [fmt.key]: opt.id,
+                                  }))
+                                }
+                                className={cn(
+                                  'min-h-[36px] rounded-xl border text-[11px] font-bold transition',
+                                  state === opt.id
+                                    ? opt.id === 'force_on'
+                                      ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                                      : opt.id === 'force_off'
+                                        ? 'border-[#C81E3A] bg-[#C81E3A] text-white'
+                                        : 'border-slate-700 bg-slate-800 text-white'
+                                    : 'border-slate-200 bg-[#F8FAFC] text-slate-600 hover:bg-slate-100',
+                                )}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* 4. Admin Note */}

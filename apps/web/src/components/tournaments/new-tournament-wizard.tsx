@@ -7,13 +7,16 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Crown,
   Loader2,
+  Lock,
   Minus,
   Pencil,
   Plus,
   RotateCcw,
   Trash2,
   Trophy,
+  X,
 } from 'lucide-react';
 import {
   DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
@@ -35,6 +38,15 @@ import {
   type TeamBattleConfig,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { useClubEntitlements } from '@/hooks/use-club-entitlements';
+import {
+  TOURNAMENT_FORMAT_META_MAP,
+  getClubPlanLimit,
+  normalizeTournamentFormatKey,
+  translateClubEntitlementError,
+  type ClubEffectiveEntitlements,
+  type TournamentFormatKey,
+} from '@/lib/clubs/club-entitlements';
 import {
   CATEGORY_TYPE_LABELS,
   FORMAT_LABELS,
@@ -159,6 +171,17 @@ const TOURNAMENT_TEMPLATES: Array<{
   },
 ];
 
+const TEMPLATE_FORMAT_KEY_MAP: Record<TournamentTemplateId, TournamentFormatKey> = {
+  internal_round_robin: 'round_robin',
+  group_knockout: 'rr_to_ko',
+  kings_court: 'kings_court',
+  club_dual_meet: 'club_vs_club_battle',
+  team_round_robin: 'team_battle_4',
+  team_battle_4: 'team_battle_4',
+  mlb_mlp: 'mlb_mlp',
+  random_partner_8: 'americano',
+};
+
 const STEP2_SELECT_CLASS =
   'h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E] focus:ring-offset-1';
 const STEP2_INPUT_CLASS = 'h-11 rounded-xl px-3.5 py-0 text-sm';
@@ -172,9 +195,16 @@ export interface StaffClubOption {
 interface NewTournamentWizardProps {
   initialClubId?: string | null;
   staffClubs: StaffClubOption[];
+  isPlatformAdmin?: boolean;
+  initialEntitlements?: ClubEffectiveEntitlements | null;
 }
 
-export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTournamentWizardProps) {
+export function NewTournamentWizard({
+  initialClubId = null,
+  staffClubs,
+  isPlatformAdmin = false,
+  initialEntitlements = null,
+}: NewTournamentWizardProps) {
   const router = useRouter();
   const supabase = createClient();
 
@@ -182,12 +212,43 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
   const [selectedTemplate, setSelectedTemplate] = useState<TournamentTemplateId>('group_knockout');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [proFormatDialog, setProFormatDialog] = useState<TournamentFormatKey | null>(null);
   const [organizerType, setOrganizerType] = useState<'independent' | 'club'>(
     initialClubId ? 'club' : 'independent',
   );
   const [selectedClubId, setSelectedClubId] = useState<string>(
     initialClubId ?? staffClubs[0]?.id ?? '',
   );
+  const activeClubEntitlementsId = organizerType === 'club' && selectedClubId ? selectedClubId : null;
+  const {
+    entitlements: clubEntitlements,
+    canUseFormat: canClubUseFormat,
+  } = useClubEntitlements(
+    activeClubEntitlementsId,
+    activeClubEntitlementsId === initialClubId ? initialEntitlements : null,
+  );
+  const maxCourtsLimit =
+    organizerType === 'club' && !isPlatformAdmin
+      ? getClubPlanLimit(clubEntitlements, 'max_courts_per_tournament')
+      : null;
+  const maxActiveTournamentsLimit =
+    organizerType === 'club' && !isPlatformAdmin
+      ? getClubPlanLimit(clubEntitlements, 'max_active_tournaments')
+      : null;
+  const activeClubTournamentsCount = clubEntitlements?.active_tournaments_count ?? 0;
+
+  const isFormatLockedForClub = (formatKey: TournamentFormatKey): boolean => {
+    if (organizerType !== 'club' || !selectedClubId || !clubEntitlements) return false;
+    return !canClubUseFormat(formatKey);
+  };
+
+  const checkAndGateFormat = (formatKey: TournamentFormatKey): boolean => {
+    if (isFormatLockedForClub(formatKey) && !isPlatformAdmin) {
+      setProFormatDialog(formatKey);
+      return false;
+    }
+    return true;
+  };
   const [organizerName, setOrganizerName] = useState('');
   const [clubSeriesList, setClubSeriesList] = useState<
     Array<{
@@ -272,6 +333,12 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
   const [courtCountDraft, setCourtCountDraft] = useState('4');
 
   const applyTemplate = (tpl: TournamentTemplateId) => {
+    const formatKey = TEMPLATE_FORMAT_KEY_MAP[tpl];
+    if (!checkAndGateFormat(formatKey)) return;
+
+    const clampCourts = (desired: number) =>
+      maxCourtsLimit !== null && desired > maxCourtsLimit ? maxCourtsLimit : desired;
+
     setSelectedTemplate(tpl);
     if (tpl === 'internal_round_robin') {
       setCategories([
@@ -299,7 +366,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           deadlockFallbackPolicy: 'block_and_ask',
         },
       ]);
-      handleCourtCountChange(4);
+      handleCourtCountChange(clampCourts(4));
     } else if (tpl === 'group_knockout') {
       setCategories([
         {
@@ -326,7 +393,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           deadlockFallbackPolicy: 'block_and_ask',
         },
       ]);
-      handleCourtCountChange(4);
+      handleCourtCountChange(clampCourts(4));
     } else if (tpl === 'kings_court') {
       setCategories([
         {
@@ -353,7 +420,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           deadlockFallbackPolicy: 'block_and_ask',
         },
       ]);
-      handleCourtCountChange(6);
+      handleCourtCountChange(clampCourts(6));
     } else if (tpl === 'club_dual_meet') {
       setCategories([
         {
@@ -383,7 +450,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           clubBattleConfig: { ...DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG },
         },
       ]);
-      handleCourtCountChange(4);
+      handleCourtCountChange(clampCourts(4));
     } else if (tpl === 'team_round_robin') {
       setCategories([
         {
@@ -410,7 +477,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           deadlockFallbackPolicy: 'block_and_ask',
         },
       ]);
-      handleCourtCountChange(4);
+      handleCourtCountChange(clampCourts(4));
     } else if (tpl === 'team_battle_4') {
       setCategories([
         {
@@ -439,7 +506,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           teamBattleConfig: { ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG },
         },
       ]);
-      handleCourtCountChange(8);
+      handleCourtCountChange(clampCourts(8));
     } else if (tpl === 'mlb_mlp') {
       setCategories([
         {
@@ -468,7 +535,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           teamBattleConfig: parseMlbMlpConfig(DEFAULT_MLB_MLP_PRO_CONFIG),
         },
       ]);
-      handleCourtCountChange(4);
+      handleCourtCountChange(clampCourts(4));
     } else if (tpl === 'random_partner_8') {
       setCategories([
         {
@@ -501,13 +568,16 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           customTieBreakNote: DEFAULT_ROTATING_TIEBREAK_NOTE,
         },
       ]);
-      handleCourtCountChange(2);
+      handleCourtCountChange(clampCourts(2));
     }
   };
 
   const apply5hDawnCupPresetToCategory = (catId?: string) => {
+    if (!checkAndGateFormat('team_battle_4')) return;
     setSelectedTemplate('team_battle_4');
-    handleCourtCountChange(8);
+    handleCourtCountChange(
+      maxCourtsLimit !== null && 8 > maxCourtsLimit ? maxCourtsLimit : 8,
+    );
     if (!name.trim()) {
       handleNameChange('5H Dawn Cup – Season 2: Christmas Edition 2026');
     }
@@ -630,7 +700,57 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
       return;
     }
 
+    if (organizerType === 'club' && !isPlatformAdmin && clubEntitlements) {
+      for (const c of categories) {
+        const fmtKey = normalizeTournamentFormatKey({
+          format: c.format,
+          teamBattleConfig: c.teamBattleEnabled ? c.teamBattleConfig : null,
+          clubBattleConfig: c.clubBattleConfig ?? null,
+        });
+        if (!canClubUseFormat(fmtKey)) {
+          setSubmitting(false);
+          setProFormatDialog(fmtKey);
+          setError(
+            `Thể lệ ${TOURNAMENT_FORMAT_META_MAP[fmtKey].label} đang dành cho CLB Trả phí (Pro). Liên hệ Admin PickGo để mở khóa cho CLB của bạn.`,
+          );
+          return;
+        }
+      }
+
+      if (
+        maxActiveTournamentsLimit !== null &&
+        activeClubTournamentsCount >= maxActiveTournamentsLimit
+      ) {
+        setSubmitting(false);
+        setError(
+          `CLB đã đạt giới hạn tối đa ${maxActiveTournamentsLimit} giải đấu đang mở của gói hiện tại. Vui lòng hoàn tất giải cũ hoặc nâng cấp lên CLB Pro.`,
+        );
+        return;
+      }
+
+      if (maxCourtsLimit !== null && courtCount > maxCourtsLimit) {
+        setSubmitting(false);
+        setError(
+          `Gói hiện tại của CLB hỗ trợ tối đa ${maxCourtsLimit} sân mỗi giải đấu. Vui lòng giảm số sân hoặc nâng cấp lên CLB Pro.`,
+        );
+        return;
+      }
+    }
+
     // 1. Create tournament
+    const primaryFormatKey = normalizeTournamentFormatKey({
+      format: categories[0]?.format,
+      teamBattleConfig: categories[0]?.teamBattleEnabled ? categories[0]?.teamBattleConfig : null,
+      clubBattleConfig: categories[0]?.clubBattleConfig ?? null,
+      templateType: selectedTemplate,
+    });
+    const safeTemplateType =
+      primaryFormatKey === 'round_robin'
+        ? 'internal_round_robin'
+        : primaryFormatKey === 'rr_to_ko'
+          ? 'group_knockout'
+          : selectedTemplate;
+
     const { data: tournament, error: tourErr } = await supabase
       .from('tournaments')
       .insert({
@@ -644,7 +764,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         end_date: endDate || null,
         location: location.trim(),
         court_count: courtCount,
-        template_type: selectedTemplate,
+        template_type: safeTemplateType,
         ...(selectedTemplate === 'team_battle_4'
           ? {
               payment_fee_amount: 200000,
@@ -663,12 +783,14 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
 
     if (tourErr || !tournament) {
       const rawMsg = tourErr?.message ?? '';
+      const friendly = translateClubEntitlementError(rawMsg);
       const isRls =
         tourErr?.code === '42501' || rawMsg.toLowerCase().includes('row-level security');
       setError(
-        isRls
-          ? `Bạn chưa có quyền tạo giải đấu cho đơn vị đã chọn. Vui lòng kiểm tra lại quyền quản lý CLB hoặc chọn Giải đấu Độc lập. (${rawMsg})`
-          : rawMsg || 'Không thể tạo giải đấu.'
+        friendly ??
+          (isRls
+            ? `Bạn chưa có quyền tạo giải đấu cho đơn vị đã chọn. Vui lòng kiểm tra lại quyền quản lý CLB hoặc chọn Giải đấu Độc lập. (${rawMsg})`
+            : rawMsg || 'Không thể tạo giải đấu.'),
       );
       setSubmitting(false);
       return;
@@ -784,7 +906,9 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
 
     const { error: catErr } = await supabase.from('categories').insert(catRows);
     if (catErr) {
-      setError(`Đã tạo giải nhưng lỗi tạo nội dung: ${catErr.message}`);
+      await supabase.from('tournaments').delete().eq('id', tournament.id);
+      const friendly = translateClubEntitlementError(catErr.message);
+      setError(friendly ?? `Không thể tạo nội dung: ${catErr.message}`);
       setSubmitting(false);
       return;
     }
@@ -798,7 +922,9 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
 
     const { error: courtErr } = await supabase.from('courts').insert(courtRows);
     if (courtErr) {
-      setError(`Đã tạo giải nhưng lỗi tạo sân: ${courtErr.message}`);
+      await supabase.from('tournaments').delete().eq('id', tournament.id);
+      const friendly = translateClubEntitlementError(courtErr.message);
+      setError(friendly ?? `Không thể tạo sân: ${courtErr.message}`);
       setSubmitting(false);
       return;
     }
@@ -859,6 +985,45 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
         ))}
       </div>
 
+      {/* Club Plan & Quota Strip */}
+      {organizerType === 'club' && clubEntitlements && (
+        <div
+          data-testid="club-plan-quota-banner"
+          className={`rounded-2xl border px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${
+            maxActiveTournamentsLimit !== null &&
+            activeClubTournamentsCount >= maxActiveTournamentsLimit &&
+            !isPlatformAdmin
+              ? 'border-amber-300 bg-amber-50 text-amber-900'
+              : 'border-[#0F3D2E]/20 bg-[#ECFDF5] text-[#0F3D2E]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-1.5 font-bold">
+            <Crown className="w-3.5 h-3.5 text-[#C9A227] shrink-0" />
+            <span>
+              {clubEntitlements.effective_plan === 'pro' ||
+              clubEntitlements.effective_plan === 'enterprise'
+                ? 'Gói CLB Pro'
+                : clubEntitlements.is_expired
+                  ? 'Gói CLB Free (Pro hết hạn)'
+                  : 'Gói CLB Free'}
+            </span>
+            <span>•</span>
+            <span className="tabular-nums">
+              {maxCourtsLimit === null ? 'Không giới hạn sân' : `Tối đa ${maxCourtsLimit} sân/giải`}
+            </span>
+            <span>•</span>
+            <span className="tabular-nums">
+              Đang mở {activeClubTournamentsCount}/{maxActiveTournamentsLimit === null ? '∞' : maxActiveTournamentsLimit} giải
+            </span>
+          </div>
+          {isPlatformAdmin && (
+            <span className="rounded-full bg-[#0F3D2E] px-2.5 py-0.5 text-[10px] font-extrabold text-[#FDE68A]">
+              Super Admin
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Step 1 */}
       {step === 1 && (
         <div className="space-y-4">
@@ -873,22 +1038,46 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {TOURNAMENT_TEMPLATES.map((tpl) => {
                   const active = selectedTemplate === tpl.id;
+                  const fmtKey = TEMPLATE_FORMAT_KEY_MAP[tpl.id];
+                  const locked = isFormatLockedForClub(fmtKey);
                   return (
                     <button
                       key={tpl.id}
                       type="button"
+                      data-testid={`template-card-${tpl.id}`}
                       onClick={() => applyTemplate(tpl.id)}
                       className={`min-h-[44px] text-left p-3.5 rounded-xl border transition ${
-                        active
-                          ? 'border-[#0F3D2E] bg-[#ECFDF5] ring-1 ring-[#0F3D2E]'
-                          : 'border-slate-200 bg-white hover:border-[#0F3D2E]/40'
+                        locked && !isPlatformAdmin
+                          ? 'border-amber-200/90 bg-amber-50/40 hover:border-[#C9A227]'
+                          : active
+                            ? 'border-[#0F3D2E] bg-[#ECFDF5] ring-1 ring-[#0F3D2E]'
+                            : 'border-slate-200 bg-white hover:border-[#0F3D2E]/40'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2 mb-1">
+                      <div className="flex items-start justify-between gap-2 mb-1">
                         <span className="font-semibold text-sm text-[#0F172A]">{tpl.title}</span>
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#0F3D2E]">
-                          {tpl.badge}
-                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {locked ? (
+                            <>
+                              <span
+                                data-testid={`template-pro-badge-${tpl.id}`}
+                                className="inline-flex items-center gap-1 text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-[#C9A227]/20 text-[#8A6D0B] border border-[#C9A227]/40"
+                              >
+                                <Lock className="w-3 h-3" />
+                                💎 Pro
+                              </span>
+                              {isPlatformAdmin && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-[#0F3D2E] text-white">
+                                  Super Admin
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#ECFDF5] text-[#0F3D2E]">
+                              {tpl.badge}
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <p className="text-xs text-gray-500">{tpl.subtitle}</p>
                     </button>
@@ -1123,9 +1312,14 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                         type="button"
                         data-testid={`preset-5h-dawn-cup-btn-${idx}`}
                         onClick={() => apply5hDawnCupPresetToCategory(cat.id)}
-                        className="inline-flex items-center gap-1 h-9 px-3 rounded-full bg-[#0F3D2E] hover:bg-[#165B43] text-[#FDE68A] text-xs font-bold shadow-xs transition shrink-0"
+                        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[#0F3D2E] hover:bg-[#165B43] text-[#FDE68A] text-xs font-bold shadow-xs transition shrink-0"
                       >
-                        🎄 Nạp mẫu 5H Dawn Cup
+                        <span>🎄 Nạp mẫu 5H Dawn Cup</span>
+                        {isFormatLockedForClub('team_battle_4') && (
+                          <span className="rounded-full bg-[#C9A227] px-1.5 py-0.5 text-[10px] font-extrabold text-[#0F3D2E]">
+                            💎 Pro
+                          </span>
+                        )}
                       </button>
                       {categories.length > 1 && (
                         <Button
@@ -1147,230 +1341,324 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                   <div className="space-y-2">
                     <Label>Thể thức</Label>
                     <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        data-testid="format-pill-round_robin"
-                        onClick={() =>
-                          updateCategory(cat.id, {
-                            format: 'round_robin',
-                            groupCount: 1,
-                            teamBattleEnabled: false,
-                            teamBattleConfig: null,
-                            clubBattleConfig: null,
-                          })
-                        }
-                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
-                          !isAnyTeamBattle && cat.format === 'round_robin'
-                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
-                        }`}
-                      >
-                        Vòng tròn (Round Robin)
-                      </button>
+                      {(() => {
+                        const lockedRr = isFormatLockedForClub('round_robin');
+                        const lockedKo = isFormatLockedForClub('knockout');
+                        const lockedRrKo = isFormatLockedForClub('rr_to_ko');
+                        const lockedKc = isFormatLockedForClub('kings_court');
+                        const lockedTb4 = isFormatLockedForClub('team_battle_4');
+                        const lockedMlb = isFormatLockedForClub('mlb_mlp');
+                        const lockedCb = isFormatLockedForClub('club_vs_club_battle');
+                        const lockedRp8 = isFormatLockedForClub('americano');
 
-                      <button
-                        type="button"
-                        data-testid="format-pill-knockout"
-                        onClick={() =>
-                          updateCategory(cat.id, {
-                            format: 'knockout',
-                            groupCount: 1,
-                            teamBattleEnabled: false,
-                            teamBattleConfig: null,
-                            clubBattleConfig: null,
-                          })
-                        }
-                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
-                          !isAnyTeamBattle && cat.format === 'knockout'
-                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
-                        }`}
-                      >
-                        Loại trực tiếp (KO)
-                      </button>
+                        const renderProBadge = (locked: boolean, key: TournamentFormatKey) =>
+                          locked ? (
+                            <span
+                              data-testid={`format-pro-badge-${key}`}
+                              className="inline-flex items-center gap-0.5 rounded-full bg-[#C9A227]/20 border border-[#C9A227]/40 px-1.5 py-0.5 text-[10px] font-extrabold text-[#8A6D0B]"
+                            >
+                              <Lock className="w-2.5 h-2.5" />
+                              💎 Pro
+                            </span>
+                          ) : null;
 
-                      <button
-                        type="button"
-                        data-testid="format-pill-round_robin_knockout"
-                        onClick={() =>
-                          updateCategory(cat.id, {
-                            format: 'round_robin_knockout',
-                            groupCount: GROUP_COUNT_OPTIONS.includes(cat.groupCount as 2 | 4 | 6 | 8)
-                              ? cat.groupCount
-                              : 2,
-                            advancingPerGroup: cat.advancingPerGroup || 2,
-                            teamBattleEnabled: false,
-                            teamBattleConfig: null,
-                            clubBattleConfig: null,
-                          })
-                        }
-                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
-                          !isAnyTeamBattle && cat.format === 'round_robin_knockout'
-                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
-                        }`}
-                      >
-                        Chia bảng → KO
-                      </button>
+                        return (
+                          <>
+                            <button
+                              type="button"
+                              data-testid="format-pill-round_robin"
+                              onClick={() => {
+                                if (!checkAndGateFormat('round_robin')) return;
+                                updateCategory(cat.id, {
+                                  format: 'round_robin',
+                                  groupCount: 1,
+                                  teamBattleEnabled: false,
+                                  teamBattleConfig: null,
+                                  clubBattleConfig: null,
+                                });
+                                setSelectedTemplate('internal_round_robin');
+                              }}
+                              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                                !isAnyTeamBattle && cat.format === 'round_robin'
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                  : lockedRr && !isPlatformAdmin
+                                    ? 'border-amber-200 bg-amber-50/40 text-slate-700 hover:border-[#C9A227]'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                              }`}
+                            >
+                              <span>Vòng tròn (Round Robin)</span>
+                              {renderProBadge(lockedRr, 'round_robin')}
+                            </button>
 
-                      <button
-                        type="button"
-                        data-testid="format-pill-team_battle_4"
-                        onClick={() => {
-                          updateCategory(cat.id, {
-                            format: 'round_robin_knockout',
-                            type: 'mixed_doubles',
-                            groupCount:
-                              isTeamBattle4 &&
-                              GROUP_COUNT_OPTIONS.includes(cat.groupCount as 2 | 4 | 6 | 8)
-                                ? cat.groupCount
-                                : 4,
-                            advancingPerGroup: 2,
-                            pointsToWin: 11,
-                            mustWinByTwo: false,
-                            maxPoints: 11,
-                            gamesPerMatch: 1,
-                            tieBreakerMode: 'head_to_head_first',
-                            teamFormationMode: 'self_register',
-                            rrVariant: 'choose_partner',
-                            enforceBlacklist: false,
-                            teamBattleEnabled: true,
-                            teamBattleConfig: {
-                              ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
-                              enabled: true,
-                            },
-                            clubBattleConfig: null,
-                          });
-                          setSelectedTemplate('team_battle_4');
-                          if (courtCount < 8) {
-                            handleCourtCountChange(8);
-                          }
-                        }}
-                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
-                          isTeamBattle4
-                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
-                        }`}
-                      >
-                        ⚔️ Đồng đội 4 VĐV
-                      </button>
+                            <button
+                              type="button"
+                              data-testid="format-pill-knockout"
+                              onClick={() => {
+                                if (!checkAndGateFormat('knockout')) return;
+                                updateCategory(cat.id, {
+                                  format: 'knockout',
+                                  groupCount: 1,
+                                  teamBattleEnabled: false,
+                                  teamBattleConfig: null,
+                                  clubBattleConfig: null,
+                                });
+                              }}
+                              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                                !isAnyTeamBattle && cat.format === 'knockout'
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                  : lockedKo && !isPlatformAdmin
+                                    ? 'border-amber-200 bg-amber-50/40 text-slate-700 hover:border-[#C9A227]'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                              }`}
+                            >
+                              <span>Loại trực tiếp (KO)</span>
+                              {renderProBadge(lockedKo, 'knockout')}
+                            </button>
 
-                      <button
-                        type="button"
-                        data-testid="format-pill-mlb_mlp"
-                        onClick={() => {
-                          const freshMlb = parseMlbMlpConfig(DEFAULT_MLB_MLP_PRO_CONFIG)!;
-                          updateCategory(cat.id, {
-                            name:
-                              cat.name === 'Đôi Nam Phong Trào' || !cat.name.trim()
-                                ? 'Đồng Đội MLB / MLP (4–6 VĐV)'
-                                : cat.name,
-                            format: 'round_robin_knockout',
-                            type: 'mixed_doubles',
-                            groupCount: 2,
-                            advancingPerGroup: 2,
-                            pointsToWin: 11,
-                            mustWinByTwo: true,
-                            maxPoints: null,
-                            gamesPerMatch: 1,
-                            winPoints: 3,
-                            tieBreakerMode: 'head_to_head_first',
-                            teamFormationMode: 'self_register',
-                            rrVariant: 'choose_partner',
-                            enforceBlacklist: false,
-                            teamBattleEnabled: true,
-                            teamBattleConfig: freshMlb,
-                            clubBattleConfig: null,
-                          });
-                          setSelectedTemplate('mlb_mlp');
-                        }}
-                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
-                          isMlbMlp
-                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
-                        }`}
-                      >
-                        🏆 MLB / MLP Team Format
-                      </button>
+                            <button
+                              type="button"
+                              data-testid="format-pill-round_robin_knockout"
+                              onClick={() => {
+                                if (!checkAndGateFormat('rr_to_ko')) return;
+                                updateCategory(cat.id, {
+                                  format: 'round_robin_knockout',
+                                  groupCount: GROUP_COUNT_OPTIONS.includes(cat.groupCount as 2 | 4 | 6 | 8)
+                                    ? cat.groupCount
+                                    : 2,
+                                  advancingPerGroup: cat.advancingPerGroup || 2,
+                                  teamBattleEnabled: false,
+                                  teamBattleConfig: null,
+                                  clubBattleConfig: null,
+                                });
+                                setSelectedTemplate('group_knockout');
+                              }}
+                              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                                !isAnyTeamBattle && cat.format === 'round_robin_knockout'
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                  : lockedRrKo && !isPlatformAdmin
+                                    ? 'border-amber-200 bg-amber-50/40 text-slate-700 hover:border-[#C9A227]'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                              }`}
+                            >
+                              <span>Chia bảng → KO</span>
+                              {renderProBadge(lockedRrKo, 'rr_to_ko')}
+                            </button>
 
-                      <button
-                        type="button"
-                        data-testid="format-pill-club_vs_club_battle"
-                        onClick={() => {
-                          updateCategory(cat.id, {
-                            name:
-                              cat.name === 'Đôi Nam Phong Trào' || !cat.name.trim()
-                                ? 'Giao Lưu 2 CLB + Team Battle 75đ'
-                                : cat.name,
-                            format: 'club_dual_meet',
-                            type: 'mixed_doubles',
-                            groupCount: 1,
-                            pointsToWin: 11,
-                            mustWinByTwo: false,
-                            maxPoints: 11,
-                            gamesPerMatch: 1,
-                            winPoints: 1,
-                            teamFormationMode: 'self_register',
-                            rrVariant: 'choose_partner',
-                            enforceBlacklist: false,
-                            teamBattleEnabled: false,
-                            teamBattleConfig: null,
-                            clubBattleConfig: { ...DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG },
-                          });
-                          setSelectedTemplate('club_dual_meet');
-                        }}
-                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
-                          isClubVsClub
-                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
-                        }`}
-                      >
-                        ⚔️ Giao lưu 2 CLB + Team Battle (31 trận + Rally 75đ)
-                      </button>
+                            <button
+                              type="button"
+                              data-testid="format-pill-kings_court"
+                              onClick={() => {
+                                if (!checkAndGateFormat('kings_court')) return;
+                                updateCategory(cat.id, {
+                                  name:
+                                    cat.name === 'Đôi Nam Phong Trào' || !cat.name.trim()
+                                      ? "Vua Sân King's Court"
+                                      : cat.name,
+                                  format: 'kings_court',
+                                  groupCount: 1,
+                                  pointsToWin: 11,
+                                  mustWinByTwo: false,
+                                  maxPoints: 11,
+                                  gamesPerMatch: 1,
+                                  teamFormationMode: 'random_draw',
+                                  rrVariant: 'random_partner',
+                                  teamBattleEnabled: false,
+                                  teamBattleConfig: null,
+                                  clubBattleConfig: null,
+                                });
+                                setSelectedTemplate('kings_court');
+                              }}
+                              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                                !isAnyTeamBattle && cat.format === 'kings_court'
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                  : lockedKc && !isPlatformAdmin
+                                    ? 'border-amber-200 bg-amber-50/40 text-slate-700 hover:border-[#C9A227]'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                              }`}
+                            >
+                              <span>👑 Vua sân (King&apos;s Court)</span>
+                              {renderProBadge(lockedKc, 'kings_court')}
+                            </button>
 
-                      <button
-                        type="button"
-                        data-testid="format-pill-random_partner_8"
-                        onClick={() => {
-                          updateCategory(cat.id, {
-                            name:
-                              cat.name === 'Đôi Nam Phong Trào' || !cat.name.trim()
-                                ? 'Xoay Vòng 8 VĐV (Random Partner)'
-                                : cat.name,
-                            format: 'random_partner_8',
-                            type: 'mixed_doubles',
-                            groupCount: 1,
-                            pointsToWin: 11,
-                            mustWinByTwo: false,
-                            maxPoints: 11,
-                            gamesPerMatch: 1,
-                            scoringMode: 'side_out',
-                            winPoints: 1,
-                            teamFormationMode: 'random_draw',
-                            rrVariant: 'random_partner',
-                            enforceBlacklist: false,
-                            teamBattleEnabled: false,
-                            teamBattleConfig: null,
-                            clubBattleConfig: null,
-                          });
-                          setSelectedTemplate('random_partner_8');
-                          if (courtCount < 2) {
-                            handleCourtCountChange(2);
-                          }
-                        }}
-                        className={`h-10 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
-                          isRandomPartner8
-                            ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
-                        }`}
-                      >
-                        🔄 Xoay Vòng Đồng Đội (Random Partner – 8 VĐV)
-                      </button>
+                            <button
+                              type="button"
+                              data-testid="format-pill-team_battle_4"
+                              onClick={() => {
+                                if (!checkAndGateFormat('team_battle_4')) return;
+                                updateCategory(cat.id, {
+                                  format: 'round_robin_knockout',
+                                  type: 'mixed_doubles',
+                                  groupCount:
+                                    isTeamBattle4 &&
+                                    GROUP_COUNT_OPTIONS.includes(cat.groupCount as 2 | 4 | 6 | 8)
+                                      ? cat.groupCount
+                                      : 4,
+                                  advancingPerGroup: 2,
+                                  pointsToWin: 11,
+                                  mustWinByTwo: false,
+                                  maxPoints: 11,
+                                  gamesPerMatch: 1,
+                                  tieBreakerMode: 'head_to_head_first',
+                                  teamFormationMode: 'self_register',
+                                  rrVariant: 'choose_partner',
+                                  enforceBlacklist: false,
+                                  teamBattleEnabled: true,
+                                  teamBattleConfig: {
+                                    ...DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG,
+                                    enabled: true,
+                                  },
+                                  clubBattleConfig: null,
+                                });
+                                setSelectedTemplate('team_battle_4');
+                                const targetCourts =
+                                  maxCourtsLimit !== null && 8 > maxCourtsLimit ? maxCourtsLimit : 8;
+                                if (courtCount < targetCourts) {
+                                  handleCourtCountChange(targetCourts);
+                                }
+                              }}
+                              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                                isTeamBattle4
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                  : lockedTb4 && !isPlatformAdmin
+                                    ? 'border-amber-200 bg-amber-50/40 text-slate-700 hover:border-[#C9A227]'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                              }`}
+                            >
+                              <span>⚔️ Đồng đội 4 VĐV</span>
+                              {renderProBadge(lockedTb4, 'team_battle_4')}
+                            </button>
 
-                      {isLegacySpecialFormat && (
+                            <button
+                              type="button"
+                              data-testid="format-pill-mlb_mlp"
+                              onClick={() => {
+                                if (!checkAndGateFormat('mlb_mlp')) return;
+                                const freshMlb = parseMlbMlpConfig(DEFAULT_MLB_MLP_PRO_CONFIG)!;
+                                updateCategory(cat.id, {
+                                  name:
+                                    cat.name === 'Đôi Nam Phong Trào' || !cat.name.trim()
+                                      ? 'Đồng Đội MLB / MLP (4–6 VĐV)'
+                                      : cat.name,
+                                  format: 'round_robin_knockout',
+                                  type: 'mixed_doubles',
+                                  groupCount: 2,
+                                  advancingPerGroup: 2,
+                                  pointsToWin: 11,
+                                  mustWinByTwo: true,
+                                  maxPoints: null,
+                                  gamesPerMatch: 1,
+                                  winPoints: 3,
+                                  tieBreakerMode: 'head_to_head_first',
+                                  teamFormationMode: 'self_register',
+                                  rrVariant: 'choose_partner',
+                                  enforceBlacklist: false,
+                                  teamBattleEnabled: true,
+                                  teamBattleConfig: freshMlb,
+                                  clubBattleConfig: null,
+                                });
+                                setSelectedTemplate('mlb_mlp');
+                              }}
+                              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                                isMlbMlp
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                  : lockedMlb && !isPlatformAdmin
+                                    ? 'border-amber-200 bg-amber-50/40 text-slate-700 hover:border-[#C9A227]'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                              }`}
+                            >
+                              <span>🏆 MLB / MLP Team Format</span>
+                              {renderProBadge(lockedMlb, 'mlb_mlp')}
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="format-pill-club_vs_club_battle"
+                              onClick={() => {
+                                if (!checkAndGateFormat('club_vs_club_battle')) return;
+                                updateCategory(cat.id, {
+                                  name:
+                                    cat.name === 'Đôi Nam Phong Trào' || !cat.name.trim()
+                                      ? 'Giao Lưu 2 CLB + Team Battle 75đ'
+                                      : cat.name,
+                                  format: 'club_dual_meet',
+                                  type: 'mixed_doubles',
+                                  groupCount: 1,
+                                  pointsToWin: 11,
+                                  mustWinByTwo: false,
+                                  maxPoints: 11,
+                                  gamesPerMatch: 1,
+                                  winPoints: 1,
+                                  teamFormationMode: 'self_register',
+                                  rrVariant: 'choose_partner',
+                                  enforceBlacklist: false,
+                                  teamBattleEnabled: false,
+                                  teamBattleConfig: null,
+                                  clubBattleConfig: { ...DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG },
+                                });
+                                setSelectedTemplate('club_dual_meet');
+                              }}
+                              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                                isClubVsClub
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                  : lockedCb && !isPlatformAdmin
+                                    ? 'border-amber-200 bg-amber-50/40 text-slate-700 hover:border-[#C9A227]'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                              }`}
+                            >
+                              <span>⚔️ Giao lưu 2 CLB + Team Battle (31 trận + Rally 75đ)</span>
+                              {renderProBadge(lockedCb, 'club_vs_club_battle')}
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="format-pill-random_partner_8"
+                              onClick={() => {
+                                if (!checkAndGateFormat('americano')) return;
+                                updateCategory(cat.id, {
+                                  name:
+                                    cat.name === 'Đôi Nam Phong Trào' || !cat.name.trim()
+                                      ? 'Xoay Vòng 8 VĐV (Random Partner)'
+                                      : cat.name,
+                                  format: 'random_partner_8',
+                                  type: 'mixed_doubles',
+                                  groupCount: 1,
+                                  pointsToWin: 11,
+                                  mustWinByTwo: false,
+                                  maxPoints: 11,
+                                  gamesPerMatch: 1,
+                                  scoringMode: 'side_out',
+                                  winPoints: 1,
+                                  teamFormationMode: 'random_draw',
+                                  rrVariant: 'random_partner',
+                                  enforceBlacklist: false,
+                                  teamBattleEnabled: false,
+                                  teamBattleConfig: null,
+                                  clubBattleConfig: null,
+                                });
+                                setSelectedTemplate('random_partner_8');
+                                if (courtCount < 2) {
+                                  handleCourtCountChange(2);
+                                }
+                              }}
+                              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border text-xs sm:text-sm font-bold transition ${
+                                isRandomPartner8
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white shadow-xs'
+                                  : lockedRp8 && !isPlatformAdmin
+                                    ? 'border-amber-200 bg-amber-50/40 text-slate-700 hover:border-[#C9A227]'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D2E]/40 hover:bg-[#ECFDF5]/50'
+                              }`}
+                            >
+                              <span>🔄 Xoay Vòng Đồng Đội (Americano / 8 VĐV)</span>
+                              {renderProBadge(lockedRp8, 'americano')}
+                            </button>
+                          </>
+                        );
+                      })()}
+
+                      {isLegacySpecialFormat && cat.format !== 'kings_court' && (
                         <button
                           type="button"
-                          className="h-10 px-3.5 rounded-xl border border-[#0F3D2E] bg-[#0F3D2E] text-white text-xs sm:text-sm font-bold shadow-xs transition"
+                          className="min-h-[44px] px-3.5 rounded-xl border border-[#0F3D2E] bg-[#0F3D2E] text-white text-xs sm:text-sm font-bold shadow-xs transition"
                         >
                           {FORMAT_LABELS[cat.format]}
                         </button>
@@ -2155,7 +2443,20 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
           <CardContent className="space-y-5">
             {/* Stepper + Quick Presets */}
             <div className="space-y-3">
-              <Label className="text-sm font-semibold text-slate-800">Số lượng sân *</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-sm font-semibold text-slate-800">Số lượng sân *</Label>
+                {maxCourtsLimit !== null && (
+                  <span
+                    className={`text-xs font-bold px-2.5 py-0.5 rounded-full border tabular-nums ${
+                      courtCount > maxCourtsLimit
+                        ? 'border-rose-200 bg-rose-50 text-[#C81E3A]'
+                        : 'border-emerald-200 bg-emerald-50 text-[#0F3D2E]'
+                    }`}
+                  >
+                    Tối đa {maxCourtsLimit} sân/giải (Gói hiện tại)
+                  </span>
+                )}
+              </div>
 
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-2">
                 <button
@@ -2355,7 +2656,7 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
                 <ArrowLeft className="w-4 h-4" />
                 Quay lại
               </Button>
-              <Button type="button" onClick={handleSubmit} disabled={submitting}>
+                  <Button type="button" onClick={handleSubmit} disabled={submitting}>
                 {submitting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
@@ -2366,6 +2667,63 @@ export function NewTournamentWizard({ initialClubId = null, staffClubs }: NewTou
             </div>
           </CardContent>
         </Card>
+      )}
+
+      {/* Pro Format Upgrade Prompt Modal */}
+      {proFormatDialog && (
+        <div
+          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/60 sm:p-4"
+          onClick={() => setProFormatDialog(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            data-testid="pro-format-upgrade-dialog"
+            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-11 h-11 rounded-2xl bg-[#C9A227]/15 border border-[#C9A227]/40 flex items-center justify-center shrink-0">
+                  <Crown className="w-5 h-5 text-[#C9A227]" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#8A6D0B]">
+                    Tính năng CLB Trả phí (Pro)
+                  </p>
+                  <h3 className="text-base font-extrabold text-[#0F172A]">
+                    Thể lệ chưa được mở khóa
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng thông báo"
+                onClick={() => setProFormatDialog(null)}
+                className="w-10 h-10 rounded-full flex items-center justify-center text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-sm text-slate-700 leading-relaxed">
+              Thể lệ{' '}
+              <strong className="text-[#0F3D2E]">
+                {TOURNAMENT_FORMAT_META_MAP[proFormatDialog].label}
+              </strong>{' '}
+              đang dành cho <strong className="text-[#8A6D0B]">CLB Trả phí (Pro)</strong>. Liên hệ Admin PickGo để mở khóa cho CLB của bạn.
+            </p>
+
+            <button
+              type="button"
+              data-testid="pro-format-dialog-close"
+              onClick={() => setProFormatDialog(null)}
+              className="min-h-[48px] w-full rounded-2xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-sm font-extrabold transition"
+            >
+              Đã hiểu
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

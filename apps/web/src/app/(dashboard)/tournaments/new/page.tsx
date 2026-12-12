@@ -1,19 +1,19 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import {
   NewTournamentWizard,
   type StaffClubOption,
 } from '@/components/tournaments/new-tournament-wizard';
 
 export default async function NewIndependentTournamentPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
 
-  if (!user) {
+  if (!ctx) {
     redirect('/login');
   }
+
+  const { user, isPlatformAdmin } = ctx;
 
   const { data: memberships } = await supabase
     .from('club_members')
@@ -38,5 +38,5 @@ export default async function NewIndependentTournamentPage() {
     })
     .filter((c): c is StaffClubOption => c !== null);
 
-  return <NewTournamentWizard staffClubs={staffClubs} />;
+  return <NewTournamentWizard staffClubs={staffClubs} isPlatformAdmin={isPlatformAdmin} />;
 }

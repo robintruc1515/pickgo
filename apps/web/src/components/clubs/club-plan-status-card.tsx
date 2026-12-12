@@ -1,9 +1,11 @@
 'use client';
 
-import { CheckCircle2, Crown, Lock, Sparkles } from 'lucide-react';
+import { CheckCircle2, Crown, Lock, Sparkles, Trophy } from 'lucide-react';
 import {
   CLUB_FEATURE_CATALOG,
+  TOURNAMENT_FORMAT_CATALOG,
   formatClubExpiryDateVN,
+  getClubPlanLimit,
   getRemainingDays,
   type ClubEffectiveEntitlements,
 } from '@/lib/clubs/club-entitlements';
@@ -23,6 +25,11 @@ export function ClubPlanStatusCard({
   const enabledCount = CLUB_FEATURE_CATALOG.filter(
     (f) => entitlements.features?.[f.key] === true,
   ).length;
+
+  const maxMembers = getClubPlanLimit(entitlements, 'max_members');
+  const maxActiveTournaments = getClubPlanLimit(entitlements, 'max_active_tournaments');
+  const maxCourts = getClubPlanLimit(entitlements, 'max_courts_per_tournament');
+  const maxStorageMb = getClubPlanLimit(entitlements, 'max_storage_mb');
 
   return (
     <div
@@ -74,6 +81,34 @@ export function ClubPlanStatusCard({
         </span>
       </div>
 
+      {/* Numeric Quotas Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-2.5 text-xs">
+        <div>
+          <p className="text-[10px] font-semibold text-slate-500">Thành viên</p>
+          <p className="font-extrabold text-[#0F172A] tabular-nums">
+            {maxMembers === null ? 'Không giới hạn' : `${maxMembers} TV`}
+          </p>
+        </div>
+        <div>
+          <p className="text-[10px] font-semibold text-slate-500">Giải đang mở</p>
+          <p className="font-extrabold text-[#0F172A] tabular-nums">
+            {maxActiveTournaments === null ? 'Không giới hạn' : `${maxActiveTournaments} giải`}
+          </p>
+        </div>
+        <div>
+          <p className="text-[10px] font-semibold text-slate-500">Sân / giải</p>
+          <p className="font-extrabold text-[#0F172A] tabular-nums">
+            {maxCourts === null ? 'Không giới hạn' : `${maxCourts} sân`}
+          </p>
+        </div>
+        <div>
+          <p className="text-[10px] font-semibold text-slate-500">Lưu trữ</p>
+          <p className="font-extrabold text-[#0F172A] tabular-nums">
+            {maxStorageMb === null ? 'Không giới hạn' : `${maxStorageMb} MB`}
+          </p>
+        </div>
+      </div>
+
       {/* Feature Matrix */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {CLUB_FEATURE_CATALOG.map((f) => {
@@ -111,6 +146,46 @@ export function ClubPlanStatusCard({
             </div>
           );
         })}
+      </div>
+
+      {/* Tournament Formats Matrix */}
+      <div className="space-y-2 pt-1 border-t border-slate-100">
+        <p className="text-xs font-extrabold uppercase tracking-wide text-slate-600 flex items-center gap-1.5">
+          <Trophy className="h-3.5 w-3.5 text-[#C9A227]" />
+          <span>Thể lệ giải đấu được phép tạo</span>
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {TOURNAMENT_FORMAT_CATALOG.map((fmt) => {
+            const allowed = entitlements.allowed_tournament_formats?.[fmt.key] === true;
+            const hasFmtOverride = Object.prototype.hasOwnProperty.call(
+              entitlements.format_overrides ?? {},
+              fmt.key,
+            );
+            return (
+              <div
+                key={fmt.key}
+                className={cn(
+                  'flex items-center gap-2 rounded-xl border px-3 py-2 text-xs',
+                  allowed
+                    ? 'border-emerald-200/80 bg-[#ECFDF5]/60 text-[#0F3D2E]'
+                    : 'border-slate-200/80 bg-slate-50/70 text-slate-500',
+                )}
+              >
+                {allowed ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
+                ) : (
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                )}
+                <span className="font-bold truncate flex-1">{fmt.label}</span>
+                {hasFmtOverride && (
+                  <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800 shrink-0">
+                    Riêng
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

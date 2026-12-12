@@ -89,6 +89,83 @@ export const CLUB_FEATURE_META_MAP: Record<ClubFeatureKey, ClubFeatureMeta> = Ob
   CLUB_FEATURE_CATALOG.map((item) => [item.key, item]),
 ) as Record<ClubFeatureKey, ClubFeatureMeta>;
 
+export const TOURNAMENT_FORMAT_KEYS = [
+  'round_robin',
+  'knockout',
+  'rr_to_ko',
+  'americano',
+  'kings_court',
+  'team_battle_4',
+  'mlb_mlp',
+  'club_vs_club_battle',
+] as const;
+
+export type TournamentFormatKey = (typeof TOURNAMENT_FORMAT_KEYS)[number];
+
+export interface TournamentFormatMeta {
+  key: TournamentFormatKey;
+  label: string;
+  description: string;
+  defaultPro: boolean;
+}
+
+export const TOURNAMENT_FORMAT_CATALOG: TournamentFormatMeta[] = [
+  {
+    key: 'round_robin',
+    label: 'Vòng tròn (Round Robin)',
+    description: 'Đánh vòng tròn tính điểm xếp hạng cho đơn hoặc đôi.',
+    defaultPro: false,
+  },
+  {
+    key: 'knockout',
+    label: 'Loại trực tiếp (Knockout)',
+    description: 'Nhánh đấu loại trực tiếp nhanh gọn tới Chung kết.',
+    defaultPro: false,
+  },
+  {
+    key: 'rr_to_ko',
+    label: 'Chia bảng → Knockout',
+    description: 'Đấu vòng bảng chọn đội vào Tứ kết, Bán kết, Chung kết.',
+    defaultPro: false,
+  },
+  {
+    key: 'americano',
+    label: 'Xoay vòng / Americano (Random Partner)',
+    description: 'Xoay vòng đồng đội không trùng cặp, xếp hạng cá nhân.',
+    defaultPro: true,
+  },
+  {
+    key: 'kings_court',
+    label: "Vua sân (King's Court)",
+    description: 'Lên/xuống sân liên tục theo kết quả, thưởng chuỗi Sân Vua.',
+    defaultPro: true,
+  },
+  {
+    key: 'team_battle_4',
+    label: 'Đồng đội 4 VĐV (Team Battle)',
+    description: '4 VĐV/đội (2 Nam – 2 Nữ), Vòng bảng 3 ND / KO 4 ND + Final Battle.',
+    defaultPro: true,
+  },
+  {
+    key: 'mlb_mlp',
+    label: 'MLB / MLP Team Format (4–6 VĐV)',
+    description: '4 trận đôi + Dreambreaker luân phiên 4đ, BXH 3-2-1-0.',
+    defaultPro: true,
+  },
+  {
+    key: 'club_vs_club_battle',
+    label: 'Giao lưu 2 CLB + Team Battle (Rally)',
+    description: 'Đấu chéo nhiều nội dung giữa 2 CLB + Rally Battle cộng điểm.',
+    defaultPro: true,
+  },
+];
+
+export const TOURNAMENT_FORMAT_META_MAP: Record<TournamentFormatKey, TournamentFormatMeta> =
+  Object.fromEntries(TOURNAMENT_FORMAT_CATALOG.map((item) => [item.key, item])) as Record<
+    TournamentFormatKey,
+    TournamentFormatMeta
+  >;
+
 export type ClubLimitKey =
   | 'max_members'
   | 'max_active_tournaments'
@@ -114,8 +191,11 @@ export interface ClubEffectiveEntitlements {
   is_expired: boolean;
   features: Partial<Record<ClubFeatureKey, boolean>>;
   limits: Partial<Record<ClubLimitKey, number>>;
+  allowed_tournament_formats?: Partial<Record<TournamentFormatKey, boolean>>;
   feature_overrides: Partial<Record<ClubFeatureKey, boolean>>;
   limit_overrides: Partial<Record<ClubLimitKey, number>>;
+  format_overrides?: Partial<Record<TournamentFormatKey, boolean>>;
+  active_tournaments_count?: number;
   admin_note: string | null;
   updated_at: string;
 }
@@ -126,6 +206,7 @@ export interface ClubPlanConfigRow {
   monthly_price_vnd: number;
   features: Record<ClubFeatureKey, boolean>;
   limits: Record<ClubLimitKey, number>;
+  allowed_tournament_formats?: Partial<Record<TournamentFormatKey, boolean>>;
   updated_at: string;
   clubs_count?: number;
 }
@@ -146,8 +227,10 @@ export interface AdminClubEntitlementItem {
   overrides_count: number;
   feature_overrides: Partial<Record<ClubFeatureKey, boolean>>;
   limit_overrides: Partial<Record<ClubLimitKey, number>>;
+  format_overrides?: Partial<Record<TournamentFormatKey, boolean>>;
   effective_features: Partial<Record<ClubFeatureKey, boolean>>;
   effective_limits: Partial<Record<ClubLimitKey, number>>;
+  allowed_tournament_formats?: Partial<Record<TournamentFormatKey, boolean>>;
   admin_note: string | null;
   updated_at: string;
 }
@@ -169,6 +252,121 @@ export function isClubFeatureEnabled(
 ): boolean {
   if (!entitlements?.features) return false;
   return entitlements.features[feature] === true;
+}
+
+export function normalizeTournamentFormatKey(input: {
+  format?: string | null;
+  templateType?: string | null;
+  teamBattleConfig?: unknown;
+  clubBattleConfig?: unknown;
+}): TournamentFormatKey {
+  if (
+    input.clubBattleConfig &&
+    typeof input.clubBattleConfig === 'object' &&
+    !Array.isArray(input.clubBattleConfig)
+  ) {
+    const cb = input.clubBattleConfig as { enabled?: unknown; format_preset?: unknown };
+    if (
+      cb.enabled === true &&
+      (cb.format_preset === undefined ||
+        cb.format_preset === null ||
+        cb.format_preset === 'club_vs_club_battle')
+    ) {
+      return 'club_vs_club_battle';
+    }
+  }
+
+  if (
+    input.teamBattleConfig &&
+    typeof input.teamBattleConfig === 'object' &&
+    !Array.isArray(input.teamBattleConfig)
+  ) {
+    const tb = input.teamBattleConfig as { enabled?: unknown; format_preset?: unknown };
+    if (tb.enabled === true) {
+      const preset = String(tb.format_preset ?? '').trim().toLowerCase();
+      if (preset === 'club_vs_club_battle') return 'club_vs_club_battle';
+      if (preset === 'mlb_mlp') return 'mlb_mlp';
+      return 'team_battle_4';
+    }
+  }
+
+  const candidates = [input.format, input.templateType];
+  for (const raw of candidates) {
+    const val = String(raw ?? '').trim().toLowerCase();
+    if (!val) continue;
+    switch (val) {
+      case 'round_robin':
+      case 'internal_round_robin':
+        return 'round_robin';
+      case 'knockout':
+        return 'knockout';
+      case 'round_robin_knockout':
+      case 'rr_to_ko':
+      case 'group_knockout':
+        return 'rr_to_ko';
+      case 'americano':
+      case 'random_partner_8':
+      case 'random_partner_rotation':
+        return 'americano';
+      case 'kings_court':
+        return 'kings_court';
+      case 'team_battle_4':
+      case 'team_round_robin':
+        return 'team_battle_4';
+      case 'mlb_mlp':
+        return 'mlb_mlp';
+      case 'club_dual_meet':
+      case 'club_vs_club_battle':
+        return 'club_vs_club_battle';
+      default:
+        break;
+    }
+  }
+
+  return 'round_robin';
+}
+
+export function isClubTournamentFormatAllowed(
+  entitlements: ClubEffectiveEntitlements | null | undefined,
+  formatKey: TournamentFormatKey,
+): boolean {
+  if (!entitlements?.allowed_tournament_formats) return false;
+  return entitlements.allowed_tournament_formats[formatKey] === true;
+}
+
+export function getClubPlanLimit(
+  entitlements: ClubEffectiveEntitlements | null | undefined,
+  key: ClubLimitKey,
+): number | null {
+  const raw = entitlements?.limits?.[key];
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) return null;
+  return raw;
+}
+
+export function translateClubEntitlementError(rawMessage: string): string | null {
+  const msg = String(rawMessage ?? '');
+  const formatMatch = /TOURNAMENT_FORMAT_REQUIRES_PRO:\s*([a-z0-9_]+)/i.exec(msg);
+  if (formatMatch || msg.includes('TOURNAMENT_FORMAT_REQUIRES_PRO')) {
+    const rawKey = formatMatch?.[1]?.toLowerCase() as TournamentFormatKey | undefined;
+    const label = rawKey && TOURNAMENT_FORMAT_META_MAP[rawKey]?.label;
+    return label
+      ? `Thể lệ ${label} đang dành cho CLB Trả phí (Pro). Liên hệ Admin PickGo để mở khóa cho CLB của bạn.`
+      : 'Thể lệ này đang dành cho CLB Trả phí (Pro). Liên hệ Admin PickGo để mở khóa cho CLB của bạn.';
+  }
+
+  if (msg.includes('CLUB_PLAN_LIMIT_EXCEEDED')) {
+    const activeMatch = /max_active_tournaments=(\d+)/i.exec(msg);
+    if (activeMatch) {
+      return `CLB đã đạt giới hạn tối đa ${activeMatch[1]} giải đấu đang mở của gói hiện tại. Vui lòng hoàn tất giải cũ hoặc nâng cấp lên CLB Pro.`;
+    }
+    const courtsMatch = /max_courts_per_tournament=(\d+)/i.exec(msg);
+    if (courtsMatch) {
+      return `Gói hiện tại của CLB hỗ trợ tối đa ${courtsMatch[1]} sân mỗi giải đấu. Vui lòng giảm số sân hoặc nâng cấp lên CLB Pro.`;
+    }
+    return 'CLB đã đạt giới hạn định mức của gói hiện tại. Vui lòng nâng cấp lên CLB Pro.';
+  }
+
+  return null;
 }
 
 export function getRemainingDays(expiresAt: string | null | undefined): number | null {

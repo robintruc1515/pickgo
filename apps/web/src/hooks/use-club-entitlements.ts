@@ -3,9 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import {
+  getClubPlanLimit,
   isClubFeatureEnabled,
+  isClubTournamentFormatAllowed,
   type ClubEffectiveEntitlements,
   type ClubFeatureKey,
+  type ClubLimitKey,
+  type TournamentFormatKey,
 } from '@/lib/clubs/club-entitlements';
 
 export function useClubEntitlements(
@@ -20,7 +24,11 @@ export function useClubEntitlements(
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
-    if (!clubId) return;
+    if (!clubId) {
+      setEntitlements(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     const { data, error: rpcErr } = await (
@@ -43,12 +51,16 @@ export function useClubEntitlements(
   }, [clubId, supabase]);
 
   useEffect(() => {
-    if (initialEntitlements) {
+    if (!clubId) {
+      setEntitlements(null);
+      setLoading(false);
+      return;
+    }
+    if (initialEntitlements && initialEntitlements.club_id === clubId) {
       setEntitlements(initialEntitlements);
       setLoading(false);
       return;
     }
-    if (!clubId) return;
     void reload();
   }, [clubId, initialEntitlements, reload]);
 
@@ -57,11 +69,23 @@ export function useClubEntitlements(
     [entitlements],
   );
 
+  const canUseFormat = useCallback(
+    (formatKey: TournamentFormatKey) => isClubTournamentFormatAllowed(entitlements, formatKey),
+    [entitlements],
+  );
+
+  const getLimit = useCallback(
+    (limitKey: ClubLimitKey) => getClubPlanLimit(entitlements, limitKey),
+    [entitlements],
+  );
+
   return {
     entitlements,
     loading,
     error,
     hasFeature,
+    canUseFormat,
+    getLimit,
     reload,
   };
 }
