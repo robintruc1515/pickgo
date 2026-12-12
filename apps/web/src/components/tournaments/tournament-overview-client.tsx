@@ -253,6 +253,7 @@ export function TournamentOverviewClient({
   standingsSnapshots?: OpStandingsSnapshot[];
 }) {
   const effectiveEntitlement = entitlement ?? resolveEntitlements({});
+  const [aiImportSignal, setAiImportSignal] = useState(0);
   const [teamLimitError, setTeamLimitError] = useState('');
   const router = useRouter();
   const supabase = createClient();
@@ -1483,6 +1484,8 @@ export function TournamentOverviewClient({
               {isClubVsClubBattleCategory(activeTeamBattleCat) ? (
                 <ClubBattleMatchCenter
                   tournamentId={tournament.id}
+                  tournamentName={tournament.name}
+                  tournamentStartDate={tournament.startDate}
                   eventId={activeTeamBattleCat.id}
                   isAdmin={isAdmin}
                   clubBattleConfig={
@@ -1530,7 +1533,9 @@ export function TournamentOverviewClient({
                   initialSubMatches={teamSubMatches.filter(
                     (sm) => sm.event_id === activeTeamBattleCat.id,
                   )}
+                  autoOpenImportSignal={aiImportSignal}
                   onRefreshParent={() => router.refresh()}
+                  onOpenScheduleTab={() => setTab('schedule')}
                 />
               ) : (
                 <TeamBattleMatchCenter
@@ -1610,19 +1615,38 @@ export function TournamentOverviewClient({
                 <div className="rounded-2xl border border-[#C9A227]/45 bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-3.5 py-3 text-white flex flex-wrap items-center justify-between gap-2.5">
                   <div className="min-w-0">
                     <p className="text-xs font-extrabold text-[#FDE68A]">
-                      ⚔️ Điều hành trận con Đồng đội 4 VĐV (Sân 1–6 &amp; Gọi sân 05:00)
+                      {isClubVsClubBattleCategory(activeTeamBattleCat)
+                        ? '⚔️ Giao lưu 2 CLB • Nhập nhanh lịch từ Ảnh / Excel'
+                        : '⚔️ Điều hành trận con Đồng đội 4 VĐV (Sân 1–6 & Gọi sân 05:00)'}
                     </p>
                     <p className="text-[11px] text-emerald-100/90">
-                      Gán sân từng nội dung (Đôi nam, Đôi nữ, Đôi nam nữ), gọi sân đếm ngược 5 phút và mở Bàn Trọng tài Sân Ngang.
+                      {isClubVsClubBattleCategory(activeTeamBattleCat)
+                        ? 'Tải ảnh bảng lịch ma trận hoặc Excel để AI bóc tách, chuẩn hóa 2 CLB và phân sân tự động.'
+                        : 'Gán sân từng nội dung (Đôi nam, Đôi nữ, Đôi nam nữ), gọi sân đếm ngược 5 phút và mở Bàn Trọng tài Sân Ngang.'}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setTab('team_battle')}
-                    className="min-h-[42px] px-3.5 rounded-xl bg-[#C9A227] text-[#071D15] text-xs font-extrabold shrink-0"
-                  >
-                    Mở ⚔️ Team Battle
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {isAdmin && isClubVsClubBattleCategory(activeTeamBattleCat) && (
+                      <button
+                        type="button"
+                        data-testid="schedule-tab-ai-import-btn"
+                        onClick={() => {
+                          setTab('team_battle');
+                          setAiImportSignal((n) => n + 1);
+                        }}
+                        className="min-h-[42px] px-3.5 rounded-xl bg-white text-[#0F3D2E] text-xs font-extrabold shrink-0"
+                      >
+                        ✨ Nhập lịch từ Ảnh / Excel
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setTab('team_battle')}
+                      className="min-h-[42px] px-3.5 rounded-xl bg-[#C9A227] text-[#071D15] text-xs font-extrabold shrink-0"
+                    >
+                      Mở ⚔️ Team Battle
+                    </button>
+                  </div>
                 </div>
               )}
               <SchedulerPanel

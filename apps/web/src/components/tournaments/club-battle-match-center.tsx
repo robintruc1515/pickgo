@@ -21,6 +21,7 @@ import {
   RotateCw,
   Settings2,
   ShieldAlert,
+  Sparkles,
   Swords,
   Trophy,
   Users,
@@ -58,6 +59,7 @@ import {
   CLUB_BATTLE_TRIM_REASON_PRESETS,
   ClubBattleTrimSheet,
 } from '@/components/tournaments/club-battle-trim-sheet';
+import { ClubBattleScheduleImportModal } from '@/components/tournaments/club-battle-schedule-import-modal';
 import {
   TournamentLandscapeRefereeModal,
   type TournamentRefereeMatchInput,
@@ -71,6 +73,8 @@ import type { DynamicCourtItem } from '@/lib/tournaments/dynamic-courts';
 
 export interface ClubBattleMatchCenterProps {
   tournamentId: string;
+  tournamentName?: string;
+  tournamentStartDate?: string | null;
   eventId: string;
   isAdmin: boolean;
   clubBattleConfig?: unknown;
@@ -82,7 +86,9 @@ export interface ClubBattleMatchCenterProps {
   }>;
   parentMatch: TeamBattleParentMatchCardItem | null;
   initialSubMatches: TeamBattleSubMatchRow[];
+  autoOpenImportSignal?: number;
   onRefreshParent?: () => void;
+  onOpenScheduleTab?: () => void;
 }
 
 interface ClubBattleRosterRow {
@@ -137,6 +143,8 @@ type Part1Filter = 'ALL' | ClubBattlePart1Category;
 
 export function ClubBattleMatchCenter({
   tournamentId,
+  tournamentName,
+  tournamentStartDate,
   eventId,
   isAdmin,
   clubBattleConfig,
@@ -144,7 +152,9 @@ export function ClubBattleMatchCenter({
   teams,
   parentMatch,
   initialSubMatches,
+  autoOpenImportSignal = 0,
   onRefreshParent,
+  onOpenScheduleTab,
 }: ClubBattleMatchCenterProps) {
   const supabase = useMemo(() => createClient(), []);
   const isClubBattleEvent = useMemo(
@@ -191,8 +201,15 @@ export function ClubBattleMatchCenter({
   );
   const [submittingCancel, setSubmittingCancel] = useState(false);
   const [trimSheetOpen, setTrimSheetOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [cancelledDrawerOpen, setCancelledDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (autoOpenImportSignal > 0 && isAdmin && isClubBattleEvent) {
+      setImportModalOpen(true);
+    }
+  }, [autoOpenImportSignal, isAdmin, isClubBattleEvent]);
 
   // Captain Portal links & BTC assist editor
   const [captainTeams, setCaptainTeams] = useState<CaptainTeamMetaRow[]>([]);
@@ -872,34 +889,49 @@ export function ClubBattleMatchCenter({
         )}
       </div>
 
-      {/* 1B. THIẾT LẬP BTC ĐỘNG (BẬT/TẮT NỘI DUNG, SỐ CẶP, ĐẤU CHÉO/1-1, TEAM BATTLE) */}
+      {/* 1B. THIẾT LẬP BTC ĐỘNG & AI NHẬP NHANH LỊCH THI ĐẤU */}
       {isAdmin && (
-        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-          <button
-            type="button"
-            onClick={() => setBtcConfigOpen((v) => !v)}
-            data-testid="club-battle-btc-config-toggle"
-            className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-2 bg-slate-50/80 hover:bg-slate-100/70 transition text-left"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Settings2 className="w-4 h-4 text-[#0F3D2E] shrink-0" />
-              <span className="text-sm font-extrabold text-[#0F172A] truncate tabular-nums">
-                ⚙️ Thiết lập BTC ({configPreview.part1MatchesCount} trận •{' '}
-                {cbCfg.part2_team_battle.enabled
-                  ? `TB ${cbCfg.part2_team_battle.target_score}đ`
-                  : 'Tắt TB'}
-                )
-              </span>
-            </div>
-            {btcConfigOpen ? (
-              <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
-            ) : (
-              <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+        <div className="space-y-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setBtcConfigOpen((v) => !v)}
+              data-testid="club-battle-btc-config-toggle"
+              className="w-full min-h-[48px] px-4 py-3 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 shadow-xs flex items-center justify-between gap-2 transition text-left"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Settings2 className="w-4 h-4 text-[#0F3D2E] shrink-0" />
+                <span className="text-xs sm:text-sm font-extrabold text-[#0F172A] truncate tabular-nums">
+                  ⚙️ Thiết lập BTC ({configPreview.part1MatchesCount} trận •{' '}
+                  {cbCfg.part2_team_battle.enabled
+                    ? `TB ${cbCfg.part2_team_battle.target_score}đ`
+                    : 'Tắt TB'}
+                  )
+                </span>
+              </div>
+              {btcConfigOpen ? (
+                <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+              )}
+            </button>
+
+            {isClubBattleEvent && (
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(true)}
+                data-testid="open-ai-schedule-import-btn"
+                className="w-full min-h-[48px] px-4 py-3 rounded-2xl border border-[#C9A227]/60 bg-gradient-to-r from-[#0F3D2E] to-[#165B43] hover:opacity-95 text-white shadow-xs flex items-center justify-center gap-2 text-xs sm:text-sm font-extrabold transition"
+              >
+                <Sparkles className="w-4 h-4 text-[#FDE68A] shrink-0" />
+                <span>✨ Nhập lịch từ Ảnh / Excel</span>
+              </button>
             )}
-          </button>
+          </div>
 
           {btcConfigOpen && (
-            <div className="p-3.5 border-t border-slate-100 space-y-3">
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+            <div className="p-3.5 space-y-3">
               <ClubBattleConfigEditor
                 value={draftCfg}
                 onChange={setDraftCfg}
@@ -924,6 +956,7 @@ export function ClubBattleMatchCenter({
                 {savingBtcCfg && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                 Lưu Thiết Lập BTC
               </Button>
+            </div>
             </div>
           )}
         </div>
@@ -1921,25 +1954,63 @@ export function ClubBattleMatchCenter({
       )}
 
       {isAdmin && isClubBattleEvent && (
-        <ClubBattleTrimSheet
-          open={trimSheetOpen}
-          onClose={() => setTrimSheetOpen(false)}
-          eventId={eventId}
-          part1Matches={activePart1Subs}
-          activeCourtsCount={activeOperationalCourtsCount}
-          part2BonusPoints={
-            cbCfg.part2_team_battle.enabled ? cbCfg.part2_team_battle.bonus_points : 0
-          }
-          playerNameMap={playerNameMap}
-          teamAName={teamAName}
-          teamBName={teamBName}
-          onCancelled={async (notice) => {
-            setActionError('');
-            setActionNotice(notice);
-            await reloadData();
-            onRefreshParent?.();
-          }}
-        />
+        <>
+          <ClubBattleTrimSheet
+            open={trimSheetOpen}
+            onClose={() => setTrimSheetOpen(false)}
+            eventId={eventId}
+            part1Matches={activePart1Subs}
+            activeCourtsCount={activeOperationalCourtsCount}
+            part2BonusPoints={
+              cbCfg.part2_team_battle.enabled ? cbCfg.part2_team_battle.bonus_points : 0
+            }
+            playerNameMap={playerNameMap}
+            teamAName={teamAName}
+            teamBName={teamBName}
+            onCancelled={async (notice) => {
+              setActionError('');
+              setActionNotice(notice);
+              await reloadData();
+              onRefreshParent?.();
+            }}
+          />
+
+          <ClubBattleScheduleImportModal
+            open={importModalOpen}
+            onClose={() => setImportModalOpen(false)}
+            tournamentId={tournamentId}
+            tournamentName={tournamentName}
+            tournamentDate={tournamentStartDate}
+            eventId={eventId}
+            teamAName={teamAName}
+            teamBName={teamBName}
+            rosterA={masterRosterA.map((p) => ({
+              id: p.id,
+              name: p.name,
+              gender: p.gender ?? null,
+            }))}
+            rosterB={masterRosterB.map((p) => ({
+              id: p.id,
+              name: p.name,
+              gender: p.gender ?? null,
+            }))}
+            courts={courts.map((c) => ({
+              id: c.id,
+              name: c.name,
+              display_order: c.display_order,
+            }))}
+            defaultKeepPart2={cbCfg.part2_team_battle.enabled}
+            part2TargetScore={cbCfg.part2_team_battle.target_score}
+            part2BonusPoints={cbCfg.part2_team_battle.bonus_points}
+            onSynced={async () => {
+              setActionError('');
+              setActionNotice('Đã đồng bộ lịch thi đấu mới từ Ảnh / Excel.');
+              await reloadData();
+              onRefreshParent?.();
+            }}
+            onOpenScheduleTab={onOpenScheduleTab}
+          />
+        </>
       )}
 
       <TournamentLandscapeRefereeModal
