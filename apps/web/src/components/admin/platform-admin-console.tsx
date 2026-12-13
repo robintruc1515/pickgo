@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity,
+  ArrowLeftRight,
   Ban,
   Building2,
+  Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -17,7 +19,9 @@ import {
   Link2,
   Lock,
   Mail,
+  MapPin,
   MessageSquare,
+  MoreHorizontal,
   Phone,
   RefreshCw,
   RotateCcw,
@@ -36,7 +40,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { cn } from '@/lib/utils';
+import { cn, STATUS_LABELS } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { formatAuditActionVN, formatEntityTypeVN } from '@/lib/audit-log-labels';
 import { SuperAdminClubBypassToggle } from '@/components/clubs/super-admin-club-bypass-toggle';
@@ -58,6 +62,10 @@ import {
   AdminArchiveClubSheet,
   type ArchiveClubTarget,
 } from '@/components/clubs/admin-archive-club-sheet';
+import {
+  TransferTournamentToClubModal,
+  type TransferTournamentTarget,
+} from '@/components/admin/transfer-tournament-to-club-modal';
 
 export interface PlatformOverviewTotals {
   total_users: number;
@@ -217,18 +225,61 @@ export interface AdminGhostsPage {
   };
 }
 
+export interface AdminTournamentItem {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  start_date: string | null;
+  end_date: string | null;
+  start_time: string | null;
+  location: string | null;
+  venue_name: string | null;
+  court_count: number;
+  club_id: string | null;
+  club_name: string | null;
+  club_slug: string | null;
+  club_logo_url: string | null;
+  organizer_type: string | null;
+  organizer_name: string | null;
+  logo_url: string | null;
+  created_at: string;
+  categories_count: number;
+  matches_count: number;
+}
+
+export interface AdminTournamentsPage {
+  items: AdminTournamentItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  counts?: {
+    all: number;
+    independent: number;
+    club: number;
+  };
+}
+
 interface PlatformAdminConsoleProps {
   initialOverview: PlatformOverviewData;
   initialMembers: AdminMembersPage;
   initialClubs: AdminClubsPage;
   initialGhosts: AdminGhostsPage;
+  initialTournaments?: AdminTournamentsPage;
   initialDuplicatePhones?: DuplicatePhoneGroupsPayload;
   initialTab?: AdminTab;
   currentUserId: string;
   initialClubBypassEnabled?: boolean;
 }
 
-type AdminTab = 'overview' | 'members' | 'clubs' | 'plans' | 'ghosts' | 'news';
+type AdminTab =
+  | 'overview'
+  | 'members'
+  | 'clubs'
+  | 'tournaments'
+  | 'plans'
+  | 'ghosts'
+  | 'news';
 type MemberStatusFilter = 'all' | 'active' | 'suspended' | 'admin' | 'duplicates' | 'guests';
 type ClubPlanFilter = 'all' | 'club_pro' | 'free' | 'archived';
 type GrowthMetric = 'new_users' | 'completed_matches' | 'new_tournaments';
@@ -261,6 +312,13 @@ export function PlatformAdminConsole({
   initialMembers,
   initialClubs,
   initialGhosts,
+  initialTournaments = {
+    items: [],
+    total: 0,
+    limit: 25,
+    offset: 0,
+    counts: { all: 0, independent: 0, club: 0 },
+  },
   initialDuplicatePhones = { groups: [], total_groups: 0 },
   initialTab = 'overview',
   currentUserId,
@@ -321,15 +379,42 @@ export function PlatformAdminConsole({
 
   const [linkGhostTarget, setLinkGhostTarget] = useState<LinkGhostTarget | null>(null);
 
+  // Tournaments tab & transfer modal
+  const [tournamentsPage, setTournamentsPage] =
+    useState<AdminTournamentsPage>(initialTournaments);
+  const [tourScope, setTourScope] = useState<'all' | 'independent' | 'club'>('all');
+  const [tourSearch, setTourSearch] = useState('');
+  const [tourOffset, setTourOffset] = useState(0);
+  const [toursLoading, setToursLoading] = useState(false);
+  const [transferTarget, setTransferTarget] = useState<TransferTournamentTarget | null>(null);
+  const [openTourMenuId, setOpenTourMenuId] = useState<string | null>(null);
+
   // Feedback toast
-  const [toast, setToast] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
-  const showToast = useCallback((kind: 'success' | 'error', message: string) => {
-    setToast({ kind, message });
-  }, []);
+  const [toast, setToast] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+    actionHref?: string;
+    actionLabel?: string;
+  } | null>(null);
+  const showToast = useCallback(
+    (
+      kind: 'success' | 'error',
+      message: string,
+      action?: { href: string; label: string },
+    ) => {
+      setToast({
+        kind,
+        message,
+        actionHref: action?.href,
+        actionLabel: action?.label,
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4000);
+    const t = setTimeout(() => setToast(null), 5500);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -548,6 +633,39 @@ export function PlatformAdminConsole({
     return () => clearTimeout(timer);
   }, [ghostSearch, ghostScope, ghostClubId, ghostOffset, fetchGhosts]);
 
+  const fetchTournaments = useCallback(
+    async (scope: 'all' | 'independent' | 'club', search: string, offset: number) => {
+      setToursLoading(true);
+      const { data, error } = await callRpc('admin_list_tournaments', {
+        p_scope: scope,
+        p_search: search.trim() || null,
+        p_status: 'all',
+        p_limit: PAGE_SIZE,
+        p_offset: offset,
+      });
+      setToursLoading(false);
+      if (error) {
+        showToast('error', `Không tải được danh sách giải: ${error.message}`);
+        return;
+      }
+      if (data) setTournamentsPage(data as AdminTournamentsPage);
+    },
+    [callRpc, showToast],
+  );
+
+  // Debounced tournament search & filter
+  const tourMountRef = useRef(true);
+  useEffect(() => {
+    if (tourMountRef.current) {
+      tourMountRef.current = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void fetchTournaments(tourScope, tourSearch, tourOffset);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [tourScope, tourSearch, tourOffset, fetchTournaments]);
+
   const handleRefreshAll = async () => {
     setRefreshing(true);
     await Promise.all([
@@ -556,6 +674,7 @@ export function PlatformAdminConsole({
       fetchDuplicatePhones(),
       fetchClubs(clubSearch, clubPlan, clubOffset),
       fetchGhosts(ghostSearch, ghostScope, ghostClubId, ghostOffset),
+      fetchTournaments(tourScope, tourSearch, tourOffset),
     ]);
     setRefreshing(false);
     showToast('success', 'Đã đồng bộ số liệu toàn hệ thống');
@@ -696,6 +815,14 @@ export function PlatformAdminConsole({
             <ShieldAlert className="w-4 h-4 text-white shrink-0" />
           )}
           <span className="truncate">{toast.message}</span>
+          {toast.actionHref && (
+            <Link
+              href={toast.actionHref}
+              className="shrink-0 rounded-lg bg-[#C9A227] px-2.5 py-1 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D9B53E]"
+            >
+              {toast.actionLabel || 'Mở CLB →'}
+            </Link>
+          )}
         </div>
       )}
 
@@ -746,9 +873,9 @@ export function PlatformAdminConsole({
         </div>
       </section>
 
-      {/* Tab Switcher — scrollable pills on 390px, 6-col grid on sm+ */}
+      {/* Tab Switcher — scrollable pills on 390px, 7-col grid on sm+ */}
       <div className="sticky top-[calc(3.25rem+env(safe-area-inset-top))] z-20 -mx-1 px-1 py-1 bg-[#F4F6F9]/90 backdrop-blur-md">
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-6 rounded-2xl bg-white p-1.5 border border-slate-200/80 shadow-xs">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-7 rounded-2xl bg-white p-1.5 border border-slate-200/80 shadow-xs">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
@@ -806,6 +933,30 @@ export function PlatformAdminConsole({
               )}
             >
               {totals.total_clubs}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('tournaments')}
+            data-testid="admin-tab-tournaments"
+            className={cn(
+              'min-h-[44px] shrink-0 rounded-xl px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition',
+              activeTab === 'tournaments'
+                ? 'bg-[#0F3D2E] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-50',
+            )}
+          >
+            <Trophy className="hidden sm:block w-4 h-4 text-[#C9A227] shrink-0" />
+            <span className="whitespace-nowrap">🏆 Giải &amp; Nhật ký</span>
+            <span
+              className={cn(
+                'rounded-full px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums',
+                activeTab === 'tournaments'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 text-slate-600',
+              )}
+            >
+              {totals.total_tournaments}
             </span>
           </button>
           <button
@@ -2069,6 +2220,326 @@ export function PlatformAdminConsole({
       )}
 
       {/* ===================================================================== */}
+      {/* TAB: GIẢI ĐẤU & NHẬT KÝ CHUYỂN GIẢI VÀO CLB                           */}
+      {/* ===================================================================== */}
+      {activeTab === 'tournaments' && (
+        <div className="space-y-4">
+          {/* Search & Scope Filter Chips */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-xs space-y-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={tourSearch}
+                onChange={(e) => {
+                  setTourSearch(e.target.value);
+                  setTourOffset(0);
+                }}
+                data-testid="admin-tournament-search"
+                placeholder="Tìm tên giải đấu, CLB, địa điểm..."
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-[#F8FAFC] pl-10 pr-11 text-base text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/30 focus:border-[#0F3D2E]"
+              />
+              {tourSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTourSearch('');
+                    setTourOffset(0);
+                  }}
+                  aria-label="Xóa tìm kiếm giải"
+                  className="w-10 h-10 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 absolute right-1 top-1/2 -translate-y-1/2"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  {
+                    key: 'all' as const,
+                    label: 'Tất cả giải',
+                    testId: 'admin-filter-all-tournaments',
+                    count: tournamentsPage.counts?.all ?? totals.total_tournaments,
+                  },
+                  {
+                    key: 'independent' as const,
+                    label: '🏷️ Giải độc lập',
+                    testId: 'admin-filter-independent-tournaments',
+                    count: tournamentsPage.counts?.independent ?? 0,
+                  },
+                  {
+                    key: 'club' as const,
+                    label: '🏟️ Thuộc CLB',
+                    testId: 'admin-filter-club-tournaments',
+                    count: tournamentsPage.counts?.club ?? 0,
+                  },
+                ]
+              ).map((pill) => {
+                const active = tourScope === pill.key;
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    data-testid={pill.testId}
+                    onClick={() => {
+                      setTourScope(pill.key);
+                      setTourOffset(0);
+                    }}
+                    className={cn(
+                      'min-h-[38px] rounded-full px-3 text-xs font-extrabold border inline-flex items-center gap-1.5 transition',
+                      active
+                        ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50',
+                    )}
+                  >
+                    <span>{pill.label}</span>
+                    <span
+                      className={cn(
+                        'rounded-full px-1.5 py-0.5 text-[10px] tabular-nums',
+                        active
+                          ? 'bg-white/20 text-white'
+                          : pill.key === 'independent' && pill.count > 0
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-100 text-slate-600',
+                      )}
+                    >
+                      {pill.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Tournament Cards */}
+          {toursLoading ? (
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-xs text-slate-500">
+              Đang tải danh sách giải đấu...
+            </div>
+          ) : tournamentsPage.items.length === 0 ? (
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-8 text-center text-xs text-slate-500">
+              Không có giải đấu nào phù hợp bộ lọc.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {tournamentsPage.items.map((t) => {
+                const isIndependent = !t.club_id;
+                const logo = resolveMediaUrl(t.logo_url || t.club_logo_url);
+                const menuOpen = openTourMenuId === t.id;
+
+                return (
+                  <div
+                    key={t.id}
+                    data-testid={`admin-tournament-card-${t.id}`}
+                    className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="w-12 h-12 rounded-2xl border border-slate-200 bg-white overflow-hidden shrink-0 flex items-center justify-center">
+                        {logo ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={logo}
+                            alt={t.name}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Trophy className="w-5 h-5 text-[#C9A227]" />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={cn(
+                              'rounded-full px-2 py-0.5 text-[10px] font-extrabold',
+                              isIndependent
+                                ? 'bg-amber-100 text-amber-900'
+                                : 'bg-emerald-50 text-[#0F3D2E] border border-emerald-200/80',
+                            )}
+                          >
+                            {isIndependent
+                              ? `🏷️ Độc lập${t.organizer_name ? ` (${t.organizer_name})` : ''}`
+                              : `🏟️ ${t.club_name || 'CLB'}`}
+                          </span>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                            {STATUS_LABELS[t.status] ?? t.status}
+                          </span>
+                        </div>
+
+                        <h3 className="text-sm font-extrabold text-slate-900 line-clamp-2">
+                          {t.name}
+                        </h3>
+
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 tabular-nums">
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="w-3 h-3 text-[#0F3D2E]" />
+                            {formatDateVN(t.start_date)}
+                          </span>
+                          {(t.venue_name || t.location) && (
+                            <span className="inline-flex items-center gap-1 truncate max-w-[160px]">
+                              <MapPin className="w-3 h-3 text-[#C9A227] shrink-0" />
+                              <span className="truncate">{t.venue_name || t.location}</span>
+                            </span>
+                          )}
+                          <span>
+                            {t.categories_count} nội dung • {t.matches_count} trận
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Actions Row */}
+                    <div className="relative flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                      <Link
+                        href={`/tournaments/${t.id}`}
+                        className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-xs font-bold text-slate-700 hover:bg-slate-100 transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Mở giải đấu</span>
+                      </Link>
+
+                      {isIndependent ? (
+                        <button
+                          type="button"
+                          data-testid={`admin-transfer-btn-${t.id}`}
+                          onClick={() =>
+                            setTransferTarget({
+                              id: t.id,
+                              name: t.name,
+                              slug: t.slug,
+                              status: t.status,
+                              club_id: null,
+                              club_name: null,
+                            })
+                          }
+                          className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E] bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D1FAE5] transition whitespace-nowrap"
+                        >
+                          <span>🏟️ Chuyển vào CLB</span>
+                        </button>
+                      ) : (
+                        <>
+                          <Link
+                            href={`/clubs/${t.club_slug || t.club_id}`}
+                            className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl bg-[#0F3D2E] px-3 text-xs font-bold text-white hover:bg-[#165B43] transition whitespace-nowrap"
+                          >
+                            <Building2 className="w-3.5 h-3.5" />
+                            <span>Vào CLB</span>
+                          </Link>
+                          <button
+                            type="button"
+                            data-testid={`admin-tournament-menu-${t.id}`}
+                            aria-label="Tùy chọn giải đấu"
+                            onClick={() =>
+                              setOpenTourMenuId((prev) => (prev === t.id ? null : t.id))
+                            }
+                            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                          >
+                            <MoreHorizontal className="w-4 h-4" />
+                          </button>
+
+                          {menuOpen && (
+                            <div className="absolute right-0 bottom-12 z-20 w-52 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                              <button
+                                type="button"
+                                data-testid={`admin-change-club-btn-${t.id}`}
+                                onClick={() => {
+                                  setOpenTourMenuId(null);
+                                  setTransferTarget({
+                                    id: t.id,
+                                    name: t.name,
+                                    slug: t.slug,
+                                    status: t.status,
+                                    club_id: t.club_id,
+                                    club_name: t.club_name,
+                                  });
+                                }}
+                                className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] text-left"
+                              >
+                                <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                                <span>⇄ Đổi CLB chủ quản</span>
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Pagination */}
+          {tournamentsPage.total > PAGE_SIZE && (
+            <div className="flex items-center justify-between rounded-2xl bg-white border border-slate-200/80 px-4 py-2.5 text-xs font-bold text-slate-600">
+              <button
+                type="button"
+                disabled={tourOffset === 0 || toursLoading}
+                onClick={() => setTourOffset((o) => Math.max(0, o - PAGE_SIZE))}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl px-3 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>Trang trước</span>
+              </button>
+              <span className="tabular-nums">
+                Trang {Math.floor(tourOffset / PAGE_SIZE) + 1} /{' '}
+                {Math.max(1, Math.ceil(tournamentsPage.total / PAGE_SIZE))}
+              </span>
+              <button
+                type="button"
+                disabled={tourOffset + PAGE_SIZE >= tournamentsPage.total || toursLoading}
+                onClick={() => setTourOffset((o) => o + PAGE_SIZE)}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl px-3 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <span>Trang sau</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Recent Tournament & System Audit Logs */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
+            <div className="flex items-center gap-2">
+              <History className="w-4 h-4 text-[#0F3D2E]" />
+              <h3 className="text-sm font-extrabold text-slate-900">
+                Nhật ký điều phối giải đấu &amp; hệ thống gần đây
+              </h3>
+            </div>
+            {(overview.recent_audit_logs ?? []).length === 0 ? (
+              <p className="text-xs text-slate-500">Chưa có nhật ký nào.</p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {(overview.recent_audit_logs ?? []).slice(0, 10).map((log) => (
+                  <div
+                    key={log.id}
+                    className="py-2 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-800 truncate">
+                        {formatAuditActionVN(log.action)}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {log.actor_name || 'Super Admin'} • {formatEntityTypeVN(log.entity_type)}
+                        {typeof (log.details?.new_value as { club_name?: unknown } | undefined)
+                          ?.club_name === 'string'
+                          ? ` • ${String((log.details?.new_value as { club_name: string }).club_name)}`
+                          : ''}
+                      </p>
+                    </div>
+                    <span className="text-[10px] text-slate-400 tabular-nums shrink-0">
+                      {formatDateTimeVN(log.created_at)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
       {/* TAB: GÓI & PHÂN QUYỀN TÍNH NĂNG CLB                                   */}
       {/* ===================================================================== */}
       {activeTab === 'plans' && (
@@ -2109,6 +2580,29 @@ export function PlatformAdminConsole({
             ),
             fetchMembers(memberSearch, memberStatus, memberOffset),
             fetchClubs(clubSearch, clubPlan, clubOffset),
+          ]);
+        }}
+      />
+
+      <TransferTournamentToClubModal
+        open={Boolean(transferTarget)}
+        target={transferTarget}
+        onClose={() => setTransferTarget(null)}
+        onTransferred={(res) => {
+          setTransferTarget(null);
+          showToast(
+            'success',
+            `Đã chuyển giải "${res.tournament_name}" vào CLB "${res.new_club_name}" (đồng bộ ${res.synced_players_count} VĐV)`,
+            {
+              href: `/clubs/${res.new_club_slug || res.new_club_id}`,
+              label: 'Mở CLB →',
+            },
+          );
+          void Promise.all([
+            fetchTournaments(tourScope, tourSearch, tourOffset),
+            fetchClubs(clubSearch, clubPlan, clubOffset),
+            fetchGhosts(ghostSearch, ghostScope, ghostClubId, ghostOffset),
+            fetchOverview(),
           ]);
         }}
       />

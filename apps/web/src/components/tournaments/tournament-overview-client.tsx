@@ -34,10 +34,15 @@ import {
   Tv,
   Camera,
   Settings,
+  Shield,
   Swords,
   Lock,
   Unlock,
 } from 'lucide-react';
+import {
+  TransferTournamentToClubModal,
+  type TransferTournamentTarget,
+} from '@/components/admin/transfer-tournament-to-club-modal';
 import { createClient } from '@/lib/supabase/client';
 import { buildPublicAppUrl } from '@/lib/app-url';
 import { formatZaloRegistrationPost } from '@tournament-os/engine';
@@ -254,6 +259,11 @@ export function TournamentOverviewClient({
 }) {
   const effectiveEntitlement = entitlement ?? resolveEntitlements({});
   const [aiImportSignal, setAiImportSignal] = useState(0);
+  const [transferTarget, setTransferTarget] = useState<TransferTournamentTarget | null>(null);
+  const [transferClubNotice, setTransferClubNotice] = useState<{
+    message: string;
+    clubHref: string;
+  } | null>(null);
   const [teamLimitError, setTeamLimitError] = useState('');
   const router = useRouter();
   const supabase = createClient();
@@ -719,7 +729,38 @@ export function TournamentOverviewClient({
                   📍 Đổi địa điểm cụm sân
                 </button>
               )}
+              {isPlatformAdmin && !tournament.clubId && (
+                <button
+                  type="button"
+                  data-testid="overview-transfer-tournament-btn"
+                  onClick={() =>
+                    setTransferTarget({
+                      id: tournament.id,
+                      name: tournament.name,
+                      slug: tournament.slug,
+                      status: tournamentStatus,
+                      club_id: null,
+                      club_name: null,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 rounded-full border border-[#C9A227]/60 bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-[#8A6D0B] hover:bg-amber-100 min-h-[28px]"
+                >
+                  <Shield className="w-3 h-3 shrink-0" />
+                  <span>Chuyển vào CLB</span>
+                </button>
+              )}
             </div>
+            {transferClubNotice && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#0F3D2E]/20 bg-[#ECFDF5] px-3 py-2 text-xs font-bold text-[#0F3D2E]">
+                <span>{transferClubNotice.message}</span>
+                <Link
+                  href={transferClubNotice.clubHref}
+                  className="underline font-extrabold text-[#0F3D2E]"
+                >
+                  Mở trang CLB →
+                </Link>
+              </div>
+            )}
           </div>
         </div>
 
@@ -2084,6 +2125,22 @@ export function TournamentOverviewClient({
           router.refresh();
         }}
       />
+
+      {isPlatformAdmin && (
+        <TransferTournamentToClubModal
+          open={Boolean(transferTarget)}
+          target={transferTarget}
+          onClose={() => setTransferTarget(null)}
+          onTransferred={(res) => {
+            setTransferTarget(null);
+            setTransferClubNotice({
+              message: `Đã chuyển giải "${res.tournament_name}" vào CLB "${res.new_club_name}" (đồng bộ ${res.synced_players_count} VĐV).`,
+              clubHref: `/clubs/${res.new_club_slug || res.new_club_id}`,
+            });
+            router.refresh();
+          }}
+        />
+      )}
 
       {/* Invite & Registration Links Sheet (Link ĐK tổng + Link nhận tên VĐV) */}
       {inviteSheetOpen && (

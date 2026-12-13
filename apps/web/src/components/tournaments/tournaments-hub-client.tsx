@@ -2,9 +2,12 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowRight,
+  Building2,
   Calendar,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   ExternalLink,
@@ -15,6 +18,10 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {
+  TransferTournamentToClubModal,
+  type TransferTournamentTarget,
+} from '@/components/admin/transfer-tournament-to-club-modal';
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
 import {
   HUB_AVATAR_CLASS,
@@ -62,6 +69,7 @@ interface TournamentsHubClientProps {
   tournaments: TournamentHubItem[];
   initialClubFilter?: string | null;
   initialQuery?: string;
+  isPlatformAdmin?: boolean;
 }
 
 type FilterKey = 'all' | 'registration' | 'in_progress' | 'mine' | 'completed';
@@ -118,12 +126,19 @@ export function TournamentsHubClient({
   tournaments,
   initialClubFilter = null,
   initialQuery = '',
+  isPlatformAdmin = false,
 }: TournamentsHubClientProps) {
+  const router = useRouter();
   const [search, setSearch] = useState(initialQuery);
   const [filter, setFilter] = useState<FilterKey>('all');
   const [clubFilter, setClubFilter] = useState<string | null>(initialClubFilter);
   const [isCompletedExpanded, setIsCompletedExpanded] = useState(false);
   const [failedLogoUrls, setFailedLogoUrls] = useState<string[]>([]);
+  const [transferTarget, setTransferTarget] = useState<TransferTournamentTarget | null>(null);
+  const [transferToast, setTransferToast] = useState<{
+    message: string;
+    clubHref: string;
+  } | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -349,12 +364,59 @@ export function TournamentsHubClient({
             </Link>
           )}
         </div>
+
+        {isPlatformAdmin && !t.club_id && (
+          <div className="mt-2 pt-2 border-t border-dashed border-slate-100 flex justify-end">
+            <button
+              type="button"
+              data-testid={`hub-transfer-tournament-btn-${t.id}`}
+              onClick={() =>
+                setTransferTarget({
+                  id: t.id,
+                  name: t.name,
+                  slug: t.slug,
+                  status: t.status,
+                  club_id: null,
+                  club_name: null,
+                })
+              }
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#0F3D2E]/30 bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D1FAE5] transition"
+            >
+              <Building2 className="w-3.5 h-3.5 shrink-0" />
+              <span>🛡️ Chuyển vào CLB</span>
+            </button>
+          </div>
+        )}
       </div>
     );
   };
 
   return (
     <HubPageFrame>
+      {transferToast && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#C9A227]/40 bg-[#0F3D2E] px-4 py-3 text-xs sm:text-sm font-semibold text-white shadow-md">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-[#C9A227] shrink-0" />
+            <span>{transferToast.message}</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href={transferToast.clubHref}
+              className="rounded-xl bg-[#C9A227] px-3 py-1.5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37]"
+            >
+              Mở CLB →
+            </Link>
+            <button
+              type="button"
+              onClick={() => setTransferToast(null)}
+              aria-label="Đóng thông báo"
+              className="p-1 text-white/80 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
       {/* Unified Hub Hero Card */}
       <HubHeroCard
         badge="PICKGO • TOURNAMENT OS"
@@ -510,6 +572,22 @@ export function TournamentsHubClient({
           </div>
         )}
       </div>
+
+      {isPlatformAdmin && (
+        <TransferTournamentToClubModal
+          open={Boolean(transferTarget)}
+          target={transferTarget}
+          onClose={() => setTransferTarget(null)}
+          onTransferred={(res) => {
+            setTransferTarget(null);
+            setTransferToast({
+              message: `Đã chuyển giải "${res.tournament_name}" vào CLB "${res.new_club_name}" (đồng bộ ${res.synced_players_count} VĐV).`,
+              clubHref: `/clubs/${res.new_club_slug || res.new_club_id}`,
+            });
+            router.refresh();
+          }}
+        />
+      )}
     </HubPageFrame>
   );
 }

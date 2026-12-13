@@ -7,6 +7,7 @@ import {
   type AdminClubsPage,
   type AdminGhostsPage,
   type AdminMembersPage,
+  type AdminTournamentsPage,
   type PlatformOverviewData,
 } from '@/components/admin/platform-admin-console';
 import type { DuplicatePhoneGroupsPayload } from '@/components/admin/duplicate-phone-merge-panel';
@@ -67,7 +68,7 @@ export default async function PlatformSuperAdminPage({
     );
   }
 
-  const [overviewRes, membersRes, clubsRes, ghostsRes, dupPhonesRes] = await Promise.all([
+  const [overviewRes, membersRes, clubsRes, ghostsRes, dupPhonesRes, toursRes] = await Promise.all([
     callRpc('admin_get_platform_overview'),
     callRpc('admin_list_members', {
       p_search: null,
@@ -89,6 +90,13 @@ export default async function PlatformSuperAdminPage({
       p_club_id: null,
     }),
     callRpc('admin_list_duplicate_phone_profiles'),
+    callRpc('admin_list_tournaments', {
+      p_scope: 'all',
+      p_search: null,
+      p_status: 'all',
+      p_limit: 25,
+      p_offset: 0,
+    }),
   ]);
 
   const fallbackOverview: PlatformOverviewData = {
@@ -138,10 +146,18 @@ export default async function PlatformSuperAdminPage({
     groups: [],
     total_groups: 0,
   };
+  const initialTournaments = (toursRes.data as AdminTournamentsPage | null) ?? {
+    items: [],
+    total: 0,
+    limit: 25,
+    offset: 0,
+    counts: { all: 0, independent: 0, club: 0 },
+  };
   const rawTab = sp.tab;
   const initialTab =
     rawTab === 'members' ||
     rawTab === 'clubs' ||
+    rawTab === 'tournaments' ||
     rawTab === 'plans' ||
     rawTab === 'entitlements' ||
     rawTab === 'ghosts' ||
@@ -158,6 +174,7 @@ export default async function PlatformSuperAdminPage({
       initialMembers={initialMembers}
       initialClubs={initialClubs}
       initialGhosts={initialGhosts}
+      initialTournaments={initialTournaments}
       initialDuplicatePhones={initialDuplicatePhones}
       initialTab={initialTab}
       currentUserId={ctx.user.id}

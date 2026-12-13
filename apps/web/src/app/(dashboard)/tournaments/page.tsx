@@ -207,6 +207,7 @@ export default async function TournamentsHubPage({
       tournaments={tournaments}
       initialClubFilter={initialClubFilter ?? null}
       initialQuery={initialQuery ?? ''}
+      isPlatformAdmin={Boolean(ctx.isPlatformAdmin)}
     />
   );
 }
