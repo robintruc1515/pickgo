@@ -277,6 +277,44 @@ export function parseExcelOrCsvToClubBattleMatches(
   return { usedDeterministic: false, rawMatches: [], markdownTable };
 }
 
+function stripCodeFence(raw: string): string {
+  const joined = raw.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(joined);
+  return fenced?.[1]?.trim() || joined;
+}
+
+function extractInteractionOutputText(payload: unknown): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const obj = payload as Record<string, unknown>;
+  if (typeof obj.output_text === 'string' && obj.output_text.trim()) {
+    return stripCodeFence(obj.output_text);
+  }
+  if (Array.isArray(obj.steps)) {
+    for (let i = obj.steps.length - 1; i >= 0; i--) {
+      const step = obj.steps[i] as Record<string, unknown> | null;
+      if (step?.type === 'model_output' && Array.isArray(step.content)) {
+        const texts = step.content
+          .map((c) =>
+            c && typeof c === 'object' && typeof (c as { text?: unknown }).text === 'string'
+              ? (c as { text: string }).text
+              : '',
+          )
+          .filter(Boolean);
+        if (texts.length > 0) return stripCodeFence(texts.join('\n'));
+      }
+    }
+  }
+  if (Array.isArray(obj.outputs)) {
+    for (let i = obj.outputs.length - 1; i >= 0; i--) {
+      const out = obj.outputs[i] as { text?: unknown } | null;
+      if (typeof out?.text === 'string' && out.text.trim()) {
+        return stripCodeFence(out.text);
+      }
+    }
+  }
+  return null;
+}
+
 function extractGeminiJsonText(payload: unknown): string | null {
   if (!payload || typeof payload !== 'object') return null;
   const candidates = (payload as { candidates?: unknown }).candidates;
@@ -292,9 +330,44 @@ function extractGeminiJsonText(payload: unknown): string | null {
     )
     .filter(Boolean);
   if (texts.length === 0) return null;
-  const joined = texts.join('\n').trim();
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(joined);
-  return fenced?.[1]?.trim() || joined;
+  return stripCodeFence(texts.join('\n'));
+}
+
+function parseRawMatchesFromJsonText(jsonText: string): RawImportedClubBattleMatch[] {
+  const parsed = JSON.parse(jsonText) as
+    | { matches?: unknown[] }
+    | Array<Record<string, unknown>>;
+  const rawList = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.matches)
+      ? parsed.matches
+      : [];
+
+  return rawList
+    .map((item, idx) => {
+      const obj = item as Record<string, unknown>;
+      const aList = Array.isArray(obj.teamAPlayers)
+        ? obj.teamAPlayers.map((x) => String(x ?? '').trim()).filter(Boolean)
+        : typeof obj.teamAPlayers === 'string'
+          ? splitPairNames(obj.teamAPlayers)
+          : [];
+      const bList = Array.isArray(obj.teamBPlayers)
+        ? obj.teamBPlayers.map((x) => String(x ?? '').trim()).filter(Boolean)
+        : typeof obj.teamBPlayers === 'string'
+          ? splitPairNames(obj.teamBPlayers)
+          : [];
+
+      return {
+        matchOrder: Number(obj.matchOrder) > 0 ? Number(obj.matchOrder) : idx + 1,
+        category: typeof obj.category === 'string' ? obj.category : 'MD',
+        time: typeof obj.time === 'string' ? obj.time : '',
+        courtName: typeof obj.courtName === 'string' ? obj.courtName : '',
+        teamAPlayers: aList,
+        teamBPlayers: bList,
+        label: typeof obj.label === 'string' ? obj.label : null,
+      };
+    })
+    .filter((m) => (m.teamAPlayers?.length ?? 0) > 0 && (m.teamBPlayers?.length ?? 0) > 0);
 }
 
 export async function extractClubBattleScheduleWithGemini(params: {
@@ -337,12 +410,78 @@ export async function extractClubBattleScheduleWithGemini(params: {
     '6. `matchOrder`: Đánh số nguyên liên tiếp `1, 2, 3...` theo đúng thứ tự trên lịch.',
   ].join('\n');
 
-  const parts: Array<Record<string, unknown>> = [{ text: systemPrompt }];
-  if (params.spreadsheetMarkdown) {
-    parts.push({
-      text: `\nDỮ LIỆU BẢNG CẦN PHÂN TÍCH:\n${params.spreadsheetMarkdown.slice(0, 24000)}`,
+  const combinedPromptText = params.spreadsheetMarkdown
+    ? `${systemPrompt}\n\nDỮ LIỆU BẢNG CẦN PHÂN TÍCH:\n${params.spreadsheetMarkdown.slice(0, 24000)}`
+    : systemPrompt;
+
+  const attempts: string[] = [];
+  let hasInvalidKeyError = false;
+  let hasRateLimitError = false;
+
+  // 1. Primary: Gemini Interactions API (`gemini-3.8-flash` -> `gemini-3.5-flash-lite`)
+  const interactionInput: Array<Record<string, unknown>> = [
+    { type: 'text', text: combinedPromptText },
+  ];
+  if (params.imageBase64 && params.mimeType) {
+    interactionInput.push({
+      type: 'image',
+      data: params.imageBase64,
+      mime_type: params.mimeType,
     });
   }
+
+  for (const model of ['gemini-3.8-flash', 'gemini-3.5-flash-lite']) {
+    try {
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+          'Api-Revision': '2026-05-20',
+        },
+        body: JSON.stringify({
+          model,
+          store: false,
+          input: interactionInput,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: GEMINI_SCHEDULE_RESPONSE_SCHEMA,
+          },
+        }),
+        signal: AbortSignal.timeout(25_000),
+      });
+
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        if (errBody.includes('API_KEY_INVALID') || errBody.includes('API key not valid')) {
+          hasInvalidKeyError = true;
+        }
+        if (res.status === 429) hasRateLimitError = true;
+        attempts.push(`${model}: HTTP ${res.status}`);
+        continue;
+      }
+
+      const payload = (await res.json()) as unknown;
+      const jsonText = extractInteractionOutputText(payload);
+      if (!jsonText) {
+        attempts.push(`${model}: empty output`);
+        continue;
+      }
+
+      const cleaned = parseRawMatchesFromJsonText(jsonText);
+      if (cleaned.length > 0) {
+        return { rawMatches: cleaned, modelUsed: model };
+      }
+      attempts.push(`${model}: 0 matches`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message.slice(0, 80) : 'request error';
+      attempts.push(`${model}: ${msg}`);
+    }
+  }
+
+  // 2. Fallback: Gemini generateContent API (`gemini-2.5-flash` -> `gemini-2.5-flash-lite`)
+  const parts: Array<Record<string, unknown>> = [{ text: combinedPromptText }];
   if (params.imageBase64 && params.mimeType) {
     parts.push({
       inlineData: {
@@ -352,10 +491,7 @@ export async function extractClubBattleScheduleWithGemini(params: {
     });
   }
 
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-  let lastError = 'Gemini không phản hồi';
-
-  for (const model of models) {
+  for (const model of ['gemini-2.5-flash', 'gemini-2.5-flash-lite']) {
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -373,74 +509,51 @@ export async function extractClubBattleScheduleWithGemini(params: {
               responseSchema: GEMINI_SCHEDULE_RESPONSE_SCHEMA,
             },
           }),
-          signal: AbortSignal.timeout(45_000),
+          signal: AbortSignal.timeout(25_000),
         },
       );
 
       if (!res.ok) {
         const errBody = await res.text().catch(() => '');
         if (errBody.includes('API_KEY_INVALID') || errBody.includes('API key not valid')) {
-          lastError =
-            'GEMINI_API_KEY trên server không hợp lệ hoặc chưa kích hoạt. Vui lòng kiểm tra lại cấu hình biến môi trường.';
-        } else if (res.status === 429) {
-          lastError =
-            'Hệ thống AI đang quá tải (HTTP 429). Vui lòng thử lại sau vài giây hoặc dùng file Excel.';
-        } else {
-          lastError = `AI tạm thời lỗi (${model}, HTTP ${res.status}). Vui lòng thử lại hoặc nhập qua file Excel.`;
+          hasInvalidKeyError = true;
         }
+        if (res.status === 429) hasRateLimitError = true;
+        attempts.push(`${model}: HTTP ${res.status}`);
         continue;
       }
 
       const payload = (await res.json()) as unknown;
       const jsonText = extractGeminiJsonText(payload);
       if (!jsonText) {
-        lastError = `${model} trả về nội dung rỗng`;
+        attempts.push(`${model}: empty output`);
         continue;
       }
 
-      const parsed = JSON.parse(jsonText) as
-        | { matches?: unknown[] }
-        | Array<Record<string, unknown>>;
-      const rawList = Array.isArray(parsed)
-        ? parsed
-        : Array.isArray(parsed?.matches)
-          ? parsed.matches
-          : [];
-
-      const cleaned: RawImportedClubBattleMatch[] = rawList
-        .map((item, idx) => {
-          const obj = item as Record<string, unknown>;
-          const aList = Array.isArray(obj.teamAPlayers)
-            ? obj.teamAPlayers.map((x) => String(x ?? '').trim()).filter(Boolean)
-            : typeof obj.teamAPlayers === 'string'
-              ? splitPairNames(obj.teamAPlayers)
-              : [];
-          const bList = Array.isArray(obj.teamBPlayers)
-            ? obj.teamBPlayers.map((x) => String(x ?? '').trim()).filter(Boolean)
-            : typeof obj.teamBPlayers === 'string'
-              ? splitPairNames(obj.teamBPlayers)
-              : [];
-
-          return {
-            matchOrder: Number(obj.matchOrder) > 0 ? Number(obj.matchOrder) : idx + 1,
-            category: typeof obj.category === 'string' ? obj.category : 'MD',
-            time: typeof obj.time === 'string' ? obj.time : '',
-            courtName: typeof obj.courtName === 'string' ? obj.courtName : '',
-            teamAPlayers: aList,
-            teamBPlayers: bList,
-            label: typeof obj.label === 'string' ? obj.label : null,
-          };
-        })
-        .filter((m) => (m.teamAPlayers?.length ?? 0) > 0 && (m.teamBPlayers?.length ?? 0) > 0);
-
+      const cleaned = parseRawMatchesFromJsonText(jsonText);
       if (cleaned.length > 0) {
         return { rawMatches: cleaned, modelUsed: model };
       }
-      lastError = `${model} không bóc tách được trận đấu nào`;
+      attempts.push(`${model}: 0 matches`);
     } catch (err) {
-      lastError = err instanceof Error ? err.message : `Lỗi gọi ${model}`;
+      const msg = err instanceof Error ? err.message.slice(0, 80) : 'request error';
+      attempts.push(`${model}: ${msg}`);
     }
   }
 
-  throw new Error(lastError);
+  console.error('[club-battle-schedule-parser] Gemini attempts failed:', attempts.join(' | '));
+
+  if (hasInvalidKeyError) {
+    throw new Error(
+      'GEMINI_API_KEY trên server không hợp lệ hoặc chưa kích hoạt. Vui lòng kiểm tra lại cấu hình biến môi trường.',
+    );
+  }
+  if (hasRateLimitError) {
+    throw new Error(
+      'Hệ thống AI đang quá tải (HTTP 429). Vui lòng thử lại sau vài giây hoặc dùng file Excel.',
+    );
+  }
+  throw new Error(
+    `AI tạm thời lỗi (${attempts.join(', ')}). Vui lòng thử lại hoặc nhập qua file Excel.`,
+  );
 }
