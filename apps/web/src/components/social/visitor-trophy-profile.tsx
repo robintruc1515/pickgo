@@ -225,7 +225,7 @@ export function VisitorTrophyProfile({
           .select('club_id, role, clubs(name)')
           .eq('user_id', targetUserId)
           .eq('status', 'active'),
-        supabase.from('players').select('id').eq('profile_id', targetUserId).limit(5),
+        supabase.from('players').select('id').eq('profile_id', targetUserId).limit(50),
         supabase
           .from('club_posts')
           .select('id, content, created_at, clubs(name)')
@@ -342,16 +342,22 @@ export function VisitorTrophyProfile({
           .select('tournaments_played, matches_played, matches_won')
           .in('player_id', playerIds);
 
-        if (mounted && statsRows && statsRows.length > 0) {
-          const tours = statsRows.reduce((s, r) => s + Number(r.tournaments_played || 0), 0);
-          const matches = statsRows.reduce((s, r) => s + Number(r.matches_played || 0), 0);
-          const wins = statsRows.reduce((s, r) => s + Number(r.matches_won || 0), 0);
-          setCareer({
-            tournaments: tours,
-            matches,
-            winRate: matches > 0 ? Math.round((wins / matches) * 100) : 0,
-          });
+        if (mounted) {
+          if (statsRows && statsRows.length > 0) {
+            const tours = statsRows.reduce((s, r) => s + Number(r.tournaments_played || 0), 0);
+            const matches = statsRows.reduce((s, r) => s + Number(r.matches_played || 0), 0);
+            const wins = statsRows.reduce((s, r) => s + Number(r.matches_won || 0), 0);
+            setCareer({
+              tournaments: tours,
+              matches,
+              winRate: matches > 0 ? Math.round((wins / matches) * 100) : 0,
+            });
+          } else {
+            setCareer({ tournaments: 0, matches: 0, winRate: 0 });
+          }
         }
+      } else if (mounted) {
+        setCareer({ tournaments: 0, matches: 0, winRate: 0 });
       }
 
       setLoading(false);

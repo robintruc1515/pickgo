@@ -64,6 +64,7 @@ import {
 } from '@/components/clubs/admin-archive-club-sheet';
 import {
   TransferTournamentToClubModal,
+  type TransferTournamentResult,
   type TransferTournamentTarget,
 } from '@/components/admin/transfer-tournament-to-club-modal';
 
@@ -387,6 +388,9 @@ export function PlatformAdminConsole({
   const [tourOffset, setTourOffset] = useState(0);
   const [toursLoading, setToursLoading] = useState(false);
   const [transferTarget, setTransferTarget] = useState<TransferTournamentTarget | null>(null);
+  const [transferInitialResult, setTransferInitialResult] =
+    useState<TransferTournamentResult | null>(null);
+  const [resyncingTourId, setResyncingTourId] = useState<string | null>(null);
   const [openTourMenuId, setOpenTourMenuId] = useState<string | null>(null);
 
   // Feedback toast
@@ -651,6 +655,70 @@ export function PlatformAdminConsole({
       if (data) setTournamentsPage(data as AdminTournamentsPage);
     },
     [callRpc, showToast],
+  );
+
+  const handleResyncTournamentStats = useCallback(
+    async (t: AdminTournamentItem) => {
+      setResyncingTourId(t.id);
+      setOpenTourMenuId(null);
+      const { data, error } = await callRpc('admin_resync_tournament_member_stats', {
+        p_tournament_id: t.id,
+      });
+      setResyncingTourId(null);
+      if (error) {
+        showToast('error', `Không đồng bộ được thành tích: ${error.message}`);
+        return;
+      }
+      const res = (data ?? {}) as {
+        tournament_id?: string;
+        tournament_name?: string;
+        club_id?: string | null;
+        club_name?: string | null;
+        club_slug?: string | null;
+        auto_merged_count?: number;
+        titles_granted_count?: number;
+        attribution_synced_count?: number;
+        ghost_merge_suggestions?: TransferTournamentResult['ghost_merge_suggestions'];
+      };
+      showToast(
+        'success',
+        `Đã đồng bộ thành tích giải "${t.name}" (+${res.titles_granted_count ?? 0} danh hiệu, ${res.auto_merged_count ?? 0} tự nối SĐT).`,
+      );
+      void Promise.all([
+        fetchTournaments(tourScope, tourSearch, tourOffset),
+        fetchGhosts(ghostSearch, ghostScope, ghostClubId, ghostOffset),
+        fetchOverview(),
+      ]);
+
+      const suggestions = Array.isArray(res.ghost_merge_suggestions)
+        ? res.ghost_merge_suggestions
+        : [];
+      if (suggestions.length > 0 && t.club_id) {
+        setTransferInitialResult({
+          tournament_id: t.id,
+          tournament_name: t.name,
+          old_club_id: t.club_id,
+          new_club_id: t.club_id,
+          new_club_name: t.club_name || 'CLB',
+          new_club_slug: t.club_slug ?? null,
+          synced_players_count: res.attribution_synced_count ?? 0,
+          synced_child_tables: [],
+          auto_merged_count: res.auto_merged_count ?? 0,
+          titles_granted_count: res.titles_granted_count ?? 0,
+          attribution_synced_count: res.attribution_synced_count ?? 0,
+          ghost_merge_suggestions: suggestions,
+        });
+        setTransferTarget({
+          id: t.id,
+          name: t.name,
+          slug: t.slug,
+          status: t.status,
+          club_id: t.club_id,
+          club_name: t.club_name,
+        });
+      }
+    },
+    [callRpc, fetchGhosts, fetchOverview, fetchTournaments, ghostClubId, ghostOffset, ghostScope, ghostSearch, showToast, tourOffset, tourScope, tourSearch],
   );
 
   // Debounced tournament search & filter
@@ -2440,12 +2508,28 @@ export function PlatformAdminConsole({
                           </button>
 
                           {menuOpen && (
-                            <div className="absolute right-0 bottom-12 z-20 w-52 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                            <div className="absolute right-0 bottom-12 z-20 w-60 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl space-y-1">
+                              <button
+                                type="button"
+                                data-testid={`admin-resync-stats-btn-${t.id}`}
+                                disabled={resyncingTourId === t.id}
+                                onClick={() => void handleResyncTournamentStats(t)}
+                                className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] text-left disabled:opacity-50"
+                              >
+                                <RefreshCw
+                                  className={cn(
+                                    'w-3.5 h-3.5 shrink-0',
+                                    resyncingTourId === t.id && 'animate-spin',
+                                  )}
+                                />
+                                <span>🔄 Đồng bộ lại thành tích VĐV</span>
+                              </button>
                               <button
                                 type="button"
                                 data-testid={`admin-change-club-btn-${t.id}`}
                                 onClick={() => {
                                   setOpenTourMenuId(null);
+                                  setTransferInitialResult(null);
                                   setTransferTarget({
                                     id: t.id,
                                     name: t.name,
@@ -2455,7 +2539,7 @@ export function PlatformAdminConsole({
                                     club_name: t.club_name,
                                   });
                                 }}
-                                className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] text-left"
+                                className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50 text-left"
                               >
                                 <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
                                 <span>⇄ Đổi CLB chủ quản</span>
@@ -2587,9 +2671,22 @@ export function PlatformAdminConsole({
       <TransferTournamentToClubModal
         open={Boolean(transferTarget)}
         target={transferTarget}
-        onClose={() => setTransferTarget(null)}
+        initialResult={transferInitialResult}
+        onClose={() => {
+          setTransferTarget(null);
+          setTransferInitialResult(null);
+        }}
+        onSuggestionsMerged={() => {
+          void Promise.all([
+            fetchTournaments(tourScope, tourSearch, tourOffset),
+            fetchClubs(clubSearch, clubPlan, clubOffset),
+            fetchGhosts(ghostSearch, ghostScope, ghostClubId, ghostOffset),
+            fetchOverview(),
+          ]);
+        }}
         onTransferred={(res) => {
           setTransferTarget(null);
+          setTransferInitialResult(null);
           showToast(
             'success',
             `Đã chuyển giải "${res.tournament_name}" vào CLB "${res.new_club_name}" (đồng bộ ${res.synced_players_count} VĐV)`,

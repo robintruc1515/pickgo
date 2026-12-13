@@ -59,8 +59,10 @@ export function PersonalFormTab({
       const supabase = createClient();
       const { data } = await supabase
         .from('players')
-        .select('id')
+        .select('id, is_archived')
         .eq('profile_id', targetUserId)
+        .eq('is_archived', false)
+        .order('created_at', { ascending: true })
         .limit(1)
         .maybeSingle();
 

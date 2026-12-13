@@ -103,6 +103,7 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   super_admin_update_club_entitlement: 'Cập nhật gói & quyền tính năng CLB',
   import_club_battle_schedule: 'Nhập nhanh lịch Giao lưu 2 CLB (AI / Excel)',
   super_admin_transfer_tournament_to_club: 'Super Admin chuyển giải đấu vào CLB',
+  super_admin_resync_tournament_stats: 'Đồng bộ lại thành tích & danh hiệu VĐV của giải',
   delete_guest_player: 'Xóa vĩnh viễn hồ sơ khách (Ghost)',
   archive_guest_player: 'Gỡ hồ sơ khách khỏi danh bạ CLB',
   super_admin_merge_duplicate_phone_profile: 'Gộp hồ sơ trùng SĐT (Super Admin)',
