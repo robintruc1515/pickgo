@@ -142,6 +142,27 @@ export function isTeamBattle4Category(
   return (cat.team_battle_config as { enabled?: unknown }).enabled === true;
 }
 
+export function isTeamSquadEvent(
+  event?: {
+    format?: string | null;
+    format_type?: string | null;
+    team_size?: number | null;
+    team_battle_config?: unknown;
+    club_battle_config?: unknown;
+  } | null,
+): boolean {
+  if (!event || isClubVsClubBattleCategory(event)) return false;
+  if (isMlbMlpCategory(event) || isTeamBattle4Category(event)) return true;
+  if (typeof event.team_size === 'number' && event.team_size >= 4) return true;
+  const fmt = (event.format_type ?? event.format ?? '').toLowerCase().trim();
+  return (
+    fmt === 'team_battle' ||
+    fmt === 'team_battle_4' ||
+    fmt === 'mlb_mlp' ||
+    fmt === 'team_round_robin'
+  );
+}
+
 export function hasTeamBattleFormat(
   tournament?: { template_type?: string | null; meta?: unknown } | null,
   events?: Array<{

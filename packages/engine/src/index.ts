@@ -148,6 +148,17 @@ export {
   type ZaloGhostParseResult,
 } from './import/zalo-ghost-parser.js';
 export {
+  parseZaloTeamSquadList,
+  looksLikeZaloTeamSquadLine,
+  type SquadMemberGender,
+  type SquadMemberRole,
+  type TeamSquadDirectoryEntry,
+  type ZaloTeamSquadParseOptions,
+  type ParsedSquadMember,
+  type ParsedTeamSquad,
+  type ZaloTeamSquadParseResult,
+} from './import/zalo-team-squad-parser.js';
+export {
   initKingsCourt,
   processKingsCourtRound,
   finalizeKingsCourtByTime,

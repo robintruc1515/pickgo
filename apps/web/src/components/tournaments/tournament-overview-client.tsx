@@ -45,7 +45,7 @@ import {
 } from '@/components/admin/transfer-tournament-to-club-modal';
 import { createClient } from '@/lib/supabase/client';
 import { buildPublicAppUrl } from '@/lib/app-url';
-import { formatZaloRegistrationPost } from '@tournament-os/engine';
+import { formatZaloRegistrationPost, looksLikeZaloTeamSquadLine } from '@tournament-os/engine';
 import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { resolveEntitlements, type EntitlementStatus } from '@/lib/saas/entitlements';
@@ -56,6 +56,7 @@ import {
   isClubVsClubBattleCategory,
   isRandomPartner8Format,
   isTeamBattle4Category,
+  isTeamSquadEvent,
 } from '@/lib/utils';
 import { TeamBattleMatchCenter } from './team-battle-match-center';
 import { ClubBattleMatchCenter } from './club-battle-match-center';
@@ -297,6 +298,8 @@ export function TournamentOverviewClient({
   const [teamName, setTeamName] = useState('');
   const [teamSeed, setTeamSeed] = useState('');
   const [addingTeam, setAddingTeam] = useState(false);
+  const [redirectedSquadText, setRedirectedSquadText] = useState<string | null>(null);
+  const [redirectedSquadSeq, setRedirectedSquadSeq] = useState(0);
   const [tournamentStatus, setTournamentStatus] = useState(tournament.status);
   useEffect(() => {
     setTournamentStatus(tournament.status);
@@ -508,6 +511,14 @@ export function TournamentOverviewClient({
     e.preventDefault();
     if (!selectedCatId || !teamName.trim()) return;
     setTeamLimitError('');
+
+    const trimmedInput = teamName.trim();
+    if (isTeamSquadEvent(selectedCat) && looksLikeZaloTeamSquadLine(trimmedInput)) {
+      setRedirectedSquadText(trimmedInput);
+      setRedirectedSquadSeq((n) => n + 1);
+      setTeamName('');
+      return;
+    }
 
     if (teams.length >= effectiveEntitlement.maxTeamsPerTournament) {
       setTeamLimitError(
@@ -1004,7 +1015,13 @@ export function TournamentOverviewClient({
                     tournamentId={tournament.id}
                     clubId={tournament.clubId}
                     categoryId={selectedCatId}
+                    category={selectedCat}
                     existingPlayers={[]}
+                    existingEventMemberNames={visibleCategoryTeams.flatMap((t) =>
+                      (t.members ?? []).map((m) => m.name).filter(Boolean),
+                    )}
+                    externalSquadText={redirectedSquadText}
+                    externalSquadSeq={redirectedSquadSeq}
                   />
                 </div>
               )}
@@ -1241,27 +1258,37 @@ export function TournamentOverviewClient({
                               {displayPlayers.map((mb, pIdx) => (
                                 <span key={`${t.id}-p-${pIdx}`} className="inline-flex items-center">
                                   {pIdx > 0 && <span className="text-slate-400 mx-1">•</span>}
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setTappedPlayer({
-                                        tournamentId: tournament.id,
-                                        teamId: t.id,
-                                        teamName: safeTeamName,
-                                        name: mb.name,
-                                        avatarUrl: mb.avatar_url,
-                                        gender: mb.gender,
-                                        rosterId: mb.roster_id ?? null,
-                                        playerId: mb.player_id ?? null,
-                                        profileId: mb.profile_id ?? null,
-                                      });
-                                    }}
-                                    data-testid={`player-profile-btn-${t.id}-${pIdx}`}
-                                    className="py-0.5 px-1 -mx-1 rounded-md active:bg-emerald-50 hover:text-[#0F3D2E] hover:bg-emerald-50/70 underline decoration-dotted decoration-slate-300 underline-offset-2 text-left transition-colors"
-                                  >
-                                    {mb.name}
-                                  </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setTappedPlayer({
+                                          tournamentId: tournament.id,
+                                          teamId: t.id,
+                                          teamName: safeTeamName,
+                                          name: mb.name,
+                                          avatarUrl: mb.avatar_url,
+                                          gender: mb.gender,
+                                          rosterId: mb.roster_id ?? null,
+                                          playerId: mb.player_id ?? null,
+                                          profileId: mb.profile_id ?? null,
+                                        });
+                                      }}
+                                      data-testid={`player-profile-btn-${t.id}-${pIdx}`}
+                                      className="inline-flex items-center gap-1 py-0.5 px-1 -mx-1 rounded-md active:bg-emerald-50 hover:text-[#0F3D2E] hover:bg-emerald-50/70 underline decoration-dotted decoration-slate-300 underline-offset-2 text-left transition-colors"
+                                    >
+                                      {displayPlayers.length > 2 &&
+                                        'role' in mb &&
+                                        mb.role === 'captain' && (
+                                          <span
+                                            title="Đội trưởng"
+                                            className="text-[12px] leading-none"
+                                          >
+                                            👑
+                                          </span>
+                                        )}
+                                      <span>{mb.name}</span>
+                                    </button>
                                 </span>
                               ))}
                             </div>
