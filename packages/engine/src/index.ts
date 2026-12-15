@@ -83,12 +83,15 @@ export {
   type PresetGroupDrawInput,
 } from './draw/group-draw.js';
 export {
+  CEREMONY_AUTO_LOCK_SECONDS,
   CEREMONY_DEFAULT_DURATION_SECONDS,
   CEREMONY_DURATION_PRESETS,
   CEREMONY_FAST_SPIN_SECONDS,
   CEREMONY_SPIN_SECONDS,
   buildCeremonyScheduleConfig,
   buildCeremonyRevealOrder,
+  orderTeamsForMaxSuspense,
+  computeAutoLockIndices,
   createInitialCeremonyState,
   computeCeremonyLiveTick,
   applyCeremonyControlAction,

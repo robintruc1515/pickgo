@@ -105,6 +105,7 @@ export function CeremonyGroupDrawStage({
 
   const lastFetchKeyRef = useRef<string>('');
   const lastTurnHapticRef = useRef<number>(-1);
+  const lastAutoLockKeyRef = useRef<string>('');
   const lastFinishedVersionRef = useRef<number>(0);
 
   // Screen Wake Lock while live broadcast stage is open
@@ -209,22 +210,31 @@ export function CeremonyGroupDrawStage({
     [currentTeamId, effectivePublicView?.queue],
   );
 
-  // Progressive Zero-Spoiler fetch when entering spinning/settled/finished if current team data hasn't arrived yet
+  const isSoleRemainingGroup =
+    liveTick.phase !== 'finished' &&
+    (liveTick.phase === 'auto_lock' ||
+      effectivePublicView?.phase === 'auto_lock' ||
+      effectivePublicView?.eligible_group_codes.length === 1);
+  const effectivePhase = isSoleRemainingGroup ? 'auto_lock' : liveTick.phase;
+
+  // Progressive Zero-Spoiler fetch when entering spinning/settled/auto_lock/finished if current team data hasn't arrived yet
   useEffect(() => {
     if (!draw || !onRefreshState || draw.reveal_status !== 'revealing') return;
     if (isPlatformAdmin && snapshot) return;
 
     const needsCurrentAssignment =
-      (liveTick.phase === 'spinning' || liveTick.phase === 'settled') &&
+      (effectivePhase === 'spinning' ||
+        effectivePhase === 'settled' ||
+        effectivePhase === 'auto_lock') &&
       currentTeamId !== null &&
       !currentQueueEntry?.group_code;
     const needsFinishedData =
-      liveTick.phase === 'finished' &&
+      effectivePhase === 'finished' &&
       effectivePublicView?.phase !== 'finished';
 
     if (!needsCurrentAssignment && !needsFinishedData) return;
 
-    const key = `${draw.id}:${draw.version_number}:${liveTick.currentIndex}:${liveTick.phase}`;
+    const key = `${draw.id}:${draw.version_number}:${liveTick.currentIndex}:${effectivePhase}`;
     if (lastFetchKeyRef.current === key) return;
     lastFetchKeyRef.current = key;
     void onRefreshState();
@@ -239,10 +249,10 @@ export function CeremonyGroupDrawStage({
     currentQueueEntry?.group_code,
     currentTeamId,
     draw,
+    effectivePhase,
     effectivePublicView?.phase,
     isPlatformAdmin,
     liveTick.currentIndex,
-    liveTick.phase,
     onRefreshState,
     snapshot,
   ]);
@@ -250,7 +260,7 @@ export function CeremonyGroupDrawStage({
   // Highlight newly settled team & haptic when user's own team comes up
   useEffect(() => {
     if (
-      liveTick.phase === 'intro' &&
+      effectivePhase === 'intro' &&
       selectedTeamId &&
       currentTeamId === selectedTeamId &&
       lastTurnHapticRef.current !== liveTick.currentIndex
@@ -258,15 +268,22 @@ export function CeremonyGroupDrawStage({
       lastTurnHapticRef.current = liveTick.currentIndex;
       drawAudioEngine.triggerHaptic([40, 40, 90]);
     }
-  }, [currentTeamId, liveTick.currentIndex, liveTick.phase, selectedTeamId]);
+  }, [currentTeamId, effectivePhase, liveTick.currentIndex, selectedTeamId]);
 
   useEffect(() => {
-    if (liveTick.phase === 'settled' && currentTeamId) {
+    if ((effectivePhase === 'settled' || effectivePhase === 'auto_lock') && currentTeamId) {
       setJustSettledTeamId(currentTeamId);
+      if (effectivePhase === 'auto_lock' && draw) {
+        const autoKey = `${draw.id}:${draw.version_number}:${liveTick.currentIndex}`;
+        if (lastAutoLockKeyRef.current !== autoKey) {
+          lastAutoLockKeyRef.current = autoKey;
+          drawAudioEngine.playLockClick();
+        }
+      }
       const t = window.setTimeout(() => setJustSettledTeamId(null), 5000);
       return () => window.clearTimeout(t);
     }
-  }, [currentTeamId, liveTick.phase]);
+  }, [currentTeamId, draw, effectivePhase, liveTick.currentIndex]);
 
   // Final fanfare when all teams finished
   useEffect(() => {
@@ -317,7 +334,8 @@ export function CeremonyGroupDrawStage({
     for (const q of effectivePublicView?.queue ?? []) {
       const showThis =
         q.status === 'revealed' ||
-        (q.status === 'current' && liveTick.phase === 'settled');
+        (q.status === 'current' &&
+          (effectivePhase === 'settled' || effectivePhase === 'auto_lock'));
       if (!showThis || !q.group_code || !q.slot_code) continue;
       const tm = teamById.get(q.team_id);
       if (!tm) continue;
@@ -337,7 +355,7 @@ export function CeremonyGroupDrawStage({
         teams: items,
       };
     });
-  }, [draw?.reveal_status, effectivePublicView?.queue, liveTick.phase, snapshot?.groups, teamById]);
+  }, [draw?.reveal_status, effectivePhase, effectivePublicView?.queue, liveTick.phase, snapshot?.groups, teamById]);
 
   if (!draw) return null;
 
@@ -639,20 +657,22 @@ export function CeremonyGroupDrawStage({
                 <span>{liveTick.isPaused ? '▶ Tiếp tục' : '⏸ Tạm dừng'}</span>
               </button>
 
-              <button
-                type="button"
-                disabled={controlBusy !== null || liveTick.phase !== 'intro'}
-                onClick={() => void handleDirectorAction('trigger_spin_now')}
-                data-testid="director-trigger-spin-btn"
-                className="min-h-[44px] rounded-xl bg-[#165B43] hover:bg-[#1b6d51] border border-emerald-400/40 px-3 text-xs font-extrabold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-45"
-              >
-                {controlBusy === 'trigger_spin_now' ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Sparkles className="h-4 w-4 text-[#FDE68A]" />
-                )}
-                <span>🎲 Quay đội này ngay</span>
-              </button>
+              {effectivePhase !== 'auto_lock' && (
+                <button
+                  type="button"
+                  disabled={controlBusy !== null || effectivePhase !== 'intro'}
+                  onClick={() => void handleDirectorAction('trigger_spin_now')}
+                  data-testid="director-trigger-spin-btn"
+                  className="min-h-[44px] rounded-xl bg-[#165B43] hover:bg-[#1b6d51] border border-emerald-400/40 px-3 text-xs font-extrabold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-45"
+                >
+                  {controlBusy === 'trigger_spin_now' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4 text-[#FDE68A]" />
+                  )}
+                  <span>🎲 Quay đội này ngay</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -666,7 +686,13 @@ export function CeremonyGroupDrawStage({
                 ) : (
                   <FastForward className="h-4 w-4 text-[#FDE68A]" />
                 )}
-                <span>⏭ Sang đội kế</span>
+                <span>
+                  {effectivePhase === 'auto_lock'
+                    ? '✓ Hoàn tất ngay'
+                    : liveTick.currentIndex === totalTeams - 2
+                      ? '⏭ Chốt & Tự điền đội cuối'
+                      : '⏭ Sang đội kế'}
+                </span>
               </button>
 
               <button
@@ -828,7 +854,7 @@ export function CeremonyGroupDrawStage({
                 </div>
 
                 {/* Phase 1: INTRO */}
-                {liveTick.phase === 'intro' && (
+                {effectivePhase === 'intro' && (
                   <div
                     data-testid="ceremony-phase-intro"
                     className="rounded-2xl border border-[#C9A227]/40 bg-[#071D15]/80 p-4 text-center space-y-3"
@@ -859,8 +885,8 @@ export function CeremonyGroupDrawStage({
                   </div>
                 )}
 
-                {/* Phase 2: SPINNING (9.5s reel) */}
-                {liveTick.phase === 'spinning' && (
+                {/* Phase 2: SPINNING (never rendered in auto_lock!) */}
+                {effectivePhase === 'spinning' && (
                   <div data-testid="ceremony-phase-spinning" className="space-y-2">
                     {currentQueueEntry?.group_code ? (
                       <GroupSlotReel
@@ -892,7 +918,7 @@ export function CeremonyGroupDrawStage({
                 )}
 
                 {/* Phase 3: SETTLED */}
-                {liveTick.phase === 'settled' && (
+                {effectivePhase === 'settled' && (
                   <div
                     data-testid="ceremony-phase-settled"
                     className="rounded-2xl border-2 border-[#C9A227] bg-gradient-to-br from-[#165B43] to-[#071D15] p-5 text-center space-y-2 shadow-lg"
@@ -906,6 +932,31 @@ export function CeremonyGroupDrawStage({
                     </p>
                     <p className="text-xs text-emerald-100/90 tabular-nums">
                       Đội kế tiếp sau {Math.max(1, Math.ceil(liveTick.phaseRemainingMs / 1000))}s...
+                    </p>
+                  </div>
+                )}
+
+                {/* Phase 4: AUTO-LOCK (sole remaining group — no spin reel!) */}
+                {effectivePhase === 'auto_lock' && (
+                  <div
+                    data-testid="ceremony-phase-auto-lock"
+                    className="rounded-2xl border-2 border-[#C9A227] bg-gradient-to-br from-[#165B43] via-[#0F3D2E] to-[#071D15] p-5 text-center space-y-3 shadow-[0_0_24px_rgba(201,162,39,0.4)]"
+                  >
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C9A227] px-3 py-1 text-[11px] font-black uppercase tracking-wider text-[#071D15]">
+                      ✨ CHỈ CÒN DUY NHẤT{' '}
+                      {currentGroupLabel ? currentGroupLabel.toUpperCase() : '1 BẢNG TRỐNG'}
+                    </span>
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold text-emerald-100/90">
+                        Tự động khóa thẳng vào ô trống cuối cùng
+                      </p>
+                      <p className="text-2xl font-black text-white">
+                        {currentGroupLabel ? currentGroupLabel.toUpperCase() : 'CHỐT BẢNG CUỐI'}
+                        {currentQueueEntry?.slot_code ? ` (${currentQueueEntry.slot_code})` : ''}
+                      </p>
+                    </div>
+                    <p className="text-xs font-bold text-[#FDE68A] tabular-nums">
+                      Hoàn tất toàn bảng sau {Math.max(1, Math.ceil(liveTick.phaseRemainingMs / 1000))}s...
                     </p>
                   </div>
                 )}

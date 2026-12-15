@@ -6,10 +6,12 @@ import {
   buildRrToKoBracketSpec,
   CEREMONY_DEFAULT_DURATION_SECONDS,
   circleMethodRounds,
+  computeAutoLockIndices,
   createInitialCeremonyState,
   generateGroupDraw,
   generatePresetGroupDraw,
   generateTeamBattleGroupSchedule,
+  orderTeamsForMaxSuspense,
   parseMlbMlpConfig,
   parseTeamBattleConfig,
   type CeremonyOrderMode,
@@ -455,17 +457,38 @@ export async function POST(
     };
 
     const drawScope = format === 'knockout' ? 'bracket_draw' : 'group_draw';
-    const ceremonyStatePayload: CeremonyState | null =
+    const ceremonyTeamOrderIds =
       revealPace === 'ceremony_10m'
-        ? createInitialCeremonyState({
-            teamOrderIds: buildCeremonyRevealOrder(
+        ? format === 'rr_to_ko' && drawOutput.groups.length >= 2
+          ? orderTeamsForMaxSuspense(
+              drawOutput.groups,
+              ceremonyOrderMode,
+              rngSeed,
+              teams,
+              drawOutput.potBreakdown,
+            )
+          : buildCeremonyRevealOrder(
               teams,
               drawOutput.potBreakdown,
               ceremonyOrderMode,
               rngSeed,
-            ),
+            )
+        : [];
+    const ceremonyAutoLockIndices =
+      revealPace === 'ceremony_10m'
+        ? format === 'rr_to_ko' && drawOutput.groups.length >= 2
+          ? computeAutoLockIndices(drawOutput.groups, ceremonyTeamOrderIds)
+          : ceremonyTeamOrderIds.length >= 2
+            ? [ceremonyTeamOrderIds.length - 1]
+            : []
+        : [];
+    const ceremonyStatePayload: CeremonyState | null =
+      revealPace === 'ceremony_10m'
+        ? createInitialCeremonyState({
+            teamOrderIds: ceremonyTeamOrderIds,
             totalDurationSeconds: ceremonyDurationSeconds,
             orderMode: ceremonyOrderMode,
+            autoLockIndices: ceremonyAutoLockIndices,
           })
         : null;
 

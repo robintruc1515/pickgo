@@ -589,7 +589,11 @@ export function LiveGroupDrawDirectorPanel({
                       active ? 'text-emerald-100' : 'text-slate-600'
                     }`}
                   >
-                    {cfg.totalTeams} đội × {secPerTeamLabel}s/đội •{' '}
+                    {cfg.totalTeams} đội (
+                    {cfg.finaleAutoLockSeconds > 0
+                      ? `${cfg.spinTurnsCount} lượt quay × ${secPerTeamLabel}s + ${cfg.finaleAutoLockSeconds}s tự chốt đội cuối`
+                      : `${secPerTeamLabel}s/đội`}
+                    ) •{' '}
                     {cfg.spinProfile === 'fast_5s'
                       ? 'Tự dùng nhịp quay gọn 5s'
                       : 'Quay kịch tính 9,5s'}{' '}

@@ -10,7 +10,7 @@ export const CEREMONY_DURATION_PRESETS: readonly CeremonyDurationPreset[] = [300
 
 export type CeremonyOrderMode = 'random_pot' | 'list_order' | 'pot_order';
 
-export type CeremonyPhase = 'intro' | 'spinning' | 'settled' | 'finished';
+export type CeremonyPhase = 'intro' | 'spinning' | 'settled' | 'auto_lock' | 'finished';
 
 export type CeremonyControlAction =
   | 'pause'
@@ -22,6 +22,8 @@ export type CeremonyControlAction =
 export interface CeremonyScheduleConfig {
   totalTeams: number;
   totalDurationSeconds: number;
+  spinTurnsCount: number;
+  finaleAutoLockSeconds: number;
   secondsPerTeam: number;
   introSeconds: number;
   spinSeconds: number;
@@ -35,6 +37,8 @@ export interface CeremonyState {
   intro_seconds: number;
   spin_seconds: number;
   settle_seconds: number;
+  auto_lock_seconds?: number;
+  auto_lock_indices?: number[];
   spin_profile?: RevealPace;
   reveal_order_team_ids: string[];
   order_mode?: CeremonyOrderMode;
@@ -63,6 +67,7 @@ export interface CeremonyQueuePublicItem {
   team_id: string;
   status: 'revealed' | 'current' | 'waiting';
   phase: CeremonyPhase | 'waiting';
+  skip_spin?: boolean;
   group_code: string | null;
   slot_code: string | null;
   decoy_group_code: string | null;
@@ -93,6 +98,7 @@ export interface CeremonySnapshotLike {
 export const CEREMONY_DEFAULT_DURATION_SECONDS = 600;
 export const CEREMONY_SPIN_SECONDS = 9.5;
 export const CEREMONY_FAST_SPIN_SECONDS = 5;
+export const CEREMONY_AUTO_LOCK_SECONDS = 4;
 
 function round1(val: number): number {
   return Math.round(val * 10) / 10;
@@ -114,7 +120,10 @@ export function buildCeremonyScheduleConfig(
     180,
     Math.min(1800, Number.isFinite(totalDurationSeconds) ? totalDurationSeconds : CEREMONY_DEFAULT_DURATION_SECONDS),
   );
-  const secondsPerTeam = round1(safeTotalDur / safeTeams);
+  const finaleAutoLockSeconds = safeTeams >= 2 ? CEREMONY_AUTO_LOCK_SECONDS : 0;
+  const spinTurnsCount = safeTeams >= 2 ? safeTeams - 1 : 1;
+  const remainingSpinBudget = Math.max(30, safeTotalDur - finaleAutoLockSeconds);
+  const secondsPerTeam = round1(remainingSpinBudget / spinTurnsCount);
 
   if (secondsPerTeam >= 22) {
     const spinSeconds = CEREMONY_SPIN_SECONDS;
@@ -123,6 +132,8 @@ export function buildCeremonyScheduleConfig(
     return {
       totalTeams: safeTeams,
       totalDurationSeconds: safeTotalDur,
+      spinTurnsCount,
+      finaleAutoLockSeconds,
       secondsPerTeam,
       introSeconds,
       spinSeconds,
@@ -137,6 +148,8 @@ export function buildCeremonyScheduleConfig(
   return {
     totalTeams: safeTeams,
     totalDurationSeconds: safeTotalDur,
+    spinTurnsCount,
+    finaleAutoLockSeconds,
     secondsPerTeam,
     introSeconds,
     spinSeconds,
@@ -183,11 +196,144 @@ export function buildCeremonyRevealOrder(
   return deterministicShuffle(allIds, `${rngSeed}:ceremony-random-order`);
 }
 
+/**
+ * Orders teams across groups so no group fills prematurely ahead of others by more than 1 slot.
+ * Guarantees at least 2 distinct open groups remain up through team #N-1 (penultimate team),
+ * leaving ONLY the final team #N to auto-lock into the sole remaining group.
+ */
+export function orderTeamsForMaxSuspense(
+  groups: GroupDrawGroup[],
+  orderMode: CeremonyOrderMode,
+  rngSeed: string,
+  inputTeams?: Pick<GroupDrawTeamInput, 'id'>[],
+  potBreakdown?: GroupDrawPotEntry[] | null,
+): string[] {
+  if (!Array.isArray(groups) || groups.length === 0) {
+    return buildCeremonyRevealOrder(inputTeams ?? [], potBreakdown, orderMode, rngSeed);
+  }
+
+  const inputIndexById = new Map<string, number>();
+  (inputTeams ?? []).forEach((tm, idx) => inputIndexById.set(tm.id, idx));
+
+  const potNumberById = new Map<string, number>();
+  for (const pot of potBreakdown ?? []) {
+    for (const id of pot.teamIds) {
+      potNumberById.set(id, pot.potNumber);
+    }
+  }
+
+  // Sort each group's internal team queue according to orderMode
+  const queues = groups.map((g) => {
+    const list = [...(g.teams ?? [])];
+    if (orderMode === 'list_order') {
+      list.sort(
+        (a, b) =>
+          (inputIndexById.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+          (inputIndexById.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+      );
+    } else if (orderMode === 'pot_order') {
+      const shuffled = deterministicShuffle(list, `${rngSeed}:suspense-grp:${g.code}`);
+      shuffled.sort(
+        (a, b) =>
+          (potNumberById.get(a.id) ?? a.potNumber ?? 99) -
+          (potNumberById.get(b.id) ?? b.potNumber ?? 99),
+      );
+      return { code: g.code, queue: shuffled };
+    } else {
+      return {
+        code: g.code,
+        queue: deterministicShuffle(list, `${rngSeed}:suspense-grp:${g.code}`),
+      };
+    }
+    return { code: g.code, queue: list };
+  });
+
+  const totalTeams = queues.reduce((sum, q) => sum + q.queue.length, 0);
+  const result: string[] = [];
+
+  for (let step = 0; step < totalTeams; step += 1) {
+    let maxRemaining = 0;
+    for (const q of queues) {
+      if (q.queue.length > maxRemaining) maxRemaining = q.queue.length;
+    }
+    if (maxRemaining === 0) break;
+
+    const candidates = queues.filter((q) => q.queue.length === maxRemaining);
+    let chosen = candidates[0]!;
+
+    if (candidates.length > 1) {
+      if (orderMode === 'list_order') {
+        candidates.sort((a, b) => {
+          const ia = inputIndexById.get(a.queue[0]!.id) ?? Number.MAX_SAFE_INTEGER;
+          const ib = inputIndexById.get(b.queue[0]!.id) ?? Number.MAX_SAFE_INTEGER;
+          return ia - ib;
+        });
+        chosen = candidates[0]!;
+      } else if (orderMode === 'pot_order') {
+        const shuffledCands = deterministicShuffle(candidates, `${rngSeed}:suspense-step:${step}`);
+        shuffledCands.sort((a, b) => {
+          const pa = potNumberById.get(a.queue[0]!.id) ?? a.queue[0]!.potNumber ?? 99;
+          const pb = potNumberById.get(b.queue[0]!.id) ?? b.queue[0]!.potNumber ?? 99;
+          return pa - pb;
+        });
+        chosen = shuffledCands[0]!;
+      } else {
+        const shuffledCands = deterministicShuffle(candidates, `${rngSeed}:suspense-step:${step}`);
+        chosen = shuffledCands[0]!;
+      }
+    }
+
+    const picked = chosen.queue.shift();
+    if (picked) {
+      result.push(picked.id);
+    }
+  }
+
+  return result;
+}
+
+export function computeAutoLockIndices(
+  groups: Pick<GroupDrawGroup, 'code' | 'teams'>[],
+  revealOrderTeamIds: string[],
+): number[] {
+  if (!Array.isArray(groups) || groups.length < 2 || revealOrderTeamIds.length < 2) {
+    return [];
+  }
+
+  const remaining = new Map<string, number>();
+  const teamToGroup = new Map<string, string>();
+  for (const g of groups) {
+    remaining.set(g.code, g.teams.length);
+    for (const t of g.teams) {
+      teamToGroup.set(t.id, g.code);
+    }
+  }
+
+  const indices: number[] = [];
+  for (let idx = 0; idx < revealOrderTeamIds.length; idx += 1) {
+    let openGroups = 0;
+    for (const rem of remaining.values()) {
+      if (rem > 0) openGroups += 1;
+    }
+    if (openGroups === 1) {
+      indices.push(idx);
+    }
+    const tid = revealOrderTeamIds[idx]!;
+    const gCode = teamToGroup.get(tid);
+    if (gCode && (remaining.get(gCode) ?? 0) > 0) {
+      remaining.set(gCode, (remaining.get(gCode) ?? 0) - 1);
+    }
+  }
+
+  return indices;
+}
+
 export function createInitialCeremonyState(params: {
   teamOrderIds: string[];
   totalDurationSeconds?: number;
   startedAtIso?: string;
   orderMode?: CeremonyOrderMode;
+  autoLockIndices?: number[];
 }): CeremonyState {
   const order = params.teamOrderIds.filter(Boolean);
   const schedule = buildCeremonyScheduleConfig(
@@ -195,6 +341,8 @@ export function createInitialCeremonyState(params: {
     params.totalDurationSeconds ?? CEREMONY_DEFAULT_DURATION_SECONDS,
   );
   const startedAtIso = params.startedAtIso ?? new Date().toISOString();
+  const autoLockIndices =
+    params.autoLockIndices ?? (order.length >= 2 ? [order.length - 1] : []);
 
   return {
     total_teams: schedule.totalTeams,
@@ -202,6 +350,8 @@ export function createInitialCeremonyState(params: {
     intro_seconds: schedule.introSeconds,
     spin_seconds: schedule.spinSeconds,
     settle_seconds: schedule.settleSeconds,
+    auto_lock_seconds: schedule.finaleAutoLockSeconds,
+    auto_lock_indices: autoLockIndices,
     spin_profile: schedule.spinProfile,
     reveal_order_team_ids: order,
     order_mode: params.orderMode ?? 'random_pot',
@@ -212,6 +362,13 @@ export function createInitialCeremonyState(params: {
     total_paused_ms: 0,
     completed_at: null,
   };
+}
+
+function getAutoLockIndexSet(ceremonyState: CeremonyState, totalTeams: number): Set<number> {
+  if (Array.isArray(ceremonyState.auto_lock_indices)) {
+    return new Set(ceremonyState.auto_lock_indices);
+  }
+  return totalTeams >= 2 ? new Set([totalTeams - 1]) : new Set();
 }
 
 export function computeCeremonyLiveTick(
@@ -243,7 +400,11 @@ export function computeCeremonyLiveTick(
       : CEREMONY_SPIN_SECONDS;
   const spinMs = Math.max(1000, (ceremonyState.spin_seconds ?? defaultSpinSec) * 1000);
   const settleMs = Math.max(0, (ceremonyState.settle_seconds ?? 12.5) * 1000);
-  const turnDurationMs = Math.max(1000, introMs + spinMs + settleMs);
+  const normalTurnMs = Math.max(1000, introMs + spinMs + settleMs);
+  const autoLockMs = Math.max(1000, (ceremonyState.auto_lock_seconds ?? CEREMONY_AUTO_LOCK_SECONDS) * 1000);
+  const autoLockSet = getAutoLockIndexSet(ceremonyState, totalTeams);
+  const getTurnMs = (idx: number) => (autoLockSet.has(idx) ? autoLockMs : normalTurnMs);
+
   const storedIndex = Math.max(0, ceremonyState.current_index ?? 0);
 
   if (ceremonyState.completed_at || storedIndex >= totalTeams) {
@@ -256,7 +417,7 @@ export function computeCeremonyLiveTick(
       progressPercent: 100,
       revealedCount: totalTeams,
       isPaused: false,
-      turnDurationMs,
+      turnDurationMs: normalTurnMs,
     };
   }
 
@@ -271,11 +432,20 @@ export function computeCeremonyLiveTick(
   let elapsedInTurnMs = elapsedTotalMs;
 
   if (isPaused) {
-    elapsedInTurnMs = Math.min(Math.max(0, turnDurationMs - 1), elapsedTotalMs);
+    const curMs = getTurnMs(effectiveIndex);
+    elapsedInTurnMs = Math.min(Math.max(0, curMs - 1), elapsedTotalMs);
   } else {
-    const turnsAdvanced = Math.floor(elapsedTotalMs / turnDurationMs);
-    effectiveIndex = storedIndex + turnsAdvanced;
-    elapsedInTurnMs = elapsedTotalMs - turnsAdvanced * turnDurationMs;
+    let remaining = elapsedTotalMs;
+    while (effectiveIndex < totalTeams) {
+      const curMs = getTurnMs(effectiveIndex);
+      if (remaining < curMs) {
+        elapsedInTurnMs = remaining;
+        break;
+      }
+      remaining -= curMs;
+      effectiveIndex += 1;
+      elapsedInTurnMs = 0;
+    }
   }
 
   if (effectiveIndex >= totalTeams) {
@@ -288,13 +458,19 @@ export function computeCeremonyLiveTick(
       progressPercent: 100,
       revealedCount: totalTeams,
       isPaused: false,
-      turnDurationMs,
+      turnDurationMs: normalTurnMs,
     };
   }
 
+  const curTurnMs = getTurnMs(effectiveIndex);
+  const isAutoLockTurn = autoLockSet.has(effectiveIndex);
+
   let phase: CeremonyPhase;
   let phaseRemainingMs: number;
-  if (elapsedInTurnMs < introMs) {
+  if (isAutoLockTurn) {
+    phase = 'auto_lock';
+    phaseRemainingMs = Math.max(0, curTurnMs - elapsedInTurnMs);
+  } else if (elapsedInTurnMs < introMs) {
     phase = 'intro';
     phaseRemainingMs = Math.max(0, introMs - elapsedInTurnMs);
   } else if (elapsedInTurnMs < introMs + spinMs) {
@@ -302,19 +478,23 @@ export function computeCeremonyLiveTick(
     phaseRemainingMs = Math.max(0, introMs + spinMs - elapsedInTurnMs);
   } else {
     phase = 'settled';
-    phaseRemainingMs = Math.max(0, turnDurationMs - elapsedInTurnMs);
+    phaseRemainingMs = Math.max(0, curTurnMs - elapsedInTurnMs);
   }
 
-  const remainingTurnsAfterCurrent = Math.max(0, totalTeams - 1 - effectiveIndex);
-  const currentTurnRemainingMs = Math.max(0, turnDurationMs - elapsedInTurnMs);
-  const totalRemainingMs = currentTurnRemainingMs + remainingTurnsAfterCurrent * turnDurationMs;
-  const totalScheduledMs = totalTeams * turnDurationMs;
+  let totalRemainingMs = Math.max(0, curTurnMs - elapsedInTurnMs);
+  for (let i = effectiveIndex + 1; i < totalTeams; i += 1) {
+    totalRemainingMs += getTurnMs(i);
+  }
+  let totalScheduledMs = 0;
+  for (let i = 0; i < totalTeams; i += 1) {
+    totalScheduledMs += getTurnMs(i);
+  }
   const progressPercent = Math.min(
     100,
-    Math.max(0, Math.round(((totalScheduledMs - totalRemainingMs) / totalScheduledMs) * 1000) / 10),
+    Math.max(0, Math.round(((totalScheduledMs - totalRemainingMs) / Math.max(1, totalScheduledMs)) * 1000) / 10),
   );
   const revealedCount =
-    phase === 'settled'
+    phase === 'settled' || phase === 'auto_lock'
       ? Math.min(totalTeams, effectiveIndex + 1)
       : Math.min(totalTeams, effectiveIndex);
 
@@ -327,7 +507,7 @@ export function computeCeremonyLiveTick(
     progressPercent,
     revealedCount,
     isPaused,
-    turnDurationMs,
+    turnDurationMs: curTurnMs,
   };
 }
 
@@ -376,6 +556,25 @@ export function applyCeremonyControlAction(
   if (action === 'trigger_spin_now') {
     if (tick.phase === 'finished') {
       return ceremonyState;
+    }
+    // Never spin on an auto_lock turn — complete/advance directly instead
+    if (tick.phase === 'auto_lock') {
+      if (tick.currentIndex + 1 >= totalTeams) {
+        return {
+          ...ceremonyState,
+          current_index: totalTeams,
+          completed_at: nowIso,
+          is_paused: false,
+          paused_at: null,
+        };
+      }
+      return {
+        ...ceremonyState,
+        current_index: tick.currentIndex + 1,
+        current_turn_started_at: nowIso,
+        is_paused: false,
+        paused_at: null,
+      };
     }
     const targetElapsedMs = Math.max(tick.elapsedInTurnMs, introMs);
     return {
@@ -426,17 +625,45 @@ export function redactCeremonySnapshotForPublic<T extends CeremonySnapshotLike>(
 } {
   const tick = computeCeremonyLiveTick(ceremonyState, serverNowMs);
   const order = ceremonyState.reveal_order_team_ids ?? [];
-  const allowedTeamIds = new Set<string>();
+  const totalTeams = Math.max(1, ceremonyState.total_teams || order.length || 1);
+  const autoLockSet = getAutoLockIndexSet(ceremonyState, totalTeams);
 
+  // Count how many groups are still open BEFORE the current team (0 .. currentIndex - 1)
+  const revealedBeforeSet = new Set<string>();
   if (tick.phase === 'finished') {
-    for (const id of order) allowedTeamIds.add(id);
+    for (const id of order) revealedBeforeSet.add(id);
   } else {
     for (let i = 0; i < Math.min(tick.currentIndex, order.length); i += 1) {
-      allowedTeamIds.add(order[i]!);
+      revealedBeforeSet.add(order[i]!);
     }
-    if ((tick.phase === 'spinning' || tick.phase === 'settled') && tick.currentIndex < order.length) {
-      allowedTeamIds.add(order[tick.currentIndex]!);
+  }
+
+  let openGroupsBeforeCount = 0;
+  if (fullSnapshot.format !== 'knockout') {
+    for (const g of fullSnapshot.groups ?? []) {
+      const doneInGroup = g.teams.filter((tm) => revealedBeforeSet.has(tm.id)).length;
+      if (doneInGroup < g.teams.length) openGroupsBeforeCount += 1;
     }
+  }
+
+  const effectivePhase: CeremonyPhase =
+    tick.phase !== 'finished' && openGroupsBeforeCount === 1 ? 'auto_lock' : tick.phase;
+
+  const allowedTeamIds = new Set<string>(revealedBeforeSet);
+  if (
+    effectivePhase !== 'finished' &&
+    (effectivePhase === 'spinning' || effectivePhase === 'settled' || effectivePhase === 'auto_lock') &&
+    tick.currentIndex < order.length
+  ) {
+    allowedTeamIds.add(order[tick.currentIndex]!);
+  }
+
+  const autoLockTeamIds = new Set<string>();
+  for (const idx of autoLockSet) {
+    if (order[idx]) autoLockTeamIds.add(order[idx]!);
+  }
+  if (effectivePhase === 'auto_lock' && tick.currentIndex < order.length) {
+    autoLockTeamIds.add(order[tick.currentIndex]!);
   }
 
   const assignmentByTeamId = new Map<
@@ -448,22 +675,24 @@ export function redactCeremonySnapshotForPublic<T extends CeremonySnapshotLike>(
 
   const redactedGroups = (fullSnapshot.groups ?? []).map((g) => {
     const capacity = g.teams.length;
+    const revealedBeforeInGroup = g.teams.filter((tm) => revealedBeforeSet.has(tm.id)).length;
     const allowedTeams = g.teams.filter((tm) => allowedTeamIds.has(tm.id));
     for (const tm of allowedTeams) {
+      const skipSpin = autoLockTeamIds.has(tm.id);
       assignmentByTeamId.set(tm.id, {
         groupCode: g.code,
         slotCode: tm.slotCode,
-        decoyGroupCode: rawDecoys[tm.id] ?? null,
+        decoyGroupCode: skipSpin ? null : (rawDecoys[tm.id] ?? null),
       });
     }
-    if (allowedTeams.length < capacity) {
+    if (revealedBeforeInGroup < capacity) {
       eligibleGroupCodes.push(g.code);
     }
     return {
       ...g,
       capacity,
-      matches: tick.phase === 'finished' ? (g.matches ?? []) : [],
-      teams: tick.phase === 'finished' ? g.teams : allowedTeams,
+      matches: effectivePhase === 'finished' ? (g.matches ?? []) : [],
+      teams: effectivePhase === 'finished' ? g.teams : allowedTeams,
     };
   });
 
@@ -471,10 +700,11 @@ export function redactCeremonySnapshotForPublic<T extends CeremonySnapshotLike>(
     for (const slot of fullSnapshot.bracketSlots ?? []) {
       const tid = slot.team?.id;
       if (tid && allowedTeamIds.has(tid)) {
+        const skipSpin = autoLockTeamIds.has(tid);
         assignmentByTeamId.set(tid, {
           groupCode: slot.wing === 'left' ? 'NHÁNH TRÊN' : 'NHÁNH DƯỚI',
           slotCode: slot.slotCode,
-          decoyGroupCode: rawDecoys[tid] ?? null,
+          decoyGroupCode: skipSpin ? null : (rawDecoys[tid] ?? null),
         });
       }
     }
@@ -483,7 +713,7 @@ export function redactCeremonySnapshotForPublic<T extends CeremonySnapshotLike>(
 
   const redactedDecoys: Record<string, string> = {};
   for (const tid of allowedTeamIds) {
-    if (rawDecoys[tid]) {
+    if (!autoLockTeamIds.has(tid) && rawDecoys[tid]) {
       redactedDecoys[tid] = rawDecoys[tid];
     }
   }
@@ -494,22 +724,24 @@ export function redactCeremonySnapshotForPublic<T extends CeremonySnapshotLike>(
   });
 
   const queue: CeremonyQueuePublicItem[] = order.map((tid, idx) => {
-    const isFinished = tick.phase === 'finished';
+    const isFinished = effectivePhase === 'finished';
     const isAllowed = allowedTeamIds.has(tid);
+    const isSkipSpin = autoLockTeamIds.has(tid);
     const assigned = isAllowed ? assignmentByTeamId.get(tid) : undefined;
     return {
       index: idx,
       team_id: tid,
       status: isFinished || idx < tick.currentIndex ? 'revealed' : idx === tick.currentIndex ? 'current' : 'waiting',
-      phase: isFinished || idx < tick.currentIndex ? 'settled' : idx === tick.currentIndex ? tick.phase : 'waiting',
+      phase: isFinished || idx < tick.currentIndex ? 'settled' : idx === tick.currentIndex ? effectivePhase : 'waiting',
+      skip_spin: isSkipSpin,
       group_code: assigned?.groupCode ?? null,
       slot_code: assigned?.slotCode ?? null,
-      decoy_group_code: assigned?.decoyGroupCode ?? null,
+      decoy_group_code: isSkipSpin ? null : (assigned?.decoyGroupCode ?? null),
     };
   });
 
   const snapshot: T =
-    tick.phase === 'finished'
+    effectivePhase === 'finished'
       ? {
           ...fullSnapshot,
           groups: redactedGroups,
@@ -522,13 +754,20 @@ export function redactCeremonySnapshotForPublic<T extends CeremonySnapshotLike>(
           bracketMatches: [],
         };
 
+  const effectiveRevealedCount =
+    effectivePhase === 'finished'
+      ? totalTeams
+      : effectivePhase === 'settled' || effectivePhase === 'auto_lock'
+        ? Math.min(totalTeams, tick.currentIndex + 1)
+        : Math.min(totalTeams, tick.currentIndex);
+
   return {
     snapshot,
     ceremonyPublicView: {
       effective_index: tick.currentIndex,
-      phase: tick.phase,
+      phase: effectivePhase,
       total_teams: ceremonyState.total_teams,
-      revealed_count: tick.revealedCount,
+      revealed_count: effectiveRevealedCount,
       eligible_group_codes: eligibleGroupCodes,
       queue,
     },
