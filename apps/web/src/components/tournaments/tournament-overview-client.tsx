@@ -80,9 +80,18 @@ import { splitDoublesTeamName } from '@/components/tournaments/team-players-stac
 import { SectionListErrorBoundary } from '@/components/ui/section-list-error-boundary';
 import {
   filterTournamentTeams,
+  isTeamFeeSettled,
+  normalizeTeamFeeStatus,
+  type TeamFeeFilter,
   type TeamGenderFilter,
   type TeamLinkFilter,
 } from '@/lib/tournaments/tournament-filter';
+import {
+  TeamFeeNoteModal,
+  translateFeeRpcError,
+  type TeamFeeModalTarget,
+  type TeamFeeUpdatedPayload,
+} from './team-fee-note-modal';
 import type {
   PlayerMatchSummary,
   TappedPlayerTarget,
@@ -231,6 +240,7 @@ const STATUS_SELECT_OPTIONS: Array<{ value: string; label: string }> = [
 export function TournamentOverviewClient({
   tournament,
   isAdmin,
+  canManageTeamFees = false,
   isPlatformAdmin = false,
   currentUserId = null,
   entitlement,
@@ -247,6 +257,7 @@ export function TournamentOverviewClient({
 }: {
   tournament: TournamentData;
   isAdmin: boolean;
+  canManageTeamFees?: boolean;
   isPlatformAdmin?: boolean;
   currentUserId?: string | null;
   entitlement?: EntitlementStatus;
@@ -397,15 +408,46 @@ export function TournamentOverviewClient({
   const [teamSearch, setTeamSearch] = useState('');
   const [teamLinkFilter, setTeamLinkFilter] = useState<TeamLinkFilter>('all');
   const [teamGenderFilter, setTeamGenderFilter] = useState<TeamGenderFilter>('all');
+  const [teamFeeFilter, setTeamFeeFilter] = useState<TeamFeeFilter>('all');
+  const [feeOverrides, setFeeOverrides] = useState<Record<string, Partial<OpTeam>>>({});
+  const [togglingFeeTeamIds, setTogglingFeeTeamIds] = useState<Set<string>>(() => new Set());
+  const [feeNoteTarget, setFeeNoteTarget] = useState<TeamFeeModalTarget | null>(null);
+
+  useEffect(() => {
+    setFeeOverrides({});
+  }, [teams]);
 
   const selectedCat = categoriesState.find((c) => c.id === selectedCatId) ?? null;
   const visibleCategoryTeams = useMemo(
     () =>
-      teams.filter(
-        (t) => t.category_id === selectedCatId && !removedTeamIds.has(t.id),
-      ),
-    [teams, selectedCatId, removedTeamIds],
+      teams
+        .filter((t) => t.category_id === selectedCatId && !removedTeamIds.has(t.id))
+        .map((t) => {
+          const override = feeOverrides[t.id];
+          return override ? { ...t, ...override } : t;
+        }),
+    [teams, selectedCatId, removedTeamIds, feeOverrides],
   );
+
+  const feeSummary = useMemo(() => {
+    if (!canManageTeamFees) {
+      return { total: 0, settled: 0, unpaid: 0, totalCollected: 0 };
+    }
+    let settled = 0;
+    let totalCollected = 0;
+    for (const t of visibleCategoryTeams) {
+      if (isTeamFeeSettled(t.fee_status)) settled += 1;
+      if (typeof t.fee_paid_amount === 'number' && t.fee_paid_amount > 0) {
+        totalCollected += t.fee_paid_amount;
+      }
+    }
+    return {
+      total: visibleCategoryTeams.length,
+      settled,
+      unpaid: visibleCategoryTeams.length - settled,
+      totalCollected,
+    };
+  }, [canManageTeamFees, visibleCategoryTeams]);
 
   const filteredCategoryTeams = useMemo(
     () =>
@@ -413,19 +455,106 @@ export function TournamentOverviewClient({
         search: teamSearch,
         linkFilter: teamLinkFilter,
         genderFilter: teamGenderFilter,
+        feeFilter: canManageTeamFees ? teamFeeFilter : 'all',
       }),
-    [visibleCategoryTeams, teamSearch, teamLinkFilter, teamGenderFilter],
+    [visibleCategoryTeams, teamSearch, teamLinkFilter, teamGenderFilter, canManageTeamFees, teamFeeFilter],
   );
 
   const hasTeamFilterActive =
     Boolean(teamSearch.trim()) ||
     teamLinkFilter !== 'all' ||
-    teamGenderFilter !== 'all';
+    teamGenderFilter !== 'all' ||
+    (canManageTeamFees && teamFeeFilter !== 'all');
 
   const clearTeamFilters = () => {
     setTeamSearch('');
     setTeamLinkFilter('all');
     setTeamGenderFilter('all');
+    setTeamFeeFilter('all');
+  };
+
+  const handleQuickToggleTeamFee = async (team: OpTeam) => {
+    if (!canManageTeamFees || togglingFeeTeamIds.has(team.id)) return;
+    const prevStatus = normalizeTeamFeeStatus(team.fee_status);
+    const nextStatus: 'unpaid' | 'paid' = prevStatus === 'paid' ? 'unpaid' : 'paid';
+    const prevOverride = feeOverrides[team.id];
+
+    setTeamActionError('');
+    setTogglingFeeTeamIds((prev) => {
+      const next = new Set(prev);
+      next.add(team.id);
+      return next;
+    });
+    setFeeOverrides((prev) => ({
+      ...prev,
+      [team.id]: {
+        ...(prev[team.id] ?? {}),
+        fee_status: nextStatus,
+      },
+    }));
+
+    try {
+      const supabase = createClient();
+      const { data, error } = await (supabase as unknown as {
+        rpc: (
+          fn: string,
+          args: {
+            p_team_id: string;
+            p_fee_status: 'unpaid' | 'partial' | 'paid' | 'waived';
+            p_fee_paid_amount: number | null;
+            p_fee_note: string | null;
+          },
+        ) => Promise<{
+          data: TeamFeeUpdatedPayload | null;
+          error: { message: string } | null;
+        }>;
+      }).rpc('update_team_fee_status', {
+        p_team_id: team.id,
+        p_fee_status: nextStatus,
+        p_fee_paid_amount: team.fee_paid_amount ?? null,
+        p_fee_note: team.fee_note ?? null,
+      });
+
+      if (error || !data) {
+        setFeeOverrides((prev) => {
+          const next = { ...prev };
+          if (prevOverride) next[team.id] = prevOverride;
+          else delete next[team.id];
+          return next;
+        });
+        setTeamActionError(translateFeeRpcError(error?.message ?? ''));
+        return;
+      }
+
+      setFeeOverrides((prev) => ({
+        ...prev,
+        [team.id]: {
+          fee_status: data.fee_status,
+          fee_paid_amount: data.fee_paid_amount,
+          fee_note: data.fee_note,
+          fee_marked_by: data.fee_marked_by,
+          fee_marked_by_name: data.fee_marked_by_name,
+          fee_marked_at: data.fee_marked_at,
+        },
+      }));
+      router.refresh();
+    } catch (err) {
+      setFeeOverrides((prev) => {
+        const next = { ...prev };
+        if (prevOverride) next[team.id] = prevOverride;
+        else delete next[team.id];
+        return next;
+      });
+      setTeamActionError(
+        translateFeeRpcError(err instanceof Error ? err.message : 'Lỗi kết nối máy chủ.'),
+      );
+    } finally {
+      setTogglingFeeTeamIds((prev) => {
+        const next = new Set(prev);
+        next.delete(team.id);
+        return next;
+      });
+    }
   };
 
   const genderCounts = (() => {
@@ -1140,7 +1269,72 @@ export function TournamentOverviewClient({
                         )}
                       </>
                     )}
+                    {canManageTeamFees && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTeamFeeFilter((prev) => (prev === 'paid' ? 'all' : 'paid'))
+                          }
+                          data-testid="team-fee-filter-paid"
+                          className={cn(
+                            'min-h-[44px] px-3.5 rounded-full text-xs font-semibold transition-colors shrink-0 border tabular-nums',
+                            teamFeeFilter === 'paid'
+                              ? 'bg-[#16A34A] text-white border-[#16A34A]'
+                              : 'bg-white text-slate-700 border-emerald-200 hover:bg-emerald-50',
+                          )}
+                        >
+                          ✓ Đã đóng phí
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTeamFeeFilter((prev) => (prev === 'unpaid' ? 'all' : 'unpaid'))
+                          }
+                          data-testid="team-fee-filter-unpaid"
+                          className={cn(
+                            'min-h-[44px] px-3.5 rounded-full text-xs font-semibold transition-colors shrink-0 border tabular-nums',
+                            teamFeeFilter === 'unpaid'
+                              ? 'bg-[#C9A227] text-white border-[#C9A227]'
+                              : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-50',
+                          )}
+                        >
+                          ⏳ Chưa đóng phí
+                        </button>
+                      </>
+                    )}
                   </div>
+
+                  {canManageTeamFees && (
+                    <div
+                      data-testid="team-fee-summary-bar"
+                      className="rounded-xl bg-emerald-50/75 border border-emerald-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="font-bold text-[#0F3D2E] tabular-nums">
+                        💰 Lệ phí: Đã đóng{' '}
+                        <span className="text-[#16A34A]">
+                          {feeSummary.settled}/{feeSummary.total}
+                        </span>{' '}
+                        đội
+                      </span>
+                      <span className="font-semibold text-slate-600 tabular-nums">
+                        {feeSummary.unpaid > 0 ? (
+                          <>Còn {feeSummary.unpaid} đội chưa đóng</>
+                        ) : (
+                          <span className="text-[#16A34A]">✓ Đã thu đủ 100%</span>
+                        )}
+                        {feeSummary.totalCollected > 0 ? (
+                          <>
+                            {' '}
+                            • Tổng thu:{' '}
+                            <strong className="text-[#0F3D2E]">
+                              {new Intl.NumberFormat('vi-VN').format(feeSummary.totalCollected)}đ
+                            </strong>
+                          </>
+                        ) : null}
+                      </span>
+                    </div>
+                  )}
 
                   {hasTeamFilterActive && filteredCategoryTeams.length > 0 && (
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
@@ -1167,7 +1361,7 @@ export function TournamentOverviewClient({
 
               {/* 2-Line Team/Pair Cards */}
               <SectionListErrorBoundary
-                resetKey={`${selectedCatId}|${teamSearch}|${teamLinkFilter}|${teamGenderFilter}`}
+                resetKey={`${selectedCatId}|${teamSearch}|${teamLinkFilter}|${teamGenderFilter}|${teamFeeFilter}`}
                 message="Không thể hiển thị danh sách đội với bộ lọc hiện tại."
                 onResetFilters={clearTeamFilters}
               >
@@ -1384,6 +1578,91 @@ export function TournamentOverviewClient({
                               )}
                               {t.withdrawn && <Badge variant="danger">Bỏ cuộc</Badge>}
                             </div>
+
+                            {canManageTeamFees && (() => {
+                              const currentFeeStatus = normalizeTeamFeeStatus(t.fee_status);
+                              const isTogglingFee = togglingFeeTeamIds.has(t.id);
+                              const formattedAmount =
+                                typeof t.fee_paid_amount === 'number' && t.fee_paid_amount > 0
+                                  ? `${new Intl.NumberFormat('vi-VN').format(t.fee_paid_amount)}đ`
+                                  : null;
+                              const feeChipLabel =
+                                currentFeeStatus === 'paid'
+                                  ? '✓ Đã đóng phí'
+                                  : currentFeeStatus === 'partial'
+                                    ? '◐ Đóng 1 phần'
+                                    : currentFeeStatus === 'waived'
+                                      ? '🎁 Miễn phí'
+                                      : '☐ Chưa đóng phí';
+                              const feeChipClass =
+                                currentFeeStatus === 'paid'
+                                  ? 'bg-[#16A34A]/12 text-[#15803D] border-[#16A34A]/45 hover:bg-[#16A34A]/20'
+                                  : currentFeeStatus === 'partial'
+                                    ? 'bg-amber-50 text-amber-900 border-[#C9A227]/60 hover:bg-amber-100'
+                                    : currentFeeStatus === 'waived'
+                                      ? 'bg-emerald-50 text-[#0F3D2E] border-[#0F3D2E]/30 hover:bg-emerald-100'
+                                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100';
+
+                              return (
+                                <div className="pt-1.5 mt-1.5 border-t border-slate-200/70 flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isTogglingFee}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void handleQuickToggleTeamFee(t);
+                                    }}
+                                    data-testid={`team-fee-tick-btn-${t.id}`}
+                                    aria-label={`Đánh dấu lệ phí cho ${safeTeamName}`}
+                                    className={cn(
+                                      'min-h-[40px] px-2.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition-colors tabular-nums disabled:opacity-60',
+                                      feeChipClass,
+                                    )}
+                                  >
+                                    {isTogglingFee ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                    ) : null}
+                                    <span>{feeChipLabel}</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setFeeNoteTarget({
+                                        id: t.id,
+                                        name: safeTeamName,
+                                        fee_status: currentFeeStatus,
+                                        fee_paid_amount: t.fee_paid_amount ?? null,
+                                        fee_note: t.fee_note ?? null,
+                                        fee_marked_by: t.fee_marked_by ?? null,
+                                        fee_marked_by_name: t.fee_marked_by_name ?? null,
+                                        fee_marked_at: t.fee_marked_at ?? null,
+                                      });
+                                    }}
+                                    data-testid={`team-fee-note-btn-${t.id}`}
+                                    aria-label={`Ghi chú lệ phí cho ${safeTeamName}`}
+                                    className={cn(
+                                      'min-h-[40px] px-2.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition-colors max-w-full',
+                                      t.fee_note || formattedAmount
+                                        ? 'bg-amber-50/80 border-[#C9A227]/45 text-amber-950 hover:bg-amber-100'
+                                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100',
+                                    )}
+                                  >
+                                    <span>📝</span>
+                                    <span className="truncate max-w-[175px] tabular-nums">
+                                      {t.fee_note && formattedAmount
+                                        ? `${formattedAmount} • ${t.fee_note}`
+                                        : t.fee_note
+                                          ? t.fee_note
+                                          : formattedAmount
+                                            ? formattedAmount
+                                            : 'Ghi chú phí'}
+                                    </span>
+                                  </button>
+                                </div>
+                              );
+                            })()}
                           </div>
 
                           {/* Right: Remove button */}
@@ -2199,6 +2478,31 @@ export function TournamentOverviewClient({
           router.refresh();
         }}
       />
+
+      {canManageTeamFees && (
+        <TeamFeeNoteModal
+          open={Boolean(feeNoteTarget)}
+          team={feeNoteTarget}
+          defaultFeeAmount={tournament.paymentConfig?.paymentFeeAmount ?? null}
+          onClose={() => setFeeNoteTarget(null)}
+          onSaved={(updated) => {
+            setFeeOverrides((prev) => ({
+              ...prev,
+              [updated.team_id]: {
+                fee_status: updated.fee_status,
+                fee_paid_amount: updated.fee_paid_amount,
+                fee_note: updated.fee_note,
+                fee_marked_by: updated.fee_marked_by,
+                fee_marked_by_name: updated.fee_marked_by_name,
+                fee_marked_at: updated.fee_marked_at,
+              },
+            }));
+            setFeeNoteTarget(null);
+            setHonorNotice('Đã lưu trạng thái & ghi chú lệ phí đội.');
+            router.refresh();
+          }}
+        />
+      )}
 
       {isPlatformAdmin && (
         <TransferTournamentToClubModal

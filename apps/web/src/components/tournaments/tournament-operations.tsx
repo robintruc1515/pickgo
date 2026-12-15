@@ -143,6 +143,8 @@ export interface OpTeamMember {
   profile_id?: string | null;
 }
 
+export type TeamFeeStatus = 'unpaid' | 'partial' | 'paid' | 'waived';
+
 export interface OpTeam {
   id: string;
   category_id: string;
@@ -153,6 +155,12 @@ export interface OpTeam {
   is_fixed_pair?: boolean;
   members?: OpTeamMember[];
   gender?: string | null;
+  fee_status?: TeamFeeStatus | null;
+  fee_paid_amount?: number | null;
+  fee_note?: string | null;
+  fee_marked_by?: string | null;
+  fee_marked_by_name?: string | null;
+  fee_marked_at?: string | null;
 }
 
 function isDoublesCategoryType(catType: string): boolean {

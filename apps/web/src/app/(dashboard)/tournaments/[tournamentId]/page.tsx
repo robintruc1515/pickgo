@@ -28,24 +28,39 @@ export default async function TournamentPage({
 
   if (!tournament) notFound();
 
-  const [{ data: isManagerRes }, { data: isPlatformAdminRes }] = await Promise.all([
-    safeSupabaseQuery(
-      () =>
-        supabase.rpc('is_tournament_manager', {
-          p_tournament_id: tournamentId,
-        }),
-      false,
-    ),
-    safeSupabaseQuery(
-      () =>
-        (supabase as unknown as {
-          rpc: (fn: string) => Promise<{ data: boolean | null; error: { message: string } | null }>;
-        }).rpc('is_platform_admin'),
-      false,
-    ),
-  ]);
+  const [{ data: isManagerRes }, { data: isFeeOrganizerRes }, { data: isPlatformAdminRes }] =
+    await Promise.all([
+      safeSupabaseQuery(
+        () =>
+          supabase.rpc('is_tournament_manager', {
+            p_tournament_id: tournamentId,
+          }),
+        false,
+      ),
+      safeSupabaseQuery(
+        () =>
+          (supabase as unknown as {
+            rpc: (
+              fn: string,
+              args: { p_tournament_id: string; p_roles: string[] },
+            ) => Promise<{ data: boolean | null; error: { message: string } | null }>;
+          }).rpc('is_tournament_organizer', {
+            p_tournament_id: tournamentId,
+            p_roles: ['director', 'coordinator'],
+          }),
+        false,
+      ),
+      safeSupabaseQuery(
+        () =>
+          (supabase as unknown as {
+            rpc: (fn: string) => Promise<{ data: boolean | null; error: { message: string } | null }>;
+          }).rpc('is_platform_admin'),
+        false,
+      ),
+    ]);
   const isAdmin = Boolean(isManagerRes);
   const isPlatformAdmin = Boolean(isPlatformAdminRes);
+  const canManageTeamFees = Boolean(isFeeOrganizerRes) || isPlatformAdmin;
 
   const [
     { data: categories },
@@ -79,12 +94,50 @@ export default async function TournamentPage({
       [],
     ),
     safeSupabaseQuery(
-      () =>
-        supabase
-          .from('teams')
-          .select('id, category_id, name, dress_code_note, seed, withdrawn, is_fixed_pair, team_players(player_id, profiles(display_name, full_name, name, avatar_url, gender))')
+      () => {
+        const teamCols = canManageTeamFees
+          ? 'id, category_id, name, dress_code_note, seed, withdrawn, is_fixed_pair, fee_status, fee_paid_amount, fee_note, fee_marked_by, fee_marked_at, team_players(player_id, profiles(display_name, full_name, name, avatar_url, gender))'
+          : 'id, category_id, name, dress_code_note, seed, withdrawn, is_fixed_pair, team_players(player_id, profiles(display_name, full_name, name, avatar_url, gender))';
+        return (supabase.from('teams') as unknown as {
+          select: (cols: string) => {
+            eq: (col: string, val: string) => {
+              order: (
+                col: string,
+                opts: { ascending: boolean },
+              ) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>;
+            };
+          };
+        })
+          .select(teamCols)
           .eq('tournament_id', tournamentId)
-          .order('created_at', { ascending: true }),
+          .order('created_at', { ascending: true }) as PromiseLike<{
+          data: Array<{
+            id: string;
+            category_id: string;
+            name: string;
+            dress_code_note?: string | null;
+            seed: number | null;
+            withdrawn: boolean;
+            is_fixed_pair?: boolean;
+            fee_status?: 'unpaid' | 'partial' | 'paid' | 'waived' | null;
+            fee_paid_amount?: number | null;
+            fee_note?: string | null;
+            fee_marked_by?: string | null;
+            fee_marked_at?: string | null;
+            team_players?: Array<{
+              player_id: string;
+              profiles?: {
+                display_name?: string | null;
+                full_name?: string | null;
+                name?: string | null;
+                avatar_url?: string | null;
+                gender?: string | null;
+              } | null;
+            }>;
+          }> | null;
+          error: { message: string } | null;
+        }>;
+      },
       [],
     ),
     safeSupabaseQuery(
@@ -425,6 +478,35 @@ export default async function TournamentPage({
     }
   }
 
+  const feeMarkerNameById = new Map<string, string>();
+  if (canManageTeamFees) {
+    const markerIds = Array.from(
+      new Set(
+        (teams ?? [])
+          .map((t) => (t as unknown as { fee_marked_by?: string | null }).fee_marked_by ?? null)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+    if (markerIds.length > 0) {
+      const { data: markerProfiles } = await safeSupabaseQuery(
+        () =>
+          supabase
+            .from('profiles')
+            .select('id, display_name, full_name, name')
+            .in('id', markerIds),
+        [],
+      );
+      for (const mp of markerProfiles ?? []) {
+        const label =
+          mp.display_name?.trim() ||
+          mp.full_name?.trim() ||
+          mp.name?.trim() ||
+          'BTC';
+        feeMarkerNameById.set(mp.id, label);
+      }
+    }
+  }
+
   const formattedTeams = (teams ?? []).map((t) => {
     const tpRows = (
       (t as unknown as {
@@ -463,6 +545,28 @@ export default async function TournamentPage({
           })
         : tpRows;
 
+    const feeFields = canManageTeamFees
+      ? (() => {
+          const rawFee = t as unknown as {
+            fee_status?: 'unpaid' | 'partial' | 'paid' | 'waived' | null;
+            fee_paid_amount?: number | null;
+            fee_note?: string | null;
+            fee_marked_by?: string | null;
+            fee_marked_at?: string | null;
+          };
+          return {
+            fee_status: rawFee.fee_status ?? 'unpaid',
+            fee_paid_amount: rawFee.fee_paid_amount ?? null,
+            fee_note: rawFee.fee_note ?? null,
+            fee_marked_by: rawFee.fee_marked_by ?? null,
+            fee_marked_by_name: rawFee.fee_marked_by
+              ? feeMarkerNameById.get(rawFee.fee_marked_by) ?? 'BTC'
+              : null,
+            fee_marked_at: rawFee.fee_marked_at ?? null,
+          };
+        })()
+      : {};
+
     return {
       id: t.id,
       category_id: t.category_id,
@@ -474,6 +578,7 @@ export default async function TournamentPage({
       is_fixed_pair: Boolean((t as unknown as { is_fixed_pair?: boolean }).is_fixed_pair),
       members: mergedMembers,
       gender: mergedMembers[0]?.gender ?? regGenderByTeamId.get(t.id) ?? null,
+      ...feeFields,
     };
   });
 
@@ -519,6 +624,7 @@ export default async function TournamentPage({
         },
       }}
       isAdmin={isAdmin}
+      canManageTeamFees={canManageTeamFees}
       isPlatformAdmin={isPlatformAdmin}
       currentUserId={user.id}
       entitlement={entitlement}

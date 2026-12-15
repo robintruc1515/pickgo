@@ -51,6 +51,7 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   approve_registration: 'Duyệt đơn đăng ký thi đấu',
   create_guest_partner_ghost_player: 'Tạo hồ sơ Ghost cho đồng đội khách',
   remove_event_team: 'Gỡ đội khỏi nội dung thi đấu',
+  update_team_fee_status: 'Cập nhật trạng thái & ghi chú lệ phí đội',
   open_live_draw_lobby: 'Mở phòng bốc thăm trực tiếp',
   execute_live_partner_draw: 'Quay bốc thăm ghép cặp trực tiếp',
   publish_live_draw_teams: 'Công bố danh sách đội sau bốc thăm',

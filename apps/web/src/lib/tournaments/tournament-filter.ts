@@ -1,6 +1,22 @@
 export type TeamLinkFilter = 'all' | 'linked' | 'unlinked';
 export type TeamGenderFilter = 'all' | 'male' | 'female';
+export type TeamFeeFilter = 'all' | 'paid' | 'unpaid';
 export type RegistrationStatusFilter = 'all' | 'pending' | 'approved' | 'rejected';
+
+export function normalizeTeamFeeStatus(
+  raw?: string | null,
+): 'unpaid' | 'partial' | 'paid' | 'waived' {
+  const token = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (token === 'paid' || token === 'partial' || token === 'waived') {
+    return token;
+  }
+  return 'unpaid';
+}
+
+export function isTeamFeeSettled(raw?: string | null): boolean {
+  const status = normalizeTeamFeeStatus(raw);
+  return status === 'paid' || status === 'waived';
+}
 
 export interface TeamFilterMember {
   name?: string | null;
@@ -16,6 +32,7 @@ export interface TeamFilterableItem {
   seed?: number | null;
   gender?: string | null;
   withdrawn?: boolean | null;
+  fee_status?: string | null;
   members?: TeamFilterMember[] | null;
 }
 
@@ -120,6 +137,7 @@ export function filterTournamentTeams<T extends TeamFilterableItem>(
     search?: string | null;
     linkFilter?: TeamLinkFilter;
     genderFilter?: TeamGenderFilter;
+    feeFilter?: TeamFeeFilter;
   },
 ): Array<FilteredTeamEntry<T>> {
   const safeTeams = Array.isArray(teams) ? teams : [];
@@ -129,6 +147,7 @@ export function filterTournamentTeams<T extends TeamFilterableItem>(
     search = '',
     linkFilter = 'all',
     genderFilter = 'all',
+    feeFilter = 'all',
   } = options;
 
   const results: Array<FilteredTeamEntry<T>> = [];
@@ -161,6 +180,13 @@ export function filterTournamentTeams<T extends TeamFilterableItem>(
       if (!effectiveGenders.includes(genderFilter)) {
         continue;
       }
+    }
+
+    if (feeFilter === 'paid' && !isTeamFeeSettled(team.fee_status)) {
+      continue;
+    }
+    if (feeFilter === 'unpaid' && isTeamFeeSettled(team.fee_status)) {
+      continue;
     }
 
     const searchFields: unknown[] = [

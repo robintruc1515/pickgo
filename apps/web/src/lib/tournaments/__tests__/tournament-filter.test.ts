@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   filterTournamentRegistrations,
   filterTournamentTeams,
+  isTeamFeeSettled,
   matchesSearchQuery,
+  normalizeTeamFeeStatus,
   normalizeVietnameseText,
   type RegistrationFilterableItem,
   type TeamFilterableItem,
@@ -118,6 +120,39 @@ describe('filterTournamentTeams', () => {
     ];
     expect(filterTournamentTeams(malformed, { search: '' })).toHaveLength(1);
     expect(filterTournamentTeams(malformed, { search: 'abc' })).toEqual([]);
+  });
+
+  it('filters correctly by feeFilter and normalizes fee status safely', () => {
+    expect(normalizeTeamFeeStatus('PAID')).toBe('paid');
+    expect(normalizeTeamFeeStatus('partial')).toBe('partial');
+    expect(normalizeTeamFeeStatus('waived')).toBe('waived');
+    expect(normalizeTeamFeeStatus(null)).toBe('unpaid');
+    expect(normalizeTeamFeeStatus('unknown')).toBe('unpaid');
+
+    expect(isTeamFeeSettled('paid')).toBe(true);
+    expect(isTeamFeeSettled('waived')).toBe(true);
+    expect(isTeamFeeSettled('partial')).toBe(false);
+    expect(isTeamFeeSettled('unpaid')).toBe(false);
+
+    const teamsWithFees: TeamFilterableItem[] = [
+      { id: 't1', name: 'Team Paid', fee_status: 'paid' },
+      { id: 't2', name: 'Team Unpaid', fee_status: 'unpaid' },
+      { id: 't3', name: 'Team Partial', fee_status: 'partial' },
+      { id: 't4', name: 'Team Waived', fee_status: 'waived' },
+      { id: 't5', name: 'Team Missing', fee_status: null },
+    ];
+
+    expect(
+      filterTournamentTeams(teamsWithFees, { feeFilter: 'paid' }).map((r) => r.team.id),
+    ).toEqual(['t1', 't4']);
+
+    expect(
+      filterTournamentTeams(teamsWithFees, { feeFilter: 'unpaid' }).map((r) => r.team.id),
+    ).toEqual(['t2', 't3', 't5']);
+
+    expect(
+      filterTournamentTeams(teamsWithFees, { feeFilter: 'all' }).map((r) => r.team.id),
+    ).toEqual(['t1', 't2', 't3', 't4', 't5']);
   });
 });
 
