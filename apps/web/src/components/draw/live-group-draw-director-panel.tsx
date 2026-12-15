@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
   CheckCircle2,
@@ -10,6 +10,7 @@ import {
   Play,
   RefreshCw,
   Send,
+  Shield,
   Sparkles,
   Star,
   Users,
@@ -19,6 +20,7 @@ import { createClient } from '@/lib/supabase/client';
 import { publishClubPost } from '@/lib/social/club-post-share';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import type { GroupDrawResultSnapshot } from '@/lib/draw/group-draw-types';
+import { SuperAdminPresetDrawModal } from '@/components/draw/super-admin-preset-draw-modal';
 
 export interface LiveGroupDrawDirectorPanelProps {
   eventId: string;
@@ -26,6 +28,7 @@ export interface LiveGroupDrawDirectorPanelProps {
   tournamentId: string;
   clubId: string | null;
   isAdmin: boolean;
+  isPlatformAdmin?: boolean;
   onPublished?: () => void;
 }
 
@@ -35,6 +38,7 @@ export function LiveGroupDrawDirectorPanel({
   tournamentId,
   clubId,
   isAdmin,
+  isPlatformAdmin = false,
   onPublished,
 }: LiveGroupDrawDirectorPanelProps) {
   const supabase = createClient();
@@ -62,6 +66,31 @@ export function LiveGroupDrawDirectorPanel({
   const [redrawModalOpen, setRedrawModalOpen] = useState(false);
   const [redrawReason, setRedrawReason] = useState('');
   const [previewSnapshot, setPreviewSnapshot] = useState<GroupDrawResultSnapshot | null>(null);
+  const [presetModalOpen, setPresetModalOpen] = useState(false);
+  const [presetArmed, setPresetArmed] = useState(false);
+
+  const isGroupFormat = format === 'rr_to_ko' || format === 'round_robin_knockout';
+
+  const refreshPresetStatus = useCallback(async () => {
+    if (!isPlatformAdmin || !isGroupFormat || !eventId) {
+      setPresetArmed(false);
+      return;
+    }
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data } = await (supabase as any).rpc('admin_get_event_draw_preset', {
+        p_event_id: eventId,
+      });
+      const status = (data as { preset?: { status?: string } | null } | null)?.preset?.status;
+      setPresetArmed(status === 'armed');
+    } catch {
+      setPresetArmed(false);
+    }
+  }, [eventId, isGroupFormat, isPlatformAdmin, supabase]);
+
+  useEffect(() => {
+    void refreshPresetStatus();
+  }, [refreshPresetStatus]);
 
   const teams = state?.teams ?? [];
   const activeDraw = state?.active_draw ?? null;
@@ -107,7 +136,7 @@ export function LiveGroupDrawDirectorPanel({
     return null;
   }
 
-  if (!isAdmin) return null;
+  if (!isAdmin && !isPlatformAdmin) return null;
 
   const drawScope = format === 'knockout' ? 'bracket_draw' : 'group_draw';
   const hasPriorRevealed =
@@ -186,6 +215,7 @@ export function LiveGroupDrawDirectorPanel({
         resultSnapshot: json.resultSnapshot,
       });
       await refreshState();
+      await refreshPresetStatus();
       setMsg(`Đã quay chia bảng lần #${json.versionNumber} (Seed: ${json.rngSeed})!`);
     } finally {
       setBusy(null);
@@ -313,7 +343,26 @@ export function LiveGroupDrawDirectorPanel({
             Đồng bộ trực tiếp lên điện thoại VĐV &amp; TV sân ({teams.length} đội tham gia)
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {isPlatformAdmin && isGroupFormat && (
+            <button
+              type="button"
+              data-testid="super-admin-preset-draw-btn"
+              onClick={() => setPresetModalOpen(true)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#C9A227] bg-[#0F3D2E] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-[#165B43] shadow-xs transition"
+            >
+              <Shield className="h-3.5 w-3.5 text-[#C9A227]" />
+              <span>🛡️ Kịch bản chia bảng (Super Admin)</span>
+            </button>
+          )}
+          {isPlatformAdmin && isGroupFormat && presetArmed && (
+            <span
+              data-testid="super-admin-preset-armed-badge"
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-[#0F3D2E]"
+            >
+              🛡️ Preset sẵn sàng
+            </span>
+          )}
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-[#0F3D2E]">
             <Users className="h-3.5 w-3.5" />
             {onlineCount} đang chờ
@@ -658,6 +707,19 @@ export function LiveGroupDrawDirectorPanel({
             </div>
           </div>
         </div>
+      )}
+      {/* Super Admin Pre-arranged Group Draw Modal (NEVER rendered for non-platform admins) */}
+      {isPlatformAdmin && isGroupFormat && (
+        <SuperAdminPresetDrawModal
+          open={presetModalOpen}
+          onClose={() => setPresetModalOpen(false)}
+          eventId={eventId}
+          tournamentId={tournamentId}
+          tournamentName={state?.event.tournament_name ?? null}
+          onSaved={() => {
+            void refreshPresetStatus();
+          }}
+        />
       )}
     </div>
   );

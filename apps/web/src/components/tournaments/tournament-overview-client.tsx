@@ -1438,6 +1438,7 @@ export function TournamentOverviewClient({
               tournamentClubId={tournament.clubId}
               tournamentStatus={tournamentStatus}
               isAdmin={isAdmin}
+              isPlatformAdmin={isPlatformAdmin}
               categories={categoriesState}
               courts={courts}
               teams={teams}
@@ -1792,6 +1793,7 @@ export function TournamentOverviewClient({
               clubLogoUrl={tournament.clubLogoUrl}
               tournamentStatus={tournamentStatus}
               isAdmin={isAdmin}
+              isPlatformAdmin={isPlatformAdmin}
               categories={categoriesState}
               courts={courts}
               teams={teams}

@@ -67,6 +67,7 @@ import {
   type TransferTournamentResult,
   type TransferTournamentTarget,
 } from '@/components/admin/transfer-tournament-to-club-modal';
+import { SuperAdminPresetDrawModal } from '@/components/draw/super-admin-preset-draw-modal';
 
 export interface PlatformOverviewTotals {
   total_users: number;
@@ -392,6 +393,10 @@ export function PlatformAdminConsole({
     useState<TransferTournamentResult | null>(null);
   const [resyncingTourId, setResyncingTourId] = useState<string | null>(null);
   const [openTourMenuId, setOpenTourMenuId] = useState<string | null>(null);
+  const [presetDrawTarget, setPresetDrawTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
 
   // Feedback toast
   const [toast, setToast] = useState<{
@@ -2469,23 +2474,35 @@ export function PlatformAdminConsole({
                       </Link>
 
                       {isIndependent ? (
-                        <button
-                          type="button"
-                          data-testid={`admin-transfer-btn-${t.id}`}
-                          onClick={() =>
-                            setTransferTarget({
-                              id: t.id,
-                              name: t.name,
-                              slug: t.slug,
-                              status: t.status,
-                              club_id: null,
-                              club_name: null,
-                            })
-                          }
-                          className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E] bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D1FAE5] transition whitespace-nowrap"
-                        >
-                          <span>🏟️ Chuyển vào CLB</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            data-testid={`admin-transfer-btn-${t.id}`}
+                            onClick={() =>
+                              setTransferTarget({
+                                id: t.id,
+                                name: t.name,
+                                slug: t.slug,
+                                status: t.status,
+                                club_id: null,
+                                club_name: null,
+                              })
+                            }
+                            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E] bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D1FAE5] transition whitespace-nowrap"
+                          >
+                            <span>🏟️ Chuyển vào CLB</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`admin-preset-draw-btn-${t.id}`}
+                            aria-label="Kịch bản chia bảng (Super Admin)"
+                            title="🛡️ Kịch bản chia bảng (Super Admin)"
+                            onClick={() => setPresetDrawTarget({ id: t.id, name: t.name })}
+                            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#C9A227] bg-[#FFFDF5] px-2.5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#FEF3C7] transition"
+                          >
+                            <Shield className="w-4 h-4 text-[#0F3D2E]" />
+                          </button>
+                        </>
                       ) : (
                         <>
                           <Link
@@ -2508,7 +2525,19 @@ export function PlatformAdminConsole({
                           </button>
 
                           {menuOpen && (
-                            <div className="absolute right-0 bottom-12 z-20 w-60 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl space-y-1">
+                            <div className="absolute right-0 bottom-12 z-20 w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl space-y-1">
+                              <button
+                                type="button"
+                                data-testid={`admin-preset-draw-btn-${t.id}`}
+                                onClick={() => {
+                                  setOpenTourMenuId(null);
+                                  setPresetDrawTarget({ id: t.id, name: t.name });
+                                }}
+                                className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#FFFDF5] text-left"
+                              >
+                                <Shield className="w-3.5 h-3.5 shrink-0 text-[#C9A227]" />
+                                <span>🛡️ Kịch bản chia bảng</span>
+                              </button>
                               <button
                                 type="button"
                                 data-testid={`admin-resync-stats-btn-${t.id}`}
@@ -2808,6 +2837,16 @@ export function PlatformAdminConsole({
           if (ghostItem) {
             handleOpenLinkModal(ghostItem);
           }
+        }}
+      />
+
+      <SuperAdminPresetDrawModal
+        open={Boolean(presetDrawTarget)}
+        onClose={() => setPresetDrawTarget(null)}
+        tournamentId={presetDrawTarget?.id ?? null}
+        tournamentName={presetDrawTarget?.name ?? null}
+        onSaved={() => {
+          showToast('success', 'Đã lưu & kích hoạt kịch bản chia bảng cho giải đấu.');
         }}
       />
 

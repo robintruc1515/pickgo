@@ -350,3 +350,224 @@ export function generateGroupDraw(input: GroupDrawInput): GroupDrawOutput {
     decoyGroupCodes: buildDecoyMap(groups, rngSeed),
   };
 }
+
+export type PresetDrawMode = 'full' | 'partial';
+
+export interface PresetSlotAssignment {
+  groupCode: string;
+  slotIndex: number;
+  slotCode?: string;
+  teamId: string;
+}
+
+export interface PresetGroupDrawInput {
+  teams: GroupDrawTeamInput[];
+  groupCount: number;
+  presetMode: PresetDrawMode;
+  slotAssignments: PresetSlotAssignment[];
+  rngSeed: string;
+  ruleUsed?: GroupDrawRule;
+}
+
+/**
+ * Generates a GroupDrawOutput from a Super Admin pre-arranged preset (`full` or `partial`),
+ * preserving decoy slot animations (`decoyGroupCodes`) and standard pot breakdown structure.
+ */
+export function generatePresetGroupDraw(input: PresetGroupDrawInput): GroupDrawOutput {
+  const {
+    teams,
+    groupCount,
+    presetMode,
+    slotAssignments,
+    rngSeed,
+    ruleUsed = 'pot_seeding',
+  } = input;
+
+  if (!Number.isInteger(groupCount) || groupCount < 2 || groupCount > 16) {
+    throw new Error('INVALID_GROUP_COUNT: Số bảng phải từ 2 đến 16.');
+  }
+  if (teams.length < groupCount * 2) {
+    throw new Error(
+      `INSUFFICIENT_TEAMS_FOR_GROUPS: Cần tối thiểu ${groupCount * 2} đội để chia ${groupCount} bảng.`,
+    );
+  }
+
+  const teamById = new Map<string, GroupDrawTeamInput>();
+  for (const t of teams) {
+    teamById.set(t.id, t);
+  }
+
+  const validCodes = Array.from({ length: groupCount }, (_, i) => getGroupCode(i));
+  const validCodeSet = new Set(validCodes);
+
+  const seenTeams = new Set<string>();
+  const seenSlots = new Set<string>();
+  const pinnedByGroup = new Map<string, Array<{ team: GroupDrawTeamInput; slotIndex: number }>>();
+  for (const code of validCodes) {
+    pinnedByGroup.set(code, []);
+  }
+
+  for (const raw of slotAssignments) {
+    const code = String(raw.groupCode ?? '').trim().toUpperCase();
+    const slotIndex = Number(raw.slotIndex);
+    const teamId = String(raw.teamId ?? '').trim();
+
+    if (!validCodeSet.has(code)) {
+      throw new Error(`INVALID_GROUP_CODE: Mã bảng "${raw.groupCode}" không hợp lệ cho ${groupCount} bảng.`);
+    }
+    if (!Number.isInteger(slotIndex) || slotIndex < 1) {
+      throw new Error(`INVALID_SLOT_INDEX: Vị trí slot "${raw.slotIndex}" không hợp lệ.`);
+    }
+    const team = teamById.get(teamId);
+    if (!team) {
+      throw new Error(`TEAM_NOT_IN_EVENT: Đội "${teamId}" không thuộc danh sách hợp lệ.`);
+    }
+    if (seenTeams.has(teamId)) {
+      throw new Error(`DUPLICATE_TEAM_IN_PRESET: Đội "${team.name}" bị xếp trùng hơn 1 bảng/vị trí.`);
+    }
+    const slotKey = `${code}:${slotIndex}`;
+    if (seenSlots.has(slotKey)) {
+      throw new Error(`DUPLICATE_SLOT_IN_PRESET: Ô ${code}${slotIndex} bị gán trùng.`);
+    }
+    seenTeams.add(teamId);
+    seenSlots.add(slotKey);
+    pinnedByGroup.get(code)!.push({ team, slotIndex });
+  }
+
+  const baseSize = Math.floor(teams.length / groupCount);
+  const maxAllowedPerGroup = Math.ceil(teams.length / groupCount);
+  let extraNeeded = teams.length % groupCount;
+
+  if (presetMode === 'full') {
+    if (seenTeams.size !== teams.length) {
+      throw new Error(
+        `INCOMPLETE_TEAM_ASSIGNMENTS: Chế độ sắp xếp toàn bộ yêu cầu đủ ${teams.length} đội (mới xếp ${seenTeams.size} đội).`,
+      );
+    }
+    const sizes = validCodes.map((code) => pinnedByGroup.get(code)!.length);
+    if (Math.max(...sizes) - Math.min(...sizes) > 1) {
+      throw new Error('UNBALANCED_GROUP_SIZES: Chênh lệch sĩ số giữa các bảng không được vượt quá 1 đội.');
+    }
+  } else {
+    for (const code of validCodes) {
+      const pinnedCount = pinnedByGroup.get(code)!.length;
+      if (pinnedCount > maxAllowedPerGroup) {
+        throw new Error(
+          `GROUP_CAPACITY_EXCEEDED: Bảng ${code} đã khóa ${pinnedCount} đội, vượt giới hạn ${maxAllowedPerGroup} đội/bảng.`,
+        );
+      }
+    }
+  }
+
+  // Compute balanced target capacity per group respecting any pinned counts >= baseSize + 1
+  const targetSizes = new Map<string, number>();
+  for (const code of validCodes) {
+    const pinnedCount = pinnedByGroup.get(code)!.length;
+    if (pinnedCount > baseSize) {
+      if (extraNeeded <= 0) {
+        throw new Error('UNBALANCED_GROUP_SIZES: Số bảng có đội khóa vượt quá phần dư sĩ số cho phép.');
+      }
+      targetSizes.set(code, baseSize + 1);
+      extraNeeded -= 1;
+    } else {
+      targetSizes.set(code, baseSize);
+    }
+  }
+  for (const code of validCodes) {
+    if (extraNeeded <= 0) break;
+    if ((targetSizes.get(code) ?? baseSize) === baseSize) {
+      targetSizes.set(code, baseSize + 1);
+      extraNeeded -= 1;
+    }
+  }
+
+  const remainingTeams = deterministicShuffle(
+    teams.filter((t) => !seenTeams.has(t.id)),
+    `${rngSeed}:preset-partial-fill`,
+  );
+  let remainingCursor = 0;
+
+  const groups: GroupDrawGroup[] = validCodes.map((code, gIdx) => {
+    const targetCap = presetMode === 'full' ? pinnedByGroup.get(code)!.length : (targetSizes.get(code) ?? baseSize);
+    const pinnedList = [...(pinnedByGroup.get(code) ?? [])].sort((a, b) => a.slotIndex - b.slotIndex);
+
+    let orderedTeams: GroupDrawAssignedTeam[];
+    if (presetMode === 'full') {
+      orderedTeams = pinnedList.map((entry, idx) => ({
+        ...entry.team,
+        groupCode: code,
+        potNumber: idx + 1,
+        slotCode: `${code}${idx + 1}`,
+      }));
+    } else {
+      const slotMap = new Map<number, GroupDrawTeamInput>();
+      const overflowPinned: Array<{ team: GroupDrawTeamInput; slotIndex: number }> = [];
+      for (const entry of pinnedList) {
+        if (entry.slotIndex >= 1 && entry.slotIndex <= targetCap && !slotMap.has(entry.slotIndex)) {
+          slotMap.set(entry.slotIndex, entry.team);
+        } else {
+          overflowPinned.push(entry);
+        }
+      }
+
+      const slots: Array<GroupDrawTeamInput | null> = Array.from({ length: targetCap }, (_, i) => {
+        const sIdx = i + 1;
+        return slotMap.get(sIdx) ?? null;
+      });
+
+      for (const extra of overflowPinned) {
+        const emptyPos = slots.findIndex((s) => s === null);
+        if (emptyPos !== -1) slots[emptyPos] = extra.team;
+      }
+
+      for (let i = 0; i < slots.length; i++) {
+        if (slots[i] === null && remainingCursor < remainingTeams.length) {
+          slots[i] = remainingTeams[remainingCursor++]!;
+        }
+      }
+
+      orderedTeams = slots
+        .filter((s): s is GroupDrawTeamInput => s !== null)
+        .map((team, idx) => ({
+          ...team,
+          groupCode: code,
+          potNumber: idx + 1,
+          slotCode: `${code}${idx + 1}`,
+        }));
+    }
+
+    return {
+      code,
+      name: `Bảng ${code}`,
+      displayOrder: gIdx + 1,
+      teams: orderedTeams,
+    };
+  });
+
+  const maxSlots = Math.max(...groups.map((g) => g.teams.length));
+  const potBreakdown: GroupDrawPotEntry[] = [];
+  for (let sIdx = 0; sIdx < maxSlots; sIdx++) {
+    const potNum = sIdx + 1;
+    const potTeamIds = groups
+      .map((g) => g.teams[sIdx]?.id)
+      .filter((id): id is string => Boolean(id));
+    if (potTeamIds.length > 0) {
+      potBreakdown.push({
+        potNumber: potNum,
+        label: potNum === 1 && ruleUsed === 'pot_seeding' ? 'Pot 1 (Hạt giống)' : `Nhóm lượt ${potNum}`,
+        teamIds: potTeamIds,
+      });
+    }
+  }
+
+  return {
+    format: 'rr_to_ko',
+    ruleUsed,
+    rngSeed,
+    groupCount,
+    groups,
+    bracketSlots: [],
+    potBreakdown,
+    decoyGroupCodes: buildDecoyMap(groups, rngSeed),
+  };
+}

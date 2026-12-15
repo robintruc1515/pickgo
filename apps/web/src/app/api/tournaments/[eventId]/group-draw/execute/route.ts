@@ -1,14 +1,18 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js';
 import {
   buildRrToKoBracketSpec,
   circleMethodRounds,
   generateGroupDraw,
+  generatePresetGroupDraw,
   generateTeamBattleGroupSchedule,
   parseMlbMlpConfig,
   parseTeamBattleConfig,
   type GroupDrawRule,
   type GroupDrawTeamInput,
+  type PresetDrawMode,
+  type PresetSlotAssignment,
   type RevealPace,
   type UUID,
 } from '@tournament-os/engine';
@@ -17,6 +21,32 @@ import type { GroupDrawResultSnapshot } from '@/lib/draw/group-draw-types';
 import { checkRateLimit, rateLimitExceededResponse } from '@/lib/server/rate-limit';
 
 export const runtime = 'nodejs';
+
+interface ArmedDrawPresetRow {
+  id: string;
+  group_count: number;
+  preset_mode: PresetDrawMode;
+  slot_assignments: Array<{
+    group_code?: string;
+    slot_index?: number;
+    slot_code?: string;
+    team_id?: string;
+  }> | null;
+  display_mode: 'standard_live_reveal' | 'show_seeded_badge';
+}
+
+function getServerPresetReaderClient(
+  ssrClient: Awaited<ReturnType<typeof createClient>>,
+) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (url && serviceKey) {
+    return createSupabaseAdminClient(url, serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+  }
+  return ssrClient;
+}
 
 const VALID_RULES = new Set<GroupDrawRule>([
   'open_random',
@@ -99,6 +129,11 @@ export async function POST(
         p_club_id: clubId,
       });
       isAuthorized = Boolean(isStaff);
+    }
+    if (!isAuthorized) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: isPlatAdmin } = await (supabase as any).rpc('is_platform_admin');
+      isAuthorized = Boolean(isPlatAdmin);
     }
     if (!isAuthorized) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -192,7 +227,7 @@ export async function POST(
     }
 
     const format = cat.format === 'knockout' ? 'knockout' : 'rr_to_ko';
-    const groupCount =
+    let groupCount =
       format === 'knockout'
         ? 0
         : Math.max(2, Math.min(body.groupCount ?? cat.group_count ?? 2, teams.length));
@@ -201,13 +236,66 @@ export async function POST(
     const hasThirdPlace = body.hasThirdPlace ?? true;
     const rngSeed = generateGroupSeed();
 
-    const drawOutput = generateGroupDraw({
-      teams,
-      format,
-      groupCount,
-      rule,
-      rngSeed,
-    });
+    // Check server-side whether a Super Admin preset is armed for this event.
+    // Never leak preset existence or assignments to public state/broadcast/errors.
+    const presetClient = getServerPresetReaderClient(supabase);
+    let armedPreset: ArmedDrawPresetRow | null = null;
+    if (format === 'rr_to_ko') {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: presetRow } = await (presetClient as any)
+        .from('admin_draw_presets')
+        .select('id, group_count, preset_mode, slot_assignments, display_mode')
+        .eq('event_id', eventId)
+        .eq('status', 'armed')
+        .maybeSingle();
+
+      if (presetRow) {
+        armedPreset = presetRow as ArmedDrawPresetRow;
+      }
+    }
+
+    let effectiveRule: GroupDrawRule = rule;
+    let drawOutput;
+    if (armedPreset && format === 'rr_to_ko') {
+      groupCount = armedPreset.group_count;
+      effectiveRule =
+        armedPreset.display_mode === 'show_seeded_badge' ? 'pot_seeding' : rule;
+
+      const slotAssignments: PresetSlotAssignment[] = Array.isArray(armedPreset.slot_assignments)
+        ? armedPreset.slot_assignments
+            .filter((item) => item && item.group_code && item.slot_index && item.team_id)
+            .map((item) => ({
+              groupCode: String(item.group_code).trim().toUpperCase(),
+              slotIndex: Number(item.slot_index),
+              slotCode: item.slot_code ? String(item.slot_code) : undefined,
+              teamId: String(item.team_id),
+            }))
+        : [];
+
+      try {
+        drawOutput = generatePresetGroupDraw({
+          teams,
+          groupCount: armedPreset.group_count,
+          presetMode: armedPreset.preset_mode,
+          slotAssignments,
+          rngSeed,
+          ruleUsed: effectiveRule,
+        });
+      } catch {
+        return NextResponse.json(
+          { error: 'Không thể khởi tạo chia bảng với cấu hình hiện tại. Vui lòng kiểm tra lại danh sách đội.' },
+          { status: 400 },
+        );
+      }
+    } else {
+      drawOutput = generateGroupDraw({
+        teams,
+        format,
+        groupCount,
+        rule: effectiveRule,
+        rngSeed,
+      });
+    }
 
     let groupsWithMatches: GroupDrawResultSnapshot['groups'];
     if (isTeamBattle && drawOutput.groups.length > 0) {
@@ -310,7 +398,7 @@ export async function POST(
 
     const resultSnapshot: GroupDrawResultSnapshot = {
       format,
-      ruleUsed: rule,
+      ruleUsed: effectiveRule,
       rngSeed,
       groupCount,
       advancePerGroup,
@@ -330,7 +418,7 @@ export async function POST(
       {
         p_event_id: eventId,
         p_draw_scope: drawScope,
-        p_group_draw_rule: rule,
+        p_group_draw_rule: effectiveRule,
         p_reveal_pace: revealPace,
         p_rng_seed: rngSeed,
         p_locked_entries: teams,
@@ -355,6 +443,22 @@ export async function POST(
       version_number: number;
       reveal_started_at: string;
     };
+
+    if (armedPreset) {
+      // Mark preset consumed so any subsequent spin defaults back to normal random draw
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (presetClient as any)
+        .from('admin_draw_presets')
+        .update({
+          status: 'consumed',
+          consumed_draw_id: committed.draw_id,
+          consumed_at: new Date().toISOString(),
+          updated_by: user.id,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', armedPreset.id)
+        .eq('status', 'armed');
+    }
 
     return NextResponse.json({
       drawId: committed.draw_id,

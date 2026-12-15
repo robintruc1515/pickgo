@@ -69,6 +69,7 @@ export {
 } from './draw/blacklist-pair-draw.js';
 export {
   generateGroupDraw,
+  generatePresetGroupDraw,
   type GroupDrawRule,
   type GroupDrawTeamInput,
   type GroupDrawAssignedTeam,
@@ -77,6 +78,9 @@ export {
   type KnockoutDrawSlot,
   type GroupDrawInput,
   type GroupDrawOutput,
+  type PresetDrawMode,
+  type PresetSlotAssignment,
+  type PresetGroupDrawInput,
 } from './draw/group-draw.js';
 export {
   buildRrToKoBracketSpec,

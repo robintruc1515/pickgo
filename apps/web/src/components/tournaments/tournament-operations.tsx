@@ -331,6 +331,7 @@ export function DrawAndStandingsPanel({
   clubLogoUrl,
   tournamentStatus,
   isAdmin,
+  isPlatformAdmin = false,
   categories,
   courts = [],
   teams,
@@ -352,6 +353,7 @@ export function DrawAndStandingsPanel({
   clubLogoUrl?: string | null;
   tournamentStatus?: string;
   isAdmin: boolean;
+  isPlatformAdmin?: boolean;
   categories: OpCategory[];
   courts?: OpCourt[];
   teams: OpTeam[];
@@ -917,6 +919,7 @@ export function DrawAndStandingsPanel({
               tournamentId={tournamentId}
               clubId={groupBracketState?.event.club_id ?? null}
               isAdmin={isAdmin}
+              isPlatformAdmin={isPlatformAdmin}
               onPublished={() => {
                 void refreshGroupBracket();
                 router.refresh();
