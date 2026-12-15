@@ -92,6 +92,7 @@ export default async function LivePortalPage({
     { data: clubSeasonRows },
     { data: rawSnapshots },
     { data: rawTeamSubMatches },
+    { data: isPlatformAdminRes },
   ] = await Promise.all([
     supabase
       .from('categories')
@@ -144,7 +145,13 @@ export default async function LivePortalPage({
       )
       .eq('tournament_id', tournament.id)
       .order('slot_order', { ascending: true }),
+    user
+      ? (supabase as unknown as {
+          rpc: (fn: string) => Promise<{ data: boolean | null; error: { message: string } | null }>;
+        }).rpc('is_platform_admin')
+      : Promise.resolve({ data: false, error: null }),
   ]);
+  const isPlatformAdmin = Boolean(isPlatformAdminRes);
 
   const categoryIds = (categories ?? []).map((c) => c.id);
   const teamIds = (teams ?? []).map((t) => t.id);
@@ -418,6 +425,7 @@ export default async function LivePortalPage({
         }}
         initialTab={resolveInitialTab(rawTab, tournament.status)}
         currentUserId={user?.id ?? null}
+        isPlatformAdmin={isPlatformAdmin}
         bottomNavUser={{
           activeClubId,
           userId: user?.id ?? null,

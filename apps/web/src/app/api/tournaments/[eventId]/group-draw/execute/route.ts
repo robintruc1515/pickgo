@@ -2,18 +2,23 @@ import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createClient as createSupabaseAdminClient } from '@supabase/supabase-js';
 import {
+  buildCeremonyRevealOrder,
   buildRrToKoBracketSpec,
+  CEREMONY_DEFAULT_DURATION_SECONDS,
   circleMethodRounds,
+  createInitialCeremonyState,
   generateGroupDraw,
   generatePresetGroupDraw,
   generateTeamBattleGroupSchedule,
   parseMlbMlpConfig,
   parseTeamBattleConfig,
+  type CeremonyOrderMode,
+  type CeremonyState,
+  type GroupDrawRevealPace,
   type GroupDrawRule,
   type GroupDrawTeamInput,
   type PresetDrawMode,
   type PresetSlotAssignment,
-  type RevealPace,
   type UUID,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/server';
@@ -53,7 +58,16 @@ const VALID_RULES = new Set<GroupDrawRule>([
   'pot_seeding',
   'balanced_club_guard',
 ]);
-const VALID_PACES = new Set<RevealPace>(['dramatic_9_5s', 'fast_5s']);
+const VALID_PACES = new Set<GroupDrawRevealPace>([
+  'dramatic_9_5s',
+  'fast_5s',
+  'ceremony_10m',
+]);
+const VALID_ORDER_MODES = new Set<CeremonyOrderMode>([
+  'random_pot',
+  'list_order',
+  'pot_order',
+]);
 
 function generateGroupSeed(): string {
   const year = new Date().getFullYear();
@@ -73,20 +87,35 @@ export async function POST(
 
     const body = (await req.json().catch(() => ({}))) as {
       rule?: GroupDrawRule;
-      revealPace?: RevealPace;
+      revealPace?: GroupDrawRevealPace;
       groupCount?: number;
       advancePerGroup?: number;
       hasThirdPlace?: boolean;
       seededTeamIds?: string[];
       reason?: string | null;
+      ceremonyOrderMode?: CeremonyOrderMode;
+      ceremonyDurationSeconds?: number;
     };
 
     const rule: GroupDrawRule =
       body.rule && VALID_RULES.has(body.rule) ? body.rule : 'open_random';
-    const revealPace: RevealPace =
+    const revealPace: GroupDrawRevealPace =
       body.revealPace && VALID_PACES.has(body.revealPace)
         ? body.revealPace
         : 'dramatic_9_5s';
+    const ceremonyOrderMode: CeremonyOrderMode =
+      body.ceremonyOrderMode && VALID_ORDER_MODES.has(body.ceremonyOrderMode)
+        ? body.ceremonyOrderMode
+        : 'random_pot';
+    const ceremonyDurationSeconds = Math.max(
+      60,
+      Math.min(
+        1800,
+        Number.isFinite(body.ceremonyDurationSeconds)
+          ? Math.round(body.ceremonyDurationSeconds!)
+          : CEREMONY_DEFAULT_DURATION_SECONDS,
+      ),
+    );
 
     const supabase = await createClient();
     const {
@@ -119,21 +148,27 @@ export async function POST(
     const clubId = tournament?.club_id ?? null;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: isPlatAdmin } = await (supabase as any).rpc('is_platform_admin');
+    const isSuperAdmin = Boolean(isPlatAdmin);
+
+    if (revealPace === 'ceremony_10m' && !isSuperAdmin) {
+      return NextResponse.json(
+        { error: 'FORBIDDEN_PLATFORM_ADMIN_ONLY' },
+        { status: 403 },
+      );
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: canManage } = await (supabase as any).rpc('is_tournament_manager', {
       p_tournament_id: cat.tournament_id,
     });
-    let isAuthorized = Boolean(canManage);
+    let isAuthorized = Boolean(canManage) || isSuperAdmin;
     if (!isAuthorized && clubId) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data: isStaff } = await (supabase as any).rpc('is_club_staff', {
         p_club_id: clubId,
       });
       isAuthorized = Boolean(isStaff);
-    }
-    if (!isAuthorized) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: isPlatAdmin } = await (supabase as any).rpc('is_platform_admin');
-      isAuthorized = Boolean(isPlatAdmin);
     }
     if (!isAuthorized) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
@@ -411,6 +446,19 @@ export async function POST(
     };
 
     const drawScope = format === 'knockout' ? 'bracket_draw' : 'group_draw';
+    const ceremonyStatePayload: CeremonyState | null =
+      revealPace === 'ceremony_10m'
+        ? createInitialCeremonyState({
+            teamOrderIds: buildCeremonyRevealOrder(
+              teams,
+              drawOutput.potBreakdown,
+              ceremonyOrderMode,
+              rngSeed,
+            ),
+            totalDurationSeconds: ceremonyDurationSeconds,
+            orderMode: ceremonyOrderMode,
+          })
+        : null;
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: commitRes, error: commitErr } = await (supabase as any).rpc(
@@ -424,11 +472,16 @@ export async function POST(
         p_locked_entries: teams,
         p_result_snapshot: resultSnapshot,
         p_reason: body.reason ?? null,
+        p_ceremony_duration_seconds: ceremonyDurationSeconds,
+        p_ceremony_state: ceremonyStatePayload,
       },
     );
 
     if (commitErr) {
       const msg = String(commitErr.message ?? '');
+      if (msg.includes('FORBIDDEN_PLATFORM_ADMIN_ONLY')) {
+        return NextResponse.json({ error: 'FORBIDDEN_PLATFORM_ADMIN_ONLY' }, { status: 403 });
+      }
       if (msg.includes('REDRAW_REASON_REQUIRED')) {
         return NextResponse.json(
           { error: 'Bắt buộc nhập lý do bốc thăm lại (tối thiểu 5 ký tự) để lưu Nhật ký BTC.' },
@@ -442,6 +495,8 @@ export async function POST(
       draw_id: string;
       version_number: number;
       reveal_started_at: string;
+      ceremony_state?: CeremonyState | null;
+      server_now?: string;
     };
 
     if (armedPreset) {
@@ -466,6 +521,8 @@ export async function POST(
       rngSeed,
       revealPace,
       revealStartedAt: committed.reveal_started_at,
+      ceremonyState: committed.ceremony_state ?? ceremonyStatePayload,
+      serverNow: committed.server_now ?? committed.reveal_started_at,
       resultSnapshot,
     });
   } catch (err) {

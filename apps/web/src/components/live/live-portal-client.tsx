@@ -218,6 +218,7 @@ export function LivePortalClient({
   tournament,
   initialTab = 'live',
   currentUserId = null,
+  isPlatformAdmin = false,
   bottomNavUser,
   initialDrawOpen = false,
   initialDrawTvMode = false,
@@ -235,6 +236,7 @@ export function LivePortalClient({
   tournament: LiveTournament;
   initialTab?: 'live' | 'standings' | 'schedule' | 'charter';
   currentUserId?: string | null;
+  isPlatformAdmin?: boolean;
   bottomNavUser?: {
     activeClubId: string | null;
     userId: string | null;
@@ -632,8 +634,12 @@ export function LivePortalClient({
     state: groupDrawState,
     isOfflineCache: groupBracketOffline,
     onlineCount: groupOnlineCount,
+    clockOffsetMs: groupClockOffsetMs,
+    reactions: groupCeremonyReactions,
     shouldReplayActiveDraw: shouldReplayGroupDraw,
     refreshState: refreshGroupDrawState,
+    sendBroadcast: sendGroupDrawBroadcast,
+    sendReaction: sendGroupCeremonyReaction,
     markDrawSeen: markGroupDrawSeen,
   } = useLiveGroupDrawRoom({
     eventId: selectedCatId || null,
@@ -1440,6 +1446,13 @@ export function LivePortalClient({
           shouldReplayActiveDraw={shouldReplayGroupDraw}
           onMarkDrawSeen={markGroupDrawSeen}
           onViewBracket={() => setTab('bracket')}
+          isPlatformAdmin={isPlatformAdmin}
+          tvMode={true}
+          clockOffsetMs={groupClockOffsetMs}
+          reactions={groupCeremonyReactions}
+          onSendReaction={sendGroupCeremonyReaction}
+          onSendBroadcast={sendGroupDrawBroadcast}
+          onRefreshState={refreshGroupDrawState}
         />
       )}
 
@@ -2914,6 +2927,13 @@ export function LivePortalClient({
           shouldReplayActiveDraw={shouldReplayGroupDraw}
           onMarkDrawSeen={markGroupDrawSeen}
           onViewBracket={() => setTab('bracket')}
+          isPlatformAdmin={isPlatformAdmin}
+          tvMode={tvMode || bracketTvMode}
+          clockOffsetMs={groupClockOffsetMs}
+          reactions={groupCeremonyReactions}
+          onSendReaction={sendGroupCeremonyReaction}
+          onSendBroadcast={sendGroupDrawBroadcast}
+          onRefreshState={refreshGroupDrawState}
         />
       )}
 

@@ -15,11 +15,19 @@ import {
   Star,
   Users,
 } from 'lucide-react';
-import { parseTeamBattleConfig, type GroupDrawRule, type RevealPace } from '@tournament-os/engine';
+import {
+  buildCeremonyScheduleConfig,
+  parseTeamBattleConfig,
+  type CeremonyOrderMode,
+  type CeremonyState,
+  type GroupDrawRevealPace,
+  type GroupDrawRule,
+} from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { publishClubPost } from '@/lib/social/club-post-share';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import type { GroupDrawResultSnapshot } from '@/lib/draw/group-draw-types';
+import { LiveGroupDrawRoomOverlay } from '@/components/draw/live-group-draw-room-overlay';
 import { SuperAdminPresetDrawModal } from '@/components/draw/super-admin-preset-draw-modal';
 
 export interface LiveGroupDrawDirectorPanelProps {
@@ -45,8 +53,13 @@ export function LiveGroupDrawDirectorPanel({
   const {
     state,
     onlineCount,
+    clockOffsetMs,
+    reactions,
+    shouldReplayActiveDraw,
     refreshState,
     sendBroadcast,
+    sendReaction,
+    markDrawSeen,
   } = useLiveGroupDrawRoom({
     eventId,
     role: 'director',
@@ -58,7 +71,9 @@ export function LiveGroupDrawDirectorPanel({
   const [groupCount, setGroupCount] = useState<number>(state?.event.group_count || 2);
   const [advancePerGroup, setAdvancePerGroup] = useState<number>(state?.event.advancing_per_group || 2);
   const [hasThirdPlace, setHasThirdPlace] = useState<boolean>(true);
-  const [revealPace, setRevealPace] = useState<RevealPace>('dramatic_9_5s');
+  const [revealPace, setRevealPace] = useState<GroupDrawRevealPace>('dramatic_9_5s');
+  const [ceremonyOrderMode, setCeremonyOrderMode] = useState<CeremonyOrderMode>('random_pot');
+  const [ceremonyOverlayOpen, setCeremonyOverlayOpen] = useState<boolean>(false);
   const [seededIds, setSeededIds] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<'lobby' | 'spin' | 'publish' | 'feed' | 'courts' | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -157,6 +172,9 @@ export function LiveGroupDrawDirectorPanel({
         advancePerGroup: format === 'knockout' ? 0 : advancePerGroup,
         hasThirdPlace,
         seededTeamIds: Array.from(effectiveSeededIds),
+        ...(revealPace === 'ceremony_10m' && isPlatformAdmin
+          ? { ceremonyDurationSeconds: 600, ceremonyOrderMode }
+          : {}),
       },
     });
     if (rpcErr) {
@@ -188,6 +206,9 @@ export function LiveGroupDrawDirectorPanel({
           hasThirdPlace,
           seededTeamIds: Array.from(effectiveSeededIds),
           reason: reasonText ?? null,
+          ...(revealPace === 'ceremony_10m' && isPlatformAdmin
+            ? { ceremonyOrderMode, ceremonyDurationSeconds: 600 }
+            : {}),
         }),
       });
       const json = (await res.json()) as {
@@ -195,8 +216,9 @@ export function LiveGroupDrawDirectorPanel({
         drawId?: string;
         versionNumber?: number;
         rngSeed?: string;
-        revealPace?: RevealPace;
+        revealPace?: GroupDrawRevealPace;
         revealStartedAt?: string;
+        ceremonyState?: CeremonyState | null;
         resultSnapshot?: GroupDrawResultSnapshot;
       };
       if (!res.ok || !json.drawId || !json.resultSnapshot) {
@@ -205,18 +227,36 @@ export function LiveGroupDrawDirectorPanel({
         return;
       }
 
+      const effectivePace = json.revealPace ?? revealPace;
       setPreviewSnapshot(json.resultSnapshot);
-      await sendBroadcast('group_draw_started', {
-        drawId: json.drawId,
-        versionNumber: json.versionNumber,
-        rngSeed: json.rngSeed,
-        revealPace: json.revealPace ?? revealPace,
-        revealStartedAt: json.revealStartedAt,
-        resultSnapshot: json.resultSnapshot,
-      });
-      await refreshState();
-      await refreshPresetStatus();
-      setMsg(`Đã quay chia bảng lần #${json.versionNumber} (Seed: ${json.rngSeed})!`);
+      if (effectivePace === 'ceremony_10m') {
+        await sendBroadcast('group_draw_started', {
+          drawId: json.drawId,
+          versionNumber: json.versionNumber,
+          rngSeed: json.rngSeed,
+          revealPace: 'ceremony_10m',
+          revealStartedAt: json.revealStartedAt,
+          ceremonyState: json.ceremonyState ?? null,
+        });
+        await refreshState();
+        await refreshPresetStatus();
+        setCeremonyOverlayOpen(true);
+        setMsg(
+          `Đã khởi chạy Lễ bốc thăm 10 phút lần #${json.versionNumber} (Seed: ${json.rngSeed})!`,
+        );
+      } else {
+        await sendBroadcast('group_draw_started', {
+          drawId: json.drawId,
+          versionNumber: json.versionNumber,
+          rngSeed: json.rngSeed,
+          revealPace: effectivePace,
+          revealStartedAt: json.revealStartedAt,
+          resultSnapshot: json.resultSnapshot,
+        });
+        await refreshState();
+        await refreshPresetStatus();
+        setMsg(`Đã quay chia bảng lần #${json.versionNumber} (Seed: ${json.rngSeed})!`);
+      }
     } finally {
       setBusy(null);
     }
@@ -473,7 +513,9 @@ export function LiveGroupDrawDirectorPanel({
         )}
 
         <div className="space-y-1.5">
-          <label className="text-xs font-bold text-slate-700">Nhịp độ quay (2 chế độ)</label>
+          <label className="text-xs font-bold text-slate-700">
+            Nhịp độ quay ({isPlatformAdmin ? '3 chế độ' : '2 chế độ'})
+          </label>
           <div className="grid grid-cols-2 gap-1.5">
             {([
               { id: 'dramatic_9_5s', label: '🔥 Kịch tính (9.5s)' },
@@ -482,6 +524,7 @@ export function LiveGroupDrawDirectorPanel({
               <button
                 key={p.id}
                 type="button"
+                data-testid={`group-draw-pace-${p.id}`}
                 onClick={() => setRevealPace(p.id)}
                 className={`min-h-[44px] rounded-xl px-2 text-xs font-bold border transition ${
                   revealPace === p.id
@@ -493,6 +536,74 @@ export function LiveGroupDrawDirectorPanel({
               </button>
             ))}
           </div>
+
+          {isPlatformAdmin && (() => {
+            const cfg = buildCeremonyScheduleConfig(Math.max(2, teams.length), 600);
+            const active = revealPace === 'ceremony_10m';
+            return (
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  data-testid="group-draw-pace-ceremony_10m"
+                  onClick={() => setRevealPace('ceremony_10m')}
+                  className={`w-full min-h-[48px] rounded-xl px-3 py-2.5 text-left border-2 transition space-y-1 ${
+                    active
+                      ? 'border-[#C9A227] bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white shadow-sm'
+                      : 'border-[#C9A227]/45 bg-[#FFFDF5] text-[#0F3D2E] hover:bg-amber-50/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold flex items-center gap-1.5">
+                      <Shield className="h-3.5 w-3.5 text-[#C9A227] shrink-0" />
+                      🛡️ 🎬 Lễ bốc thăm 10 phút (Lần lượt từng đội)
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                        active ? 'bg-[#C9A227] text-[#071D15]' : 'bg-amber-100 text-amber-900'
+                      }`}
+                    >
+                      Super Admin
+                    </span>
+                  </div>
+                  <p
+                    className={`text-[11px] tabular-nums ${
+                      active ? 'text-emerald-100' : 'text-slate-600'
+                    }`}
+                  >
+                    {cfg.totalTeams} đội × ~{cfg.secondsPerTeam} giây/đội = 10 phút 00 giây • Công bố lần lượt từng đội (chống lộ kết quả)
+                  </p>
+                </button>
+
+                {active && (
+                  <div className="rounded-xl border border-[#C9A227]/40 bg-white p-2.5 space-y-1.5">
+                    <p className="text-[11px] font-bold text-slate-700">
+                      Thứ tự gọi đội lên sân khấu 10 phút:
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                      {([
+                        { id: 'random_pot', label: 'Ngẫu nhiên trong rổ' },
+                        { id: 'list_order', label: 'Theo thứ tự danh sách' },
+                        { id: 'pot_order', label: 'Theo nhóm hạt giống (Pot 1 → Pot 4)' },
+                      ] as const).map((ord) => (
+                        <button
+                          key={ord.id}
+                          type="button"
+                          onClick={() => setCeremonyOrderMode(ord.id)}
+                          className={`min-h-[40px] rounded-lg border px-2.5 text-[11px] font-bold transition ${
+                            ceremonyOrderMode === ord.id
+                              ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
+                              : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          {ord.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
 
@@ -577,6 +688,20 @@ export function LiveGroupDrawDirectorPanel({
           3. Chốt &amp; Sinh Sơ Đồ Cây Thi Đấu
         </button>
       </div>
+
+      {isPlatformAdmin &&
+        activeDraw?.reveal_pace === 'ceremony_10m' &&
+        (activeDraw.reveal_status === 'revealing' || activeDraw.reveal_status === 'published') && (
+          <button
+            type="button"
+            data-testid="open-ceremony-director-stage-btn"
+            onClick={() => setCeremonyOverlayOpen(true)}
+            className="w-full min-h-[48px] rounded-xl border-2 border-[#C9A227] bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-4 text-xs font-extrabold text-[#FDE68A] hover:brightness-110 flex items-center justify-center gap-2 shadow-sm"
+          >
+            <Shield className="h-4 w-4 text-[#C9A227]" />
+            <span>🎬 Mở Sân Khấu &amp; Thanh Đạo Diễn Lễ 10 Phút</span>
+          </button>
+        )}
 
       {isTeamBattle && activeDraw?.reveal_status === 'published' && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C9A227]/45 bg-[#FFFDF7] px-3.5 py-2.5">
@@ -719,6 +844,30 @@ export function LiveGroupDrawDirectorPanel({
           onSaved={() => {
             void refreshPresetStatus();
           }}
+        />
+      )}
+
+      {isPlatformAdmin && state && (
+        <LiveGroupDrawRoomOverlay
+          open={ceremonyOverlayOpen}
+          onClose={() => setCeremonyOverlayOpen(false)}
+          state={state}
+          currentUserId={null}
+          onlineCount={onlineCount}
+          selectedTeamId={null}
+          onSelectTeamId={() => {}}
+          shouldReplayActiveDraw={shouldReplayActiveDraw}
+          onMarkDrawSeen={markDrawSeen}
+          onViewBracket={() => setCeremonyOverlayOpen(false)}
+          isPlatformAdmin={isPlatformAdmin}
+          isAdmin={isAdmin}
+          tvMode={false}
+          clockOffsetMs={clockOffsetMs}
+          reactions={reactions}
+          onSendReaction={sendReaction}
+          onSendBroadcast={sendBroadcast}
+          onRefreshState={refreshState}
+          onPublished={onPublished}
         />
       )}
     </div>

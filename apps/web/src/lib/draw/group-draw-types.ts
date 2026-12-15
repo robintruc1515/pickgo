@@ -1,10 +1,13 @@
 import type {
+  CeremonyOrderMode,
+  CeremonyPublicView,
+  CeremonyState,
   GroupDrawGroup,
   GroupDrawPotEntry,
+  GroupDrawRevealPace,
   GroupDrawRule,
   KnockoutDrawSlot,
   ProBracketMatchSpec,
-  RevealPace,
 } from '@tournament-os/engine';
 
 export type DrawScope = 'partner_draw' | 'group_draw' | 'bracket_draw';
@@ -91,6 +94,7 @@ export interface BracketMatchItem {
 }
 
 export interface GroupDrawGroupWithMatches extends GroupDrawGroup {
+  capacity?: number;
   matches: Array<{
     round: number;
     matchIndex: number;
@@ -120,8 +124,11 @@ export interface ActiveGroupDrawRecord {
   draw_scope: DrawScope;
   group_draw_rule: GroupDrawRule | null;
   reveal_status: 'idle' | 'lobby' | 'revealing' | 'published';
-  reveal_pace: RevealPace;
+  reveal_pace: GroupDrawRevealPace;
   reveal_started_at: string | null;
+  ceremony_duration_seconds?: number;
+  ceremony_state?: CeremonyState | null;
+  ceremony_public_view?: CeremonyPublicView | null;
   rng_seed: string;
   version_number: number;
   redraw_reason: string | null;
@@ -131,12 +138,15 @@ export interface ActiveGroupDrawRecord {
     advancePerGroup?: number;
     hasThirdPlace?: boolean;
     seededTeamIds?: string[];
+    ceremonyOrderMode?: CeremonyOrderMode;
+    ceremonyDurationSeconds?: number;
   };
   result_snapshot: GroupDrawResultSnapshot | null;
   created_at: string;
 }
 
 export interface PublicBracketAndDrawState {
+  server_now?: string;
   event: {
     id: string;
     name: string;
@@ -172,7 +182,15 @@ export interface GroupDrawStartedBroadcast {
   drawId: string;
   versionNumber: number;
   rngSeed: string;
-  revealPace: RevealPace;
+  revealPace: GroupDrawRevealPace;
   revealStartedAt: string;
-  resultSnapshot: GroupDrawResultSnapshot;
+  ceremonyState?: CeremonyState | null;
+  resultSnapshot?: GroupDrawResultSnapshot;
+}
+
+export interface CeremonyReactionBroadcast {
+  id: string;
+  emoji: '🔥' | '😱' | '👏' | '🍀';
+  senderId?: string | null;
+  createdAt: number;
 }

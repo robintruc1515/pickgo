@@ -4,8 +4,12 @@ import React, { useMemo, useState } from 'react';
 import { Monitor, Users, Volume2, VolumeX, X } from 'lucide-react';
 import { drawAudioEngine } from '@/components/draw/draw-audio-engine';
 import { GroupSlotReel, type GroupReelCandidate } from '@/components/draw/group-slot-reel';
+import { CeremonyGroupDrawStage } from '@/components/draw/ceremony-group-draw-stage';
 import { GroupRevealCard } from '@/components/draw/group-reveal-card';
-import type { PublicBracketAndDrawState } from '@/lib/draw/group-draw-types';
+import type {
+  CeremonyReactionBroadcast,
+  PublicBracketAndDrawState,
+} from '@/lib/draw/group-draw-types';
 
 export interface LiveGroupDrawRoomOverlayProps {
   open: boolean;
@@ -18,6 +22,23 @@ export interface LiveGroupDrawRoomOverlayProps {
   shouldReplayActiveDraw: boolean;
   onMarkDrawSeen: (version: number) => void;
   onViewBracket: () => void;
+  isPlatformAdmin?: boolean;
+  isAdmin?: boolean;
+  tvMode?: boolean;
+  clockOffsetMs?: number;
+  reactions?: CeremonyReactionBroadcast[];
+  onSendReaction?: (emoji: CeremonyReactionBroadcast['emoji']) => Promise<boolean> | void;
+  onSendBroadcast?: (
+    event:
+      | 'group_lobby_opened'
+      | 'group_draw_started'
+      | 'group_draw_published'
+      | 'ceremony_tick_updated'
+      | 'ceremony_reaction',
+    payload: Record<string, unknown>,
+  ) => Promise<void>;
+  onRefreshState?: () => Promise<unknown>;
+  onPublished?: () => void;
 }
 
 export function LiveGroupDrawRoomOverlay({
@@ -30,6 +51,15 @@ export function LiveGroupDrawRoomOverlay({
   shouldReplayActiveDraw,
   onMarkDrawSeen,
   onViewBracket,
+  isPlatformAdmin = false,
+  isAdmin = false,
+  tvMode = false,
+  clockOffsetMs = 0,
+  reactions = [],
+  onSendReaction,
+  onSendBroadcast,
+  onRefreshState,
+  onPublished,
 }: LiveGroupDrawRoomOverlayProps) {
   const [audioUnlocked, setAudioUnlocked] = useState(drawAudioEngine.isUnlocked());
   const [muted, setMuted] = useState(drawAudioEngine.isMuted());
@@ -92,6 +122,28 @@ export function LiveGroupDrawRoomOverlay({
   }, [snapshot]);
 
   if (!open || !draw) return null;
+
+  if (draw.reveal_pace === 'ceremony_10m' && draw.reveal_status !== 'lobby') {
+    return (
+      <CeremonyGroupDrawStage
+        state={state}
+        onlineCount={onlineCount}
+        selectedTeamId={selectedTeamId}
+        isPlatformAdmin={isPlatformAdmin}
+        isAdmin={isAdmin}
+        tvMode={tvMode}
+        clockOffsetMs={clockOffsetMs}
+        reactions={reactions}
+        onSendReaction={onSendReaction}
+        onSendBroadcast={onSendBroadcast}
+        onRefreshState={onRefreshState}
+        onMarkDrawSeen={onMarkDrawSeen}
+        onPublished={onPublished}
+        onViewBracket={onViewBracket}
+        onClose={onClose}
+      />
+    );
+  }
 
   const isLobby = draw.reveal_status === 'lobby';
   const showReel =
@@ -244,7 +296,7 @@ export function LiveGroupDrawRoomOverlay({
             candidates={candidates}
             targetCode={assignment.targetCode}
             decoyCode={assignment.decoyCode}
-            pace={draw.reveal_pace}
+            pace={draw.reveal_pace === 'fast_5s' ? 'fast_5s' : 'dramatic_9_5s'}
             runKey={`${draw.id}-${draw.version_number}-${activeTeam?.id ?? 'none'}`}
             onComplete={() => {
               setRevealDoneVersion(draw.version_number);

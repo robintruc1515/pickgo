@@ -6,6 +6,7 @@ import { shouldReplayLiveDraw } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import type {
+  CeremonyReactionBroadcast,
   GroupDrawPresenceMember,
   GroupDrawStartedBroadcast,
   PublicBracketAndDrawState,
@@ -21,6 +22,27 @@ export interface UseLiveGroupDrawRoomOptions {
   onLobbyOpened?: () => void;
   onBracketPublished?: () => void;
 }
+
+interface RoomSubscriber {
+  onPresence: (list: GroupDrawPresenceMember[]) => void;
+  onConnected: (connected: boolean) => void;
+  onLobbyOpened: () => void;
+  onDrawStarted: (payload: GroupDrawStartedBroadcast | undefined) => void;
+  onDrawPublished: () => void;
+  onCeremonyTickUpdated: () => void;
+  onCeremonyReaction: (item: CeremonyReactionBroadcast) => void;
+  onDbChange: () => void;
+}
+
+interface SharedRoomEntry {
+  channel: RealtimeChannel;
+  subscribers: Set<RoomSubscriber>;
+  connected: boolean;
+  lastPresence: GroupDrawPresenceMember[];
+}
+
+const sharedRooms = new Map<string, SharedRoomEntry>();
+const TAB_INSTANCE_ID = `grp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 function readSeenVersion(eventId: string): number {
   if (typeof window === 'undefined') return 0;
@@ -82,11 +104,11 @@ export function useLiveGroupDrawRoom({
     eventId ? readSeenVersion(eventId) : 0,
   );
   const [liveTriggerVersion, setLiveTriggerVersion] = useState<number>(0);
+  const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
+  const [reactions, setReactions] = useState<CeremonyReactionBroadcast[]>([]);
+  const lastReactionSentRef = useRef<number>(0);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
-  const instanceIdRef = useRef<string>(
-    `grp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-  );
 
   const onDrawStartedRef = useRef(onGroupDrawStarted);
   onDrawStartedRef.current = onGroupDrawStarted;
@@ -130,6 +152,12 @@ export function useLiveGroupDrawRoom({
       }
       const typed = (data as PublicBracketAndDrawState | null) ?? null;
       if (typed) {
+        if (typed.server_now) {
+          const parsedServer = Date.parse(typed.server_now);
+          if (Number.isFinite(parsedServer)) {
+            setClockOffsetMs(parsedServer - Date.now());
+          }
+        }
         setState(typed);
         writeCachedBracketState(eventId, typed);
         setIsOfflineCache(false);
@@ -158,31 +186,16 @@ export function useLiveGroupDrawRoom({
   useEffect(() => {
     if (!eventId || !enabled) return;
     const supabase = createClient();
-    const channelName = `group-draw-room:${eventId}:${instanceIdRef.current}`;
+    const channelName = `group-draw-room:${eventId}`;
 
-    const channel = supabase
-      .channel(channelName, {
-        config: {
-          presence: { key: instanceIdRef.current },
-          broadcast: { self: true },
-        },
-      })
-      .on('presence', { event: 'sync' }, () => {
-        const presenceState = channel.presenceState<GroupDrawPresenceMember>();
-        const list: GroupDrawPresenceMember[] = [];
-        for (const entries of Object.values(presenceState)) {
-          for (const entry of entries) {
-            list.push(entry);
-          }
-        }
-        setOnlineMembers(list);
-      })
-      .on('broadcast', { event: 'group_lobby_opened' }, () => {
+    const subscriber: RoomSubscriber = {
+      onPresence: (list) => setOnlineMembers(list),
+      onConnected: (isConn) => setConnected(isConn),
+      onLobbyOpened: () => {
         void refreshState();
         onLobbyOpenedRef.current?.();
-      })
-      .on('broadcast', { event: 'group_draw_started' }, (msg) => {
-        const payload = msg.payload as GroupDrawStartedBroadcast | undefined;
+      },
+      onDrawStarted: (payload) => {
         if (payload?.versionNumber) {
           setLiveTriggerVersion(payload.versionNumber);
         }
@@ -190,65 +203,158 @@ export function useLiveGroupDrawRoom({
         if (payload) {
           onDrawStartedRef.current?.(payload);
         }
-      })
-      .on('broadcast', { event: 'group_draw_published' }, () => {
+      },
+      onDrawPublished: () => {
         void refreshState();
         onPublishedRef.current?.();
-      })
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'draws',
-          filter: `category_id=eq.${eventId}`,
-        },
-        () => {
-          void refreshState();
-        },
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'matches',
-          filter: `category_id=eq.${eventId}`,
-        },
-        () => {
-          void refreshState();
-        },
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'groups',
-          filter: `category_id=eq.${eventId}`,
-        },
-        () => {
-          void refreshState();
-        },
-      )
-      .subscribe(async (status) => {
-        setConnected(status === 'SUBSCRIBED');
-        if (status === 'SUBSCRIBED') {
-          await channel.track({
-            instanceId: instanceIdRef.current,
-            userId: currentUserIdRef.current,
-            teamId: activeTeamIdRef.current,
-            role: roleRef.current,
-            joinedAt: new Date().toISOString(),
-          } satisfies GroupDrawPresenceMember);
+      },
+      onCeremonyTickUpdated: () => {
+        void refreshState();
+      },
+      onCeremonyReaction: (item) => {
+        setReactions((prev) => [...prev.slice(-18), item]);
+        window.setTimeout(() => {
+          setReactions((prev) => prev.filter((r) => r.id !== item.id));
+        }, 2800);
+      },
+      onDbChange: () => {
+        void refreshState();
+      },
+    };
+
+    let entry = sharedRooms.get(channelName);
+    if (!entry) {
+      // Remove any orphaned channel for this topic (e.g., HMR) before registering callbacks
+      for (const existing of supabase.getChannels()) {
+        if (existing.topic === `realtime:${channelName}`) {
+          void supabase.removeChannel(existing);
         }
+      }
+
+      const subscribers = new Set<RoomSubscriber>([subscriber]);
+      const channel = supabase.channel(channelName, {
+        config: {
+          presence: { key: TAB_INSTANCE_ID },
+          broadcast: { self: true },
+        },
       });
 
-    channelRef.current = channel;
+      const createdEntry: SharedRoomEntry = {
+        channel,
+        subscribers,
+        connected: false,
+        lastPresence: [],
+      };
+      sharedRooms.set(channelName, createdEntry);
+      entry = createdEntry;
+
+      channel
+        .on('presence', { event: 'sync' }, () => {
+          const presenceState = channel.presenceState<GroupDrawPresenceMember>();
+          const list: GroupDrawPresenceMember[] = [];
+          for (const entries of Object.values(presenceState)) {
+            for (const member of entries) {
+              list.push(member);
+            }
+          }
+          createdEntry.lastPresence = list;
+          createdEntry.subscribers.forEach((s) => s.onPresence(list));
+        })
+        .on('broadcast', { event: 'group_lobby_opened' }, () => {
+          createdEntry.subscribers.forEach((s) => s.onLobbyOpened());
+        })
+        .on('broadcast', { event: 'group_draw_started' }, (msg) => {
+          const payload = msg.payload as GroupDrawStartedBroadcast | undefined;
+          createdEntry.subscribers.forEach((s) => s.onDrawStarted(payload));
+        })
+        .on('broadcast', { event: 'group_draw_published' }, () => {
+          createdEntry.subscribers.forEach((s) => s.onDrawPublished());
+        })
+        .on('broadcast', { event: 'ceremony_tick_updated' }, () => {
+          createdEntry.subscribers.forEach((s) => s.onCeremonyTickUpdated());
+        })
+        .on('broadcast', { event: 'ceremony_reaction' }, (msg) => {
+          const raw = msg.payload as Partial<CeremonyReactionBroadcast> | undefined;
+          if (!raw?.emoji || !['🔥', '😱', '👏', '🍀'].includes(raw.emoji)) return;
+          const item: CeremonyReactionBroadcast = {
+            id: raw.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            emoji: raw.emoji,
+            senderId: raw.senderId ?? null,
+            createdAt: raw.createdAt ?? Date.now(),
+          };
+          createdEntry.subscribers.forEach((s) => s.onCeremonyReaction(item));
+        })
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'draws',
+            filter: `category_id=eq.${eventId}`,
+          },
+          () => {
+            createdEntry.subscribers.forEach((s) => s.onDbChange());
+          },
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'matches',
+            filter: `category_id=eq.${eventId}`,
+          },
+          () => {
+            createdEntry.subscribers.forEach((s) => s.onDbChange());
+          },
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'groups',
+            filter: `category_id=eq.${eventId}`,
+          },
+          () => {
+            createdEntry.subscribers.forEach((s) => s.onDbChange());
+          },
+        )
+        .subscribe(async (status) => {
+          const isConn = status === 'SUBSCRIBED';
+          createdEntry.connected = isConn;
+          createdEntry.subscribers.forEach((s) => s.onConnected(isConn));
+          if (isConn) {
+            await channel.track({
+              instanceId: TAB_INSTANCE_ID,
+              userId: currentUserIdRef.current,
+              teamId: activeTeamIdRef.current,
+              role: roleRef.current,
+              joinedAt: new Date().toISOString(),
+            } satisfies GroupDrawPresenceMember);
+          }
+        });
+    } else {
+      entry.subscribers.add(subscriber);
+      if (entry.connected) {
+        subscriber.onConnected(true);
+        if (entry.lastPresence.length > 0) {
+          subscriber.onPresence(entry.lastPresence);
+        }
+      }
+    }
+
+    channelRef.current = entry.channel;
     return () => {
       channelRef.current = null;
       setConnected(false);
-      void supabase.removeChannel(channel);
+      const currentEntry = sharedRooms.get(channelName);
+      if (!currentEntry) return;
+      currentEntry.subscribers.delete(subscriber);
+      if (currentEntry.subscribers.size === 0) {
+        sharedRooms.delete(channelName);
+        void supabase.removeChannel(currentEntry.channel);
+      }
     };
   }, [enabled, eventId, refreshState]);
 
@@ -256,7 +362,7 @@ export function useLiveGroupDrawRoom({
     const channel = channelRef.current;
     if (!channel || !connected) return;
     void channel.track({
-      instanceId: instanceIdRef.current,
+      instanceId: TAB_INSTANCE_ID,
       userId: currentUserId,
       teamId: activeTeamId,
       role,
@@ -276,7 +382,12 @@ export function useLiveGroupDrawRoom({
 
   const sendBroadcast = useCallback(
     async (
-      event: 'group_lobby_opened' | 'group_draw_started' | 'group_draw_published',
+      event:
+        | 'group_lobby_opened'
+        | 'group_draw_started'
+        | 'group_draw_published'
+        | 'ceremony_tick_updated'
+        | 'ceremony_reaction',
       payload: Record<string, unknown>,
     ) => {
       const channel = channelRef.current;
@@ -284,6 +395,24 @@ export function useLiveGroupDrawRoom({
       await channel.send({ type: 'broadcast', event, payload });
     },
     [],
+  );
+
+  const sendReaction = useCallback(
+    async (emoji: CeremonyReactionBroadcast['emoji']): Promise<boolean> => {
+      const now = Date.now();
+      if (now - lastReactionSentRef.current < 1000) {
+        return false;
+      }
+      lastReactionSentRef.current = now;
+      await sendBroadcast('ceremony_reaction', {
+        id: `${now}-${Math.random().toString(36).slice(2, 7)}`,
+        emoji,
+        senderId: currentUserIdRef.current ?? TAB_INSTANCE_ID,
+        createdAt: now,
+      });
+      return true;
+    },
+    [sendBroadcast],
   );
 
   const markDrawSeen = useCallback(
@@ -326,9 +455,12 @@ export function useLiveGroupDrawRoom({
     onlineCount: onlineMembers.length,
     onlineTeamIds,
     liveTriggerVersion,
+    clockOffsetMs,
+    reactions,
     shouldReplayActiveDraw,
     refreshState,
     sendBroadcast,
+    sendReaction,
     markDrawSeen,
   };
 }
