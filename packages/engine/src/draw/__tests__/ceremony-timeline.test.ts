@@ -6,6 +6,7 @@ import {
   computeCeremonyLiveTick,
   createInitialCeremonyState,
   generateGroupDraw,
+  getRecommendedCeremonyDuration,
   redactCeremonySnapshotForPublic,
   type GroupDrawTeamInput,
 } from '../../index.js';
@@ -20,24 +21,67 @@ function makeTeams(count: number): GroupDrawTeamInput[] {
 }
 
 describe('ceremony-timeline engine', () => {
-  it('computes exact ~10 minute pacing across 8, 12, and 16 teams', () => {
-    const cfg12 = buildCeremonyScheduleConfig(12, 600);
-    expect(cfg12.secondsPerTeam).toBe(50);
-    expect(cfg12.spinSeconds).toBe(9.5);
-    expect(cfg12.settleSeconds).toBe(12.5);
-    expect(cfg12.introSeconds).toBe(28);
-    expect(
-      (cfg12.introSeconds + cfg12.spinSeconds + cfg12.settleSeconds) * cfg12.totalTeams,
-    ).toBe(600);
+  it('computes exact pacing across 300s/600s/900s presets on 8, 12, 16, and 24 teams with adaptive spinProfile', () => {
+    expect(getRecommendedCeremonyDuration(6)).toBe(300);
+    expect(getRecommendedCeremonyDuration(8)).toBe(300);
+    expect(getRecommendedCeremonyDuration(12)).toBe(600);
+    expect(getRecommendedCeremonyDuration(16)).toBe(600);
+    expect(getRecommendedCeremonyDuration(24)).toBe(900);
 
-    const cfg16 = buildCeremonyScheduleConfig(16, 600);
-    expect(cfg16.secondsPerTeam).toBe(37.5);
-    expect(cfg16.spinSeconds).toBe(9.5);
-    expect(cfg16.introSeconds + cfg16.spinSeconds + cfg16.settleSeconds).toBeCloseTo(37.5, 1);
+    // 12 teams x 600s (10 min) -> 50s/team dramatic_9_5s
+    const cfg12_10m = buildCeremonyScheduleConfig(12, 600);
+    expect(cfg12_10m.secondsPerTeam).toBe(50);
+    expect(cfg12_10m.spinProfile).toBe('dramatic_9_5s');
+    expect(cfg12_10m.spinSeconds).toBe(9.5);
+    expect(cfg12_10m.settleSeconds).toBe(12.5);
+    expect(cfg12_10m.introSeconds).toBe(28);
+    expect((cfg12_10m.introSeconds + cfg12_10m.spinSeconds + cfg12_10m.settleSeconds) * 12).toBe(600);
 
-    const cfg8 = buildCeremonyScheduleConfig(8, 600);
-    expect(cfg8.secondsPerTeam).toBe(75);
-    expect(cfg8.introSeconds + cfg8.spinSeconds + cfg8.settleSeconds).toBe(75);
+    // 12 teams x 300s (5 min) -> 25s/team (>= 22s -> still dramatic_9_5s)
+    const cfg12_5m = buildCeremonyScheduleConfig(12, 300);
+    expect(cfg12_5m.secondsPerTeam).toBe(25);
+    expect(cfg12_5m.spinProfile).toBe('dramatic_9_5s');
+    expect(cfg12_5m.spinSeconds).toBe(9.5);
+    expect((cfg12_5m.introSeconds + cfg12_5m.spinSeconds + cfg12_5m.settleSeconds) * 12).toBe(300);
+
+    // 12 teams x 900s (15 min) -> 75s/team dramatic_9_5s
+    const cfg12_15m = buildCeremonyScheduleConfig(12, 900);
+    expect(cfg12_15m.secondsPerTeam).toBe(75);
+    expect(cfg12_15m.spinProfile).toBe('dramatic_9_5s');
+    expect((cfg12_15m.introSeconds + cfg12_15m.spinSeconds + cfg12_15m.settleSeconds) * 12).toBe(900);
+
+    // 8 teams across 300s / 600s / 900s
+    const cfg8_5m = buildCeremonyScheduleConfig(8, 300);
+    expect(cfg8_5m.secondsPerTeam).toBe(37.5);
+    expect(cfg8_5m.spinProfile).toBe('dramatic_9_5s');
+    expect((cfg8_5m.introSeconds + cfg8_5m.spinSeconds + cfg8_5m.settleSeconds) * 8).toBe(300);
+
+    // 16 teams x 300s -> 18.8s/team (< 22s -> switches to fast_5s!)
+    const cfg16_5m = buildCeremonyScheduleConfig(16, 300);
+    expect(cfg16_5m.secondsPerTeam).toBe(18.8);
+    expect(cfg16_5m.spinProfile).toBe('fast_5s');
+    expect(cfg16_5m.spinSeconds).toBe(5);
+    expect(cfg16_5m.introSeconds).toBeGreaterThanOrEqual(3);
+    expect(cfg16_5m.settleSeconds).toBeGreaterThanOrEqual(4);
+
+    // 16 teams x 600s -> 37.5s/team dramatic_9_5s
+    const cfg16_10m = buildCeremonyScheduleConfig(16, 600);
+    expect(cfg16_10m.secondsPerTeam).toBe(37.5);
+    expect(cfg16_10m.spinProfile).toBe('dramatic_9_5s');
+    expect(cfg16_10m.introSeconds + cfg16_10m.spinSeconds + cfg16_10m.settleSeconds).toBeCloseTo(37.5, 1);
+
+    // 24 teams x 300s (5 min) -> 12.5s/team (< 22s -> fast_5s!)
+    const cfg24_5m = buildCeremonyScheduleConfig(24, 300);
+    expect(cfg24_5m.secondsPerTeam).toBe(12.5);
+    expect(cfg24_5m.spinProfile).toBe('fast_5s');
+    expect(cfg24_5m.spinSeconds).toBe(5);
+    expect(cfg24_5m.settleSeconds).toBe(4);
+    expect(cfg24_5m.introSeconds).toBe(3.5);
+    expect((cfg24_5m.introSeconds + cfg24_5m.spinSeconds + cfg24_5m.settleSeconds) * 24).toBe(300);
+
+    // 24 teams x 600s -> 25s/team dramatic_9_5s, 900s -> 37.5s/team dramatic_9_5s
+    expect(buildCeremonyScheduleConfig(24, 600).spinProfile).toBe('dramatic_9_5s');
+    expect(buildCeremonyScheduleConfig(24, 900).spinProfile).toBe('dramatic_9_5s');
   });
 
   it('progresses intro -> spinning -> settled -> next team -> finished and redacts spoilers strictly', () => {

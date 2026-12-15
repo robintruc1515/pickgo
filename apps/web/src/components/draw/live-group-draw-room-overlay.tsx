@@ -67,7 +67,14 @@ export function LiveGroupDrawRoomOverlay({
   const [revealDoneVersion, setRevealDoneVersion] = useState<number>(0);
 
   const draw = state.active_draw;
-  const snapshot = draw?.result_snapshot ?? null;
+  const rawSnapshot = draw?.result_snapshot ?? null;
+  const snapshot =
+    rawSnapshot &&
+    !Array.isArray(rawSnapshot) &&
+    typeof rawSnapshot === 'object' &&
+    Array.isArray(rawSnapshot.groups)
+      ? rawSnapshot
+      : null;
 
   const activeTeam = useMemo(() => {
     if (selectedTeamId) {

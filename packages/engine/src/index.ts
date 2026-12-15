@@ -84,14 +84,18 @@ export {
 } from './draw/group-draw.js';
 export {
   CEREMONY_DEFAULT_DURATION_SECONDS,
+  CEREMONY_DURATION_PRESETS,
+  CEREMONY_FAST_SPIN_SECONDS,
   CEREMONY_SPIN_SECONDS,
   buildCeremonyScheduleConfig,
   buildCeremonyRevealOrder,
   createInitialCeremonyState,
   computeCeremonyLiveTick,
   applyCeremonyControlAction,
+  getRecommendedCeremonyDuration,
   redactCeremonySnapshotForPublic,
   type GroupDrawRevealPace,
+  type CeremonyDurationPreset,
   type CeremonyOrderMode,
   type CeremonyPhase,
   type CeremonyControlAction,

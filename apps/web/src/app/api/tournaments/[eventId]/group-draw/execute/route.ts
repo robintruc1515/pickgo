@@ -107,8 +107,17 @@ export async function POST(
       body.ceremonyOrderMode && VALID_ORDER_MODES.has(body.ceremonyOrderMode)
         ? body.ceremonyOrderMode
         : 'random_pot';
+    if (
+      revealPace === 'ceremony_10m' &&
+      body.ceremonyDurationSeconds != null &&
+      (!Number.isFinite(body.ceremonyDurationSeconds) ||
+        body.ceremonyDurationSeconds < 180 ||
+        body.ceremonyDurationSeconds > 1800)
+    ) {
+      return NextResponse.json({ error: 'INVALID_CEREMONY_DURATION' }, { status: 400 });
+    }
     const ceremonyDurationSeconds = Math.max(
-      60,
+      180,
       Math.min(
         1800,
         Number.isFinite(body.ceremonyDurationSeconds)

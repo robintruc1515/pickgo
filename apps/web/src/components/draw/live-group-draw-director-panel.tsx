@@ -17,7 +17,10 @@ import {
 } from 'lucide-react';
 import {
   buildCeremonyScheduleConfig,
+  CEREMONY_DURATION_PRESETS,
+  getRecommendedCeremonyDuration,
   parseTeamBattleConfig,
+  type CeremonyDurationPreset,
   type CeremonyOrderMode,
   type CeremonyState,
   type GroupDrawRevealPace,
@@ -72,6 +75,7 @@ export function LiveGroupDrawDirectorPanel({
   const [advancePerGroup, setAdvancePerGroup] = useState<number>(state?.event.advancing_per_group || 2);
   const [hasThirdPlace, setHasThirdPlace] = useState<boolean>(true);
   const [revealPace, setRevealPace] = useState<GroupDrawRevealPace>('dramatic_9_5s');
+  const [ceremonyDurationSeconds, setCeremonyDurationSeconds] = useState<CeremonyDurationPreset>(600);
   const [ceremonyOrderMode, setCeremonyOrderMode] = useState<CeremonyOrderMode>('random_pot');
   const [ceremonyOverlayOpen, setCeremonyOverlayOpen] = useState<boolean>(false);
   const [seededIds, setSeededIds] = useState<Set<string>>(new Set());
@@ -109,7 +113,14 @@ export function LiveGroupDrawDirectorPanel({
 
   const teams = state?.teams ?? [];
   const activeDraw = state?.active_draw ?? null;
-  const effectiveSnapshot = previewSnapshot ?? activeDraw?.result_snapshot ?? null;
+  const rawSnapshot = previewSnapshot ?? activeDraw?.result_snapshot ?? null;
+  const effectiveSnapshot =
+    rawSnapshot &&
+    !Array.isArray(rawSnapshot) &&
+    typeof rawSnapshot === 'object' &&
+    Array.isArray(rawSnapshot.groups)
+      ? rawSnapshot
+      : null;
   const tbConfig = useMemo(
     () => parseTeamBattleConfig(state?.event.team_battle_config),
     [state?.event.team_battle_config],
@@ -173,9 +184,12 @@ export function LiveGroupDrawDirectorPanel({
         hasThirdPlace,
         seededTeamIds: Array.from(effectiveSeededIds),
         ...(revealPace === 'ceremony_10m' && isPlatformAdmin
-          ? { ceremonyDurationSeconds: 600, ceremonyOrderMode }
+          ? { ceremonyDurationSeconds, ceremonyOrderMode }
           : {}),
       },
+      ...(revealPace === 'ceremony_10m' && isPlatformAdmin
+        ? { p_ceremony_duration_seconds: ceremonyDurationSeconds }
+        : {}),
     });
     if (rpcErr) {
       setBusy(null);
@@ -207,7 +221,7 @@ export function LiveGroupDrawDirectorPanel({
           seededTeamIds: Array.from(effectiveSeededIds),
           reason: reasonText ?? null,
           ...(revealPace === 'ceremony_10m' && isPlatformAdmin
-            ? { ceremonyOrderMode, ceremonyDurationSeconds: 600 }
+            ? { ceremonyOrderMode, ceremonyDurationSeconds }
             : {}),
         }),
       });
@@ -538,7 +552,11 @@ export function LiveGroupDrawDirectorPanel({
           </div>
 
           {isPlatformAdmin && (() => {
-            const cfg = buildCeremonyScheduleConfig(Math.max(2, teams.length), 600);
+            const safeCount = Math.max(2, teams.length);
+            const cfg = buildCeremonyScheduleConfig(safeCount, ceremonyDurationSeconds);
+            const recommendedDuration = getRecommendedCeremonyDuration(safeCount);
+            const secPerTeamLabel = String(cfg.secondsPerTeam).replace('.', ',');
+            const totalMmSs = `${String(Math.round(ceremonyDurationSeconds / 60)).padStart(2, '0')}:00`;
             const active = revealPace === 'ceremony_10m';
             return (
               <div className="space-y-2 pt-1">
@@ -555,7 +573,7 @@ export function LiveGroupDrawDirectorPanel({
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-extrabold flex items-center gap-1.5">
                       <Shield className="h-3.5 w-3.5 text-[#C9A227] shrink-0" />
-                      🛡️ 🎬 Lễ bốc thăm 10 phút (Lần lượt từng đội)
+                      🛡️ 🎬 Lễ bốc thăm lần lượt (Từng đội)
                     </span>
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
@@ -566,38 +584,84 @@ export function LiveGroupDrawDirectorPanel({
                     </span>
                   </div>
                   <p
+                    data-testid="ceremony-duration-preview"
                     className={`text-[11px] tabular-nums ${
                       active ? 'text-emerald-100' : 'text-slate-600'
                     }`}
                   >
-                    {cfg.totalTeams} đội × ~{cfg.secondsPerTeam} giây/đội = 10 phút 00 giây • Công bố lần lượt từng đội (chống lộ kết quả)
+                    {cfg.totalTeams} đội × {secPerTeamLabel}s/đội •{' '}
+                    {cfg.spinProfile === 'fast_5s'
+                      ? 'Tự dùng nhịp quay gọn 5s'
+                      : 'Quay kịch tính 9,5s'}{' '}
+                    • Tổng {totalMmSs}
                   </p>
                 </button>
 
                 {active && (
-                  <div className="rounded-xl border border-[#C9A227]/40 bg-white p-2.5 space-y-1.5">
-                    <p className="text-[11px] font-bold text-slate-700">
-                      Thứ tự gọi đội lên sân khấu 10 phút:
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                      {([
-                        { id: 'random_pot', label: 'Ngẫu nhiên trong rổ' },
-                        { id: 'list_order', label: 'Theo thứ tự danh sách' },
-                        { id: 'pot_order', label: 'Theo nhóm hạt giống (Pot 1 → Pot 4)' },
-                      ] as const).map((ord) => (
-                        <button
-                          key={ord.id}
-                          type="button"
-                          onClick={() => setCeremonyOrderMode(ord.id)}
-                          className={`min-h-[40px] rounded-lg border px-2.5 text-[11px] font-bold transition ${
-                            ceremonyOrderMode === ord.id
-                              ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
-                              : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-                          }`}
-                        >
-                          {ord.label}
-                        </button>
-                      ))}
+                  <div className="rounded-xl border border-[#C9A227]/40 bg-white p-2.5 space-y-2.5">
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold text-slate-700">
+                        Tổng thời lượng phát sóng:
+                      </p>
+                      <div className="grid grid-cols-3 gap-2">
+                        {CEREMONY_DURATION_PRESETS.map((preset) => {
+                          const mins = Math.round(preset / 60);
+                          const isSelected = ceremonyDurationSeconds === preset;
+                          const isRecommended = recommendedDuration === preset;
+                          return (
+                            <button
+                              key={preset}
+                              type="button"
+                              data-testid={`ceremony-duration-${preset}`}
+                              onClick={() => setCeremonyDurationSeconds(preset)}
+                              className={`min-h-[44px] rounded-lg border px-2 py-1 text-xs font-extrabold transition flex flex-col items-center justify-center gap-0.5 tabular-nums ${
+                                isSelected
+                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                              }`}
+                            >
+                              <span>{mins} phút</span>
+                              {isRecommended && (
+                                <span
+                                  className={`rounded-full px-1.5 py-0.2 text-[9px] font-bold ${
+                                    isSelected
+                                      ? 'bg-[#C9A227] text-[#071D15]'
+                                      : 'bg-amber-100 text-amber-900'
+                                  }`}
+                                >
+                                  Gợi ý
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-bold text-slate-700">
+                        Thứ tự gọi đội lên sân khấu:
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                        {([
+                          { id: 'random_pot', label: 'Ngẫu nhiên trong rổ' },
+                          { id: 'list_order', label: 'Theo thứ tự danh sách' },
+                          { id: 'pot_order', label: 'Theo nhóm hạt giống (Pot 1 → Pot 4)' },
+                        ] as const).map((ord) => (
+                          <button
+                            key={ord.id}
+                            type="button"
+                            onClick={() => setCeremonyOrderMode(ord.id)}
+                            className={`min-h-[40px] rounded-lg border px-2.5 text-[11px] font-bold transition ${
+                              ceremonyOrderMode === ord.id
+                                ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
+                                : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            {ord.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -699,7 +763,10 @@ export function LiveGroupDrawDirectorPanel({
             className="w-full min-h-[48px] rounded-xl border-2 border-[#C9A227] bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-4 text-xs font-extrabold text-[#FDE68A] hover:brightness-110 flex items-center justify-center gap-2 shadow-sm"
           >
             <Shield className="h-4 w-4 text-[#C9A227]" />
-            <span>🎬 Mở Sân Khấu &amp; Thanh Đạo Diễn Lễ 10 Phút</span>
+            <span>
+              🎬 Mở Sân Khấu &amp; Thanh Đạo Diễn Lễ{' '}
+              {Math.round((activeDraw.ceremony_duration_seconds ?? 600) / 60)} Phút
+            </span>
           </button>
         )}
 
@@ -738,7 +805,7 @@ export function LiveGroupDrawDirectorPanel({
       )}
 
       {/* Preview Columns + Zalo / Club Feed actions */}
-      {effectiveSnapshot && effectiveSnapshot.groups.length > 0 && (
+      {effectiveSnapshot && Array.isArray(effectiveSnapshot.groups) && effectiveSnapshot.groups.length > 0 && (
         <div className="space-y-3 pt-2 border-t border-slate-200">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-bold text-[#0F3D2E]">

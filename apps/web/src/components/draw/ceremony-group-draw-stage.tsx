@@ -21,6 +21,7 @@ import {
   redactCeremonySnapshotForPublic,
   type CeremonyControlAction,
   type CeremonyPublicView,
+  type RevealPace,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { drawAudioEngine } from '@/components/draw/draw-audio-engine';
@@ -82,7 +83,14 @@ export function CeremonyGroupDrawStage({
 }: CeremonyGroupDrawStageProps) {
   const draw = state.active_draw;
   const ceremonyState = draw?.ceremony_state ?? null;
-  const snapshot = draw?.result_snapshot ?? null;
+  const rawSnapshot = draw?.result_snapshot ?? null;
+  const snapshot =
+    rawSnapshot &&
+    !Array.isArray(rawSnapshot) &&
+    typeof rawSnapshot === 'object' &&
+    Array.isArray(rawSnapshot.groups)
+      ? rawSnapshot
+      : null;
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [muted, setMuted] = useState<boolean>(drawAudioEngine.isMuted());
@@ -861,7 +869,12 @@ export function CeremonyGroupDrawStage({
                         decoyCode={
                           currentQueueEntry.decoy_group_code ?? currentQueueEntry.group_code
                         }
-                        pace="dramatic_9_5s"
+                        pace={
+                          (ceremonyState?.spin_profile === 'fast_5s' ||
+                          (ceremonyState?.spin_seconds != null && ceremonyState.spin_seconds <= 5.5)
+                            ? 'fast_5s'
+                            : 'dramatic_9_5s') satisfies RevealPace
+                        }
                         runKey={`${draw.id}-${draw.version_number}-turn-${liveTick.currentIndex}`}
                         onComplete={() => {
                           // Wait naturally for server timeline transition to settled

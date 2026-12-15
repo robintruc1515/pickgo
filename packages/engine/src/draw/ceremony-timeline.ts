@@ -4,6 +4,10 @@ import type { RevealPace } from './partner-draw.js';
 
 export type GroupDrawRevealPace = RevealPace | 'ceremony_10m';
 
+export type CeremonyDurationPreset = 300 | 600 | 900;
+
+export const CEREMONY_DURATION_PRESETS: readonly CeremonyDurationPreset[] = [300, 600, 900];
+
 export type CeremonyOrderMode = 'random_pot' | 'list_order' | 'pot_order';
 
 export type CeremonyPhase = 'intro' | 'spinning' | 'settled' | 'finished';
@@ -22,6 +26,7 @@ export interface CeremonyScheduleConfig {
   introSeconds: number;
   spinSeconds: number;
   settleSeconds: number;
+  spinProfile: RevealPace;
 }
 
 export interface CeremonyState {
@@ -30,6 +35,7 @@ export interface CeremonyState {
   intro_seconds: number;
   spin_seconds: number;
   settle_seconds: number;
+  spin_profile?: RevealPace;
   reveal_order_team_ids: string[];
   order_mode?: CeremonyOrderMode;
   current_index: number;
@@ -86,6 +92,18 @@ export interface CeremonySnapshotLike {
 
 export const CEREMONY_DEFAULT_DURATION_SECONDS = 600;
 export const CEREMONY_SPIN_SECONDS = 9.5;
+export const CEREMONY_FAST_SPIN_SECONDS = 5;
+
+function round1(val: number): number {
+  return Math.round(val * 10) / 10;
+}
+
+export function getRecommendedCeremonyDuration(totalTeams: number): CeremonyDurationPreset {
+  const safeTeams = Math.max(1, Math.floor(Number.isFinite(totalTeams) ? totalTeams : 1));
+  if (safeTeams <= 8) return 300;
+  if (safeTeams <= 16) return 600;
+  return 900;
+}
 
 export function buildCeremonyScheduleConfig(
   totalTeams: number,
@@ -93,20 +111,29 @@ export function buildCeremonyScheduleConfig(
 ): CeremonyScheduleConfig {
   const safeTeams = Math.max(1, Math.floor(Number.isFinite(totalTeams) ? totalTeams : 1));
   const safeTotalDur = Math.max(
-    60,
+    180,
     Math.min(1800, Number.isFinite(totalDurationSeconds) ? totalDurationSeconds : CEREMONY_DEFAULT_DURATION_SECONDS),
   );
-  const secondsPerTeam = Math.round((safeTotalDur / safeTeams) * 100) / 100;
-  const spinSeconds = CEREMONY_SPIN_SECONDS;
-  const settleSeconds = Math.min(
-    12.5,
-    Math.max(6, Math.round(secondsPerTeam * 0.25 * 10) / 10),
-  );
-  const introSeconds = Math.max(
-    5,
-    Math.round((secondsPerTeam - spinSeconds - settleSeconds) * 10) / 10,
-  );
+  const secondsPerTeam = round1(safeTotalDur / safeTeams);
 
+  if (secondsPerTeam >= 22) {
+    const spinSeconds = CEREMONY_SPIN_SECONDS;
+    const settleSeconds = Math.min(12.5, Math.max(6, round1(secondsPerTeam * 0.25)));
+    const introSeconds = Math.max(3, round1(secondsPerTeam - spinSeconds - settleSeconds));
+    return {
+      totalTeams: safeTeams,
+      totalDurationSeconds: safeTotalDur,
+      secondsPerTeam,
+      introSeconds,
+      spinSeconds,
+      settleSeconds,
+      spinProfile: 'dramatic_9_5s',
+    };
+  }
+
+  const spinSeconds = CEREMONY_FAST_SPIN_SECONDS;
+  const settleSeconds = Math.max(4, round1(secondsPerTeam * 0.3));
+  const introSeconds = Math.max(3, round1(secondsPerTeam - spinSeconds - settleSeconds));
   return {
     totalTeams: safeTeams,
     totalDurationSeconds: safeTotalDur,
@@ -114,6 +141,7 @@ export function buildCeremonyScheduleConfig(
     introSeconds,
     spinSeconds,
     settleSeconds,
+    spinProfile: 'fast_5s',
   };
 }
 
@@ -174,6 +202,7 @@ export function createInitialCeremonyState(params: {
     intro_seconds: schedule.introSeconds,
     spin_seconds: schedule.spinSeconds,
     settle_seconds: schedule.settleSeconds,
+    spin_profile: schedule.spinProfile,
     reveal_order_team_ids: order,
     order_mode: params.orderMode ?? 'random_pot',
     current_index: 0,
@@ -208,7 +237,11 @@ export function computeCeremonyLiveTick(
     ceremonyState.total_teams || ceremonyState.reveal_order_team_ids?.length || 1,
   );
   const introMs = Math.max(0, (ceremonyState.intro_seconds ?? 28) * 1000);
-  const spinMs = Math.max(1000, (ceremonyState.spin_seconds ?? CEREMONY_SPIN_SECONDS) * 1000);
+  const defaultSpinSec =
+    ceremonyState.spin_profile === 'fast_5s'
+      ? CEREMONY_FAST_SPIN_SECONDS
+      : CEREMONY_SPIN_SECONDS;
+  const spinMs = Math.max(1000, (ceremonyState.spin_seconds ?? defaultSpinSec) * 1000);
   const settleMs = Math.max(0, (ceremonyState.settle_seconds ?? 12.5) * 1000);
   const turnDurationMs = Math.max(1000, introMs + spinMs + settleMs);
   const storedIndex = Math.max(0, ceremonyState.current_index ?? 0);
