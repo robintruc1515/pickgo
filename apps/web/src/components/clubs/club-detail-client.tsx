@@ -1,10 +1,14 @@
 'use client';
 
-import { MoreVertical as GuestMoreIcon, Trash2 as GuestTrashIcon } from 'lucide-react';
+import { MoreVertical as GuestMoreIcon, Pencil as GuestPencilIcon, Trash2 as GuestTrashIcon } from 'lucide-react';
 import {
   DeleteGuestPlayerModal,
   type DeleteGuestTarget,
 } from '@/components/clubs/delete-guest-player-modal';
+import {
+  RenameGhostPlayerModal,
+  type RenameGhostPlayerTarget,
+} from '@/components/players/rename-ghost-player-modal';
 import { canManageGuestPlayerDeletion } from '@/lib/clubs/guest-player-deletion';
 
 import { useMemo, useState } from 'react';
@@ -260,6 +264,7 @@ export function ClubDetailClient({
   const [guests, setGuests] = useState<ClubGuestRow[]>(initialGuests);
   const [guestActionTarget, setGuestActionTarget] = useState<ClubGuestRow | null>(null);
   const [deleteGuestTarget, setDeleteGuestTarget] = useState<DeleteGuestTarget | null>(null);
+  const [renameGhostTarget, setRenameGhostTarget] = useState<RenameGhostPlayerTarget | null>(null);
   const canDeleteGuests = canManageGuestPlayerDeletion({
     role: myRole,
     isPlatformAdmin,
@@ -1860,22 +1865,40 @@ export function ClubDetailClient({
                 Đóng
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                const target = guestActionTarget;
-                setGuestActionTarget(null);
-                setDeleteGuestTarget({
-                  id: target.id,
-                  name: target.name,
-                  clubId: club.id,
-                });
-              }}
-              className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 text-sm font-bold text-[#C81E3A] transition hover:bg-red-100"
-            >
-              <GuestTrashIcon className="h-5 w-5 shrink-0" />
-              <span>Xóa hồ sơ khách</span>
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = guestActionTarget;
+                  setGuestActionTarget(null);
+                  setRenameGhostTarget({
+                    playerId: target.id,
+                    currentName: target.name,
+                    clubId: club.id,
+                  });
+                }}
+                className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-emerald-200 bg-[#ECFDF5] px-4 text-sm font-bold text-[#0F3D2E] transition hover:bg-emerald-100"
+              >
+                <GuestPencilIcon className="h-5 w-5 shrink-0" />
+                <span>Sửa tên VĐV Ghost</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = guestActionTarget;
+                  setGuestActionTarget(null);
+                  setDeleteGuestTarget({
+                    id: target.id,
+                    name: target.name,
+                    clubId: club.id,
+                  });
+                }}
+                className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 text-sm font-bold text-[#C81E3A] transition hover:bg-red-100"
+              >
+                <GuestTrashIcon className="h-5 w-5 shrink-0" />
+                <span>Xóa hồ sơ khách</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1892,6 +1915,21 @@ export function ClubDetailClient({
               : `Đã gỡ "${playerName}" khỏi danh bạ CLB và bảo toàn lịch sử thi đấu.`,
             'ok',
           );
+        }}
+      />
+
+      <RenameGhostPlayerModal
+        open={Boolean(renameGhostTarget)}
+        target={renameGhostTarget}
+        onClose={() => setRenameGhostTarget(null)}
+        onRenamed={(res) => {
+          setGuests((prev) =>
+            prev.map((item) =>
+              item.id === res.player_id ? { ...item, name: res.new_name } : item,
+            ),
+          );
+          showToast(`Đã đổi tên "${res.old_name}" → "${res.new_name}"`, 'ok');
+          router.refresh();
         }}
       />
     </div>

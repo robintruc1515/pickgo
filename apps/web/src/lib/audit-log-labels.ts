@@ -108,6 +108,7 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   super_admin_disable_draw_preset: 'Tắt kịch bản chia bảng (Super Admin)',
   delete_guest_player: 'Xóa vĩnh viễn hồ sơ khách (Ghost)',
   archive_guest_player: 'Gỡ hồ sơ khách khỏi danh bạ CLB',
+  rename_ghost_player: 'Sửa tên VĐV Ghost',
   super_admin_merge_duplicate_phone_profile: 'Gộp hồ sơ trùng SĐT (Super Admin)',
 };
 

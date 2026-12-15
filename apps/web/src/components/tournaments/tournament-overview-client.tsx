@@ -31,6 +31,7 @@ import {
   X,
   ClipboardList,
   Link2,
+  Pencil,
   Tv,
   Camera,
   Settings,
@@ -166,6 +167,13 @@ const LinkGhostAccountModal = dynamic(
   () =>
     import('@/components/admin/link-ghost-account-modal').then(
       (m) => m.LinkGhostAccountModal,
+    ),
+  { ssr: false },
+);
+const RenameGhostPlayerModal = dynamic(
+  () =>
+    import('@/components/players/rename-ghost-player-modal').then(
+      (m) => m.RenameGhostPlayerModal,
     ),
   { ssr: false },
 );
@@ -311,6 +319,12 @@ export function TournamentOverviewClient({
 
   const [honorNotice, setHonorNotice] = useState('');
   const [ghostSheetOpen, setGhostSheetOpen] = useState(false);
+  const [renameGhostTarget, setRenameGhostTarget] = useState<{
+    playerId: string;
+    currentName: string;
+    tournamentId?: string | null;
+    clubId?: string | null;
+  } | null>(null);
   const [memberPickerOpen, setMemberPickerOpen] = useState(false);
   const [pasteDrawerOpen, setPasteDrawerOpen] = useState(false);
   const [claimLinksSheetOpen, setClaimLinksSheetOpen] = useState(false);
@@ -1289,6 +1303,26 @@ export function TournamentOverviewClient({
                                         )}
                                       <span>{mb.name}</span>
                                     </button>
+                                    {isAdmin && !mb.profile_id && Boolean(mb.player_id) && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setRenameGhostTarget({
+                                            playerId: mb.player_id!,
+                                            currentName: mb.name,
+                                            tournamentId: tournament.id,
+                                            clubId: tournament.clubId,
+                                          });
+                                        }}
+                                        aria-label="Sửa tên VĐV Ghost"
+                                        title={`Sửa tên Ghost ${mb.name}`}
+                                        data-testid={`rename-ghost-btn-${mb.player_id}`}
+                                        className="inline-flex min-w-[36px] min-h-[36px] items-center justify-center rounded-lg text-slate-400 hover:text-[#0F3D2E] hover:bg-emerald-50 transition-colors"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
                                 </span>
                               ))}
                             </div>
@@ -2151,6 +2185,17 @@ export function TournamentOverviewClient({
           setHonorNotice(
             `Đã liên kết ${res.ghost_name} → ${res.target_display_name} (${res.mode === 'merge_into_existing' ? 'gộp hồ sơ' : 'gắn tài khoản mới'}).`,
           );
+          router.refresh();
+        }}
+      />
+
+      <RenameGhostPlayerModal
+        open={Boolean(renameGhostTarget)}
+        target={renameGhostTarget}
+        onClose={() => setRenameGhostTarget(null)}
+        onRenamed={(res) => {
+          setRenameGhostTarget(null);
+          setHonorNotice(`Đã đổi tên "${res.old_name}" → "${res.new_name}"`);
           router.refresh();
         }}
       />

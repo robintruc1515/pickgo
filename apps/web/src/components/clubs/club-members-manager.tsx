@@ -25,12 +25,16 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { UserProfileLink } from '@/components/UserProfileLink';
-import { MoreVertical as GuestMoreIcon, Trash2 as GuestTrashIcon } from 'lucide-react';
+import { MoreVertical as GuestMoreIcon, Pencil as GuestPencilIcon, Trash2 as GuestTrashIcon } from 'lucide-react';
 import { QuickAddGhostPlayerSheet } from '@/components/clubs/quick-add-ghost-player-sheet';
 import {
   DeleteGuestPlayerModal,
   type DeleteGuestTarget,
 } from '@/components/clubs/delete-guest-player-modal';
+import {
+  RenameGhostPlayerModal,
+  type RenameGhostPlayerTarget,
+} from '@/components/players/rename-ghost-player-modal';
 import { canManageGuestPlayerDeletion } from '@/lib/clubs/guest-player-deletion';
 import { ClubRolesSheet } from '@/components/clubs/club-roles-sheet';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
@@ -95,6 +99,7 @@ export function ClubMembersManager({
   const [guests, setGuests] = useState<ManagedGuest[]>(initialGuests);
   const [guestActionTarget, setGuestActionTarget] = useState<ManagedGuest | null>(null);
   const [deleteGuestTarget, setDeleteGuestTarget] = useState<DeleteGuestTarget | null>(null);
+  const [renameGhostTarget, setRenameGhostTarget] = useState<RenameGhostPlayerTarget | null>(null);
   const canDeleteGuests = canManageGuestPlayerDeletion({
     role: myRole,
     isPlatformAdmin,
@@ -574,14 +579,31 @@ export function ClubMembersManager({
                     )}
                   </div>
                   {canDeleteGuests && (
-                    <button
-                      type="button"
-                      onClick={() => setGuestActionTarget(guest)}
-                      aria-label={`Tùy chọn cho ${guest.name}`}
-                      className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-                    >
-                      <GuestMoreIcon className="h-5 w-5" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRenameGhostTarget({
+                            playerId: guest.id,
+                            currentName: guest.name,
+                            clubId,
+                          })
+                        }
+                        aria-label={`Sửa tên VĐV Ghost ${guest.name}`}
+                        data-testid={`club-rename-ghost-btn-${guest.id}`}
+                        className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-slate-500 transition hover:bg-emerald-50 hover:text-[#0F3D2E]"
+                      >
+                        <GuestPencilIcon className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGuestActionTarget(guest)}
+                        aria-label={`Tùy chọn cho ${guest.name}`}
+                        className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                      >
+                        <GuestMoreIcon className="h-5 w-5" />
+                      </button>
+                    </div>
                   )}
                 </div>
               );
@@ -614,22 +636,40 @@ export function ClubMembersManager({
                 Đóng
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                const target = guestActionTarget;
-                setGuestActionTarget(null);
-                setDeleteGuestTarget({
-                  id: target.id,
-                  name: target.name,
-                  clubId,
-                });
-              }}
-              className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 text-sm font-bold text-[#C81E3A] transition hover:bg-red-100"
-            >
-              <GuestTrashIcon className="h-5 w-5 shrink-0" />
-              <span>Xóa hồ sơ khách</span>
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = guestActionTarget;
+                  setGuestActionTarget(null);
+                  setRenameGhostTarget({
+                    playerId: target.id,
+                    currentName: target.name,
+                    clubId,
+                  });
+                }}
+                className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-emerald-200 bg-[#ECFDF5] px-4 text-sm font-bold text-[#0F3D2E] transition hover:bg-emerald-100"
+              >
+                <GuestPencilIcon className="h-5 w-5 shrink-0" />
+                <span>Sửa tên VĐV Ghost</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = guestActionTarget;
+                  setGuestActionTarget(null);
+                  setDeleteGuestTarget({
+                    id: target.id,
+                    name: target.name,
+                    clubId,
+                  });
+                }}
+                className="flex min-h-[48px] w-full items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 text-sm font-bold text-[#C81E3A] transition hover:bg-red-100"
+              >
+                <GuestTrashIcon className="h-5 w-5 shrink-0" />
+                <span>Xóa hồ sơ khách</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -645,6 +685,21 @@ export function ClubMembersManager({
               ? `Đã xóa vĩnh viễn hồ sơ khách "${playerName}".`
               : `Đã gỡ "${playerName}" khỏi danh bạ CLB và bảo toàn lịch sử thi đấu.`,
           );
+          router.refresh();
+        }}
+      />
+
+      <RenameGhostPlayerModal
+        open={Boolean(renameGhostTarget)}
+        target={renameGhostTarget}
+        onClose={() => setRenameGhostTarget(null)}
+        onRenamed={(res) => {
+          setGuests((prev) =>
+            prev.map((item) =>
+              item.id === res.player_id ? { ...item, name: res.new_name } : item,
+            ),
+          );
+          setNotice(`Đã đổi tên "${res.old_name}" → "${res.new_name}"`);
           router.refresh();
         }}
       />

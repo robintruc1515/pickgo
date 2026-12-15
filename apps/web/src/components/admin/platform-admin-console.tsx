@@ -22,6 +22,7 @@ import {
   MapPin,
   MessageSquare,
   MoreHorizontal,
+  Pencil,
   Phone,
   RefreshCw,
   RotateCcw,
@@ -58,6 +59,10 @@ import {
   LinkGhostAccountModal,
   type LinkGhostTarget,
 } from '@/components/admin/link-ghost-account-modal';
+import {
+  RenameGhostPlayerModal,
+  type RenameGhostPlayerTarget,
+} from '@/components/players/rename-ghost-player-modal';
 import {
   AdminArchiveClubSheet,
   type ArchiveClubTarget,
@@ -380,6 +385,7 @@ export function PlatformAdminConsole({
   const [ghostsLoading, setGhostsLoading] = useState(false);
 
   const [linkGhostTarget, setLinkGhostTarget] = useState<LinkGhostTarget | null>(null);
+  const [renameGhostTarget, setRenameGhostTarget] = useState<RenameGhostPlayerTarget | null>(null);
 
   // Tournaments tab & transfer modal
   const [tournamentsPage, setTournamentsPage] =
@@ -2231,7 +2237,22 @@ export function PlatformAdminConsole({
                       <span className="text-[10px] font-mono text-slate-400 truncate">
                         ID: {g.player_id.slice(0, 8)}...
                       </span>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          data-testid={`ghost-rename-btn-${g.player_id}`}
+                          onClick={() =>
+                            setRenameGhostTarget({
+                              playerId: g.player_id,
+                              currentName: displayName,
+                              clubId: g.club_id ?? null,
+                            })
+                          }
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F3D2E] hover:bg-emerald-50 active:scale-[0.98] transition shrink-0"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Sửa tên</span>
+                        </button>
                         <button
                           type="button"
                           data-testid={`ghost-link-btn-${g.player_id}`}
@@ -2693,6 +2714,24 @@ export function PlatformAdminConsole({
             ),
             fetchMembers(memberSearch, memberStatus, memberOffset),
             fetchClubs(clubSearch, clubPlan, clubOffset),
+          ]);
+        }}
+      />
+
+      <RenameGhostPlayerModal
+        open={Boolean(renameGhostTarget)}
+        target={renameGhostTarget}
+        onClose={() => setRenameGhostTarget(null)}
+        onRenamed={(res) => {
+          showToast('success', `Đã đổi tên "${res.old_name}" → "${res.new_name}"`);
+          void Promise.all([
+            fetchGhosts(
+              memberStatus === 'guests' ? memberSearch : ghostSearch,
+              memberStatus === 'guests' ? 'all' : ghostScope,
+              memberStatus === 'guests' ? 'all' : ghostClubId,
+              memberStatus === 'guests' ? memberOffset : ghostOffset,
+            ),
+            fetchMembers(memberSearch, memberStatus, memberOffset),
           ]);
         }}
       />
