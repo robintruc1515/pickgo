@@ -916,6 +916,7 @@ export function DrawAndStandingsPanel({
             <LiveDrawDirectorPanel
               eventId={category.id}
               isAdmin={isAdmin}
+              isPlatformAdmin={isPlatformAdmin}
               onPublished={() => router.refresh()}
             />
           )}

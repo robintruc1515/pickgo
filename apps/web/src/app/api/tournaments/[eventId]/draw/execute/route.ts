@@ -140,12 +140,17 @@ export async function POST(
 
     const roomState = roomData as PublicDrawRoomState;
 
-    // Authorize manager / club staff explicitly before computing
+    // Authorize manager / club staff / Super Admin explicitly before computing
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: canManage } = await (supabase as any).rpc('is_tournament_manager', {
-      p_tournament_id: roomState.event.tournament_id,
-    });
-    let isAuthorized = Boolean(canManage);
+    const [{ data: canManage }, { data: isPlatAdmin }, { data: profileRow }] = await Promise.all([
+      (supabase as any).rpc('is_tournament_manager', {
+        p_tournament_id: roomState.event.tournament_id,
+      }),
+      (supabase as any).rpc('is_platform_admin'),
+      supabase.from('profiles').select('is_platform_admin').eq('id', user.id).maybeSingle(),
+    ]);
+    const isSuperAdmin = Boolean(isPlatAdmin) || Boolean(profileRow?.is_platform_admin);
+    let isAuthorized = Boolean(canManage) || isSuperAdmin;
     if (!isAuthorized && roomState.event.club_id) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data: isStaff } = await (supabase as any).rpc('is_club_staff', {
@@ -161,12 +166,12 @@ export async function POST(
       );
     }
 
-    // Check redraw reason upfront if prior draw already revealed/published
+    // Check redraw reason upfront if prior draw already revealed/published (waived for Super Admin)
     const hasPriorReveal =
       roomState.draw !== null &&
       (roomState.draw.reveal_status === 'revealing' || roomState.draw.reveal_status === 'published');
     const cleanReason = typeof body.redrawReason === 'string' ? body.redrawReason.trim() : '';
-    if (hasPriorReveal && cleanReason.length < 5) {
+    if (hasPriorReveal && !isSuperAdmin && cleanReason.length < 5) {
       return NextResponse.json(
         {
           error: 'Bắt buộc nhập lý do bốc thăm lại (tối thiểu 5 ký tự) để lưu Nhật ký BTC.',
@@ -175,6 +180,12 @@ export async function POST(
         { status: 400 },
       );
     }
+    const effectiveRedrawReason =
+      cleanReason.length > 0
+        ? cleanReason
+        : hasPriorReveal && isSuperAdmin
+          ? 'Super Admin bốc thăm lại'
+          : null;
 
     // Filter players if caller provided an explicit subset
     const selectedIdSet =
@@ -263,7 +274,7 @@ export async function POST(
         p_reveal_pace: revealPace,
         p_rng_seed: rngSeed,
         p_snapshot: snapshotPayload,
-        p_redraw_reason: cleanReason || null,
+        p_redraw_reason: effectiveRedrawReason,
       },
     );
 

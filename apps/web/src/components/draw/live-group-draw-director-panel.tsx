@@ -854,7 +854,7 @@ export function LiveGroupDrawDirectorPanel({
         </div>
       )}
 
-      {/* Re-draw Reason Modal */}
+      {/* Redraw Reason Modal */}
       {redrawModalOpen && (
         <div
           role="dialog"
@@ -870,15 +870,36 @@ export function LiveGroupDrawDirectorPanel({
               Bốc thăm lại (Ghi Nhật ký BTC)
             </h4>
             <p className="text-xs text-slate-600">
-              Giải đấu đã có bản bốc thăm trước đó. Vui lòng nhập lý do tối thiểu 5 ký tự để lưu Nhật ký hệ thống và phát sóng đồng bộ lại cho VĐV.
+              {isPlatformAdmin
+                ? 'Giải đấu đã có bản bốc thăm trước đó. Super Admin có thể để trống lý do (hệ thống sẽ tự ghi "Super Admin bốc thăm lại" vào Nhật ký).'
+                : 'Giải đấu đã có bản bốc thăm trước đó. Vui lòng nhập lý do tối thiểu 5 ký tự để lưu Nhật ký hệ thống và phát sóng đồng bộ lại cho VĐV.'}
             </p>
-            <textarea
-              rows={3}
-              value={redrawReason}
-              onChange={(e) => setRedrawReason(e.target.value)}
-              placeholder="VD: Bổ sung thêm 1 cặp VĐV đăng ký muộn trước giờ khai mạc..."
-              className="w-full rounded-xl border border-slate-200 p-3 text-xs text-[#0F172A]"
-            />
+            <div className="space-y-1.5">
+              <label
+                htmlFor="pickgo-group-redraw-reason"
+                className="block text-xs font-bold text-slate-700"
+              >
+                {isPlatformAdmin ? (
+                  'Lý do bốc thăm lại (tùy chọn với Super Admin)'
+                ) : (
+                  <>
+                    Lý do bốc thăm lại <span className="text-red-600">*</span>
+                  </>
+                )}
+              </label>
+              <textarea
+                id="pickgo-group-redraw-reason"
+                rows={3}
+                value={redrawReason}
+                onChange={(e) => setRedrawReason(e.target.value)}
+                placeholder={
+                  isPlatformAdmin
+                    ? 'Lý do bốc thăm lại (tùy chọn với Super Admin)'
+                    : 'VD: Bổ sung thêm 1 cặp VĐV đăng ký muộn trước giờ khai mạc...'
+                }
+                className="w-full rounded-xl border border-slate-200 p-3 text-xs text-[#0F172A]"
+              />
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
@@ -889,12 +910,12 @@ export function LiveGroupDrawDirectorPanel({
               </button>
               <button
                 type="button"
-                disabled={redrawReason.trim().length < 5}
+                disabled={!isPlatformAdmin && redrawReason.trim().length < 5}
                 onClick={() => {
                   const r = redrawReason.trim();
                   setRedrawModalOpen(false);
                   setRedrawReason('');
-                  void handleExecuteSpin(r);
+                  void handleExecuteSpin(r || undefined);
                 }}
                 className="min-h-[42px] rounded-xl bg-[#C81E3A] px-4 text-xs font-extrabold text-white disabled:opacity-50"
               >

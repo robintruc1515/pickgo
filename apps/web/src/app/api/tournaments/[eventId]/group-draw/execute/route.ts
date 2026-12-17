@@ -158,9 +158,13 @@ export async function POST(
     const tournament = cat.tournaments as unknown as { club_id: string | null } | null;
     const clubId = tournament?.club_id ?? null;
 
+    // Verify Super Admin explicitly from profiles + RPC on server
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: isPlatAdmin } = await (supabase as any).rpc('is_platform_admin');
-    const isSuperAdmin = Boolean(isPlatAdmin);
+    const [{ data: isPlatAdmin }, { data: profileRow }] = await Promise.all([
+      (supabase as any).rpc('is_platform_admin'),
+      supabase.from('profiles').select('is_platform_admin').eq('id', user.id).maybeSingle(),
+    ]);
+    const isSuperAdmin = Boolean(isPlatAdmin) || Boolean(profileRow?.is_platform_admin);
 
     if (revealPace === 'ceremony_10m' && !isSuperAdmin) {
       return NextResponse.json(
@@ -492,6 +496,32 @@ export async function POST(
           })
         : null;
 
+    const trimmedReason = typeof body.reason === 'string' ? body.reason.trim() : '';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: priorRevealedRow } = await (supabase as any)
+      .from('draws')
+      .select('id')
+      .eq('category_id', eventId)
+      .eq('draw_scope', drawScope)
+      .in('reveal_status', ['revealing', 'published'])
+      .limit(1)
+      .maybeSingle();
+    const isRedraw = Boolean(priorRevealedRow);
+
+    if (isRedraw && !isSuperAdmin && trimmedReason.length < 5) {
+      return NextResponse.json(
+        { error: 'Bắt buộc nhập lý do bốc thăm lại (tối thiểu 5 ký tự) để lưu Nhật ký BTC.' },
+        { status: 400 },
+      );
+    }
+
+    const effectiveReason =
+      trimmedReason.length > 0
+        ? trimmedReason
+        : isRedraw && isSuperAdmin
+          ? 'Super Admin bốc thăm lại'
+          : null;
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data: commitRes, error: commitErr } = await (supabase as any).rpc(
       'commit_group_draw_snapshot',
@@ -503,7 +533,7 @@ export async function POST(
         p_rng_seed: rngSeed,
         p_locked_entries: teams,
         p_result_snapshot: resultSnapshot,
-        p_reason: body.reason ?? null,
+        p_reason: effectiveReason,
         p_ceremony_duration_seconds: ceremonyDurationSeconds,
         p_ceremony_state: ceremonyStatePayload,
       },

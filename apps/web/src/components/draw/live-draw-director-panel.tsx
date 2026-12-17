@@ -46,6 +46,7 @@ import {
 export interface LiveDrawDirectorPanelProps {
   eventId: string;
   isAdmin: boolean;
+  isPlatformAdmin?: boolean;
   onPublished?: () => void;
 }
 
@@ -78,6 +79,7 @@ const STRATEGY_OPTIONS: Array<{ value: UnbalancedStrategy; label: string }> = [
 export function LiveDrawDirectorPanel({
   eventId,
   isAdmin,
+  isPlatformAdmin = false,
   onPublished,
 }: LiveDrawDirectorPanelProps) {
   const {
@@ -188,8 +190,6 @@ export function LiveDrawDirectorPanel({
     [enginePlayers, effectiveFixedPairs, currentMode, unbalancedStrategy],
   );
 
-  if (!isAdmin) return null;
-
   const hasPriorReveal =
     activeDraw !== null &&
     !isGroupOrCeremonyDrawRecord(activeDraw) &&
@@ -205,6 +205,8 @@ export function LiveDrawDirectorPanel({
     () => safeArray(activeDraw?.reserve_players),
     [activeDraw?.reserve_players],
   );
+
+  if (!isAdmin && !isPlatformAdmin) return null;
   const liveRoomPath = eventInfo?.tournament_slug
     ? `/live/${eventInfo.tournament_slug}?draw=1`
     : '';
@@ -339,11 +341,11 @@ export function LiveDrawDirectorPanel({
 
   const handleConfirmRedraw = () => {
     const trimmed = redrawReason.trim();
-    if (trimmed.length < 5) {
+    if (!isPlatformAdmin && trimmed.length < 5) {
       setRedrawError('Bắt buộc nhập lý do tối thiểu 5 ký tự (VD: VĐV Nam báo nghỉ đột xuất).');
       return;
     }
-    void executeSpinNow(trimmed);
+    void executeSpinNow(trimmed || undefined);
   };
 
   const handlePublishTeams = async () => {
@@ -913,7 +915,9 @@ export function LiveDrawDirectorPanel({
                   Xác nhận Bốc Thăm Lại (Lần #{(activeDraw?.version ?? 1) + 1})
                 </h4>
                 <p className="mt-1 text-xs text-slate-600">
-                  Để đảm bảo minh bạch, mọi lần quay lại đều tăng phiên bản và ghi lưu vào Nhật ký BTC.
+                  {isPlatformAdmin
+                    ? 'Super Admin có thể để trống lý do (hệ thống tự ghi "Super Admin bốc thăm lại" vào Nhật ký BTC).'
+                    : 'Để đảm bảo minh bạch, mọi lần quay lại đều tăng phiên bản và ghi lưu vào Nhật ký BTC.'}
                 </p>
               </div>
               <button
@@ -931,7 +935,13 @@ export function LiveDrawDirectorPanel({
                 htmlFor="pickgo-redraw-reason"
                 className="block text-xs font-bold text-slate-700"
               >
-                Lý do bốc thăm lại <span className="text-red-600">*</span>
+                {isPlatformAdmin ? (
+                  'Lý do bốc thăm lại (tùy chọn với Super Admin)'
+                ) : (
+                  <>
+                    Lý do bốc thăm lại <span className="text-red-600">*</span>
+                  </>
+                )}
               </label>
               <textarea
                 id="pickgo-redraw-reason"
@@ -941,7 +951,11 @@ export function LiveDrawDirectorPanel({
                   setRedrawReason(e.target.value);
                   if (redrawError) setRedrawError(null);
                 }}
-                placeholder="VD: VĐV Nguyễn Văn A chấn thương báo nghỉ đột xuất, bổ sung VĐV thay thế..."
+                placeholder={
+                  isPlatformAdmin
+                    ? 'Lý do bốc thăm lại (tùy chọn với Super Admin)'
+                    : 'VD: VĐV Nguyễn Văn A chấn thương báo nghỉ đột xuất, bổ sung VĐV thay thế...'
+                }
                 className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base text-slate-900 focus:border-[#0F3D2E] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20"
               />
               {redrawError && (
