@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeAutoStartTriggerDelayMs,
   computeCountdownParts,
   formatScheduleZaloInviteLine,
   formatVietnamDrawDateTime,
@@ -50,5 +51,25 @@ describe('draw-lobby-countdown', () => {
       '⏰ Giờ quay dự kiến: 20:00 ngày 17/12/2026 — Vào phòng chờ ngay để cùng đếm ngược!',
     );
     expect(formatScheduleZaloInviteLine(null)).toBeNull();
+  });
+
+  it('flags final 3 seconds and staggers auto-start trigger delays safely', () => {
+    const baseMs = Date.UTC(2026, 11, 17, 13, 0, 0);
+    const target = new Date(baseMs + 3000).toISOString();
+
+    const p3 = computeCountdownParts(target, baseMs);
+    expect(p3.totalSeconds).toBe(3);
+    expect(p3.isFinalTenSeconds).toBe(true);
+    expect(p3.isFinalThreeSeconds).toBe(true);
+
+    const p4 = computeCountdownParts(target, baseMs - 1000);
+    expect(p4.totalSeconds).toBe(4);
+    expect(p4.isFinalTenSeconds).toBe(true);
+    expect(p4.isFinalThreeSeconds).toBe(false);
+
+    expect(computeAutoStartTriggerDelayMs(true, 0)).toBe(0);
+    expect(computeAutoStartTriggerDelayMs(true, 1)).toBe(150);
+    expect(computeAutoStartTriggerDelayMs(false, 0)).toBe(600);
+    expect(computeAutoStartTriggerDelayMs(false, 1)).toBe(1400);
   });
 });

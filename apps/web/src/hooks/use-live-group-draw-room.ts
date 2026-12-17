@@ -30,7 +30,16 @@ interface RoomSubscriber {
   onDrawStarted: (payload: GroupDrawStartedBroadcast | undefined) => void;
   onDrawPublished: () => void;
   onCeremonyTickUpdated: () => void;
-  onScheduleUpdated: (payload: { scheduled_start_at?: string | null; server_now?: string } | undefined) => void;
+  onScheduleUpdated: (
+    payload:
+      | {
+          scheduled_start_at?: string | null;
+          auto_start_on_countdown?: boolean;
+          server_now?: string;
+        }
+      | undefined,
+  ) => void;
+  onAutoStartFailed: (payload: { draw_id?: string; error?: string } | undefined) => void;
   onCeremonyReaction: (item: CeremonyReactionBroadcast) => void;
   onDbChange: () => void;
 }
@@ -107,6 +116,7 @@ export function useLiveGroupDrawRoom({
   const [liveTriggerVersion, setLiveTriggerVersion] = useState<number>(0);
   const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
   const [reactions, setReactions] = useState<CeremonyReactionBroadcast[]>([]);
+  const [autoStartError, setAutoStartError] = useState<string | null>(null);
   const lastReactionSentRef = useRef<number>(0);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
@@ -193,10 +203,12 @@ export function useLiveGroupDrawRoom({
       onPresence: (list) => setOnlineMembers(list),
       onConnected: (isConn) => setConnected(isConn),
       onLobbyOpened: () => {
+        setAutoStartError(null);
         void refreshState();
         onLobbyOpenedRef.current?.();
       },
       onDrawStarted: (payload) => {
+        setAutoStartError(null);
         if (payload?.versionNumber) {
           setLiveTriggerVersion(payload.versionNumber);
         }
@@ -213,25 +225,37 @@ export function useLiveGroupDrawRoom({
         void refreshState();
       },
       onScheduleUpdated: (payload) => {
+        setAutoStartError(null);
         if (payload?.server_now) {
           const parsedServer = Date.parse(payload.server_now);
           if (Number.isFinite(parsedServer)) {
             setClockOffsetMs(parsedServer - Date.now());
           }
         }
-        if (payload && 'scheduled_start_at' in payload) {
+        if (payload && ('scheduled_start_at' in payload || 'auto_start_on_countdown' in payload)) {
           setState((prev) =>
             prev?.active_draw
               ? {
                   ...prev,
                   active_draw: {
                     ...prev.active_draw,
-                    scheduled_start_at: payload.scheduled_start_at ?? null,
+                    ...('scheduled_start_at' in payload
+                      ? { scheduled_start_at: payload.scheduled_start_at ?? null }
+                      : {}),
+                    ...('auto_start_on_countdown' in payload
+                      ? { auto_start_on_countdown: Boolean(payload.auto_start_on_countdown) }
+                      : {}),
                   },
                 }
               : prev,
           );
         }
+        void refreshState();
+      },
+      onAutoStartFailed: (payload) => {
+        setAutoStartError(
+          payload?.error || 'Không thể tự động khởi chạy vòng quay khi hết giờ.',
+        );
         void refreshState();
       },
       onCeremonyReaction: (item) => {
@@ -298,9 +322,17 @@ export function useLiveGroupDrawRoom({
         })
         .on('broadcast', { event: 'draw_schedule_updated' }, (msg) => {
           const payload = msg.payload as
-            | { scheduled_start_at?: string | null; server_now?: string }
+            | {
+                scheduled_start_at?: string | null;
+                auto_start_on_countdown?: boolean;
+                server_now?: string;
+              }
             | undefined;
           createdEntry.subscribers.forEach((s) => s.onScheduleUpdated(payload));
+        })
+        .on('broadcast', { event: 'draw_auto_start_failed' }, (msg) => {
+          const payload = msg.payload as { draw_id?: string; error?: string } | undefined;
+          createdEntry.subscribers.forEach((s) => s.onAutoStartFailed(payload));
         })
         .on('broadcast', { event: 'ceremony_reaction' }, (msg) => {
           const raw = msg.payload as Partial<CeremonyReactionBroadcast> | undefined;
@@ -475,11 +507,17 @@ export function useLiveGroupDrawRoom({
     );
   }, [onlineMembers]);
 
+  const clearAutoStartError = useCallback(() => {
+    setAutoStartError(null);
+  }, []);
+
   return {
     state,
     loading,
     isOfflineCache,
     error,
+    autoStartError,
+    clearAutoStartError,
     connected,
     onlineMembers,
     onlineCount: onlineMembers.length,

@@ -7,6 +7,7 @@ export interface CountdownParts {
   seconds: number;
   showDays: boolean;
   isFinalTenSeconds: boolean;
+  isFinalThreeSeconds: boolean;
   isReached: boolean;
 }
 
@@ -24,6 +25,7 @@ export function computeCountdownParts(
       seconds: 0,
       showDays: false,
       isFinalTenSeconds: false,
+      isFinalThreeSeconds: false,
       isReached: false,
     };
   }
@@ -38,6 +40,7 @@ export function computeCountdownParts(
       seconds: 0,
       showDays: false,
       isFinalTenSeconds: false,
+      isFinalThreeSeconds: false,
       isReached: false,
     };
   }
@@ -53,6 +56,7 @@ export function computeCountdownParts(
       seconds: 0,
       showDays: false,
       isFinalTenSeconds: false,
+      isFinalThreeSeconds: false,
       isReached: true,
     };
   }
@@ -75,8 +79,24 @@ export function computeCountdownParts(
     seconds,
     showDays,
     isFinalTenSeconds: totalSeconds >= 1 && totalSeconds <= 10,
+    isFinalThreeSeconds: totalSeconds >= 1 && totalSeconds <= 3,
     isReached: false,
   };
+}
+
+/**
+ * Staggers auto-start trigger delays so BTC / Super Admin / TV Mode trigger
+ * first (0-150ms) and spectators stagger over 600-1400ms (Zero Thundering Herd).
+ */
+export function computeAutoStartTriggerDelayMs(
+  isPriorityClient: boolean,
+  randomFraction: number = Math.random(),
+): number {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(randomFraction) ? randomFraction : 0.5));
+  if (isPriorityClient) {
+    return Math.round(clamped * 150);
+  }
+  return Math.round(600 + clamped * 800);
 }
 
 function getVietnamDateParts(iso: string): {

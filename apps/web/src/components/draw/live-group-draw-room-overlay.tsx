@@ -7,6 +7,7 @@ import { GroupSlotReel, type GroupReelCandidate } from '@/components/draw/group-
 import { CeremonyGroupDrawStage } from '@/components/draw/ceremony-group-draw-stage';
 import { GroupRevealCard } from '@/components/draw/group-reveal-card';
 import { DrawLobbyCountdown } from '@/components/draw/draw-lobby-countdown';
+import { useAutoStartCountdownTrigger } from '@/hooks/use-auto-start-countdown-trigger';
 import {
   extractSafeGroupDrawSnapshot,
   safeArray,
@@ -79,6 +80,16 @@ export function LiveGroupDrawRoomOverlay({
   }, [tvMode]);
 
   const draw = state?.active_draw ?? null;
+  const { isAutoStarting } = useAutoStartCountdownTrigger({
+    eventId: state?.event?.id,
+    drawId: draw?.id,
+    revealStatus: draw?.reveal_status,
+    scheduledStartAt: draw?.scheduled_start_at,
+    autoStartOnCountdown: Boolean(draw?.auto_start_on_countdown),
+    clockOffsetMs,
+    isPriorityClient: Boolean(tvMode || isAdmin || isPlatformAdmin),
+    onRefreshState,
+  });
   const safeTeams = useMemo(() => safeArray(state?.teams), [state?.teams]);
   const snapshot = useMemo(
     () => extractSafeGroupDrawSnapshot(draw?.result_snapshot),
@@ -304,6 +315,8 @@ export function LiveGroupDrawRoomOverlay({
               tvMode={tvMode}
               audioUnlocked={audioUnlocked}
               muted={muted}
+              autoStartOnCountdown={Boolean(draw.auto_start_on_countdown)}
+              isAutoStarting={isAutoStarting}
             />
             {!tvMode && (
               <button

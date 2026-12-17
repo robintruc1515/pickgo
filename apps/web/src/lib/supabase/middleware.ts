@@ -82,9 +82,12 @@ export async function updateSession(request: NextRequest) {
     '/api/push/dispatch',
     '/api/cron/news-bot',
   ];
-  const isPublic = publicPaths.some(
-    (path) => pathname === path || pathname.startsWith(`${path}/`),
+  const isPublicAutoStartEndpoint = /^\/api\/tournaments\/[^/]+\/group-draw\/auto-start\/?$/.test(
+    pathname,
   );
+  const isPublic =
+    isPublicAutoStartEndpoint ||
+    publicPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
   const isEntryAuthRoute = pathname === '/' || pathname === '/login';
 
   // Fast-path: anonymous visitors on public routes with no Supabase auth cookies

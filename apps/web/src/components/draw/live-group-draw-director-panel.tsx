@@ -30,6 +30,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { publishClubPost } from '@/lib/social/club-post-share';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
+import { useAutoStartCountdownTrigger } from '@/hooks/use-auto-start-countdown-trigger';
 import type { GroupDrawResultSnapshot } from '@/lib/draw/group-draw-types';
 import {
   extractSafeGroupDrawSnapshot,
@@ -70,6 +71,8 @@ export function LiveGroupDrawDirectorPanel({
     onlineCount,
     clockOffsetMs,
     reactions,
+    autoStartError,
+    clearAutoStartError,
     shouldReplayActiveDraw,
     refreshState,
     sendBroadcast,
@@ -102,6 +105,9 @@ export function LiveGroupDrawDirectorPanel({
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [drawHistoryItems, setDrawHistoryItems] = useState<DrawHistoryItem[]>([]);
   const [scheduledStartAt, setScheduledStartAt] = useState<string | null>(null);
+  const [autoStartOnCountdown, setAutoStartOnCountdown] = useState<boolean>(false);
+  const [autoStartRedrawReason, setAutoStartRedrawReason] = useState<string>('');
+  const [serverRedrawReasonRequired, setServerRedrawReasonRequired] = useState<boolean>(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
   const isGroupFormat = format === 'rr_to_ko' || format === 'round_robin_knockout';
@@ -156,6 +162,36 @@ export function LiveGroupDrawDirectorPanel({
   const effectiveScheduleIso = isLobbyOpen
     ? (activeDraw?.scheduled_start_at ?? null)
     : scheduledStartAt;
+
+  useEffect(() => {
+    if (isLobbyOpen) {
+      setAutoStartOnCountdown(Boolean(activeDraw?.auto_start_on_countdown));
+    }
+  }, [isLobbyOpen, activeDraw?.auto_start_on_countdown]);
+
+  useEffect(() => {
+    if (activeDraw?.reveal_status === 'revealing') {
+      void refreshPresetStatus();
+      void refreshDrawHistory();
+    }
+  }, [activeDraw?.id, activeDraw?.reveal_status, refreshDrawHistory, refreshPresetStatus]);
+
+  useEffect(() => {
+    if (autoStartError) {
+      setErr(autoStartError);
+    }
+  }, [autoStartError]);
+
+  useAutoStartCountdownTrigger({
+    eventId: (isAdmin || isPlatformAdmin) && (format === 'rr_to_ko' || format === 'round_robin_knockout' || format === 'knockout') ? eventId : null,
+    drawId: activeDraw?.id,
+    revealStatus: activeDraw?.reveal_status,
+    scheduledStartAt: activeDraw?.scheduled_start_at,
+    autoStartOnCountdown: Boolean(activeDraw?.auto_start_on_countdown),
+    clockOffsetMs,
+    isPriorityClient: true,
+    onRefreshState: refreshState,
+  });
   const effectiveSnapshot = useMemo(
     () => extractSafeGroupDrawSnapshot(previewSnapshot ?? activeDraw?.result_snapshot),
     [previewSnapshot, activeDraw?.result_snapshot],
@@ -206,11 +242,44 @@ export function LiveGroupDrawDirectorPanel({
   const drawScope = format === 'knockout' ? 'bracket_draw' : 'group_draw';
   const hasPriorRevealed =
     activeDraw?.reveal_status === 'revealing' || activeDraw?.reveal_status === 'published';
+  const requiresAutoStartRedrawReason =
+    !isPlatformAdmin &&
+    (hasPriorRevealed || serverRedrawReasonRequired || safeArray(state?.groups).length > 0);
+  const autoStartPaceLabel =
+    revealPace === 'ceremony_10m'
+      ? `Lễ ${Math.round(ceremonyDurationSeconds / 60)} phút`
+      : revealPace === 'fast_5s'
+        ? '5s'
+        : '9.5s';
+
+  const buildAutoStartConfigPayload = () => ({
+    draw_scope: drawScope,
+    group_draw_rule: rule,
+    group_count: format === 'knockout' ? 0 : groupCount,
+    advance_per_group: format === 'knockout' ? 0 : advancePerGroup,
+    has_third_place: hasThirdPlace,
+    seeded_team_ids: Array.from(effectiveSeededIds),
+    reveal_pace: revealPace,
+    ceremony_duration_seconds: ceremonyDurationSeconds,
+    ceremony_order_mode: ceremonyOrderMode,
+    redraw_reason: autoStartRedrawReason.trim() || null,
+  });
 
   const handleOpenLobby = async () => {
+    const wantAutoStart = Boolean(scheduledStartAt && autoStartOnCountdown);
+    if (wantAutoStart && Date.parse(scheduledStartAt!) <= Date.now() + clockOffsetMs) {
+      setErr('Vui lòng chọn giờ hẹn trong tương lai để bật Tự động quay chia bảng.');
+      return;
+    }
+    if (wantAutoStart && requiresAutoStartRedrawReason && autoStartRedrawReason.trim().length < 5) {
+      setErr('Bắt buộc nhập lý do bốc thăm lại (tối thiểu 5 ký tự) trước khi bật Tự động quay.');
+      return;
+    }
+
     setBusy('lobby');
     setErr(null);
     setMsg(null);
+    clearAutoStartError();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { error: rpcErr } = await (supabase as any).rpc('open_group_draw_lobby', {
       p_event_id: eventId,
@@ -230,48 +299,115 @@ export function LiveGroupDrawDirectorPanel({
         ? { p_ceremony_duration_seconds: ceremonyDurationSeconds }
         : {}),
       p_scheduled_start_at: scheduledStartAt,
+      p_auto_start_on_countdown: wantAutoStart,
+      p_auto_start_config: wantAutoStart ? buildAutoStartConfigPayload() : null,
     });
     if (rpcErr) {
       setBusy(null);
-      setErr(rpcErr.message);
+      const rawMsg = String(rpcErr.message ?? '');
+      if (rawMsg.includes('REDRAW_REASON_REQUIRED')) {
+        setServerRedrawReasonRequired(true);
+        setErr('Giải đã có bản bốc thăm trước đó — vui lòng nhập lý do tối thiểu 5 ký tự để bật Tự động quay.');
+      } else if (rawMsg.includes('AUTO_START_REQUIRES_FUTURE_SCHEDULE')) {
+        setErr('Giờ hẹn tự động quay phải nằm trong tương lai.');
+      } else {
+        setErr(rawMsg);
+      }
       return;
     }
 
     await sendBroadcast('group_lobby_opened', {
       eventId,
       scheduled_start_at: scheduledStartAt,
+      auto_start_on_countdown: wantAutoStart,
     });
     await fetch(`/api/tournaments/${eventId}/group-draw/notify-lobby`, { method: 'POST' }).catch(() => {});
     await refreshState();
     await refreshDrawHistory();
     setBusy(null);
-    setMsg('Đã mở Phòng Chờ Bốc Thăm Bảng & gửi thông báo tới VĐV!');
+    setMsg(
+      wantAutoStart
+        ? 'Đã mở Phòng Chờ & hẹn Tự động quay chia bảng khi đồng hồ về 00:00!'
+        : 'Đã mở Phòng Chờ Bốc Thăm Bảng & gửi thông báo tới VĐV!',
+    );
   };
 
-  const handleUpdateLiveSchedule = async (nextIso: string | null) => {
+  const handleUpdateLiveSchedule = async (
+    nextIso: string | null,
+    nextAutoStartOverride?: boolean,
+  ) => {
     setErr(null);
+    clearAutoStartError();
+    const targetAutoStart =
+      nextIso === null
+        ? false
+        : typeof nextAutoStartOverride === 'boolean'
+          ? nextAutoStartOverride
+          : Boolean(activeDraw?.auto_start_on_countdown ?? autoStartOnCountdown);
+
+    if (targetAutoStart && nextIso && Date.parse(nextIso) <= Date.now() + clockOffsetMs) {
+      setErr('Vui lòng chọn giờ hẹn trong tương lai để bật Tự động quay.');
+      return;
+    }
+    if (targetAutoStart && requiresAutoStartRedrawReason && autoStartRedrawReason.trim().length < 5) {
+      setErr('Bắt buộc nhập lý do bốc thăm lại (tối thiểu 5 ký tự) để bật Tự động quay.');
+      return;
+    }
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { data, error: rpcErr } = await (supabase as any).rpc('update_draw_lobby_schedule', {
       p_event_id: eventId,
       p_scheduled_start_at: nextIso,
       p_draw_scope: drawScope,
+      p_auto_start_on_countdown: targetAutoStart,
+      p_auto_start_config: targetAutoStart ? buildAutoStartConfigPayload() : null,
     });
     if (rpcErr) {
-      setErr(rpcErr.message || 'Không thể cập nhật giờ bốc thăm.');
+      const rawMsg = String(rpcErr.message ?? '');
+      if (rawMsg.includes('REDRAW_REASON_REQUIRED')) {
+        setServerRedrawReasonRequired(true);
+        setErr('Giải đã có bản bốc thăm trước đó — vui lòng nhập lý do tối thiểu 5 ký tự để bật Tự động quay.');
+      } else if (rawMsg.includes('AUTO_START_REQUIRES_FUTURE_SCHEDULE')) {
+        setErr('Giờ hẹn tự động quay phải nằm trong tương lai.');
+      } else {
+        setErr(rawMsg || 'Không thể cập nhật giờ bốc thăm.');
+      }
       return;
     }
+    setAutoStartOnCountdown(targetAutoStart);
     const serverNow = (data as { server_now?: string } | null)?.server_now;
     await sendBroadcast('draw_schedule_updated', {
       draw_id: activeDraw?.id ?? null,
       scheduled_start_at: nextIso,
+      auto_start_on_countdown: targetAutoStart,
       server_now: serverNow,
     });
     await refreshState();
-    setMsg(
-      nextIso
-        ? '⏰ Đã cập nhật giờ đếm ngược phòng chờ lên toàn bộ VĐV & màn hình TV!'
-        : 'Đã xóa hẹn giờ đếm ngược phòng chờ.',
-    );
+    if (nextIso === null) {
+      setMsg('Đã xóa hẹn giờ đếm ngược phòng chờ.');
+    } else if (typeof nextAutoStartOverride === 'boolean' && !nextAutoStartOverride) {
+      setMsg('⏸ Đã tắt Tự động quay — đồng hồ vẫn đếm ngược chờ BTC bấm nút.');
+    } else if (targetAutoStart) {
+      setMsg('🤖 Đã cập nhật hẹn giờ & Tự động quay chia bảng lên toàn bộ VĐV & TV!');
+    } else {
+      setMsg('⏰ Đã cập nhật giờ đếm ngược phòng chờ lên toàn bộ VĐV & màn hình TV!');
+    }
+  };
+
+  const handleToggleAutoStart = async (next: boolean) => {
+    setErr(null);
+    if (next && !effectiveScheduleIso) {
+      setErr('Vui lòng chọn giờ hẹn trước khi bật Tự động quay.');
+      return;
+    }
+    setAutoStartOnCountdown(next);
+    if (isLobbyOpen) {
+      if (next && requiresAutoStartRedrawReason && autoStartRedrawReason.trim().length < 5) {
+        setErr('Vui lòng nhập lý do bốc thăm lại (≥ 5 ký tự) rồi bấm +5p hoặc Đổi giờ để xác nhận.');
+        return;
+      }
+      await handleUpdateLiveSchedule(activeDraw?.scheduled_start_at ?? null, next);
+    }
   };
 
   const handleCopyLobbyInviteZalo = async () => {
@@ -835,12 +971,23 @@ export function LiveGroupDrawDirectorPanel({
       {/* Optional Scheduled Countdown Picker for Draw Lobby */}
       <DrawLobbySchedulePicker
         scheduledStartAt={scheduledStartAt}
-        onChangeDraft={setScheduledStartAt}
+        onChangeDraft={(nextIso) => {
+          setScheduledStartAt(nextIso);
+          if (!nextIso) setAutoStartOnCountdown(false);
+        }}
         isLobbyOpen={Boolean(isLobbyOpen)}
         liveScheduledStartAt={activeDraw?.scheduled_start_at ?? null}
         clockOffsetMs={clockOffsetMs}
         busy={busy !== null}
         onUpdateLiveSchedule={handleUpdateLiveSchedule}
+        supportAutoStart={true}
+        autoStartOnCountdown={autoStartOnCountdown}
+        liveAutoStartOnCountdown={Boolean(activeDraw?.auto_start_on_countdown)}
+        onToggleAutoStart={handleToggleAutoStart}
+        autoStartPaceLabel={autoStartPaceLabel}
+        requiresRedrawReason={requiresAutoStartRedrawReason}
+        autoStartRedrawReason={autoStartRedrawReason}
+        onChangeAutoStartRedrawReason={setAutoStartRedrawReason}
       />
 
       {/* 3 Clear Action Buttons */}

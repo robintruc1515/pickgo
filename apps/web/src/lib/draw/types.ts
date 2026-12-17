@@ -68,6 +68,7 @@ export interface PublicDrawRecord {
   reveal_pace: RevealPace;
   reveal_started_at: string | null;
   scheduled_start_at?: string | null;
+  auto_start_on_countdown?: boolean;
   rng_seed: string;
   redraw_reason: string | null;
   fixed_pairs: PartnerFixedPair[];

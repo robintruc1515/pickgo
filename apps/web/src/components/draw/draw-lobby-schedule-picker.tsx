@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, Clock, Loader2, Pencil, Plus, X } from 'lucide-react';
+import { Bot, CalendarClock, Clock, Loader2, Pause, Pencil, Plus, X } from 'lucide-react';
 import {
   computeCountdownParts,
   formatVietnamDrawDateTime,
@@ -15,7 +15,18 @@ export interface DrawLobbySchedulePickerProps {
   liveScheduledStartAt?: string | null;
   clockOffsetMs?: number;
   busy?: boolean;
-  onUpdateLiveSchedule?: (nextIso: string | null) => Promise<void> | void;
+  onUpdateLiveSchedule?: (
+    nextIso: string | null,
+    nextAutoStart?: boolean,
+  ) => Promise<void> | void;
+  supportAutoStart?: boolean;
+  autoStartOnCountdown?: boolean;
+  liveAutoStartOnCountdown?: boolean;
+  onToggleAutoStart?: (next: boolean) => Promise<void> | void;
+  autoStartPaceLabel?: string;
+  requiresRedrawReason?: boolean;
+  autoStartRedrawReason?: string;
+  onChangeAutoStartRedrawReason?: (val: string) => void;
 }
 
 const QUICK_MINUTES = [5, 10, 15, 30] as const;
@@ -55,6 +66,14 @@ export function DrawLobbySchedulePicker({
   clockOffsetMs = 0,
   busy = false,
   onUpdateLiveSchedule,
+  supportAutoStart = false,
+  autoStartOnCountdown = false,
+  liveAutoStartOnCountdown = false,
+  onToggleAutoStart,
+  autoStartPaceLabel = '9.5s',
+  requiresRedrawReason = false,
+  autoStartRedrawReason = '',
+  onChangeAutoStartRedrawReason,
 }: DrawLobbySchedulePickerProps) {
   const [customOpen, setCustomOpen] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -83,12 +102,14 @@ export function DrawLobbySchedulePicker({
     [liveScheduledStartAt, nowMs, clockOffsetMs],
   );
 
-  const commitSchedule = async (iso: string | null) => {
+  const effectiveAutoStart = isLobbyOpen ? liveAutoStartOnCountdown : autoStartOnCountdown;
+
+  const commitSchedule = async (iso: string | null, autoOverride?: boolean) => {
     onChangeDraft(iso);
     if (isLobbyOpen && onUpdateLiveSchedule) {
       setLiveUpdating(true);
       try {
-        await onUpdateLiveSchedule(iso);
+        await onUpdateLiveSchedule(iso, autoOverride);
       } finally {
         setLiveUpdating(false);
       }
@@ -112,6 +133,16 @@ export function DrawLobbySchedulePicker({
     void commitSchedule(nextIso);
   };
 
+  const handleCancelAutoStartLive = async () => {
+    if (!onToggleAutoStart) return;
+    setLiveUpdating(true);
+    try {
+      await onToggleAutoStart(false);
+    } finally {
+      setLiveUpdating(false);
+    }
+  };
+
   const handleApplyCustom = () => {
     if (!dateInput || !timeInput) return;
     const parsed = Date.parse(`${dateInput}T${timeInput}:00+07:00`);
@@ -125,6 +156,9 @@ export function DrawLobbySchedulePicker({
   const formattedActive = formatVietnamDrawDateTime(activeIso);
   const formattedTimeOnly = formattedActive ? formattedActive.split(' • ')[0] : '';
   const disabled = busy || liveUpdating;
+  const countdownText = `${
+    effectiveLiveParts.hours > 0 ? `${pad2(effectiveLiveParts.hours)}:` : ''
+  }${pad2(effectiveLiveParts.minutes)}:${pad2(effectiveLiveParts.seconds)}`;
 
   return (
     <div
@@ -143,7 +177,7 @@ export function DrawLobbySchedulePicker({
             disabled={disabled}
             onClick={() => {
               setCustomOpen(false);
-              void commitSchedule(null);
+              void commitSchedule(null, false);
             }}
             className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 text-[11px] font-bold text-[#C81E3A] hover:bg-red-100 disabled:opacity-50"
           >
@@ -162,17 +196,21 @@ export function DrawLobbySchedulePicker({
           <span className="text-xs font-extrabold text-[#0F3D2E] tabular-nums">
             {liveScheduledStartAt && effectiveLiveParts.valid ? (
               effectiveLiveParts.isReached ? (
-                `⚡ Đã chạm giờ hẹn (${formattedTimeOnly}) — Sẵn sàng bấm quay!`
+                effectiveAutoStart ? (
+                  `🤖 Đã chạm giờ hẹn (${formattedTimeOnly}) — Đang kích hoạt tự động quay...`
+                ) : (
+                  `⚡ Đã chạm giờ hẹn (${formattedTimeOnly}) — Sẵn sàng bấm quay!`
+                )
+              ) : effectiveAutoStart ? (
+                `🤖 Tự động quay sau ${countdownText} (lúc ${formattedTimeOnly})`
               ) : (
-                `⏱ Đang đếm ngược tới ${formattedTimeOnly} (còn ${
-                  effectiveLiveParts.hours > 0 ? `${pad2(effectiveLiveParts.hours)}:` : ''
-                }${pad2(effectiveLiveParts.minutes)}:${pad2(effectiveLiveParts.seconds)})`
+                `⏱ Đang đếm ngược tới ${formattedTimeOnly} (còn ${countdownText})`
               )
             ) : (
               '⏱ Phòng chờ đang mở chưa có đồng hồ hẹn giờ'
             )}
           </span>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             <button
               type="button"
               data-testid="lobby-schedule-add-5m-btn"
@@ -187,6 +225,18 @@ export function DrawLobbySchedulePicker({
               )}
               <span>+5p</span>
             </button>
+            {supportAutoStart && effectiveAutoStart && (
+              <button
+                type="button"
+                data-testid="lobby-cancel-auto-start-btn"
+                disabled={disabled}
+                onClick={() => void handleCancelAutoStartLive()}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#C81E3A]/35 bg-red-50 px-2.5 text-xs font-extrabold text-[#C81E3A] hover:bg-red-100 disabled:opacity-50"
+              >
+                <Pause className="h-3 w-3" />
+                <span>⏸ Hủy tự động</span>
+              </button>
+            )}
             <button
               type="button"
               data-testid="lobby-schedule-edit-btn"
@@ -277,6 +327,88 @@ export function DrawLobbySchedulePicker({
           >
             Áp dụng giờ
           </button>
+        </div>
+      )}
+
+      {/* Opt-in Auto-Start Toggle Switch (group_draw / bracket_draw only) */}
+      {supportAutoStart && (
+        <div className="rounded-xl border border-[#C9A227]/35 bg-white px-3 py-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#0F3D2E]">
+                <Bot className="h-3.5 w-3.5 text-[#C9A227] shrink-0" />
+                <span>🤖 Tự động quay chia bảng khi hết giờ đếm ngược</span>
+              </div>
+              {!activeIso && (
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Chọn giờ hẹn ở trên để bật tự động quay khi đồng hồ về 00:00.
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={effectiveAutoStart}
+              aria-label="Tự động quay chia bảng khi hết giờ đếm ngược"
+              data-testid="auto-start-countdown-toggle"
+              disabled={disabled || !activeIso || !onToggleAutoStart}
+              onClick={() => void onToggleAutoStart?.(!effectiveAutoStart)}
+              className={cn(
+                'relative inline-flex min-h-[44px] w-[72px] shrink-0 items-center rounded-full border p-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F3D2E]',
+                effectiveAutoStart
+                  ? 'border-[#0F3D2E] bg-[#0F3D2E] justify-end'
+                  : 'border-slate-300 bg-slate-200 justify-start',
+                (disabled || !activeIso) && 'opacity-50 cursor-not-allowed',
+              )}
+            >
+              <span
+                className={cn(
+                  'inline-flex h-8 w-8 items-center justify-center rounded-full text-[10px] font-black shadow transition',
+                  effectiveAutoStart
+                    ? 'bg-[#C9A227] text-[#071D15]'
+                    : 'bg-white text-slate-600',
+                )}
+              >
+                {effectiveAutoStart ? 'BẬT' : 'TẮT'}
+              </span>
+            </button>
+          </div>
+
+          {effectiveAutoStart && activeIso && (
+            <p
+              data-testid="auto-start-confirmation-note"
+              className="rounded-lg border border-[#C9A227]/40 bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] font-bold text-[#78350F] tabular-nums"
+            >
+              Hệ thống sẽ tự động chạy vòng quay{' '}
+              <span className="text-[#0F3D2E]">{autoStartPaceLabel}</span> vào đúng{' '}
+              <span className="text-[#0F3D2E]">{formattedTimeOnly}</span> mà BTC không cần bấm tay.
+            </p>
+          )}
+
+          {effectiveAutoStart && requiresRedrawReason && (
+            <div className="space-y-1 pt-0.5">
+              <label
+                htmlFor="auto-start-redraw-reason-input"
+                className="block text-[11px] font-extrabold text-[#C81E3A]"
+              >
+                Lý do bốc thăm lại tự động (bắt buộc ≥ 5 ký tự để ghi Nhật ký BTC) *
+              </label>
+              <input
+                id="auto-start-redraw-reason-input"
+                data-testid="auto-start-redraw-reason-input"
+                type="text"
+                value={autoStartRedrawReason}
+                onChange={(e) => onChangeAutoStartRedrawReason?.(e.target.value)}
+                placeholder="VD: Bổ sung VĐV và hẹn giờ tự quay lại lúc..."
+                className={cn(
+                  'min-h-[44px] w-full rounded-lg border px-3 text-base text-slate-900',
+                  autoStartRedrawReason.trim().length < 5
+                    ? 'border-[#C81E3A] bg-red-50/40 ring-1 ring-[#C81E3A]/30'
+                    : 'border-emerald-400 bg-white',
+                )}
+              />
+            </div>
+          )}
         </div>
       )}
     </div>

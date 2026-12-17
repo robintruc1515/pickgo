@@ -127,6 +127,7 @@ export interface ActiveGroupDrawRecord {
   reveal_pace: GroupDrawRevealPace;
   reveal_started_at: string | null;
   scheduled_start_at?: string | null;
+  auto_start_on_countdown?: boolean;
   ceremony_duration_seconds?: number;
   ceremony_state?: CeremonyState | null;
   ceremony_public_view?: CeremonyPublicView | null;
