@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Radio,
   Sparkles,
@@ -16,7 +16,9 @@ import {
   Share2,
   Megaphone,
   Loader2,
+  Shield,
   ShieldCheck,
+  Trash2,
   X,
 } from 'lucide-react';
 import { buildPublicAppUrl } from '@/lib/app-url';
@@ -42,6 +44,10 @@ import {
   isGroupOrCeremonyDrawRecord,
   safeArray,
 } from '@/lib/draw/safe-draw-snapshot';
+import {
+  SuperAdminDrawHistoryModal,
+  type DrawHistoryItem,
+} from '@/components/draw/super-admin-draw-history-modal';
 
 export interface LiveDrawDirectorPanelProps {
   eventId: string;
@@ -111,6 +117,32 @@ export function LiveDrawDirectorPanel({
   const [redrawModalOpen, setRedrawModalOpen] = useState(false);
   const [redrawReason, setRedrawReason] = useState('');
   const [redrawError, setRedrawError] = useState<string | null>(null);
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [drawHistoryItems, setDrawHistoryItems] = useState<DrawHistoryItem[]>([]);
+
+  const refreshDrawHistory = useCallback(async () => {
+    if (!isPlatformAdmin || !eventId) {
+      setDrawHistoryItems([]);
+      return;
+    }
+    try {
+      const supabase = createClient();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data } = await (supabase as any).rpc('admin_inspect_draw_history_delete', {
+        p_event_id: eventId,
+      });
+      const list = Array.isArray((data as { draws?: unknown } | null)?.draws)
+        ? ((data as { draws: DrawHistoryItem[] }).draws)
+        : [];
+      setDrawHistoryItems(list);
+    } catch {
+      setDrawHistoryItems([]);
+    }
+  }, [eventId, isPlatformAdmin]);
+
+  useEffect(() => {
+    void refreshDrawHistory();
+  }, [refreshDrawHistory]);
 
   const players = useMemo(() => safeArray(roomState?.players), [roomState?.players]);
   const activeDraw = roomState?.draw ?? null;
@@ -318,6 +350,7 @@ export function LiveDrawDirectorPanel({
       setRedrawModalOpen(false);
       setRedrawReason('');
       await refreshRoomState();
+      await refreshDrawHistory();
       setStatusMessage(
         `🎯 Đã phát lệnh quay đồng bộ (${currentPace === 'dramatic_9_5s' ? '9.5s kịch tính' : '5s nhanh gọn'}) — Lần quay #${json.draw.version} • Seed: ${json.draw.rng_seed}`,
       );
@@ -494,6 +527,17 @@ export function LiveDrawDirectorPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isPlatformAdmin && (
+              <button
+                type="button"
+                data-testid="super-admin-partner-draw-history-btn"
+                onClick={() => setHistoryModalOpen(true)}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#C9A227]/60 bg-black/25 px-3 py-1 text-[11px] font-extrabold text-[#FDE68A] hover:bg-black/40"
+              >
+                <Shield className="h-3.5 w-3.5 text-[#C9A227]" />
+                <span>Dọn lịch sử quay</span>
+              </button>
+            )}
             <span className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${statusBadge.cls}`}>
               {statusBadge.label}
             </span>
@@ -800,6 +844,61 @@ export function LiveDrawDirectorPanel({
               </div>
             )}
 
+            {/* Super Admin Draw History List (NEVER rendered for non-platform admins) */}
+            {isPlatformAdmin && drawHistoryItems.length > 0 && (
+              <div
+                data-testid="super-admin-partner-draw-history-box"
+                className="rounded-xl border border-slate-200 bg-white p-3 space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#0F3D2E]">
+                    🛡️ Lịch sử các lượt bốc thăm ({drawHistoryItems.length} lượt)
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="super-admin-clear-partner-history-inline-btn"
+                    onClick={() => setHistoryModalOpen(true)}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 text-[11px] font-extrabold text-[#C81E3A] hover:bg-red-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Dọn sạch về Lần #1
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {drawHistoryItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 pl-2.5 pr-1 py-1 text-[11px]"
+                    >
+                      <span className="font-extrabold text-[#0F3D2E] tabular-nums">
+                        Lần #{item.version_number}
+                      </span>
+                      <span
+                        className={
+                          item.is_active
+                            ? 'rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-[#0F3D2E]'
+                            : 'rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600'
+                        }
+                      >
+                        {item.is_active ? 'Đang dùng' : 'Bản cũ'}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-500">
+                        {item.rng_seed}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Xóa Lần #${item.version_number}`}
+                        onClick={() => setHistoryModalOpen(true)}
+                        className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md text-[#C81E3A] hover:bg-red-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Committed Draw Preview & Zalo / Feed Distribution */}
             {activeDraw && committedTeams.length > 0 && (
               <div className="space-y-3 rounded-2xl border border-[#0F3D2E]/15 bg-[#F8FAFC] p-3.5">
@@ -987,6 +1086,26 @@ export function LiveDrawDirectorPanel({
             </div>
           </div>
         </div>
+      )}
+      {/* Super Admin Draw History Deletion Modal (NEVER rendered for non-platform admins) */}
+      {isPlatformAdmin && (
+        <SuperAdminDrawHistoryModal
+          open={historyModalOpen}
+          onClose={() => setHistoryModalOpen(false)}
+          eventId={eventId}
+          tournamentId={eventInfo?.tournament_id ?? null}
+          tournamentName={eventInfo?.tournament_name ?? null}
+          onDeleted={(res) => {
+            setStatusMessage(
+              res.remaining_draws_count === 0
+                ? `Đã xóa ${res.deleted_count} lượt bốc thăm — Nội dung sẵn sàng cho Lần quay #1`
+                : `Đã xóa ${res.deleted_count} lượt bốc thăm (còn ${res.remaining_draws_count} lượt).`,
+            );
+            void refreshRoomState();
+            void refreshDrawHistory();
+            onPublished?.();
+          }}
+        />
       )}
     </div>
   );

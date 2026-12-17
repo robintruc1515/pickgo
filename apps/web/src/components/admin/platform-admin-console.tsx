@@ -73,6 +73,7 @@ import {
   type TransferTournamentTarget,
 } from '@/components/admin/transfer-tournament-to-club-modal';
 import { SuperAdminPresetDrawModal } from '@/components/draw/super-admin-preset-draw-modal';
+import { SuperAdminDrawHistoryModal } from '@/components/draw/super-admin-draw-history-modal';
 
 export interface PlatformOverviewTotals {
   total_users: number;
@@ -400,6 +401,10 @@ export function PlatformAdminConsole({
   const [resyncingTourId, setResyncingTourId] = useState<string | null>(null);
   const [openTourMenuId, setOpenTourMenuId] = useState<string | null>(null);
   const [presetDrawTarget, setPresetDrawTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [drawHistoryTarget, setDrawHistoryTarget] = useState<{
     id: string;
     name: string;
   } | null>(null);
@@ -2523,6 +2528,16 @@ export function PlatformAdminConsole({
                           >
                             <Shield className="w-4 h-4 text-[#0F3D2E]" />
                           </button>
+                          <button
+                            type="button"
+                            data-testid={`admin-draw-history-btn-${t.id}`}
+                            aria-label="Quản lý / Xóa lịch sử bốc thăm"
+                            title="🗑️ Quản lý / Xóa lịch sử bốc thăm"
+                            onClick={() => setDrawHistoryTarget({ id: t.id, name: t.name })}
+                            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-red-200 bg-red-50 px-2.5 text-xs font-extrabold text-[#C81E3A] hover:bg-red-100 transition"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </>
                       ) : (
                         <>
@@ -2558,6 +2573,18 @@ export function PlatformAdminConsole({
                               >
                                 <Shield className="w-3.5 h-3.5 shrink-0 text-[#C9A227]" />
                                 <span>🛡️ Kịch bản chia bảng</span>
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`admin-draw-history-btn-${t.id}`}
+                                onClick={() => {
+                                  setOpenTourMenuId(null);
+                                  setDrawHistoryTarget({ id: t.id, name: t.name });
+                                }}
+                                className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-[#C81E3A] hover:bg-red-50 text-left"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                <span>🗑️ Quản lý / Xóa lịch sử bốc thăm</span>
                               </button>
                               <button
                                 type="button"
@@ -2886,6 +2913,22 @@ export function PlatformAdminConsole({
         tournamentName={presetDrawTarget?.name ?? null}
         onSaved={() => {
           showToast('success', 'Đã lưu & kích hoạt kịch bản chia bảng cho giải đấu.');
+        }}
+      />
+
+      <SuperAdminDrawHistoryModal
+        open={Boolean(drawHistoryTarget)}
+        onClose={() => setDrawHistoryTarget(null)}
+        tournamentId={drawHistoryTarget?.id ?? null}
+        tournamentName={drawHistoryTarget?.name ?? null}
+        onDeleted={(res) => {
+          showToast(
+            'success',
+            res.remaining_draws_count === 0
+              ? `Đã xóa ${res.deleted_count} lượt bốc thăm — Nội dung sẵn sàng cho Lần quay #1`
+              : `Đã xóa ${res.deleted_count} lượt bốc thăm (còn ${res.remaining_draws_count} lượt).`,
+          );
+          void fetchTournaments(tourScope, tourSearch, tourOffset);
         }}
       />
 
