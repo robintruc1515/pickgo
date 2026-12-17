@@ -13,6 +13,7 @@ import {
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { resolveSubMatchPointWeight } from '@/lib/tournaments/team-battle-frames';
 
 export interface TeamBattleSubMatchRow {
   id: string;
@@ -26,6 +27,8 @@ export interface TeamBattleSubMatchRow {
   team_a_player_ids: string[];
   team_b_player_ids: string[];
   court_id: string | null;
+  scheduled_at?: string | null;
+  schedule_slot_code?: string | null;
   calling_started_at: string | null;
   status: string;
   score_a: number;
@@ -169,7 +172,7 @@ export function TeamBattleStandingsGrid({
       scoreA: sm.score_a,
       scoreB: sm.score_b,
       winnerSide: sm.winner_side,
-      points: 1,
+      points: resolveSubMatchPointWeight(sm.sub_code, sm.slot_order, true, teamBattleConfig),
     }));
 
     return groups.map((g) => {

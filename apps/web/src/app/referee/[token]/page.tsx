@@ -213,10 +213,11 @@ export default function RefereeScoringPage() {
         (supabase as any)
           .from('team_sub_matches')
           .select(
-            'id, parent_match_id, event_id, slot_order, sub_code, sub_label, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, status, score_a, score_b, live_state, version',
+            'id, parent_match_id, event_id, slot_order, sub_code, sub_label, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, status, score_a, score_b, live_state, version',
           )
           .eq('tournament_id', tournamentId)
           .in('status', ['scheduled', 'calling', 'in_progress', 'submitted'])
+          .order('scheduled_at', { ascending: true, nullsFirst: false })
           .order('slot_order', { ascending: true }),
       ]);
 

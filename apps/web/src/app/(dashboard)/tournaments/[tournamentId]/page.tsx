@@ -197,7 +197,7 @@ export default async function TournamentPage({
         (supabase as any)
           .from('team_sub_matches')
           .select(
-            'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
+            'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
           )
           .eq('tournament_id', tournamentId)
           .order('slot_order', { ascending: true }),

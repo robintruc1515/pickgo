@@ -2059,6 +2059,7 @@ export function TournamentOverviewClient({
                   eventId={activeTeamBattleCat.id}
                   isAdmin={isAdmin}
                   currentUserId={currentUserId}
+                  teamBattleConfig={activeTeamBattleCat.team_battle_config ?? null}
                   scoringRules={
                     activeTeamBattleCat.scoring_rules &&
                     typeof activeTeamBattleCat.scoring_rules === 'object'

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   CalendarClock,
@@ -42,6 +42,11 @@ import {
 import type { TeamBattleSubMatchRow } from '@/components/tournaments/team-battle-standings-grid';
 import { CourtReassignSheet } from '@/components/tournaments/court-reassign-sheet';
 import type { DynamicCourtItem } from '@/lib/tournaments/dynamic-courts';
+import {
+  formatVietnamHHMM,
+  groupTeamBattleSubMatchesByFrames,
+  resolveSubMatchPointWeight,
+} from '@/lib/tournaments/team-battle-frames';
 
 export interface TeamBattleRosterPerson {
   player_id: string | null;
@@ -125,6 +130,13 @@ export function TeamBattleMatchCenter({
   const [subMatches, setSubMatches] = useState<TeamBattleSubMatchRow[]>(initialSubMatches ?? []);
   const [loadingSubs, setLoadingSubs] = useState(!initialSubMatches);
   const [stageFilter, setStageFilter] = useState<'all' | 'group' | 'knockout'>('all');
+  const [courtFilterId, setCourtFilterId] = useState<'all' | string>('all');
+  const userToggledViewRef = useRef(false);
+  const [viewMode, setViewMode] = useState<'frames' | 'parents'>(() =>
+    (initialSubMatches ?? []).some((sm) => Boolean(sm.schedule_slot_code && sm.scheduled_at))
+      ? 'frames'
+      : 'parents',
+  );
   const [collapsedParents, setCollapsedParents] = useState<Set<string>>(() => new Set());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -170,7 +182,7 @@ export function TeamBattleMatchCenter({
     const { data } = await (supabase as any)
       .from('team_sub_matches')
       .select(
-        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
+        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
       )
       .eq('event_id', eventId)
       .order('slot_order', { ascending: true });
@@ -219,6 +231,30 @@ export function TeamBattleMatchCenter({
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const groupNameMap = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups]);
   const courtNameMap = useMemo(() => new Map(courts.map((c) => [c.id, c.name])), [courts]);
+  const sortedCourts = useMemo(
+    () =>
+      [...courts].sort(
+        (a, b) => (a.display_order ?? 999) - (b.display_order ?? 999) || a.name.localeCompare(b.name, 'vi'),
+      ),
+    [courts],
+  );
+  const courtOrderById = useMemo(() => {
+    const map = new Map<string, number>();
+    sortedCourts.forEach((c, idx) => {
+      map.set(c.id, c.display_order ?? idx + 1);
+    });
+    return map;
+  }, [sortedCourts]);
+  const hasFrameSchedule = useMemo(
+    () => subMatches.some((sm) => Boolean(sm.schedule_slot_code && sm.scheduled_at)),
+    [subMatches],
+  );
+
+  useEffect(() => {
+    if (hasFrameSchedule && !userToggledViewRef.current) {
+      setViewMode('frames');
+    }
+  }, [hasFrameSchedule]);
 
   const playerInfoById = useMemo(() => {
     const map = new Map<string, TeamBattleRosterPerson>();
@@ -272,6 +308,28 @@ export function TeamBattleMatchCenter({
         return a.match_index - b.match_index;
       });
   }, [eventId, parentMatches, stageFilter]);
+
+  const parentById = useMemo(
+    () =>
+      new Map(
+        parentMatches
+          .filter((m) => m.category_id === eventId)
+          .map((m) => [m.id, m]),
+      ),
+    [eventId, parentMatches],
+  );
+
+  const filteredTimeFrames = useMemo(() => {
+    const filteredSubs = subMatches.filter((sm) => {
+      const parent = parentById.get(sm.parent_match_id);
+      if (!parent) return false;
+      if (stageFilter === 'group' && parent.group_id === null) return false;
+      if (stageFilter === 'knockout' && parent.group_id !== null) return false;
+      if (courtFilterId !== 'all' && sm.court_id !== courtFilterId) return false;
+      return true;
+    });
+    return groupTeamBattleSubMatchesByFrames(filteredSubs, parentById, courtOrderById);
+  }, [courtFilterId, courtOrderById, parentById, stageFilter, subMatches]);
 
   const formatPairNames = (playerIds: string[], fallbackLabel: string): string => {
     if (!playerIds || playerIds.length === 0) return fallbackLabel;
@@ -666,7 +724,9 @@ export function TeamBattleMatchCenter({
                 ) : (
                   <CalendarClock className="w-3.5 h-3.5" />
                 )}
-                <span>⚡ Gán Sân 1–6 theo lượt</span>
+                <span>
+                  ⚡ Gán {sortedCourts.length > 0 ? `${sortedCourts.length} sân` : 'sân'} theo lượt
+                </span>
               </button>
             )}
             <button
@@ -681,11 +741,84 @@ export function TeamBattleMatchCenter({
               ) : (
                 <Trophy className="w-3.5 h-3.5 text-[#C9A227]" />
               )}
-              <span>Đẩy Top 2 Bảng → Tứ kết</span>
+              <span>
+                {groups.length <= 2 ? 'Đẩy Top 2 Bảng → Bán kết' : 'Đẩy Top 2 Bảng → Tứ kết'}
+              </span>
             </button>
           </div>
         )}
       </div>
+
+      {hasFrameSchedule && (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#0F3D2E]/15 bg-[#ECFDF5]/60 p-1.5">
+            <button
+              type="button"
+              data-testid="tb-view-mode-frames"
+              onClick={() => {
+                userToggledViewRef.current = true;
+                setViewMode('frames');
+              }}
+              className={`min-h-[42px] rounded-xl px-2.5 text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
+                viewMode === 'frames'
+                  ? 'bg-[#0F3D2E] text-[#FDE68A] shadow-xs'
+                  : 'text-[#0F3D2E] hover:bg-white/70'
+              }`}
+            >
+              <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Theo khung giờ &amp; {sortedCourts.length || 4} sân</span>
+            </button>
+            <button
+              type="button"
+              data-testid="tb-view-mode-parents"
+              onClick={() => {
+                userToggledViewRef.current = true;
+                setViewMode('parents');
+              }}
+              className={`min-h-[42px] rounded-xl px-2.5 text-xs font-extrabold transition flex items-center justify-center gap-1.5 ${
+                viewMode === 'parents'
+                  ? 'bg-[#0F3D2E] text-[#FDE68A] shadow-xs'
+                  : 'text-[#0F3D2E] hover:bg-white/70'
+              }`}
+            >
+              <Swords className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                Theo Trận đồng đội ({eventParents.length} cặp)
+              </span>
+            </button>
+          </div>
+
+          {viewMode === 'frames' && sortedCourts.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <button
+                type="button"
+                onClick={() => setCourtFilterId('all')}
+                className={`min-h-[36px] px-3 rounded-xl text-xs font-extrabold shrink-0 transition ${
+                  courtFilterId === 'all'
+                    ? 'bg-[#165B43] text-white'
+                    : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Tất cả sân
+              </button>
+              {sortedCourts.map((court) => (
+                <button
+                  key={court.id}
+                  type="button"
+                  onClick={() => setCourtFilterId(court.id)}
+                  className={`min-h-[36px] px-3 rounded-xl text-xs font-extrabold shrink-0 transition ${
+                    courtFilterId === court.id
+                      ? 'bg-[#165B43] text-white'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {court.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {banner && (
         <div
@@ -708,6 +841,278 @@ export function TeamBattleMatchCenter({
       ) : eventParents.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-10 px-4 text-center text-sm text-slate-500">
           Chưa có trận đồng đội nào. Hãy hoàn tất <strong>Live Group Draw</strong> ở tab Bốc thăm để sinh tự động 6 lượt vòng bảng (36 trận con) &amp; nhánh Knockout!
+        </div>
+      ) : viewMode === 'frames' && hasFrameSchedule ? (
+        <div data-testid="team-battle-frames-list" className="space-y-3.5">
+          {filteredTimeFrames.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-8 px-4 text-center text-sm text-slate-500">
+              Không có trận đấu nào khớp với bộ lọc sân / vòng hiện tại.
+            </div>
+          ) : (
+            filteredTimeFrames.map((frame) => {
+              const hasLiveInFrame = frame.items.some(
+                (item) => item.status === 'in_progress' || item.status === 'calling',
+              );
+              return (
+                <section
+                  key={frame.key}
+                  data-testid={`tb-frame-${frame.slotCode ?? frame.key}`}
+                  className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden"
+                >
+                  <header className="flex flex-wrap items-center justify-between gap-2 bg-[#0F3D2E] px-3.5 py-2.5 text-white">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-[#C9A227] px-2 py-0.5 text-xs font-black text-[#0F3D2E] tabular-nums shrink-0">
+                        <CalendarClock className="w-3.5 h-3.5" />
+                        <span>{frame.title}</span>
+                      </span>
+                      <span className="text-[11px] font-bold text-emerald-100/90 truncate">
+                        {frame.stage === 'group' ? 'Vòng bảng' : 'Knockout'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {hasLiveInFrame && (
+                        <span className="rounded-full bg-[#C81E3A] px-2 py-0.5 text-[10px] font-black text-white animate-pulse">
+                          LIVE
+                        </span>
+                      )}
+                      <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-bold text-[#FDE68A] tabular-nums">
+                        {frame.items.length} sân
+                      </span>
+                    </div>
+                  </header>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px sm:bg-slate-100">
+                    {frame.items.map((sm) => {
+                      const pm = parentById.get(sm.parent_match_id);
+                      if (!pm) return null;
+                      const teamA = pm.team1_id ? teamMap.get(pm.team1_id) : null;
+                      const teamB = pm.team2_id ? teamMap.get(pm.team2_id) : null;
+                      const isGroup = pm.group_id !== null;
+                      const isGroupTiebreaker = Boolean(pm.bracket_meta?.is_group_tiebreaker);
+                      const metaCode = (pm.bracket_meta?.match_code as string | undefined) ?? null;
+                      const metaRoundName =
+                        (pm.bracket_meta?.round_name as string | undefined) ?? null;
+                      const sourceA =
+                        (pm.bracket_meta?.source_label_a as string | undefined) ?? 'Chờ xác định';
+                      const sourceB =
+                        (pm.bracket_meta?.source_label_b as string | undefined) ?? 'Chờ xác định';
+                      const pointWeight = resolveSubMatchPointWeight(
+                        sm.sub_code,
+                        sm.slot_order,
+                        isGroup && !isGroupTiebreaker,
+                        teamBattleConfig,
+                      );
+                      const isDone = sm.status === 'confirmed' || sm.status === 'walkover';
+                      const isCalling = sm.status === 'calling';
+                      const elapsedSec =
+                        isCalling && sm.calling_started_at
+                          ? Math.floor((nowMs - new Date(sm.calling_started_at).getTime()) / 1000)
+                          : 0;
+                      const remainingSec = lateForfeitMinutes * 60 - elapsedSec;
+                      const isLateExpired = isCalling && remainingSec <= 0;
+                      const liveCallout =
+                        (sm.live_state as { callout_text?: string } | null)?.callout_text ?? null;
+                      const canPickA =
+                        !isDone &&
+                        Boolean(pm.team1_id) &&
+                        (isAdmin || (pm.team1_id ? captainTeamIds.has(pm.team1_id) : false));
+                      const canPickB =
+                        !isDone &&
+                        Boolean(pm.team2_id) &&
+                        (isAdmin || (pm.team2_id ? captainTeamIds.has(pm.team2_id) : false));
+                      const contextTag = isGroup
+                        ? groupNameMap.get(pm.group_id ?? '') ?? 'Vòng bảng'
+                        : metaCode
+                          ? `${metaRoundName ?? 'Knockout'} • ${metaCode}`
+                          : (metaRoundName ?? 'Knockout');
+                      const timeStr = formatVietnamHHMM(sm.scheduled_at);
+
+                      return (
+                        <div
+                          key={sm.id}
+                          data-testid={`tb-frame-sub-${sm.id}`}
+                          className={`p-3 space-y-2.5 ${
+                            sm.is_tiebreaker
+                              ? 'bg-gradient-to-r from-amber-50/80 via-rose-50/40 to-amber-50/80'
+                              : 'bg-white'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                              <span className="rounded-md bg-[#0F3D2E] px-2 py-0.5 text-[11px] font-black text-white shrink-0">
+                                {sm.court_id ? (courtNameMap.get(sm.court_id) ?? 'Sân') : 'Chưa gán sân'}
+                              </span>
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700 truncate">
+                                {contextTag}
+                              </span>
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold shrink-0 ${
+                                  pointWeight > 1
+                                    ? 'bg-amber-100 text-amber-950 border border-amber-300'
+                                    : 'bg-[#ECFDF5] text-[#0F3D2E]'
+                                }`}
+                              >
+                                {sm.sub_label}
+                                {pointWeight > 1 ? ` ★ ${pointWeight}đ` : ''}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isCalling ? (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-black tabular-nums ${
+                                    isLateExpired
+                                      ? 'bg-[#C81E3A] text-white animate-pulse'
+                                      : 'bg-amber-100 border border-amber-300 text-amber-950'
+                                  }`}
+                                >
+                                  <Timer className="w-3 h-3" />
+                                  {isLateExpired ? 'Quá giờ' : formatCountdown(remainingSec)}
+                                </span>
+                              ) : sm.status === 'in_progress' ? (
+                                <Badge variant="success">Đang đấu</Badge>
+                              ) : sm.status === 'confirmed' ? (
+                                <Badge variant="default">Đã chốt</Badge>
+                              ) : sm.status === 'walkover' ? (
+                                <Badge variant="danger">Xử thắng</Badge>
+                              ) : (
+                                <span className="text-[11px] font-bold text-slate-400 tabular-nums">
+                                  {timeStr || 'Chờ đấu'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl bg-slate-50/90 border border-slate-100 px-2.5 py-2">
+                            <div className="min-w-0">
+                              <p
+                                className={`text-xs font-extrabold truncate ${
+                                  sm.winner_side === 'a' ? 'text-[#0F3D2E]' : 'text-slate-800'
+                                }`}
+                              >
+                                {teamA?.name ?? sourceA}
+                              </p>
+                              <p className="text-[11px] text-slate-500 truncate">
+                                {formatPairNames(sm.team_a_player_ids, 'Chưa chốt cặp A')}
+                              </p>
+                              {canPickA && teamA && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setLineupModal({
+                                      sub: sm,
+                                      side: 'a',
+                                      teamId: teamA.id,
+                                      teamName: teamA.name,
+                                      pickedIds: [...sm.team_a_player_ids],
+                                    })
+                                  }
+                                  className="mt-0.5 inline-flex items-center gap-1 text-[10.5px] font-extrabold text-[#0F3D2E] hover:underline"
+                                >
+                                  <Users className="w-3 h-3" />
+                                  {sm.team_a_player_ids.length === 2 ? 'Đổi cặp' : '+ Chọn cặp'}
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-center shrink-0">
+                              <span className="font-mono text-sm sm:text-base font-black text-[#0F3D2E] tabular-nums">
+                                {sm.status === 'scheduled' && sm.score_a === 0 && sm.score_b === 0
+                                  ? 'vs'
+                                  : `${sm.score_a} - ${sm.score_b}`}
+                              </span>
+                            </div>
+
+                            <div className="min-w-0 text-right">
+                              <p
+                                className={`text-xs font-extrabold truncate ${
+                                  sm.winner_side === 'b' ? 'text-[#0F3D2E]' : 'text-slate-800'
+                                }`}
+                              >
+                                {teamB?.name ?? sourceB}
+                              </p>
+                              <p className="text-[11px] text-slate-500 truncate">
+                                {formatPairNames(sm.team_b_player_ids, 'Chưa chốt cặp B')}
+                              </p>
+                              {canPickB && teamB && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setLineupModal({
+                                      sub: sm,
+                                      side: 'b',
+                                      teamId: teamB.id,
+                                      teamName: teamB.name,
+                                      pickedIds: [...sm.team_b_player_ids],
+                                    })
+                                  }
+                                  className="mt-0.5 inline-flex items-center justify-end gap-1 text-[10.5px] font-extrabold text-[#0F3D2E] hover:underline"
+                                >
+                                  <Users className="w-3 h-3" />
+                                  {sm.team_b_player_ids.length === 2 ? 'Đổi cặp' : '+ Chọn cặp'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {liveCallout && sm.status === 'in_progress' && (
+                            <p className="rounded-lg bg-[#0F3D2E] px-2.5 py-1 text-[11px] font-black text-[#FACC15] tabular-nums">
+                              🏓 {liveCallout}
+                            </p>
+                          )}
+
+                          {isAdmin && teamA && teamB && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {courts.length > 0 && !isDone && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReassignSub({
+                                      sub: sm,
+                                      label: `${sm.sub_label} (${teamA.name} vs ${teamB.name})`,
+                                    })
+                                  }
+                                  className="min-h-[40px] px-2.5 rounded-xl border border-[#0F3D2E]/20 bg-[#ECFDF5] text-[11px] font-extrabold text-[#0F3D2E] inline-flex items-center gap-1"
+                                >
+                                  <ArrowLeftRight className="w-3 h-3" />
+                                  <span>Đổi sân</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={isDone || busyAction === `call:${sm.id}`}
+                                onClick={() => void handleCallCourt(sm)}
+                                className="min-h-[40px] flex-1 px-2 rounded-xl border border-amber-300 bg-amber-50 text-[11px] font-extrabold text-amber-950 inline-flex items-center justify-center gap-1 disabled:opacity-40"
+                              >
+                                <Megaphone className="w-3.5 h-3.5 text-[#C81E3A]" />
+                                <span>Gọi sân</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDone}
+                                onClick={() => openLandscapeReferee(pm, sm)}
+                                className="min-h-[40px] flex-1 px-2 rounded-xl bg-[#0F3D2E] text-[11px] font-extrabold text-white inline-flex items-center justify-center gap-1 disabled:opacity-40"
+                              >
+                                <span>🏓 Bắt trận</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openQuickScore(sm)}
+                                className="min-h-[40px] flex-1 px-2 rounded-xl border border-slate-200 bg-white text-[11px] font-extrabold text-slate-800 inline-flex items-center justify-center gap-1"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-[#0F3D2E]" />
+                                <span>{isDone ? 'Sửa' : 'Nhập điểm'}</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })
+          )}
         </div>
       ) : (
         <div className="space-y-3.5">
@@ -733,6 +1138,12 @@ export function TeamBattleMatchCenter({
               status: s.status as TeamBattleSubMatchInput['status'],
               scoreA: s.score_a,
               scoreB: s.score_b,
+              points: resolveSubMatchPointWeight(
+                s.sub_code,
+                s.slot_order,
+                isGroup && !isGroupTiebreaker,
+                teamBattleConfig,
+              ),
             }));
 
             const evaluated = evaluateTeamMatchResult(
@@ -1118,7 +1529,22 @@ export function TeamBattleMatchCenter({
                                   }`}
                                 >
                                   #{sm.slot_order} • {sm.sub_label}
+                                  {(() => {
+                                    const w = resolveSubMatchPointWeight(
+                                      sm.sub_code,
+                                      sm.slot_order,
+                                      isGroup && !isGroupTiebreaker,
+                                      teamBattleConfig,
+                                    );
+                                    return w > 1 ? ` ★ ${w}đ` : '';
+                                  })()}
                                 </span>
+                                {sm.scheduled_at && (
+                                  <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-[11px] font-bold text-slate-600 tabular-nums">
+                                    {sm.schedule_slot_code ? `${sm.schedule_slot_code} • ` : ''}
+                                    {formatVietnamHHMM(sm.scheduled_at)}
+                                  </span>
+                                )}
 
                                 {isAdmin && courts.length > 0 && !isDone ? (
                                   <button
