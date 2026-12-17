@@ -150,6 +150,15 @@ export function ProBracketViewer({
     } catch {
       // ignore storage errors
     }
+
+    const onThemeEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<BracketArenaTheme>).detail;
+      if (detail === 'arena' || detail === 'light') {
+        setTheme(detail);
+      }
+    };
+    window.addEventListener('pickgo-arena-theme-change', onThemeEvent);
+    return () => window.removeEventListener('pickgo-arena-theme-change', onThemeEvent);
   }, []);
 
   const toggleTheme = () => {
@@ -160,6 +169,7 @@ export function ProBracketViewer({
     } catch {
       // ignore storage errors
     }
+    window.dispatchEvent(new CustomEvent('pickgo-arena-theme-change', { detail: next }));
   };
 
   const safeTeams = useMemo(() => safeArray(state?.teams), [state?.teams]);

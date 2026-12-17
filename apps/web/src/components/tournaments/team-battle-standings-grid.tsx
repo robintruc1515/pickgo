@@ -1,7 +1,18 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { AlertTriangle, Flame, Loader2, Trophy } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Download,
+  Flame,
+  Image as ImageIcon,
+  Loader2,
+  Moon,
+  Share2,
+  Sun,
+  Trophy,
+  X,
+} from 'lucide-react';
 import {
   calculateTeamBattleGroupStandings,
   calculateMlbStandings,
@@ -52,6 +63,8 @@ export interface TeamBattleSubMatchRow {
 
 export interface TeamBattleStandingsGridProps {
   eventId: string;
+  tournamentName?: string;
+  tvMode?: boolean;
   advancingPerGroup?: number;
   isAdmin?: boolean;
   teamBattleConfig?: unknown;
@@ -84,6 +97,8 @@ export interface TeamBattleStandingsGridProps {
 
 export function TeamBattleStandingsGrid({
   eventId,
+  tournamentName = 'Bảng Xếp Hạng Team Battle',
+  tvMode = false,
   advancingPerGroup = 2,
   isAdmin = false,
   teamBattleConfig,
@@ -97,6 +112,40 @@ export function TeamBattleStandingsGrid({
   const supabase = createClient();
   const [spawningGroupId, setSpawningGroupId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [theme, setTheme] = useState<'arena' | 'light'>('arena');
+  const [detailTeam, setDetailTeam] = useState<{
+    groupId: string;
+    groupName: string;
+    row: TeamBattleGroupStandingRow;
+  } | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportBusy, setExportBusy] = useState<'16:9' | '9:16' | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('pickgo_bracket_theme_v1');
+      if (saved === 'light' || saved === 'arena') setTheme(saved);
+    } catch {
+      // ignore
+    }
+    const onThemeEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<'arena' | 'light'>).detail;
+      if (detail === 'arena' || detail === 'light') setTheme(detail);
+    };
+    window.addEventListener('pickgo-arena-theme-change', onThemeEvent);
+    return () => window.removeEventListener('pickgo-arena-theme-change', onThemeEvent);
+  }, []);
+
+  const toggleTheme = () => {
+    const next = theme === 'arena' ? 'light' : 'arena';
+    setTheme(next);
+    try {
+      window.localStorage.setItem('pickgo_bracket_theme_v1', next);
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new CustomEvent('pickgo-arena-theme-change', { detail: next }));
+  };
 
   const mlbConfig = useMemo(() => parseMlbMlpConfig(teamBattleConfig), [teamBattleConfig]);
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
@@ -390,8 +439,137 @@ export function TeamBattleStandingsGrid({
     );
   }
 
+  const isArena = theme === 'arena';
+  const nextStageLabel = groups.length <= 2 ? 'Bán kết' : 'Tứ kết';
+
+  const exportStandingsPng = async (aspect: '16:9' | '9:16') => {
+    setExportBusy(aspect);
+    try {
+      const w = aspect === '16:9' ? 1920 : 1080;
+      const h = aspect === '16:9' ? 1080 : 1920;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const bg = ctx.createLinearGradient(0, 0, 0, h);
+      bg.addColorStop(0, '#050D1E');
+      bg.addColorStop(0.55, '#0A1A3A');
+      bg.addColorStop(1, '#071329');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = 'rgba(245, 197, 66, 0.55)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(24, 24, w - 48, h - 48);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#F5C542';
+      ctx.font = '800 24px "Be Vietnam Pro", system-ui, sans-serif';
+      ctx.fillText('BẢNG XẾP HẠNG CHÍNH THỨC • PICKGO ARENA', w / 2, 82);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '900 40px "Be Vietnam Pro", system-ui, sans-serif';
+      ctx.fillText(tournamentName.slice(0, 48), w / 2, 134);
+
+      const cols = aspect === '16:9' && groupTables.length > 1 ? 2 : 1;
+      const padX = 64;
+      const gap = 36;
+      const cardW = (w - padX * 2 - gap * (cols - 1)) / cols;
+      const startY = 180;
+
+      groupTables.forEach((tbl, gIdx) => {
+        const col = gIdx % cols;
+        const rowBlock = Math.floor(gIdx / cols);
+        const gx = padX + col * (cardW + gap);
+        const cardH = Math.max(240, 120 + tbl.rows.length * 64);
+        const gy = startY + rowBlock * (cardH + 34);
+
+        ctx.fillStyle = 'rgba(11, 28, 56, 0.9)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(gx, gy, cardW, cardH, 20);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#0E2A56';
+        ctx.beginPath();
+        ctx.roundRect(gx, gy, cardW, 56, [20, 20, 0, 0]);
+        ctx.fill();
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#FDE68A';
+        ctx.font = '900 24px "Be Vietnam Pro", system-ui, sans-serif';
+        ctx.fillText(`🏆 ${tbl.group.name}`, gx + 24, gy + 36);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#BAE6FD';
+        ctx.font = '700 18px "Be Vietnam Pro", system-ui, sans-serif';
+        ctx.fillText(`Top ${advancingPerGroup} vào ${nextStageLabel}`, gx + cardW - 24, gy + 36);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.9)';
+        ctx.font = '700 16px "Be Vietnam Pro", system-ui, sans-serif';
+        ctx.fillText('#   ĐỘI', gx + 24, gy + 88);
+        ctx.textAlign = 'right';
+        ctx.fillText('ĐIỂM ĐĐ   •   HS TRẬN   •   HS ĐIỂM', gx + cardW - 24, gy + 88);
+
+        tbl.rows.forEach((r, idx) => {
+          const ry = gy + 104 + idx * 60;
+          const isQual = r.rank <= advancingPerGroup;
+          ctx.fillStyle = isQual ? 'rgba(245, 197, 66, 0.14)' : 'rgba(255, 255, 255, 0.04)';
+          ctx.beginPath();
+          ctx.roundRect(gx + 16, ry, cardW - 32, 50, 12);
+          ctx.fill();
+          if (isQual) {
+            ctx.fillStyle = '#F5C542';
+            ctx.fillRect(gx + 16, ry + 6, 5, 38);
+          }
+
+          ctx.textAlign = 'left';
+          ctx.fillStyle = isQual ? '#FDE68A' : '#94A3B8';
+          ctx.font = '900 20px "Be Vietnam Pro", system-ui, sans-serif';
+          ctx.fillText(`${r.rank}`, gx + 34, ry + 32);
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '800 21px "Be Vietnam Pro", system-ui, sans-serif';
+          ctx.fillText(r.teamName.slice(0, 22), gx + 70, ry + 32);
+
+          const sDiff = r.subMatchDiff > 0 ? `+${r.subMatchDiff}` : `${r.subMatchDiff}`;
+          const pDiff = r.pointDiff > 0 ? `+${r.pointDiff}` : `${r.pointDiff}`;
+          ctx.textAlign = 'right';
+          ctx.fillStyle = isQual ? '#F5C542' : '#E2E8F0';
+          ctx.font = '900 20px "Be Vietnam Pro", system-ui, sans-serif';
+          ctx.fillText(`${r.teamPoints}đ   |   ${sDiff}   |   ${pDiff}`, gx + cardW - 32, ry + 32);
+        });
+      });
+
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) return;
+      const fileName = `pickgo-standings-${aspect.replace(':', 'x')}.png`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportBusy(null);
+    }
+  };
+
   return (
-    <div data-testid="team-battle-standings-grid" className="space-y-3">
+    <div
+      data-testid="team-battle-standings-grid"
+      data-bracket-theme={theme}
+      className={`rounded-3xl p-3 sm:p-4 space-y-3 transition-colors ${
+        isArena
+          ? 'border border-sky-400/25 bg-gradient-to-b from-[#050D1E] via-[#0A1A3A] to-[#071329] text-white shadow-xl'
+          : 'space-y-3'
+      }`}
+    >
       {notice && (
         <div
           className={`rounded-xl border px-3.5 py-2.5 text-xs font-bold ${
@@ -404,15 +582,60 @@ export function TeamBattleStandingsGrid({
         </div>
       )}
 
-      <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
-        <span>
-          <strong className="text-[#0F3D2E]">Thứ tự xếp hạng bảng Team Battle:</strong> 1. Điểm ĐĐ
-          (tổng trận con thắng) → 2. HS Trận → 3. Thắng ĐĐ → 4. Đối đầu → Final Battle.
-        </span>
-        <span className="inline-flex items-center gap-1.5 font-bold text-[#0F3D2E]">
-          <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500" />
-          Top {advancingPerGroup} vào Tứ kết
-        </span>
+      <div
+        className={`rounded-2xl border px-3.5 py-2.5 text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+          isArena
+            ? 'border-white/15 bg-white/5 text-slate-200'
+            : 'border-slate-200 bg-white text-slate-600'
+        }`}
+      >
+        <div className="space-y-0.5">
+          <span>
+            <strong className={isArena ? 'text-[#FDE68A]' : 'text-[#0F3D2E]'}>
+              Thứ tự xếp hạng Team Battle:
+            </strong>{' '}
+            1. Điểm ĐĐ → 2. HS Trận → 3. Thắng ĐĐ → 4. Đối đầu → Final Battle.
+          </span>
+          <div className="flex items-center gap-1.5 font-bold">
+            <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400" />
+            <span className={isArena ? 'text-emerald-300' : 'text-[#0F3D2E]'}>
+              Top {advancingPerGroup} vào {nextStageLabel}
+            </span>
+            <span className="opacity-65">· Chạm tên đội để xem chi tiết</span>
+          </div>
+        </div>
+
+        {!tvMode && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="standings-theme-toggle"
+              onClick={toggleTheme}
+              className={`min-h-[34px] inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-bold transition ${
+                isArena
+                  ? 'border border-white/20 bg-white/10 text-white hover:bg-white/20'
+                  : 'border border-slate-300 bg-slate-50 text-[#0F3D2E]'
+              }`}
+            >
+              {isArena ? (
+                <Sun className="w-3.5 h-3.5 text-[#F5C542]" />
+              ) : (
+                <Moon className="w-3.5 h-3.5 text-[#0F3D2E]" />
+              )}
+              <span>{isArena ? 'Nền sáng' : 'Sân khấu Pro'}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="standings-export-open-btn"
+              onClick={() => setExportOpen(true)}
+              className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-gradient-to-r from-[#F5C542] to-[#D99B16] px-2.5 py-1 text-xs font-black text-[#050D1E]"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>Xuất ảnh BXH HD</span>
+            </button>
+          </div>
+        )}
       </div>
 
       <div className={`grid grid-cols-1 gap-4 ${groups.length > 1 ? 'md:grid-cols-2' : ''}`}>
@@ -420,15 +643,25 @@ export function TeamBattleStandingsGrid({
           <Card
             key={group.id}
             data-testid={`team-battle-group-card-${group.name}`}
-            className="overflow-hidden border-slate-200 bg-white shadow-2xs"
+            className={`overflow-hidden shadow-2xs ${
+              isArena
+                ? 'border border-sky-400/35 bg-[#0B1C38]/85 text-white'
+                : 'border-slate-200 bg-white'
+            }`}
           >
-            <CardHeader className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-3.5 py-2.5 text-white flex flex-row items-center justify-between space-y-0">
+            <CardHeader
+              className={`px-3.5 py-2.5 text-white flex flex-row items-center justify-between space-y-0 ${
+                isArena
+                  ? 'bg-gradient-to-r from-[#0E2A56] to-[#071836] border-b border-sky-400/30'
+                  : 'bg-gradient-to-r from-[#0F3D2E] to-[#165B43]'
+              }`}
+            >
               <CardTitle className="text-sm font-extrabold flex items-center gap-1.5 text-white">
-                <Trophy className="w-4 h-4 text-[#C9A227]" />
+                <Trophy className="w-4 h-4 text-[#F5C542]" />
                 <span>{group.name}</span>
               </CardTitle>
               <span className="text-[11px] font-bold text-[#FDE68A]">
-                Top {advancingPerGroup} đi tiếp
+                Top {advancingPerGroup} vào {nextStageLabel}
               </span>
             </CardHeader>
 
@@ -436,7 +669,13 @@ export function TeamBattleStandingsGrid({
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="border-b border-slate-100 bg-slate-50 text-[11px] font-extrabold text-slate-600">
+                    <tr
+                      className={`border-b text-[11px] font-extrabold ${
+                        isArena
+                          ? 'border-white/10 bg-white/5 text-sky-200'
+                          : 'border-slate-100 bg-slate-50 text-slate-600'
+                      }`}
+                    >
                       <th className="py-2 pl-3 pr-1.5 text-left">#</th>
                       <th className="py-2 px-1.5 text-left">Đội</th>
                       <th className="py-2 px-1.5 text-center" title="Tổng số điểm đồng đội (trận con thắng)">
@@ -460,26 +699,41 @@ export function TeamBattleStandingsGrid({
                       return (
                         <tr
                           key={row.teamId}
-                          className={`${
+                          onClick={() => setDetailTeam({ groupId: group.id, groupName: group.name, row })}
+                          className={`cursor-pointer transition ${
                             isCutLine
-                              ? 'border-b-2 border-emerald-500'
-                              : 'border-b border-slate-100 last:border-b-0'
-                          } ${isAdvancing ? 'bg-emerald-50/35' : 'bg-white'}`}
+                              ? 'border-b-2 border-emerald-400'
+                              : isArena
+                                ? 'border-b border-white/10 last:border-b-0'
+                                : 'border-b border-slate-100 last:border-b-0'
+                          } ${
+                            isArena
+                              ? isAdvancing
+                                ? 'bg-[#F5C542]/10 hover:bg-[#F5C542]/20'
+                                : 'hover:bg-white/5'
+                              : isAdvancing
+                                ? 'bg-emerald-50/35 hover:bg-emerald-50/60'
+                                : 'bg-white hover:bg-slate-50'
+                          }`}
                         >
                           <td className="py-2.5 pl-3 pr-1.5 font-extrabold tabular-nums">
                             <span
                               className={`inline-flex w-5 h-5 items-center justify-center rounded-full text-[11px] ${
                                 isAdvancing
-                                  ? 'bg-[#0F3D2E] text-[#FDE68A]'
-                                  : 'bg-slate-100 text-slate-600'
+                                  ? isArena
+                                    ? 'bg-[#F5C542] text-[#050D1E]'
+                                    : 'bg-[#0F3D2E] text-[#FDE68A]'
+                                  : isArena
+                                    ? 'bg-white/10 text-slate-300'
+                                    : 'bg-slate-100 text-slate-600'
                               }`}
                             >
                               {row.rank}
                             </span>
                           </td>
-                          <td className="py-2.5 px-1.5 font-bold text-[#0F172A]">
+                          <td className={`py-2.5 px-1.5 font-bold ${isArena ? 'text-white' : 'text-[#0F172A]'}`}>
                             <div className="flex items-center gap-1 flex-wrap">
-                              <span className="truncate max-w-[140px] sm:max-w-[180px]">
+                              <span className="truncate max-w-[140px] sm:max-w-[180px] underline-offset-2 hover:underline">
                                 {row.teamName}
                               </span>
                               {row.needsPlayoffOrDraw && (
@@ -489,16 +743,32 @@ export function TeamBattleStandingsGrid({
                               )}
                             </div>
                           </td>
-                          <td className="py-2.5 px-1.5 text-center font-black text-sm text-[#0F3D2E] tabular-nums">
+                          <td
+                            className={`py-2.5 px-1.5 text-center font-black text-sm tabular-nums ${
+                              isArena ? 'text-[#F5C542]' : 'text-[#0F3D2E]'
+                            }`}
+                          >
                             {row.teamPoints}
                           </td>
-                          <td className="py-2.5 px-1.5 text-center font-bold text-slate-700 tabular-nums">
+                          <td
+                            className={`py-2.5 px-1.5 text-center font-bold tabular-nums ${
+                              isArena ? 'text-slate-200' : 'text-slate-700'
+                            }`}
+                          >
                             {row.subMatchDiff > 0 ? `+${row.subMatchDiff}` : row.subMatchDiff}
                           </td>
-                          <td className="py-2.5 px-1.5 text-center font-bold text-slate-700 tabular-nums">
+                          <td
+                            className={`py-2.5 px-1.5 text-center font-bold tabular-nums ${
+                              isArena ? 'text-slate-200' : 'text-slate-700'
+                            }`}
+                          >
                             {row.teamMatchesWon}/{row.matchesPlayed}
                           </td>
-                          <td className="py-2.5 pl-1.5 pr-3 text-center font-semibold text-slate-500 tabular-nums">
+                          <td
+                            className={`py-2.5 pl-1.5 pr-3 text-center font-semibold tabular-nums ${
+                              isArena ? 'text-slate-300' : 'text-slate-500'
+                            }`}
+                          >
                             {row.pointDiff > 0 ? `+${row.pointDiff}` : row.pointDiff}
                           </td>
                         </tr>
@@ -544,6 +814,166 @@ export function TeamBattleStandingsGrid({
           </Card>
         ))}
       </div>
+
+      {/* Team Detail Bottom Sheet */}
+      {detailTeam && (() => {
+        const teamParents = parentMatches.filter(
+          (m) =>
+            m.group_id === detailTeam.groupId &&
+            (m.team1_id === detailTeam.row.teamId || m.team2_id === detailTeam.row.teamId),
+        );
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            data-testid="tb-standings-team-sheet"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 p-0 sm:p-4"
+            onClick={() => setDetailTeam(null)}
+          >
+            <div
+              className="w-full max-w-md max-h-[82dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[#F5C542]/40 bg-gradient-to-b from-[#0A1A3A] to-[#050D1E] text-white p-4 pb-7 sm:pb-5 space-y-3 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[11px] font-bold text-[#F5C542]">
+                    {detailTeam.groupName} • Hạng #{detailTeam.row.rank}
+                  </span>
+                  <h3 className="text-base font-black text-white">{detailTeam.row.teamName}</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailTeam(null)}
+                  className="rounded-full p-1.5 text-slate-300 hover:bg-white/10"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-4 gap-2 rounded-2xl border border-white/15 bg-white/5 p-2.5 text-center text-xs tabular-nums">
+                <div>
+                  <div className="text-[10px] text-slate-300">Điểm ĐĐ</div>
+                  <div className="font-black text-[#F5C542] text-sm">{detailTeam.row.teamPoints}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-slate-300">HS Trận</div>
+                  <div className="font-bold text-white text-sm">
+                    {detailTeam.row.subMatchDiff > 0 ? `+${detailTeam.row.subMatchDiff}` : detailTeam.row.subMatchDiff}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-slate-300">Thắng ĐĐ</div>
+                  <div className="font-bold text-white text-sm">
+                    {detailTeam.row.teamMatchesWon}/{detailTeam.row.matchesPlayed}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-slate-300">HS Điểm</div>
+                  <div className="font-bold text-white text-sm">
+                    {detailTeam.row.pointDiff > 0 ? `+${detailTeam.row.pointDiff}` : detailTeam.row.pointDiff}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {teamParents.map((pm) => {
+                  const isSideA = pm.team1_id === detailTeam.row.teamId;
+                  const oppId = isSideA ? pm.team2_id : pm.team1_id;
+                  const oppName = (oppId ? teamById.get(oppId)?.name : null) ?? 'Chờ xác định';
+                  const pSubs = subMatches
+                    .filter((sm) => sm.parent_match_id === pm.id)
+                    .sort((a, b) => a.slot_order - b.slot_order);
+                  return (
+                    <div key={pm.id} className="rounded-xl border border-white/10 bg-white/5 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs font-extrabold">
+                        <span>vs {oppName}</span>
+                        <span className="text-[#FDE68A]">
+                          {pm.status === 'completed'
+                            ? pm.winner_id === detailTeam.row.teamId
+                              ? '✓ Thắng'
+                              : pm.winner_id === null
+                                ? 'Hòa'
+                                : 'Thua'
+                            : 'Chờ đấu'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {pSubs.map((sm) => {
+                          const myScore = isSideA ? sm.score_a : sm.score_b;
+                          const oppScore = isSideA ? sm.score_b : sm.score_a;
+                          const done = sm.status === 'confirmed' || sm.status === 'walkover';
+                          return (
+                            <span
+                              key={sm.id}
+                              className="rounded-md bg-[#061126] border border-white/15 px-2 py-0.5 text-[10.5px] font-bold tabular-nums text-slate-200"
+                            >
+                              {sm.sub_code}: {done ? `${myScore}–${oppScore}` : '—'}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Standings HD PNG Export Modal */}
+      {exportOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4"
+          onClick={() => setExportOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-[#F5C542]/40 bg-gradient-to-b from-[#0A1A3A] to-[#050D1E] text-white p-5 pb-7 sm:pb-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
+                <ImageIcon className="h-5 w-5 text-[#F5C542]" />
+                Xuất ảnh BXH HD
+              </h3>
+              <button
+                type="button"
+                onClick={() => setExportOpen(false)}
+                className="rounded-full p-1.5 text-slate-300 hover:bg-white/10"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-300">
+              Xuất bảng xếp hạng PNG sắc nét chuẩn <strong className="text-[#FDE68A]">PickGo Arena</strong>.
+            </p>
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                data-testid="export-standings-16x9-btn"
+                disabled={exportBusy !== null}
+                onClick={() => void exportStandingsPng('16:9')}
+                className="w-full min-h-[48px] rounded-2xl border border-sky-400/50 bg-[#0E2A56] px-4 text-xs font-extrabold text-white flex items-center justify-center gap-2 hover:bg-[#153B75]"
+              >
+                {exportBusy === '16:9' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4 text-[#38BDF8]" />}
+                Ảnh BXH Ngang 16:9 (1920×1080)
+              </button>
+              <button
+                type="button"
+                data-testid="export-standings-9x16-btn"
+                disabled={exportBusy !== null}
+                onClick={() => void exportStandingsPng('9:16')}
+                className="w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-[#FACC15] via-[#F5C542] to-[#D99B16] px-4 text-xs font-extrabold text-[#050D1E] flex items-center justify-center gap-2"
+              >
+                {exportBusy === '9:16' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+                Ảnh BXH Dọc Story 9:16 (1080×1920)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

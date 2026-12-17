@@ -1435,7 +1435,7 @@ export function LivePortalClient({
                           )}
                           <div className="flex items-center justify-between gap-3">
                             <TeamPlayersStack
-                              teamName={teamMap.get(courtMatch.team1_id ?? '') ?? 'TBD'}
+                              teamName={teamMap.get(courtMatch.team1_id ?? '') ?? 'Chờ xác định'}
                               players={(rosterByTeam.get(courtMatch.team1_id ?? '') ?? []).map(
                                 (mb) => mb.player_name,
                               )}
@@ -1460,7 +1460,7 @@ export function LivePortalClient({
 
                           <div className="flex items-center justify-between gap-3">
                             <TeamPlayersStack
-                              teamName={teamMap.get(courtMatch.team2_id ?? '') ?? 'TBD'}
+                              teamName={teamMap.get(courtMatch.team2_id ?? '') ?? 'Chờ xác định'}
                               players={(rosterByTeam.get(courtMatch.team2_id ?? '') ?? []).map(
                                 (mb) => mb.player_name,
                               )}
@@ -1493,7 +1493,50 @@ export function LivePortalClient({
             </div>
           </section>
 
-          {/* 2. Symmetric 2-Wing Knockout Bracket simultaneously visible in 16:9 TV Mode */}
+          {/* 2. TV Group Standings (Team Battle) */}
+          {selectedCategory &&
+            isTeamBattle4Category(selectedCategory) &&
+            groups.some((g) => g.category_id === selectedCategory.id) && (
+            <section data-testid="tv-team-battle-standings">
+              <TeamBattleStandingsGrid
+                eventId={selectedCategory.id}
+                tournamentName={tournament.name}
+                tvMode={true}
+                advancingPerGroup={selectedCategory.advancing_per_group ?? 2}
+                isAdmin={false}
+                teamBattleConfig={selectedCategory.team_battle_config ?? null}
+                groups={groups
+                  .filter((g) => g.category_id === selectedCategory.id)
+                  .map((g) => ({
+                    id: g.id,
+                    name: g.name,
+                    teamIds: g.teamIds,
+                  }))}
+                teams={categoryTeams.map((t) => ({
+                  id: t.id,
+                  name: t.name,
+                  seed: t.seed ?? null,
+                }))}
+                parentMatches={matches
+                  .filter((m) => m.category_id === selectedCategory.id)
+                  .map((m) => ({
+                    id: m.id,
+                    group_id: m.group_id,
+                    team1_id: m.team1_id,
+                    team2_id: m.team2_id,
+                    winner_id: m.winner_id,
+                    status: m.status,
+                    standings_points_a: m.standings_points_a ?? null,
+                    standings_points_b: m.standings_points_b ?? null,
+                    resolved_by_dreambreaker: Boolean(m.resolved_by_dreambreaker),
+                    bracket_meta: m.bracket_meta ?? null,
+                  }))}
+                subMatches={subMatches.filter((sm) => sm.event_id === selectedCategory.id)}
+              />
+            </section>
+          )}
+
+          {/* 3. Symmetric 2-Wing Knockout Bracket simultaneously visible in 16:9 TV Mode */}
           {hasTvKoTree && groupDrawState && (
             <section
               data-testid="tv-symmetric-knockout-bracket"
@@ -2352,6 +2395,7 @@ export function LivePortalClient({
               ) : (
                 <TeamBattleStandingsGrid
                   eventId={selectedCategory.id}
+                  tournamentName={tournament.name}
                   advancingPerGroup={selectedCategory.advancing_per_group ?? 2}
                   isAdmin={false}
                   teamBattleConfig={selectedCategory.team_battle_config ?? null}
