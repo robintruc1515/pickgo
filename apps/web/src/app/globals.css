@@ -671,6 +671,51 @@ html[data-snow='off'] .fairy-bulb-c {
   animation: pickgoFrameHoloBreath 6.5s ease-in-out infinite;
 }
 
+/* Premium Sports Bracket (Esports Arena) GPU Animations */
+@keyframes bracketEnergyFlow {
+  0% {
+    stroke-dashoffset: 36;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes bracketHeroHalo {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes bracketArenaSparkle {
+  0%, 100% {
+    opacity: 0.2;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.15);
+  }
+}
+
+.bracket-connector-flow {
+  stroke-dasharray: 8 10;
+  animation: bracketEnergyFlow 1.8s linear infinite;
+}
+
+.bracket-hero-halo {
+  animation: bracketHeroHalo 4.2s ease-in-out infinite;
+}
+
+.bracket-arena-sparkle {
+  animation: bracketArenaSparkle 3.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .server-token-glow,
   .finish-btn-glow,
@@ -688,7 +733,10 @@ html[data-snow='off'] .fairy-bulb-c {
   .pickgo-stage-flash,
   .pickgo-stage-card-reveal,
   .pickgo-stage-sunburst,
-  .pickgo-stage-ember {
+  .pickgo-stage-ember,
+  .bracket-connector-flow,
+  .bracket-hero-halo,
+  .bracket-arena-sparkle {
     animation: none !important;
     transition: none !important;
   }

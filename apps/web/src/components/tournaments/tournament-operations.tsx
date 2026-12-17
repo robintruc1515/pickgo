@@ -1067,6 +1067,9 @@ export function DrawAndStandingsPanel({
           isAdmin={isAdmin}
           isOfflineCache={groupBracketOffline}
           hideGroupStage={isTeamBattle4Category(category)}
+          tournamentLogoUrl={tournamentLogoUrl}
+          clubLogoUrl={clubLogoUrl}
+          teamSubMatches={teamSubMatches}
           onRefresh={() => {
             void refreshGroupBracket();
             router.refresh();

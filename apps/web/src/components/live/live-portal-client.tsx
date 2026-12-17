@@ -1497,13 +1497,16 @@ export function LivePortalClient({
           {hasTvKoTree && groupDrawState && (
             <section
               data-testid="tv-symmetric-knockout-bracket"
-              className="rounded-2xl border border-gray-800 bg-[#F8FAFC] text-[#0F172A] p-4 sm:p-5 shadow-xl"
+              className="rounded-3xl overflow-hidden border border-slate-800 shadow-2xl"
             >
               <ProBracketViewer
                 state={groupDrawState}
                 tvMode={true}
                 hideGroupStage={true}
                 isOfflineCache={groupBracketOffline}
+                tournamentLogoUrl={tournament.logoUrl}
+                clubLogoUrl={tournament.clubLogoUrl}
+                teamSubMatches={subMatches}
                 onRefresh={refreshGroupDrawState}
               />
             </section>
@@ -2161,6 +2164,9 @@ export function LivePortalClient({
                 isOfflineCache={groupBracketOffline}
                 tvMode={bracketTvMode}
                 hideGroupStage={Boolean(selectedCategory && isTeamBattle4Category(selectedCategory))}
+                tournamentLogoUrl={tournament.logoUrl}
+                clubLogoUrl={tournament.clubLogoUrl}
+                teamSubMatches={subMatches}
                 onRefresh={refreshGroupDrawState}
               />
             ) : (
