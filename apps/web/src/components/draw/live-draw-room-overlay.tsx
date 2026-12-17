@@ -26,6 +26,7 @@ import { AvatarWithFrame } from '@/components/ui/avatar-with-frame';
 import { drawAudioEngine } from '@/components/draw/draw-audio-engine';
 import { PartnerSlotReel } from '@/components/draw/partner-slot-reel';
 import { PartnerRevealCard } from '@/components/draw/partner-reveal-card';
+import { DrawLobbyCountdown } from '@/components/draw/draw-lobby-countdown';
 const PartnerShareCard9x16 = dynamic(
   () => import('@/components/draw/partner-share-card-9x16').then((m) => m.PartnerShareCard9x16),
   { ssr: false },
@@ -51,6 +52,7 @@ export interface LiveDrawRoomOverlayProps {
   onlinePlayerIds: string[];
   shouldReplayActiveDraw: boolean;
   initialTvMode?: boolean;
+  clockOffsetMs?: number;
   onSelectPlayerId?: (playerId: string | null) => void;
   onMarkDrawSeen: (version: number) => void;
 }
@@ -77,6 +79,7 @@ export function LiveDrawRoomOverlay({
   onlinePlayerIds,
   shouldReplayActiveDraw,
   initialTvMode = false,
+  clockOffsetMs = 0,
   onSelectPlayerId,
   onMarkDrawSeen,
 }: LiveDrawRoomOverlayProps) {
@@ -509,6 +512,14 @@ export function LiveDrawRoomOverlay({
                   Mời các VĐV mở đường dẫn giải trên điện thoại và bấm &ldquo;Sẵn sàng &amp; Bật âm thanh&rdquo; để đồng loạt quay tên đồng đội.
                 </p>
 
+                <DrawLobbyCountdown
+                  scheduledStartAt={draw?.scheduled_start_at ?? null}
+                  clockOffsetMs={clockOffsetMs}
+                  tvMode={true}
+                  audioUnlocked={audioUnlocked}
+                  muted={muted}
+                />
+
                 <div className="mx-auto flex max-w-4xl flex-wrap justify-center gap-2 pt-2">
                   {players.map((p) => {
                     const isOnline = onlineIdSet.has(p.player_id);
@@ -704,6 +715,14 @@ export function LiveDrawRoomOverlay({
                 Giữ nguyên màn hình này. Ngay khi BTC bấm nút, điện thoại của bạn sẽ tự động đếm ngược <strong>3–2–1</strong> và quay chọn Partner!
               </p>
             )}
+
+            <DrawLobbyCountdown
+              scheduledStartAt={draw?.scheduled_start_at ?? null}
+              clockOffsetMs={clockOffsetMs}
+              tvMode={false}
+              audioUnlocked={audioUnlocked}
+              muted={muted}
+            />
 
             {/* Web Audio API Gesture Unlock CTA */}
             {audioUnlocked && !muted ? (

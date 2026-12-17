@@ -41,6 +41,9 @@ import {
   SuperAdminDrawHistoryModal,
   type DrawHistoryItem,
 } from '@/components/draw/super-admin-draw-history-modal';
+import { DrawLobbySchedulePicker } from '@/components/draw/draw-lobby-schedule-picker';
+import { formatScheduleZaloInviteLine } from '@/components/draw/draw-lobby-countdown';
+import { buildPublicAppUrl } from '@/lib/app-url';
 
 export interface LiveGroupDrawDirectorPanelProps {
   eventId: string;
@@ -98,6 +101,8 @@ export function LiveGroupDrawDirectorPanel({
   const [presetArmed, setPresetArmed] = useState(false);
   const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [drawHistoryItems, setDrawHistoryItems] = useState<DrawHistoryItem[]>([]);
+  const [scheduledStartAt, setScheduledStartAt] = useState<string | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
 
   const isGroupFormat = format === 'rr_to_ko' || format === 'round_robin_knockout';
 
@@ -147,6 +152,10 @@ export function LiveGroupDrawDirectorPanel({
 
   const teams = useMemo(() => safeArray(state?.teams), [state?.teams]);
   const activeDraw = state?.active_draw ?? null;
+  const isLobbyOpen = activeDraw?.reveal_status === 'lobby';
+  const effectiveScheduleIso = isLobbyOpen
+    ? (activeDraw?.scheduled_start_at ?? null)
+    : scheduledStartAt;
   const effectiveSnapshot = useMemo(
     () => extractSafeGroupDrawSnapshot(previewSnapshot ?? activeDraw?.result_snapshot),
     [previewSnapshot, activeDraw?.result_snapshot],
@@ -220,6 +229,7 @@ export function LiveGroupDrawDirectorPanel({
       ...(revealPace === 'ceremony_10m' && isPlatformAdmin
         ? { p_ceremony_duration_seconds: ceremonyDurationSeconds }
         : {}),
+      p_scheduled_start_at: scheduledStartAt,
     });
     if (rpcErr) {
       setBusy(null);
@@ -227,11 +237,58 @@ export function LiveGroupDrawDirectorPanel({
       return;
     }
 
-    await sendBroadcast('group_lobby_opened', { eventId });
+    await sendBroadcast('group_lobby_opened', {
+      eventId,
+      scheduled_start_at: scheduledStartAt,
+    });
     await fetch(`/api/tournaments/${eventId}/group-draw/notify-lobby`, { method: 'POST' }).catch(() => {});
     await refreshState();
+    await refreshDrawHistory();
     setBusy(null);
     setMsg('Đã mở Phòng Chờ Bốc Thăm Bảng & gửi thông báo tới VĐV!');
+  };
+
+  const handleUpdateLiveSchedule = async (nextIso: string | null) => {
+    setErr(null);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error: rpcErr } = await (supabase as any).rpc('update_draw_lobby_schedule', {
+      p_event_id: eventId,
+      p_scheduled_start_at: nextIso,
+      p_draw_scope: drawScope,
+    });
+    if (rpcErr) {
+      setErr(rpcErr.message || 'Không thể cập nhật giờ bốc thăm.');
+      return;
+    }
+    const serverNow = (data as { server_now?: string } | null)?.server_now;
+    await sendBroadcast('draw_schedule_updated', {
+      draw_id: activeDraw?.id ?? null,
+      scheduled_start_at: nextIso,
+      server_now: serverNow,
+    });
+    await refreshState();
+    setMsg(
+      nextIso
+        ? '⏰ Đã cập nhật giờ đếm ngược phòng chờ lên toàn bộ VĐV & màn hình TV!'
+        : 'Đã xóa hẹn giờ đếm ngược phòng chờ.',
+    );
+  };
+
+  const handleCopyLobbyInviteZalo = async () => {
+    if (!state?.event.tournament_slug) return;
+    const joinUrl = buildPublicAppUrl(`/live/${state.event.tournament_slug}?groupDraw=1`);
+    const lines = [
+      `🎯 MỜI VÀO PHÒNG CHỜ BỐC THĂM — ${state.event.tournament_name}`,
+      `Nội dung: ${state.event.name}`,
+    ];
+    const schedLine = formatScheduleZaloInviteLine(effectiveScheduleIso);
+    if (schedLine) {
+      lines.push(schedLine);
+    }
+    lines.push(`📲 Mở phòng chờ & bật âm thanh: ${joinUrl}`);
+    await navigator.clipboard?.writeText(lines.join('\n'));
+    setCopiedInvite(true);
+    window.setTimeout(() => setCopiedInvite(false), 2000);
   };
 
   const handleExecuteSpin = async (reasonText?: string) => {
@@ -465,15 +522,26 @@ export function LiveGroupDrawDirectorPanel({
             {onlineCount} đang chờ
           </span>
           {tvUrl && (
-            <a
-              href={tvUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-xl border border-[#0F3D2E]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#0F3D2E] hover:bg-slate-50"
-            >
-              <Monitor className="h-3.5 w-3.5 text-[#C9A227]" />
-              Màn hình TV Chiếu Sân
-            </a>
+            <>
+              <button
+                type="button"
+                data-testid="copy-group-lobby-zalo-btn"
+                onClick={() => void handleCopyLobbyInviteZalo()}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#0F3D2E]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#0F3D2E] hover:bg-slate-50"
+              >
+                <Copy className="h-3.5 w-3.5 text-[#C9A227]" />
+                {copiedInvite ? 'Đã chép mời Zalo' : 'Copy mời phòng chờ Zalo'}
+              </button>
+              <a
+                href={tvUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-xl border border-[#0F3D2E]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#0F3D2E] hover:bg-slate-50"
+              >
+                <Monitor className="h-3.5 w-3.5 text-[#C9A227]" />
+                Màn hình TV Chiếu Sân
+              </a>
+            </>
           )}
         </div>
       </div>
@@ -763,6 +831,17 @@ export function LiveGroupDrawDirectorPanel({
           </div>
         </div>
       )}
+
+      {/* Optional Scheduled Countdown Picker for Draw Lobby */}
+      <DrawLobbySchedulePicker
+        scheduledStartAt={scheduledStartAt}
+        onChangeDraft={setScheduledStartAt}
+        isLobbyOpen={Boolean(isLobbyOpen)}
+        liveScheduledStartAt={activeDraw?.scheduled_start_at ?? null}
+        clockOffsetMs={clockOffsetMs}
+        busy={busy !== null}
+        onUpdateLiveSchedule={handleUpdateLiveSchedule}
+      />
 
       {/* 3 Clear Action Buttons */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

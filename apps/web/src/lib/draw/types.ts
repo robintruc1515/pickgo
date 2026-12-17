@@ -67,6 +67,7 @@ export interface PublicDrawRecord {
   reveal_status: RevealStatus;
   reveal_pace: RevealPace;
   reveal_started_at: string | null;
+  scheduled_start_at?: string | null;
   rng_seed: string;
   redraw_reason: string | null;
   fixed_pairs: PartnerFixedPair[];
@@ -81,6 +82,7 @@ export interface PublicDrawRecord {
 }
 
 export interface PublicDrawRoomState {
+  server_now?: string;
   event: PublicDrawEventInfo;
   draw: PublicDrawRecord | null;
   players: PublicDrawPlayer[];

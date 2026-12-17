@@ -126,6 +126,7 @@ export interface ActiveGroupDrawRecord {
   reveal_status: 'idle' | 'lobby' | 'revealing' | 'published';
   reveal_pace: GroupDrawRevealPace;
   reveal_started_at: string | null;
+  scheduled_start_at?: string | null;
   ceremony_duration_seconds?: number;
   ceremony_state?: CeremonyState | null;
   ceremony_public_view?: CeremonyPublicView | null;

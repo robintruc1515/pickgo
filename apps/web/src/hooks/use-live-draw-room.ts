@@ -65,6 +65,7 @@ export function useLiveDrawRoom({
     eventId ? readSeenDrawVersion(eventId) : 0,
   );
   const [liveTriggerVersion, setLiveTriggerVersion] = useState<number>(0);
+  const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const instanceIdRef = useRef<string>(
@@ -113,6 +114,12 @@ export function useLiveDrawRoom({
             fixed_pairs: safeArray(raw.fixed_pairs),
           }
         : null;
+      if (next?.server_now) {
+        const parsedServer = Date.parse(next.server_now);
+        if (Number.isFinite(parsedServer)) {
+          setClockOffsetMs(parsedServer - Date.now());
+        }
+      }
       setRoomState(next);
       setError(null);
       return next;
@@ -213,6 +220,32 @@ export function useLiveDrawRoom({
           void refreshRoomStateRef.current();
           onDrawPublishedRef.current?.();
         })
+        .on('broadcast', { event: 'draw_schedule_updated' }, (msg) => {
+          if (!mounted) return;
+          const payload = msg?.payload as
+            | { scheduled_start_at?: string | null; server_now?: string }
+            | undefined;
+          if (payload?.server_now) {
+            const parsedServer = Date.parse(payload.server_now);
+            if (Number.isFinite(parsedServer)) {
+              setClockOffsetMs(parsedServer - Date.now());
+            }
+          }
+          if (payload && 'scheduled_start_at' in payload) {
+            setRoomState((prev) =>
+              prev?.draw
+                ? {
+                    ...prev,
+                    draw: {
+                      ...prev.draw,
+                      scheduled_start_at: payload.scheduled_start_at ?? null,
+                    },
+                  }
+                : prev,
+            );
+          }
+          void refreshRoomStateRef.current();
+        })
         .subscribe((status) => {
           if (!mounted) return;
           if (status === 'SUBSCRIBED') {
@@ -268,7 +301,7 @@ export function useLiveDrawRoom({
 
   const broadcastEvent = useCallback(
     async (
-      eventName: 'lobby_opened' | 'draw_started' | 'draw_published',
+      eventName: 'lobby_opened' | 'draw_started' | 'draw_published' | 'draw_schedule_updated',
       payload: Record<string, unknown> = {},
     ) => {
       const channel = channelRef.current;
@@ -333,6 +366,7 @@ export function useLiveDrawRoom({
     onlineMembers,
     onlinePlayerIds,
     lastSeenVersion,
+    clockOffsetMs,
     shouldReplayActiveDraw,
     refreshRoomState,
     broadcastEvent,

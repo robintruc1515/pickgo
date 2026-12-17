@@ -48,6 +48,8 @@ import {
   SuperAdminDrawHistoryModal,
   type DrawHistoryItem,
 } from '@/components/draw/super-admin-draw-history-modal';
+import { DrawLobbySchedulePicker } from '@/components/draw/draw-lobby-schedule-picker';
+import { formatScheduleZaloInviteLine } from '@/components/draw/draw-lobby-countdown';
 
 export interface LiveDrawDirectorPanelProps {
   eventId: string;
@@ -93,6 +95,7 @@ export function LiveDrawDirectorPanel({
     loading,
     onlineCount,
     onlinePlayerIds,
+    clockOffsetMs,
     refreshRoomState,
     broadcastEvent,
   } = useLiveDrawRoom({
@@ -111,7 +114,8 @@ export function LiveDrawDirectorPanel({
   const [busyAction, setBusyAction] = useState<'lobby' | 'spin' | 'publish' | 'feed' | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [copiedKey, setCopiedKey] = useState<'link' | 'zalo' | null>(null);
+  const [copiedKey, setCopiedKey] = useState<'link' | 'zalo' | 'invite' | null>(null);
+  const [scheduledStartAt, setScheduledStartAt] = useState<string | null>(null);
 
   // Redraw confirmation modal state
   const [redrawModalOpen, setRedrawModalOpen] = useState(false);
@@ -278,6 +282,7 @@ export function LiveDrawDirectorPanel({
         p_draw_mode: currentMode,
         p_reveal_pace: currentPace,
         p_fixed_pairs: effectiveFixedPairs,
+        p_scheduled_start_at: scheduledStartAt,
       });
 
       if (error) {
@@ -289,6 +294,7 @@ export function LiveDrawDirectorPanel({
         draw_id: data?.id,
         version: data?.version ?? 1,
         reveal_pace: currentPace,
+        scheduled_start_at: scheduledStartAt,
       });
 
       // Fire non-blocking lobby push notification
@@ -297,6 +303,7 @@ export function LiveDrawDirectorPanel({
       }).catch(() => {});
 
       await refreshRoomState();
+      await refreshDrawHistory();
       setStatusMessage(
         'Đã mở Phòng Chờ Bốc Thăm & gửi thông báo đến các VĐV! Nhắc mọi người mở điện thoại và bấm "Sẵn sàng & Bật âm thanh".',
       );
@@ -305,6 +312,33 @@ export function LiveDrawDirectorPanel({
     } finally {
       setBusyAction(null);
     }
+  };
+
+  const handleUpdateLiveSchedule = async (nextIso: string | null) => {
+    setErrorMessage(null);
+    const supabase = createClient();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data, error } = await (supabase as any).rpc('update_draw_lobby_schedule', {
+      p_event_id: eventId,
+      p_scheduled_start_at: nextIso,
+      p_draw_scope: 'partner_draw',
+    });
+    if (error) {
+      setErrorMessage(error.message || 'Không thể cập nhật giờ bốc thăm.');
+      return;
+    }
+    const serverNow = (data as { server_now?: string } | null)?.server_now;
+    await broadcastEvent('draw_schedule_updated', {
+      draw_id: activeDraw?.id ?? null,
+      scheduled_start_at: nextIso,
+      server_now: serverNow,
+    });
+    await refreshRoomState();
+    setStatusMessage(
+      nextIso
+        ? '⏰ Đã cập nhật giờ đếm ngược phòng chờ lên toàn bộ điện thoại VĐV & TV!'
+        : 'Đã xóa hẹn giờ đếm ngược phòng chờ.',
+    );
   };
 
   const executeSpinNow = async (reasonForRedraw?: string) => {
@@ -413,6 +447,31 @@ export function LiveDrawDirectorPanel({
       setErrorMessage(err instanceof Error ? err.message : 'Lỗi công bố kết quả.');
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  const handleCopyLobbyInviteZalo = async () => {
+    if (!liveRoomPath || typeof window === 'undefined') return;
+    const fullUrl = buildPublicAppUrl(liveRoomPath);
+    const activeSched =
+      activeDraw?.reveal_status === 'lobby'
+        ? (activeDraw.scheduled_start_at ?? null)
+        : scheduledStartAt;
+    const lines = [
+      `🎯 MỜI VÀO PHÒNG CHỜ BỐC THĂM PARTNER — ${eventInfo?.tournament_name ?? 'PickGo'}`,
+      `Nội dung: ${eventInfo?.event_name ?? ''}`,
+    ];
+    const schedLine = formatScheduleZaloInviteLine(activeSched);
+    if (schedLine) {
+      lines.push(schedLine);
+    }
+    lines.push(`📲 Vào phòng chờ & bật âm thanh ngay: ${fullUrl}`);
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedKey('invite');
+      window.setTimeout(() => setCopiedKey(null), 2000);
+    } catch {
+      // Ignore clipboard failure
     }
   };
 
@@ -587,6 +646,24 @@ export function LiveDrawDirectorPanel({
                   <Tv className="h-3.5 w-3.5" />
                   Mở màn hình TV / Máy chiếu
                 </a>
+                <button
+                  type="button"
+                  data-testid="copy-partner-lobby-zalo-btn"
+                  onClick={handleCopyLobbyInviteZalo}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  {copiedKey === 'invite' ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      Đã chép mời Zalo
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="h-3.5 w-3.5" />
+                      Copy mời phòng chờ Zalo
+                    </>
+                  )}
+                </button>
               </div>
             )}
 
@@ -778,6 +855,17 @@ export function LiveDrawDirectorPanel({
                 <span>{feasibility.reason || 'Cấu hình hiện tại chưa thể ghép cặp hợp lệ.'}</span>
               </div>
             )}
+
+            {/* Optional Scheduled Countdown Picker for Draw Lobby */}
+            <DrawLobbySchedulePicker
+              scheduledStartAt={scheduledStartAt}
+              onChangeDraft={setScheduledStartAt}
+              isLobbyOpen={activeDraw?.reveal_status === 'lobby'}
+              liveScheduledStartAt={activeDraw?.scheduled_start_at ?? null}
+              clockOffsetMs={clockOffsetMs}
+              busy={busyAction !== null}
+              onUpdateLiveSchedule={handleUpdateLiveSchedule}
+            />
 
             {/* 3 Primary Director Buttons (48px mobile tap targets) */}
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">

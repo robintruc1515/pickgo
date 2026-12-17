@@ -30,6 +30,7 @@ interface RoomSubscriber {
   onDrawStarted: (payload: GroupDrawStartedBroadcast | undefined) => void;
   onDrawPublished: () => void;
   onCeremonyTickUpdated: () => void;
+  onScheduleUpdated: (payload: { scheduled_start_at?: string | null; server_now?: string } | undefined) => void;
   onCeremonyReaction: (item: CeremonyReactionBroadcast) => void;
   onDbChange: () => void;
 }
@@ -211,6 +212,28 @@ export function useLiveGroupDrawRoom({
       onCeremonyTickUpdated: () => {
         void refreshState();
       },
+      onScheduleUpdated: (payload) => {
+        if (payload?.server_now) {
+          const parsedServer = Date.parse(payload.server_now);
+          if (Number.isFinite(parsedServer)) {
+            setClockOffsetMs(parsedServer - Date.now());
+          }
+        }
+        if (payload && 'scheduled_start_at' in payload) {
+          setState((prev) =>
+            prev?.active_draw
+              ? {
+                  ...prev,
+                  active_draw: {
+                    ...prev.active_draw,
+                    scheduled_start_at: payload.scheduled_start_at ?? null,
+                  },
+                }
+              : prev,
+          );
+        }
+        void refreshState();
+      },
       onCeremonyReaction: (item) => {
         setReactions((prev) => [...prev.slice(-18), item]);
         window.setTimeout(() => {
@@ -272,6 +295,12 @@ export function useLiveGroupDrawRoom({
         })
         .on('broadcast', { event: 'ceremony_tick_updated' }, () => {
           createdEntry.subscribers.forEach((s) => s.onCeremonyTickUpdated());
+        })
+        .on('broadcast', { event: 'draw_schedule_updated' }, (msg) => {
+          const payload = msg.payload as
+            | { scheduled_start_at?: string | null; server_now?: string }
+            | undefined;
+          createdEntry.subscribers.forEach((s) => s.onScheduleUpdated(payload));
         })
         .on('broadcast', { event: 'ceremony_reaction' }, (msg) => {
           const raw = msg.payload as Partial<CeremonyReactionBroadcast> | undefined;
@@ -387,6 +416,7 @@ export function useLiveGroupDrawRoom({
         | 'group_draw_started'
         | 'group_draw_published'
         | 'ceremony_tick_updated'
+        | 'draw_schedule_updated'
         | 'ceremony_reaction',
       payload: Record<string, unknown>,
     ) => {

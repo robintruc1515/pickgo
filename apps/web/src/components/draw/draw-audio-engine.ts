@@ -312,6 +312,35 @@ class DrawAudioEngine {
 
     this.triggerHaptic([25, 30, 60, 30, 90]);
   }
+
+  /**
+   * Subtle low tick during final 10 seconds of the scheduled draw lobby countdown.
+   * Only fires if AudioContext is already unlocked by user tap and not muted.
+   */
+  public playLobbyCountdownTick(secondsLeft: number): void {
+    if (this.muted || !this.isUnlocked()) return;
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const clampedSec = Math.max(1, Math.min(10, Math.round(secondsLeft)));
+    const freq = 220 + (10 - clampedSec) * 14;
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + 0.045);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.07, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  }
 }
 
 export const drawAudioEngine = new DrawAudioEngine();

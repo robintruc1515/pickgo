@@ -6,6 +6,7 @@ import { drawAudioEngine } from '@/components/draw/draw-audio-engine';
 import { GroupSlotReel, type GroupReelCandidate } from '@/components/draw/group-slot-reel';
 import { CeremonyGroupDrawStage } from '@/components/draw/ceremony-group-draw-stage';
 import { GroupRevealCard } from '@/components/draw/group-reveal-card';
+import { DrawLobbyCountdown } from '@/components/draw/draw-lobby-countdown';
 import {
   extractSafeGroupDrawSnapshot,
   safeArray,
@@ -38,6 +39,7 @@ export interface LiveGroupDrawRoomOverlayProps {
       | 'group_draw_started'
       | 'group_draw_published'
       | 'ceremony_tick_updated'
+      | 'draw_schedule_updated'
       | 'ceremony_reaction',
     payload: Record<string, unknown>,
   ) => Promise<void>;
@@ -182,7 +184,7 @@ export function LiveGroupDrawRoomOverlay({
       aria-modal="true"
       className="fixed inset-0 z-50 overflow-y-auto bg-gradient-to-b from-[#0F3D2E] via-[#071D15] to-[#04110C] text-white pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] px-4"
     >
-      <div className="mx-auto max-w-lg space-y-5">
+      <div className={tvMode ? 'mx-auto max-w-4xl space-y-5' : 'mx-auto max-w-lg space-y-5'}>
         {/* Top bar */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -290,24 +292,33 @@ export function LiveGroupDrawRoomOverlay({
           </div>
         ) : isLobby ? (
           <div className="rounded-3xl border border-[#C9A227]/50 bg-black/30 p-6 text-center space-y-4">
-            <p className="text-lg font-extrabold text-white">
+            <p className={tvMode ? 'text-2xl sm:text-3xl font-extrabold text-white' : 'text-lg font-extrabold text-white'}>
               Phòng chờ Bốc thăm Chia bảng đang mở!
             </p>
-            <p className="text-xs text-emerald-100/80 leading-relaxed">
+            <p className={tvMode ? 'text-sm text-emerald-100/80 leading-relaxed' : 'text-xs text-emerald-100/80 leading-relaxed'}>
               Ban Tổ Chức chuẩn bị bấm nút quay. Hãy giữ màn hình sáng và bật âm thanh để cùng đếm ngược 3–2–1!
             </p>
-            <button
-              type="button"
-              onClick={() => void handleUnlockAudio()}
-              className={`w-full min-h-[48px] rounded-2xl px-4 text-sm font-extrabold flex items-center justify-center gap-2 transition ${
-                audioUnlocked
-                  ? 'bg-emerald-600/30 border border-emerald-400/50 text-emerald-200'
-                  : 'bg-[#C9A227] text-[#071D15] shadow-lg'
-              }`}
-            >
-              <Volume2 className="h-4 w-4" />
-              {audioUnlocked ? 'Đã sẵn sàng & Bật âm thanh!' : '🔊 Sẵn sàng & Bật âm thanh'}
-            </button>
+            <DrawLobbyCountdown
+              scheduledStartAt={draw.scheduled_start_at ?? null}
+              clockOffsetMs={clockOffsetMs}
+              tvMode={tvMode}
+              audioUnlocked={audioUnlocked}
+              muted={muted}
+            />
+            {!tvMode && (
+              <button
+                type="button"
+                onClick={() => void handleUnlockAudio()}
+                className={`w-full min-h-[48px] rounded-2xl px-4 text-sm font-extrabold flex items-center justify-center gap-2 transition ${
+                  audioUnlocked
+                    ? 'bg-emerald-600/30 border border-emerald-400/50 text-emerald-200'
+                    : 'bg-[#C9A227] text-[#071D15] shadow-lg'
+                }`}
+              >
+                <Volume2 className="h-4 w-4" />
+                {audioUnlocked ? 'Đã sẵn sàng & Bật âm thanh!' : '🔊 Sẵn sàng & Bật âm thanh'}
+              </button>
+            )}
           </div>
         ) : showReel && assignment ? (
           <GroupSlotReel

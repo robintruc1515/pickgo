@@ -646,6 +646,7 @@ export function LivePortalClient({
     roomState: drawRoomState,
     onlineCount: drawOnlineCount,
     onlinePlayerIds: drawOnlinePlayerIds,
+    clockOffsetMs: drawClockOffsetMs,
     shouldReplayActiveDraw,
     markDrawSeen,
   } = useLiveDrawRoom({
@@ -1541,6 +1542,7 @@ export function LivePortalClient({
             onlinePlayerIds={drawOnlinePlayerIds}
             shouldReplayActiveDraw={shouldReplayActiveDraw}
             initialTvMode={true}
+            clockOffsetMs={drawClockOffsetMs}
             onSelectPlayerId={setActiveDrawPlayerId}
             onMarkDrawSeen={markDrawSeen}
           />
@@ -3023,6 +3025,7 @@ export function LivePortalClient({
           onlinePlayerIds={drawOnlinePlayerIds}
           shouldReplayActiveDraw={shouldReplayActiveDraw}
           initialTvMode={drawOverlayTvMode}
+          clockOffsetMs={drawClockOffsetMs}
           onSelectPlayerId={setActiveDrawPlayerId}
           onMarkDrawSeen={markDrawSeen}
         />
