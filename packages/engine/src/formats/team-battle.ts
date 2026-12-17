@@ -53,11 +53,16 @@ export interface TeamBattleConfig {
   knockout_sub_matches: TeamBattleSubMatchSlotConfig[];
   knockout_tiebreak_policy: {
     step_1: 'total_point_diff';
-    step_2: 'final_battle_dreambreaker';
+    step_2: 'final_battle_dreambreaker' | 'golden_point_or_btc_decision';
     final_battle_rules: TeamBattleFinalBattleRules;
   };
   late_forfeit_minutes: number;
   allow_timeout_substitution: boolean;
+  ko_sub_matches_count?: number;
+  ko_early_knockout_at?: number;
+  ko_tiebreak_mode?: 'point_diff' | 'dreambreaker';
+  ko_dreambreaker_enabled?: boolean;
+  ko_zero_diff_fallback?: 'golden_point_or_btc_decision' | 'final_battle_dreambreaker';
 }
 
 export const DEFAULT_5H_DAWN_CUP_TEAM_BATTLE_CONFIG: TeamBattleConfig = {
@@ -152,7 +157,10 @@ export function parseTeamBattleConfig(raw: unknown): TeamBattleConfig | null {
     knockout_sub_matches: koSubs,
     knockout_tiebreak_policy: {
       step_1: 'total_point_diff',
-      step_2: 'final_battle_dreambreaker',
+      step_2:
+        rawPolicy.step_2 === 'golden_point_or_btc_decision'
+          ? 'golden_point_or_btc_decision'
+          : 'final_battle_dreambreaker',
       final_battle_rules: {
         best_of_sets:
           typeof rawFb.best_of_sets === 'number' && rawFb.best_of_sets >= 1
@@ -177,6 +185,22 @@ export function parseTeamBattleConfig(raw: unknown): TeamBattleConfig | null {
       typeof obj.allow_timeout_substitution === 'boolean'
         ? obj.allow_timeout_substitution
         : true,
+    ...(typeof obj.ko_sub_matches_count === 'number' && obj.ko_sub_matches_count >= 1
+      ? { ko_sub_matches_count: Math.floor(obj.ko_sub_matches_count) }
+      : {}),
+    ...(typeof obj.ko_early_knockout_at === 'number' && obj.ko_early_knockout_at >= 1
+      ? { ko_early_knockout_at: Math.floor(obj.ko_early_knockout_at) }
+      : {}),
+    ...(obj.ko_tiebreak_mode === 'point_diff' || obj.ko_tiebreak_mode === 'dreambreaker'
+      ? { ko_tiebreak_mode: obj.ko_tiebreak_mode }
+      : {}),
+    ...(typeof obj.ko_dreambreaker_enabled === 'boolean'
+      ? { ko_dreambreaker_enabled: obj.ko_dreambreaker_enabled }
+      : {}),
+    ...(obj.ko_zero_diff_fallback === 'golden_point_or_btc_decision' ||
+    obj.ko_zero_diff_fallback === 'final_battle_dreambreaker'
+      ? { ko_zero_diff_fallback: obj.ko_zero_diff_fallback }
+      : {}),
   };
 }
 
@@ -286,21 +310,30 @@ export type TeamBattleResolutionMethod =
   | 'sub_match_score'
   | 'total_point_diff'
   | 'final_battle_required'
+  | 'btc_golden_point_required'
   | 'final_battle';
 
 export interface TeamBattleEvaluationRules {
   expectedGroupSubMatches?: number;
   expectedKnockoutSubMatches?: number;
+  koEarlyKnockoutAt?: number;
+  koTiebreakMode?: 'point_diff' | 'dreambreaker';
+  koDreambreakerEnabled?: boolean;
 }
 
 export interface TeamBattleMatchEvaluation {
   teamScoreA: number;
   teamScoreB: number;
+  totalPointsA: number;
+  totalPointsB: number;
   totalPointDiffA: number;
   regularCompletedCount: number;
   regularTotalCount: number;
   isComplete: boolean;
+  earlyKnockout: boolean;
+  cancelledSlotOrders: number[];
   needsFinalBattle: boolean;
+  needsPlayoffOrDraw: boolean;
   winnerSide: TeamBattleSide | null;
   resolutionMethod: TeamBattleResolutionMethod;
   resolutionNote: string | null;
@@ -336,6 +369,8 @@ export function evaluateTeamMatchResult(
 
   let teamScoreA = 0;
   let teamScoreB = 0;
+  let totalPointsA = 0;
+  let totalPointsB = 0;
   let totalPointDiffA = 0;
   let regularCompletedCount = 0;
 
@@ -347,6 +382,8 @@ export function evaluateTeamMatchResult(
     regularCompletedCount += 1;
     if (w === 'a') teamScoreA += pts;
     else teamScoreB += pts;
+    totalPointsA += sm.scoreA;
+    totalPointsB += sm.scoreB;
     totalPointDiffA += sm.scoreA - sm.scoreB;
   }
 
@@ -364,11 +401,16 @@ export function evaluateTeamMatchResult(
     return {
       teamScoreA,
       teamScoreB,
+      totalPointsA,
+      totalPointsB,
       totalPointDiffA,
       regularCompletedCount,
       regularTotalCount: expectedRegular,
       isComplete,
+      earlyKnockout: false,
+      cancelledSlotOrders: [],
       needsFinalBattle: false,
+      needsPlayoffOrDraw: false,
       winnerSide,
       resolutionMethod: isComplete ? 'sub_match_score' : 'in_progress',
       resolutionNote: isComplete
@@ -377,7 +419,7 @@ export function evaluateTeamMatchResult(
     };
   }
 
-  // Knockout Stage (4 regular sub-matches + optional Final Battle)
+  // Knockout Stage (4 regular sub-matches + optional tiebreak)
   if (tiebreakerSub && isSubMatchDone(tiebreakerSub.status)) {
     const fbWinner = resolveSubWinner(tiebreakerSub);
     if (fbWinner) {
@@ -386,11 +428,16 @@ export function evaluateTeamMatchResult(
       return {
         teamScoreA: finalA,
         teamScoreB: finalB,
+        totalPointsA,
+        totalPointsB,
         totalPointDiffA,
         regularCompletedCount,
         regularTotalCount: expectedRegular,
         isComplete: true,
+        earlyKnockout: false,
+        cancelledSlotOrders: [],
         needsFinalBattle: false,
+        needsPlayoffOrDraw: false,
         winnerSide: fbWinner,
         resolutionMethod: 'final_battle',
         resolutionNote: `Thắng Final Battle (${tiebreakerSub.scoreA}–${tiebreakerSub.scoreB})`,
@@ -398,25 +445,40 @@ export function evaluateTeamMatchResult(
     }
   }
 
-  const majorityThreshold = Math.floor(expectedRegular / 2) + 1;
+  const koDreambreakerEnabled = rules.koDreambreakerEnabled ?? true;
+  const earlyKnockoutAt = rules.koEarlyKnockoutAt ?? (Math.floor(expectedRegular / 2) + 1);
   if (
     expectedRegular > 0 &&
-    (teamScoreA >= majorityThreshold ||
-      teamScoreB >= majorityThreshold ||
+    (teamScoreA >= earlyKnockoutAt ||
+      teamScoreB >= earlyKnockoutAt ||
       (regularCompletedCount >= expectedRegular && teamScoreA !== teamScoreB))
   ) {
     const winnerSide: TeamBattleSide = teamScoreA > teamScoreB ? 'a' : 'b';
+    const cancelledSlotOrders = regularSubs
+      .filter((sm) => !isSubMatchDone(sm.status))
+      .map((sm) => sm.slotOrder);
+    const earlyKnockout = regularCompletedCount < expectedRegular;
+    const isCleanThreeZero =
+      earlyKnockout &&
+      ((teamScoreA === 3 && teamScoreB === 0) || (teamScoreB === 3 && teamScoreA === 0));
     return {
       teamScoreA,
       teamScoreB,
+      totalPointsA,
+      totalPointsB,
       totalPointDiffA,
       regularCompletedCount,
       regularTotalCount: expectedRegular,
       isComplete: true,
+      earlyKnockout,
+      cancelledSlotOrders,
       needsFinalBattle: false,
+      needsPlayoffOrDraw: false,
       winnerSide,
       resolutionMethod: 'sub_match_score',
-      resolutionNote: `Thắng đồng đội ${teamScoreA}–${teamScoreB}`,
+      resolutionNote: isCleanThreeZero
+        ? 'Knock Out 3–0'
+        : `Thắng đồng đội ${teamScoreA}–${teamScoreB}`,
     };
   }
 
@@ -427,25 +489,55 @@ export function evaluateTeamMatchResult(
       return {
         teamScoreA,
         teamScoreB,
+        totalPointsA,
+        totalPointsB,
         totalPointDiffA,
         regularCompletedCount,
         regularTotalCount: expectedRegular,
         isComplete: true,
+        earlyKnockout: false,
+        cancelledSlotOrders: [],
         needsFinalBattle: false,
+        needsPlayoffOrDraw: false,
         winnerSide,
         resolutionMethod: 'total_point_diff',
-        resolutionNote: `Hòa ${teamScoreA}–${teamScoreB}, thắng hiệu số điểm (+${margin})`,
+        resolutionNote: `Hòa ${teamScoreA}–${teamScoreB} • Thắng hiệu số (+${margin}, ${totalPointsA}–${totalPointsB})`,
+      };
+    }
+
+    if (!koDreambreakerEnabled) {
+      return {
+        teamScoreA,
+        teamScoreB,
+        totalPointsA,
+        totalPointsB,
+        totalPointDiffA: 0,
+        regularCompletedCount,
+        regularTotalCount: expectedRegular,
+        isComplete: false,
+        earlyKnockout: false,
+        cancelledSlotOrders: [],
+        needsFinalBattle: false,
+        needsPlayoffOrDraw: true,
+        winnerSide: null,
+        resolutionMethod: 'btc_golden_point_required',
+        resolutionNote: `Hòa tuyệt đối ${teamScoreA}–${teamScoreB} (HS 0, ${totalPointsA}–${totalPointsB}) — Chờ BTC xác nhận Điểm Vàng`,
       };
     }
 
     return {
       teamScoreA,
       teamScoreB,
+      totalPointsA,
+      totalPointsB,
       totalPointDiffA: 0,
       regularCompletedCount,
       regularTotalCount: expectedRegular,
       isComplete: false,
+      earlyKnockout: false,
+      cancelledSlotOrders: [],
       needsFinalBattle: true,
+      needsPlayoffOrDraw: false,
       winnerSide: null,
       resolutionMethod: 'final_battle_required',
       resolutionNote: '💥 Hòa tuyệt đối 2–2 (HS 0) — Kích hoạt FINAL BATTLE chạm 11!',
@@ -455,14 +547,76 @@ export function evaluateTeamMatchResult(
   return {
     teamScoreA,
     teamScoreB,
+    totalPointsA,
+    totalPointsB,
     totalPointDiffA,
     regularCompletedCount,
     regularTotalCount: expectedRegular,
     isComplete: false,
+    earlyKnockout: false,
+    cancelledSlotOrders: [],
     needsFinalBattle: false,
+    needsPlayoffOrDraw: false,
     winnerSide: null,
     resolutionMethod: 'in_progress',
     resolutionNote: null,
+  };
+}
+
+export interface KoGame4PointDiffHintInput {
+  teamAName: string;
+  teamBName: string;
+  teamScoreA: number;
+  teamScoreB: number;
+  totalPointsA: number;
+  totalPointsB: number;
+  regularCompletedCount: number;
+  expectedKnockoutSubMatches?: number;
+  targetScore?: number;
+}
+
+export interface KoGame4PointDiffHint {
+  trailingSide: TeamBattleSide;
+  trailingTeamName: string;
+  neededMargin: number;
+  text: string;
+}
+
+/**
+ * Computes a quick mental-math hint when a 4-game KO match stands at 2–1 heading into Game 4 (XD2).
+ */
+export function computeKoGame4PointDiffHint(
+  input: KoGame4PointDiffHintInput,
+): KoGame4PointDiffHint | null {
+  const expected = input.expectedKnockoutSubMatches ?? 4;
+  if (expected !== 4 || input.regularCompletedCount !== 3) return null;
+
+  const isALeading21 = input.teamScoreA === 2 && input.teamScoreB === 1;
+  const isBLeading21 = input.teamScoreA === 1 && input.teamScoreB === 2;
+  if (!isALeading21 && !isBLeading21) return null;
+
+  const trailingSide: TeamBattleSide = isALeading21 ? 'b' : 'a';
+  const trailingTeamName = trailingSide === 'a' ? input.teamAName : input.teamBName;
+  const leadingPoints = isALeading21 ? input.totalPointsA : input.totalPointsB;
+  const trailingPoints = isALeading21 ? input.totalPointsB : input.totalPointsA;
+  const pointLead = leadingPoints - trailingPoints;
+  const neededMargin = Math.max(1, pointLead + 1);
+  const targetScore = input.targetScore ?? 11;
+
+  let text: string;
+  if (pointLead < 1) {
+    text = `${trailingTeamName} chỉ cần thắng game 4 để vượt hiệu số`;
+  } else if (pointLead === targetScore) {
+    text = `${trailingTeamName} cần thắng game 4 (${targetScore}–0) để cân bằng hiệu số (Điểm Vàng)`;
+  } else {
+    text = `${trailingTeamName} cần thắng game 4 cách biệt ít nhất ${neededMargin} điểm để vượt hiệu số`;
+  }
+
+  return {
+    trailingSide,
+    trailingTeamName,
+    neededMargin,
+    text,
   };
 }
 

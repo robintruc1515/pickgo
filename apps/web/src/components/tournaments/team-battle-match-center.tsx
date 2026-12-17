@@ -19,8 +19,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  computeKoGame4PointDiffHint,
   evaluateTeamMatchResult,
   parseMlbMlpConfig,
+  parseTeamBattleConfig,
   type MlbMlpConfig,
   type PickleballCourtPlayer,
   type PickleballLiveStateJson,
@@ -127,6 +129,17 @@ export function TeamBattleMatchCenter({
     [teamBattleConfig],
   );
   const isMlb = Boolean(mlbConfig);
+  const parsedTeamBattleConfig = useMemo(
+    () => parseTeamBattleConfig(teamBattleConfig),
+    [teamBattleConfig],
+  );
+  const koDreambreakerEnabled = parsedTeamBattleConfig?.ko_dreambreaker_enabled ?? true;
+  const koEarlyKnockoutAt = parsedTeamBattleConfig?.ko_early_knockout_at ?? 3;
+  const koTiebreakMode = parsedTeamBattleConfig?.ko_tiebreak_mode;
+  const koTargetScore =
+    scoringRules && typeof scoringRules.pointsToWin === 'number'
+      ? scoringRules.pointsToWin
+      : 11;
   const [subMatches, setSubMatches] = useState<TeamBattleSubMatchRow[]>(initialSubMatches ?? []);
   const [loadingSubs, setLoadingSubs] = useState(!initialSubMatches);
   const [stageFilter, setStageFilter] = useState<'all' | 'group' | 'knockout'>('all');
@@ -360,6 +373,35 @@ export function TeamBattleMatchCenter({
     setBanner({
       type: 'ok',
       text: `🏆 Đã đẩy Top 2 của các bảng vào ${res.updated_matches ?? 0} trận vòng Knockout & khởi tạo đủ 4 trận con (MD, WD, XD1, XD2)!`,
+    });
+  };
+
+  const handleResolveZeroDiffKo = async (
+    matchId: string,
+    winnerSide: 'a' | 'b',
+    winnerName: string,
+  ) => {
+    setBusyAction(`resolve_zero_diff:${matchId}`);
+    setBanner(null);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any).rpc('resolve_team_battle_zero_diff_ko', {
+      p_match_id: matchId,
+      p_winner_side: winnerSide,
+      p_note: `BTC xác nhận ${winnerName} thắng Điểm Vàng (hòa 2–2, hiệu số 0)`,
+    });
+    setBusyAction(null);
+    if (error) {
+      setBanner({
+        type: 'err',
+        text: `Không thể xác nhận Điểm Vàng: ${(error as { message?: string }).message ?? 'Lỗi không xác định'}`,
+      });
+      return;
+    }
+    await fetchSubMatches();
+    onRefreshParent?.();
+    setBanner({
+      type: 'ok',
+      text: `🏆 Đã xác nhận ${winnerName} thắng Điểm Vàng và đẩy nhánh tiếp theo!`,
     });
   };
 
@@ -902,7 +944,9 @@ export function TeamBattleMatchCenter({
                         isGroup && !isGroupTiebreaker,
                         teamBattleConfig,
                       );
-                      const isDone = sm.status === 'confirmed' || sm.status === 'walkover';
+                      const isCancelled = sm.status === 'cancelled';
+                      const isDone =
+                        sm.status === 'confirmed' || sm.status === 'walkover' || isCancelled;
                       const isCalling = sm.status === 'calling';
                       const elapsedSec =
                         isCalling && sm.calling_started_at
@@ -975,6 +1019,8 @@ export function TeamBattleMatchCenter({
                                 <Badge variant="default">Đã chốt</Badge>
                               ) : sm.status === 'walkover' ? (
                                 <Badge variant="danger">Xử thắng</Badge>
+                              ) : isCancelled ? (
+                                <Badge variant="default">Đã hủy (KO 3–0)</Badge>
                               ) : (
                                 <span className="text-[11px] font-bold text-slate-400 tabular-nums">
                                   {timeStr || 'Chờ đấu'}
@@ -1061,7 +1107,7 @@ export function TeamBattleMatchCenter({
                             </p>
                           )}
 
-                          {isAdmin && teamA && teamB && (
+                          {isAdmin && teamA && teamB && !isCancelled && (
                             <div className="flex flex-wrap items-center gap-1.5">
                               {courts.length > 0 && !isDone && (
                                 <button
@@ -1156,8 +1202,29 @@ export function TeamBattleMatchCenter({
               {
                 expectedGroupSubMatches: isMlb ? 4 : 3,
                 expectedKnockoutSubMatches: isGroupTiebreaker ? 1 : 4,
+                koEarlyKnockoutAt,
+                koTiebreakMode,
+                koDreambreakerEnabled,
               },
             );
+            const koGame4Hint =
+              !isGroup && !isGroupTiebreaker && !isMlb
+                ? computeKoGame4PointDiffHint({
+                    teamAName: teamA?.name ?? sourceA,
+                    teamBName: teamB?.name ?? sourceB,
+                    teamScoreA: evaluated.teamScoreA,
+                    teamScoreB: evaluated.teamScoreB,
+                    totalPointsA: evaluated.totalPointsA,
+                    totalPointsB: evaluated.totalPointsB,
+                    regularCompletedCount: evaluated.regularCompletedCount,
+                    expectedKnockoutSubMatches: 4,
+                    targetScore: koTargetScore,
+                  })
+                : null;
+            const koDiffText =
+              evaluated.totalPointDiffA > 0
+                ? `+${evaluated.totalPointDiffA}`
+                : `${evaluated.totalPointDiffA}`;
 
             const roundBadgeText = isGroupTiebreaker
               ? `💥 Playoff Phân Hạng • ${groupNameMap.get(pm.group_id ?? '') ?? 'Bảng'}`
@@ -1421,15 +1488,92 @@ export function TeamBattleMatchCenter({
                     </div>
                   )}
 
-                  {/* Legacy Team Battle 4 Knockout 2-2 Tiebreak Direct Resolution Strip */}
+                  {/* Legacy Team Battle 4 Knockout Point-Diff Summary, Hint & Zero-Diff BTC Confirmation */}
+                  {!isMlb && !isGroup && !isGroupTiebreaker && evaluated.regularCompletedCount > 0 && (
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      {evaluated.resolutionMethod === 'total_point_diff' ? (
+                        <span
+                          data-testid={`ko-point-diff-badge-${pm.id}`}
+                          className="rounded-full bg-emerald-500/25 border border-emerald-300/60 px-2.5 py-0.5 text-[11px] font-black text-emerald-100 tabular-nums"
+                        >
+                          ✓ Thắng hiệu số {Math.max(evaluated.totalPointsA, evaluated.totalPointsB)}–
+                          {Math.min(evaluated.totalPointsA, evaluated.totalPointsB)} (+
+                          {Math.abs(evaluated.totalPointDiffA)})
+                        </span>
+                      ) : evaluated.earlyKnockout ? (
+                        <span
+                          data-testid={`ko-early-badge-${pm.id}`}
+                          className="rounded-full bg-[#C9A227] px-2.5 py-0.5 text-[11px] font-black text-[#0F3D2E] tabular-nums"
+                        >
+                          Knock Out 3–0 • Tổng điểm {evaluated.totalPointsA}–{evaluated.totalPointsB}
+                        </span>
+                      ) : (
+                        <span
+                          data-testid={`ko-total-points-${pm.id}`}
+                          className="rounded-full bg-white/10 border border-white/20 px-2.5 py-0.5 text-[11px] font-bold text-[#FDE68A] tabular-nums"
+                        >
+                          Tổng điểm 4 game: {evaluated.totalPointsA}–{evaluated.totalPointsB} (HS{' '}
+                          {koDiffText})
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {koGame4Hint && (
+                    <div
+                      data-testid={`ko-game4-hint-${pm.id}`}
+                      className="rounded-xl border border-[#C9A227]/60 bg-black/25 px-3 py-1.5 text-center text-[11px] font-bold text-[#FDE68A]"
+                    >
+                      💡 {koGame4Hint.text}
+                    </div>
+                  )}
+
                   {isLegacyKoTiedTwoTwo && (
                     evaluated.totalPointDiffA === 0 ? (
-                      <div
-                        data-testid={`ko-final-battle-banner-${pm.id}`}
-                        className="rounded-xl border border-[#FACC15] bg-gradient-to-r from-[#C81E3A] to-[#9F1239] px-3 py-2 text-center text-xs font-black text-[#FDE68A] shadow-sm"
-                      >
-                        💥 HÒA TUYỆT ĐỐI 2–2 (HS 0) — KÍCH HOẠT FINAL BATTLE CHẠM 11!
-                      </div>
+                      !koDreambreakerEnabled ? (
+                        <div
+                          data-testid={`ko-golden-point-banner-${pm.id}`}
+                          className="rounded-xl border border-[#FACC15] bg-amber-950/50 px-3 py-2 text-center space-y-2"
+                        >
+                          <p className="text-xs font-black text-[#FDE68A] tabular-nums">
+                            ⚖️ Hòa tuyệt đối 2–2 (HS 0, {evaluated.totalPointsA}–
+                            {evaluated.totalPointsB}) — Chờ BTC xác nhận Điểm Vàng
+                          </p>
+                          {isAdmin && teamA && teamB && pm.status !== 'completed' && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                data-testid={`resolve-zero-diff-a-${pm.id}`}
+                                disabled={busyAction === `resolve_zero_diff:${pm.id}`}
+                                onClick={() =>
+                                  void handleResolveZeroDiffKo(pm.id, 'a', teamA.name)
+                                }
+                                className="min-h-[40px] rounded-lg bg-[#C9A227] hover:bg-amber-400 px-2.5 text-xs font-black text-[#0F3D2E] disabled:opacity-50"
+                              >
+                                Chọn {teamA.name} thắng (Điểm Vàng)
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`resolve-zero-diff-b-${pm.id}`}
+                                disabled={busyAction === `resolve_zero_diff:${pm.id}`}
+                                onClick={() =>
+                                  void handleResolveZeroDiffKo(pm.id, 'b', teamB.name)
+                                }
+                                className="min-h-[40px] rounded-lg bg-[#C9A227] hover:bg-amber-400 px-2.5 text-xs font-black text-[#0F3D2E] disabled:opacity-50"
+                              >
+                                Chọn {teamB.name} thắng (Điểm Vàng)
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div
+                          data-testid={`ko-final-battle-banner-${pm.id}`}
+                          className="rounded-xl border border-[#FACC15] bg-gradient-to-r from-[#C81E3A] to-[#9F1239] px-3 py-2 text-center text-xs font-black text-[#FDE68A] shadow-sm"
+                        >
+                          💥 HÒA TUYỆT ĐỐI 2–2 (HS 0) — KÍCH HOẠT FINAL BATTLE CHẠM 11!
+                        </div>
+                      )
                     ) : (
                       <div
                         data-testid={`ko-point-diff-banner-${pm.id}`}
@@ -1484,7 +1628,9 @@ export function TeamBattleMatchCenter({
                       </div>
                     ) : (
                       pSubs.map((sm) => {
-                        const isDone = sm.status === 'confirmed' || sm.status === 'walkover';
+                        const isCancelled = sm.status === 'cancelled';
+                        const isDone =
+                          sm.status === 'confirmed' || sm.status === 'walkover' || isCancelled;
                         const isCalling = sm.status === 'calling' && Boolean(sm.calling_started_at);
                         const elapsedSec =
                           isCalling && sm.calling_started_at
@@ -1593,6 +1739,10 @@ export function TeamBattleMatchCenter({
                                   {isLateExpired
                                     ? `⚠️ Quá ${lateForfeitMinutes}p (Xử thua trễ)`
                                     : `Gọi sân: ${formatCountdown(remainingSec)}`}
+                                </span>
+                              ) : isCancelled ? (
+                                <span className="text-[11px] font-extrabold text-slate-400">
+                                  Đã hủy (Knock Out 3–0)
                                 </span>
                               ) : isDone ? (
                                 <span className="text-[11px] font-extrabold text-emerald-700">
@@ -1705,7 +1855,7 @@ export function TeamBattleMatchCenter({
                               )}
 
                             {/* BTC Action Buttons Row (>= 44px touch targets) */}
-                            {isAdmin && teamA && teamB && (
+                            {isAdmin && teamA && teamB && !isCancelled && (
                               <div className="grid grid-cols-3 gap-1.5 pt-0.5">
                                 <button
                                   type="button"

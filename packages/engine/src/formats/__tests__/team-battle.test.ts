@@ -4,6 +4,7 @@ import {
   TEAM_BATTLE_FINAL_BATTLE_TIE_NOTE,
   buildRrToKoBracketSpec,
   calculateTeamBattleGroupStandings,
+  computeKoGame4PointDiffHint,
   evaluateTeamMatchResult,
   generateTeamBattleGroupSchedule,
   parseTeamBattleConfig,
@@ -329,5 +330,110 @@ describe('Team Battle 4-Player Format Engine (5H Dawn Cup Rulebook)', () => {
     expect(h3.feederSlotA).toBe('loser');
     expect(h3.feederMatchCodeB).toBe('BK2');
     expect(h3.feederSlotB).toBe('loser');
+  });
+
+  it('7. evaluateTeamMatchResult (KO Point Diff, không Dreambreaker): Case 3–0 Knock Out sớm, Case 2–2 (39–34) thắng HS, Case 2–2 (38–38) chờ BTC', () => {
+    // Case 1: 3-0 after 3 first games -> Knock Out immediately, cancel game 4
+    const koThreeZero = evaluateTeamMatchResult(
+      'knockout',
+      [
+        { slotOrder: 1, subCode: 'MD', status: 'confirmed', scoreA: 11, scoreB: 6 },
+        { slotOrder: 2, subCode: 'WD', status: 'confirmed', scoreA: 11, scoreB: 8 },
+        { slotOrder: 3, subCode: 'XD1', status: 'confirmed', scoreA: 11, scoreB: 9 },
+        { slotOrder: 4, subCode: 'XD2', status: 'scheduled', scoreA: 0, scoreB: 0 },
+      ],
+      { expectedKnockoutSubMatches: 4, koEarlyKnockoutAt: 3, koDreambreakerEnabled: false },
+    );
+    expect(koThreeZero.isComplete).toBe(true);
+    expect(koThreeZero.earlyKnockout).toBe(true);
+    expect(koThreeZero.cancelledSlotOrders).toEqual([4]);
+    expect(koThreeZero.winnerSide).toBe('a');
+    expect(koThreeZero.needsFinalBattle).toBe(false);
+    expect(koThreeZero.needsPlayoffOrDraw).toBe(false);
+    expect(koThreeZero.resolutionNote).toBe('Knock Out 3–0');
+
+    // Case 2: 2-2 tie with total points 39-34 (+5) -> Team A wins immediately, no game 5
+    const koPointDiffWin = evaluateTeamMatchResult(
+      'knockout',
+      [
+        { slotOrder: 1, subCode: 'MD', status: 'confirmed', scoreA: 11, scoreB: 5 },
+        { slotOrder: 2, subCode: 'WD', status: 'confirmed', scoreA: 8, scoreB: 11 },
+        { slotOrder: 3, subCode: 'XD1', status: 'confirmed', scoreA: 11, scoreB: 7 },
+        { slotOrder: 4, subCode: 'XD2', status: 'confirmed', scoreA: 9, scoreB: 11 },
+      ],
+      {
+        expectedKnockoutSubMatches: 4,
+        koEarlyKnockoutAt: 3,
+        koTiebreakMode: 'point_diff',
+        koDreambreakerEnabled: false,
+      },
+    );
+    expect(koPointDiffWin.isComplete).toBe(true);
+    expect(koPointDiffWin.teamScoreA).toBe(2);
+    expect(koPointDiffWin.teamScoreB).toBe(2);
+    expect(koPointDiffWin.totalPointsA).toBe(39);
+    expect(koPointDiffWin.totalPointsB).toBe(34);
+    expect(koPointDiffWin.totalPointDiffA).toBe(5);
+    expect(koPointDiffWin.winnerSide).toBe('a');
+    expect(koPointDiffWin.resolutionMethod).toBe('total_point_diff');
+    expect(koPointDiffWin.needsFinalBattle).toBe(false);
+    expect(koPointDiffWin.needsPlayoffOrDraw).toBe(false);
+    expect(koPointDiffWin.resolutionNote).toContain('Hòa 2–2 • Thắng hiệu số (+5, 39–34)');
+
+    // Case 3: 2-2 tie with total points 38-38 (0) -> sets needsPlayoffOrDraw = true, no random, no Final Battle
+    const koZeroDiff = evaluateTeamMatchResult(
+      'knockout',
+      [
+        { slotOrder: 1, subCode: 'MD', status: 'confirmed', scoreA: 11, scoreB: 8 },
+        { slotOrder: 2, subCode: 'WD', status: 'confirmed', scoreA: 7, scoreB: 11 },
+        { slotOrder: 3, subCode: 'XD1', status: 'confirmed', scoreA: 11, scoreB: 8 },
+        { slotOrder: 4, subCode: 'XD2', status: 'confirmed', scoreA: 9, scoreB: 11 },
+      ],
+      {
+        expectedKnockoutSubMatches: 4,
+        koEarlyKnockoutAt: 3,
+        koTiebreakMode: 'point_diff',
+        koDreambreakerEnabled: false,
+      },
+    );
+    expect(koZeroDiff.isComplete).toBe(false);
+    expect(koZeroDiff.totalPointsA).toBe(38);
+    expect(koZeroDiff.totalPointsB).toBe(38);
+    expect(koZeroDiff.totalPointDiffA).toBe(0);
+    expect(koZeroDiff.winnerSide).toBeNull();
+    expect(koZeroDiff.needsFinalBattle).toBe(false);
+    expect(koZeroDiff.needsPlayoffOrDraw).toBe(true);
+    expect(koZeroDiff.resolutionMethod).toBe('btc_golden_point_required');
+
+    // Case 4: computeKoGame4PointDiffHint when standing 2-1 before Game 4
+    const hintNeedMargin = computeKoGame4PointDiffHint({
+      teamAName: 'Đội A',
+      teamBName: 'Đội B',
+      teamScoreA: 2,
+      teamScoreB: 1,
+      totalPointsA: 30,
+      totalPointsB: 27,
+      regularCompletedCount: 3,
+      expectedKnockoutSubMatches: 4,
+      targetScore: 11,
+    });
+    expect(hintNeedMargin).not.toBeNull();
+    expect(hintNeedMargin!.trailingSide).toBe('b');
+    expect(hintNeedMargin!.neededMargin).toBe(4);
+    expect(hintNeedMargin!.text).toContain('cách biệt ít nhất 4 điểm');
+
+    const hintJustWin = computeKoGame4PointDiffHint({
+      teamAName: 'Đội A',
+      teamBName: 'Đội B',
+      teamScoreA: 2,
+      teamScoreB: 1,
+      totalPointsA: 27,
+      totalPointsB: 29,
+      regularCompletedCount: 3,
+      expectedKnockoutSubMatches: 4,
+      targetScore: 11,
+    });
+    expect(hintJustWin).not.toBeNull();
+    expect(hintJustWin!.text).toBe('Đội B chỉ cần thắng game 4 để vượt hiệu số');
   });
 });

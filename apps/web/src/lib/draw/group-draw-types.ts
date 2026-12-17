@@ -63,7 +63,10 @@ export interface BracketMatchMeta {
   slot_label?: string | null;
   team_score_a?: number;
   team_score_b?: number;
+  total_points_a?: number;
+  total_points_b?: number;
   total_point_diff_a?: number;
+  needs_playoff_or_draw?: boolean;
   resolution_method?: string;
   resolution_note?: string | null;
 }

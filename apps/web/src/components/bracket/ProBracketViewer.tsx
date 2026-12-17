@@ -258,7 +258,8 @@ export function ProBracketViewer({
     const isLive = m.status === 'in_progress';
     const isHighlighted = highlightedTeamId !== null && highlightedMatchIds.has(m.id);
     const isDimmed = highlightedTeamId !== null && !highlightedMatchIds.has(m.id);
-    const isFinal = m.bracket_meta?.match_code === 'CK';
+    const isFinal =
+      m.bracket_meta?.match_code === 'CK' || m.bracket_meta?.match_code === 'KO-FINAL';
     const isThird = Boolean(m.bracket_meta?.is_third_place);
     const resolutionText =
       (m.resolution_note ?? m.bracket_meta?.resolution_note ?? '').trim() || null;
@@ -267,6 +268,11 @@ export function ProBracketViewer({
         typeof state.event.team_battle_config === 'object' &&
         (state.event.team_battle_config as Record<string, unknown>).enabled === true,
     );
+    const totalPtsA = m.bracket_meta?.total_points_a;
+    const totalPtsB = m.bracket_meta?.total_points_b;
+    const hasTotalPts = typeof totalPtsA === 'number' && typeof totalPtsB === 'number';
+    const isPointDiffWin = m.bracket_meta?.resolution_method === 'total_point_diff' && hasTotalPts;
+    const needsZeroDiffDecision = Boolean(m.bracket_meta?.needs_playoff_or_draw);
 
     return (
       <div
@@ -344,9 +350,25 @@ export function ProBracketViewer({
           <span className="shrink-0 font-bold tabular-nums">{s2}</span>
         </button>
 
-        {resolutionText && (
+        {isTeamBattleEvent && isPointDiffWin ? (
+          <div className="mt-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-[10.5px] font-extrabold text-[#0F3D2E] tabular-nums">
+            ✓ Thắng hiệu số {Math.max(totalPtsA, totalPtsB)}–{Math.min(totalPtsA, totalPtsB)} (+
+            {Math.abs(totalPtsA - totalPtsB)})
+          </div>
+        ) : isTeamBattleEvent && needsZeroDiffDecision ? (
+          <div className="mt-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[10.5px] font-bold text-amber-950 tabular-nums">
+            ⚖️ Hòa 2–2 (HS 0{hasTotalPts ? `, ${totalPtsA}–${totalPtsB}` : ''}) — Chờ BTC xác nhận Điểm Vàng
+          </div>
+        ) : resolutionText ? (
           <div className="mt-1.5 rounded-lg border border-[#C9A227]/60 bg-[#FFFDF2] px-2 py-1 text-[10px] font-bold text-[#92400E] leading-snug">
             {resolutionText}
+          </div>
+        ) : null}
+
+        {isTeamBattleEvent && hasTotalPts && !isPointDiffWin && (
+          <div className="mt-1 text-[10px] font-semibold text-slate-500 tabular-nums">
+            Tổng điểm 4 game: {totalPtsA}–{totalPtsB} (HS{' '}
+            {totalPtsA - totalPtsB > 0 ? `+${totalPtsA - totalPtsB}` : totalPtsA - totalPtsB})
           </div>
         )}
 
@@ -401,7 +423,9 @@ export function ProBracketViewer({
     });
 
   const finalMatch =
-    koMatches.find((m) => m.bracket_meta?.match_code === 'CK') ??
+    koMatches.find(
+      (m) => m.bracket_meta?.match_code === 'CK' || m.bracket_meta?.match_code === 'KO-FINAL',
+    ) ??
     koMatches.find((m) => (m.bracket_round ?? m.round) === finalRound && !m.bracket_meta?.is_third_place) ??
     null;
   const thirdPlaceMatch = koMatches.find((m) => m.bracket_meta?.is_third_place) ?? null;
