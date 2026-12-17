@@ -27,6 +27,7 @@ import type {
   BracketTeamItem,
   PublicBracketAndDrawState,
 } from '@/lib/draw/group-draw-types';
+import { safeArray } from '@/lib/draw/safe-draw-snapshot';
 
 export interface ProBracketViewerProps {
   state: PublicBracketAndDrawState;
@@ -84,19 +85,23 @@ export function ProBracketViewer({
   const [editBusy, setEditBusy] = useState<boolean>(false);
   const [editErr, setEditErr] = useState<string | null>(null);
 
+  const safeTeams = useMemo(() => safeArray(state?.teams), [state?.teams]);
+  const safeMatches = useMemo(() => safeArray(state?.matches), [state?.matches]);
+  const safeGroups = useMemo(() => safeArray(state?.groups), [state?.groups]);
+
   const teamMap = useMemo(
-    () => new Map(state.teams.map((t) => [t.id, t])),
-    [state.teams],
+    () => new Map(safeTeams.map((t) => [t.id, t])),
+    [safeTeams],
   );
 
   const groupMatches = useMemo(
-    () => state.matches.filter((m) => m.group_id !== null),
-    [state.matches],
+    () => safeMatches.filter((m) => m.group_id !== null),
+    [safeMatches],
   );
 
   const koMatches = useMemo(
-    () => state.matches.filter((m) => m.group_id === null),
-    [state.matches],
+    () => safeMatches.filter((m) => m.group_id === null),
+    [safeMatches],
   );
 
   const roundNumbers = useMemo(() => {
@@ -110,8 +115,8 @@ export function ProBracketViewer({
 
   // Compute live group standings
   const groupStandings = useMemo(() => {
-    return state.groups.map((g) => {
-      const gTeams = g.team_ids
+    return safeGroups.map((g) => {
+      const gTeams = safeArray<string>(g.team_ids)
         .map((tid) => teamMap.get(tid))
         .filter((t): t is BracketTeamItem => Boolean(t));
       const gMatches = groupMatches.filter((m) => m.group_id === g.id);
@@ -129,7 +134,7 @@ export function ProBracketViewer({
           if (m.winner_id === team.id) wins += 1;
           else losses += 1;
 
-          for (const gs of m.game_scores ?? []) {
+          for (const gs of safeArray(m.game_scores)) {
             if (m.team1_id === team.id) diff += gs.team1_score - gs.team2_score;
             else diff += gs.team2_score - gs.team1_score;
           }
@@ -141,7 +146,7 @@ export function ProBracketViewer({
       rows.sort((a, b) => b.wins - a.wins || b.diff - a.diff || a.team.name.localeCompare(b.team.name));
       return { group: g, rows };
     });
-  }, [groupMatches, state.groups, teamMap]);
+  }, [groupMatches, safeGroups, teamMap]);
 
   // Path Highlighting helper
   const highlightedMatchIds = useMemo(() => {

@@ -30,6 +30,10 @@ import { createClient } from '@/lib/supabase/client';
 import { publishClubPost } from '@/lib/social/club-post-share';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import type { GroupDrawResultSnapshot } from '@/lib/draw/group-draw-types';
+import {
+  extractSafeGroupDrawSnapshot,
+  safeArray,
+} from '@/lib/draw/safe-draw-snapshot';
 import { LiveGroupDrawRoomOverlay } from '@/components/draw/live-group-draw-room-overlay';
 import { SuperAdminPresetDrawModal } from '@/components/draw/super-admin-preset-draw-modal';
 
@@ -111,16 +115,12 @@ export function LiveGroupDrawDirectorPanel({
     void refreshPresetStatus();
   }, [refreshPresetStatus]);
 
-  const teams = state?.teams ?? [];
+  const teams = useMemo(() => safeArray(state?.teams), [state?.teams]);
   const activeDraw = state?.active_draw ?? null;
-  const rawSnapshot = previewSnapshot ?? activeDraw?.result_snapshot ?? null;
-  const effectiveSnapshot =
-    rawSnapshot &&
-    !Array.isArray(rawSnapshot) &&
-    typeof rawSnapshot === 'object' &&
-    Array.isArray(rawSnapshot.groups)
-      ? rawSnapshot
-      : null;
+  const effectiveSnapshot = useMemo(
+    () => extractSafeGroupDrawSnapshot(previewSnapshot ?? activeDraw?.result_snapshot),
+    [previewSnapshot, activeDraw?.result_snapshot],
+  );
   const tbConfig = useMemo(
     () => parseTeamBattleConfig(state?.event.team_battle_config),
     [state?.event.team_battle_config],
@@ -337,10 +337,10 @@ export function LiveGroupDrawDirectorPanel({
       `Nội dung: ${state?.event.name ?? ''}`,
       `Seed đối chứng: ${effectiveSnapshot.rngSeed}`,
       '',
-      ...effectiveSnapshot.groups.map(
+      ...safeArray(effectiveSnapshot.groups).map(
         (g) =>
           `📌 ${g.name}:\n` +
-          g.teams.map((t) => `  • ${t.slotCode}: ${t.name}`).join('\n'),
+          safeArray(g.teams).map((t) => `  • ${t.slotCode}: ${t.name}`).join('\n'),
       ),
     ];
     await navigator.clipboard?.writeText(lines.join('\n'));
@@ -353,8 +353,8 @@ export function LiveGroupDrawDirectorPanel({
     setErr(null);
     setMsg(null);
     try {
-      const summary = effectiveSnapshot.groups
-        .map((g) => `${g.name}: ${g.teams.map((t) => t.name).join(', ')}`)
+      const summary = safeArray(effectiveSnapshot.groups)
+        .map((g) => `${g.name}: ${safeArray(g.teams).map((t) => t.name).join(', ')}`)
         .join(' | ');
       const content = `🏆 Đã chốt kết quả bốc thăm chia bảng ${state?.event.tournament_name ?? ''} (${state?.event.name ?? ''})!\n${summary}\nXem trực tiếp trên PickGo!`;
 

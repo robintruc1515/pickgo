@@ -58,6 +58,10 @@ import {
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import {
+  extractSafePartnerTeams,
+  isGroupOrCeremonyDrawRecord,
+} from '@/lib/draw/safe-draw-snapshot';
+import {
   formatDateVN,
   isClubVsClubBattleCategory,
   isMlbMlpCategory,
@@ -371,16 +375,38 @@ export function LivePortalClient({
   const [charterUpdatedAtState, setCharterUpdatedAtState] = useState<string | null>(
     tournament.charterUpdatedAt ?? null,
   );
-  const [tvMode, setTvMode] = useState(false);
+  const initialCategory = categories[0];
+  const isInitialGroupOrKo =
+    initialCategory?.format === 'rr_to_ko' ||
+    initialCategory?.format === 'round_robin_knockout' ||
+    initialCategory?.format === 'knockout';
+  const isInitialTeamSquad = Boolean(
+    initialCategory &&
+      ((initialCategory.team_size ?? 2) >= 4 ||
+        isTeamBattle4Category(initialCategory) ||
+        isClubVsClubBattleCategory(initialCategory) ||
+        isMlbMlpCategory(initialCategory)),
+  );
+  const isInitialPartnerAllowed = Boolean(
+    initialCategory?.id && !isInitialGroupOrKo && !isInitialTeamSquad,
+  );
+
+  const [tvMode, setTvMode] = useState(Boolean(initialDrawTvMode && isInitialGroupOrKo));
   const [bracketTvMode, setBracketTvMode] = useState(false);
   const [tab, setTab] = useState<'live' | 'standings' | 'bracket' | 'schedule' | 'charter'>(
     initialTab,
   );
   const [selectedCatId, setSelectedCatId] = useState(categories[0]?.id ?? '');
-  const [drawOverlayOpen, setDrawOverlayOpen] = useState<boolean>(initialDrawOpen);
-  const [drawOverlayTvMode, setDrawOverlayTvMode] = useState<boolean>(initialDrawTvMode);
+  const [drawOverlayOpen, setDrawOverlayOpen] = useState<boolean>(
+    Boolean(initialDrawOpen && isInitialPartnerAllowed),
+  );
+  const [drawOverlayTvMode, setDrawOverlayTvMode] = useState<boolean>(
+    Boolean(initialDrawTvMode && isInitialPartnerAllowed),
+  );
   const [activeDrawPlayerId, setActiveDrawPlayerId] = useState<string | null>(null);
-  const [groupDrawOverlayOpen, setGroupDrawOverlayOpen] = useState<boolean>(false);
+  const [groupDrawOverlayOpen, setGroupDrawOverlayOpen] = useState<boolean>(
+    Boolean(initialDrawOpen && isInitialGroupOrKo),
+  );
   const [activeGroupTeamId, setActiveGroupTeamId] = useState<string | null>(null);
   const [rosterState, setRosterState] = useState<LiveRosterMember[]>(roster);
   const [claimSheetOpen, setClaimSheetOpen] = useState(false);
@@ -600,6 +626,22 @@ export function LivePortalClient({
     if (sp.get('groupDraw') === '1') setGroupDrawOverlayOpen(true);
   }, []);
 
+  const activeCategoryObj = categories.find((c) => c.id === selectedCatId);
+  const isGroupOrKoCategory =
+    activeCategoryObj?.format === 'rr_to_ko' ||
+    activeCategoryObj?.format === 'round_robin_knockout' ||
+    activeCategoryObj?.format === 'knockout';
+  const isTeamSquadCategory = Boolean(
+    activeCategoryObj &&
+      ((activeCategoryObj.team_size ?? 2) >= 4 ||
+        isTeamBattle4Category(activeCategoryObj) ||
+        isClubVsClubBattleCategory(activeCategoryObj) ||
+        isMlbMlpCategory(activeCategoryObj)),
+  );
+  const isPartnerDrawAllowedCategory = Boolean(
+    selectedCatId && !isGroupOrKoCategory && !isTeamSquadCategory,
+  );
+
   const {
     roomState: drawRoomState,
     onlineCount: drawOnlineCount,
@@ -611,24 +653,37 @@ export function LivePortalClient({
     currentUserId,
     activePlayerId: activeDrawPlayerId,
     role: activeDrawPlayerId ? 'player' : 'spectator',
-    enabled: Boolean(selectedCatId),
+    enabled: isPartnerDrawAllowedCategory,
     onDrawStarted: () => {
-      setDrawOverlayOpen(true);
+      if (isPartnerDrawAllowedCategory) {
+        setDrawOverlayOpen(true);
+      }
     },
   });
 
-  // Auto-open overlay if iPhone unlocks within the 120s replay window of an unseen draw
+  const hasValidPartnerDrawRoom = Boolean(
+    isPartnerDrawAllowedCategory &&
+      drawRoomState &&
+      (!drawRoomState.draw || !isGroupOrCeremonyDrawRecord(drawRoomState.draw)),
+  );
+  const partnerDrawTeams = useMemo(
+    () =>
+      hasValidPartnerDrawRoom && drawRoomState?.draw
+        ? extractSafePartnerTeams(drawRoomState.draw.snapshot)
+        : [],
+    [drawRoomState?.draw, hasValidPartnerDrawRoom],
+  );
+
+  // Auto-open overlay if iPhone unlocks within the 120s replay window of an unseen partner draw
   useEffect(() => {
-    if (shouldReplayActiveDraw && drawRoomState?.draw?.reveal_status === 'revealing') {
+    if (
+      hasValidPartnerDrawRoom &&
+      shouldReplayActiveDraw &&
+      drawRoomState?.draw?.reveal_status === 'revealing'
+    ) {
       setDrawOverlayOpen(true);
     }
-  }, [shouldReplayActiveDraw, drawRoomState?.draw?.reveal_status]);
-
-  const activeCategoryObj = categories.find((c) => c.id === selectedCatId);
-  const isGroupOrKoCategory =
-    activeCategoryObj?.format === 'rr_to_ko' ||
-    activeCategoryObj?.format === 'round_robin_knockout' ||
-    activeCategoryObj?.format === 'knockout';
+  }, [hasValidPartnerDrawRoom, shouldReplayActiveDraw, drawRoomState?.draw?.reveal_status]);
 
   const {
     state: groupDrawState,
@@ -1089,7 +1144,15 @@ export function LivePortalClient({
     const hasTvKoTree = Boolean(
       isGroupOrKoCategory &&
         groupDrawState &&
+        Array.isArray(groupDrawState.matches) &&
         groupDrawState.matches.some((m) => m.group_id === null),
+    );
+    const hasTvGroupDraw = Boolean(
+      isGroupOrKoCategory &&
+        groupDrawState?.active_draw &&
+        (groupDrawState.active_draw.reveal_status === 'lobby' ||
+          groupDrawState.active_draw.reveal_status === 'revealing' ||
+          groupDrawState.active_draw.reveal_status === 'published'),
     );
 
     return (
@@ -1123,14 +1186,26 @@ export function LivePortalClient({
               </p>
             </div>
           </div>
-          <Button
-            variant="outline"
-            onClick={() => setTvMode(false)}
-            className="border-gray-700 bg-gray-900 text-gray-200 hover:bg-gray-800 min-h-[44px]"
-          >
-            <Smartphone className="w-4 h-4" />
-            Chế độ Mobile
-          </Button>
+          <div className="flex items-center gap-2">
+            {hasTvGroupDraw && (
+              <Button
+                variant="outline"
+                onClick={() => setGroupDrawOverlayOpen(true)}
+                className="border-[#C9A227]/60 bg-[#0F3D2E] text-[#FDE68A] hover:bg-[#165B43] min-h-[44px]"
+              >
+                <Sparkles className="w-4 h-4" />
+                Lễ Bốc Thăm TV
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              onClick={() => setTvMode(false)}
+              className="border-gray-700 bg-gray-900 text-gray-200 hover:bg-gray-800 min-h-[44px]"
+            >
+              <Smartphone className="w-4 h-4" />
+              Chế độ Mobile
+            </Button>
+          </div>
         </header>
 
         <div className={hasTvKoTree ? 'space-y-6 flex-1' : 'flex-1'}>
@@ -1434,29 +1509,29 @@ export function LivePortalClient({
           )}
         </div>
 
-        {groupDrawState && (
-        <LiveGroupDrawRoomOverlay
-          open={groupDrawOverlayOpen}
-          onClose={() => setGroupDrawOverlayOpen(false)}
-          state={groupDrawState}
-          currentUserId={currentUserId}
-          onlineCount={groupOnlineCount}
-          selectedTeamId={activeGroupTeamId}
-          onSelectTeamId={setActiveGroupTeamId}
-          shouldReplayActiveDraw={shouldReplayGroupDraw}
-          onMarkDrawSeen={markGroupDrawSeen}
-          onViewBracket={() => setTab('bracket')}
-          isPlatformAdmin={isPlatformAdmin}
-          tvMode={true}
-          clockOffsetMs={groupClockOffsetMs}
-          reactions={groupCeremonyReactions}
-          onSendReaction={sendGroupCeremonyReaction}
-          onSendBroadcast={sendGroupDrawBroadcast}
-          onRefreshState={refreshGroupDrawState}
-        />
-      )}
+        {isGroupOrKoCategory && groupDrawState && groupDrawOverlayOpen && (
+          <LiveGroupDrawRoomOverlay
+            open={groupDrawOverlayOpen}
+            onClose={() => setGroupDrawOverlayOpen(false)}
+            state={groupDrawState}
+            currentUserId={currentUserId}
+            onlineCount={groupOnlineCount}
+            selectedTeamId={activeGroupTeamId}
+            onSelectTeamId={setActiveGroupTeamId}
+            shouldReplayActiveDraw={shouldReplayGroupDraw}
+            onMarkDrawSeen={markGroupDrawSeen}
+            onViewBracket={() => setTab('bracket')}
+            isPlatformAdmin={isPlatformAdmin}
+            tvMode={true}
+            clockOffsetMs={groupClockOffsetMs}
+            reactions={groupCeremonyReactions}
+            onSendReaction={sendGroupCeremonyReaction}
+            onSendBroadcast={sendGroupDrawBroadcast}
+            onRefreshState={refreshGroupDrawState}
+          />
+        )}
 
-      {drawRoomState && (
+        {hasValidPartnerDrawRoom && drawRoomState && drawOverlayOpen && (
           <LiveDrawRoomOverlay
             open={drawOverlayOpen}
             onClose={() => setDrawOverlayOpen(false)}
@@ -1697,11 +1772,12 @@ export function LivePortalClient({
               </button>
             </div>
           )}
-        {drawRoomState?.draw &&
+        {hasValidPartnerDrawRoom &&
+          drawRoomState?.draw &&
           (drawRoomState.draw.reveal_status === 'lobby' ||
             drawRoomState.draw.reveal_status === 'revealing' ||
             (drawRoomState.draw.reveal_status === 'published' &&
-              (drawRoomState.draw.snapshot?.teams?.length ?? 0) > 0)) && (
+              partnerDrawTeams.length > 0)) && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#C9A227] bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-4 py-3.5 text-white shadow-md">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
@@ -2915,7 +2991,7 @@ export function LivePortalClient({
         onClose={() => setTappedPlayer(null)}
       />
 
-      {groupDrawState && (
+      {isGroupOrKoCategory && groupDrawState && groupDrawOverlayOpen && (
         <LiveGroupDrawRoomOverlay
           open={groupDrawOverlayOpen}
           onClose={() => setGroupDrawOverlayOpen(false)}
@@ -2937,7 +3013,7 @@ export function LivePortalClient({
         />
       )}
 
-      {drawRoomState && (
+      {hasValidPartnerDrawRoom && drawRoomState && drawOverlayOpen && (
         <LiveDrawRoomOverlay
           open={drawOverlayOpen}
           onClose={() => setDrawOverlayOpen(false)}

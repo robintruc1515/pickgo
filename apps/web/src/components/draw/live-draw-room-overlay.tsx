@@ -35,6 +35,12 @@ import {
   type PublicDrawPlayer,
   type PublicDrawRoomState,
 } from '@/lib/draw/types';
+import {
+  extractSafePartnerTeams,
+  isGroupOrCeremonyDrawRecord,
+  safeArray,
+  safeParseJsonValue,
+} from '@/lib/draw/safe-draw-snapshot';
 
 export interface LiveDrawRoomOverlayProps {
   open: boolean;
@@ -75,9 +81,15 @@ export function LiveDrawRoomOverlay({
   onMarkDrawSeen,
 }: LiveDrawRoomOverlayProps) {
   const eventId = roomState.event.event_id;
-  const players = roomState.players;
-  const draw = roomState.draw;
-  const teams = draw?.snapshot?.teams ?? [];
+  const players = useMemo(() => safeArray<PublicDrawPlayer>(roomState?.players), [roomState?.players]);
+  const draw = roomState?.draw ?? null;
+  const isIncompatibleDraw = isGroupOrCeremonyDrawRecord(draw);
+  const teams = useMemo(
+    () => (isIncompatibleDraw ? [] : extractSafePartnerTeams(draw?.snapshot)),
+    [draw?.snapshot, isIncompatibleDraw],
+  );
+  const reservePlayers = useMemo(() => safeArray(draw?.reserve_players), [draw?.reserve_players]);
+  const fixedPairs = useMemo(() => safeArray(roomState?.fixed_pairs), [roomState?.fixed_pairs]);
   const pace = normalizeRevealPace(draw?.reveal_pace);
 
   // Identify logged-in player automatically or let Ghost Player pick 1-tap
@@ -136,29 +148,31 @@ export function LiveDrawRoomOverlay({
     if (!activePlayer) return null;
     return (
       teams.find(
-        (t) => t.playerA.id === activePlayer.player_id || t.playerB.id === activePlayer.player_id,
+        (t) =>
+          t?.playerA?.id === activePlayer.player_id ||
+          t?.playerB?.id === activePlayer.player_id,
       ) ?? null
     );
   }, [activePlayer, teams]);
 
   const isReserve = useMemo(() => {
-    if (!activePlayer || !draw?.reserve_players) return false;
-    return draw.reserve_players.some((r) => r.id === activePlayer.player_id);
-  }, [activePlayer, draw?.reserve_players]);
+    if (!activePlayer || reservePlayers.length === 0) return false;
+    return reservePlayers.some((r) => r?.id === activePlayer.player_id);
+  }, [activePlayer, reservePlayers]);
 
   const fixedPairForActiveInLobby = useMemo(() => {
     if (!activePlayer) return null;
-    const fp = (roomState.fixed_pairs ?? []).find(
-      (p) => p.playerAId === activePlayer.player_id || p.playerBId === activePlayer.player_id,
+    const fp = fixedPairs.find(
+      (p) => p?.playerAId === activePlayer.player_id || p?.playerBId === activePlayer.player_id,
     );
     if (!fp) return null;
     const partnerId = fp.playerAId === activePlayer.player_id ? fp.playerBId : fp.playerAId;
     return players.find((p) => p.player_id === partnerId) ?? null;
-  }, [activePlayer, roomState.fixed_pairs, players]);
+  }, [activePlayer, fixedPairs, players]);
 
   // Trigger synchronized slot reel whenever a new unseen draw starts (or iPhone unlocks within 120s)
   useEffect(() => {
-    if (!open || !draw) return;
+    if (!open || !draw || isIncompatibleDraw) return;
     if (draw.reveal_status !== 'revealing' && draw.reveal_status !== 'published') {
       setSpinningDrawVersion(null);
       setTvRevealStep('idle');
@@ -207,6 +221,7 @@ export function LiveDrawRoomOverlay({
   }, [
     open,
     draw,
+    isIncompatibleDraw,
     shouldReplayActiveDraw,
     reelFinishedVersion,
     tvMode,
@@ -267,7 +282,7 @@ export function LiveDrawRoomOverlay({
   const filteredGhostPlayers = useMemo(() => {
     const q = ghostSearch.trim().toLowerCase();
     if (!q) return players;
-    return players.filter((p) => p.display_name.toLowerCase().includes(q));
+    return players.filter((p) => (p?.display_name ?? '').toLowerCase().includes(q));
   }, [ghostSearch, players]);
 
   const playerEngineMap = useMemo(
@@ -275,18 +290,23 @@ export function LiveDrawRoomOverlay({
     [players],
   );
 
-  if (!open) return null;
+  if (!open || isIncompatibleDraw) return null;
 
   // Build slot reel inputs for activePlayer
   const reelData = (() => {
-    if (!activePlayer || !myTeam || !draw) return null;
+    if (!activePlayer || !myTeam?.playerA?.id || !myTeam?.playerB?.id || !draw) return null;
     const isSelfA = myTeam.playerA.id === activePlayer.player_id;
     const selfPlayer = isSelfA ? myTeam.playerA : myTeam.playerB;
     const partnerPlayer = isSelfA ? myTeam.playerB : myTeam.playerA;
     const decoyId = isSelfA ? myTeam.decoyForAId : myTeam.decoyForBId;
     const decoyPlayer = decoyId ? playerEngineMap.get(decoyId) ?? null : null;
 
-    const poolIds = draw.snapshot?.candidatePoolByPlayerId?.[activePlayer.player_id] ?? [];
+    const parsedSnapshot = safeParseJsonValue(draw.snapshot) as
+      | { candidatePoolByPlayerId?: Record<string, string[]> }
+      | null;
+    const poolIds = safeArray<string>(
+      parsedSnapshot?.candidatePoolByPlayerId?.[activePlayer.player_id],
+    );
     const poolPlayers = poolIds
       .map((id) => playerEngineMap.get(id))
       .filter((p): p is PartnerDrawPlayer => Boolean(p));
@@ -416,9 +436,9 @@ export function LiveDrawRoomOverlay({
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {teams.map((team) => (
+                  {teams.map((team, idx) => (
                     <div
-                      key={`${team.teamNumber}-${team.playerA.id}-${team.playerB.id}`}
+                      key={`${team.teamNumber}-${team.playerA?.id ?? idx}-${team.playerB?.id ?? idx}`}
                       className="flex flex-col justify-between rounded-2xl border border-[#C9A227]/45 bg-gradient-to-br from-[#0F3D2E] to-[#081F17] p-4 shadow-xl"
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -431,13 +451,13 @@ export function LiveDrawRoomOverlay({
                       <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
                         <div className="flex flex-col items-center text-center">
                           <AvatarWithFrame
-                            src={team.playerA.avatarUrl}
-                            name={team.playerA.displayName}
+                            src={team.playerA?.avatarUrl}
+                            name={team.playerA?.displayName ?? 'VĐV A'}
                             size="md"
-                            frame={team.playerA.activeFrameKey ? { key: team.playerA.activeFrameKey } : null}
+                            frame={team.playerA?.activeFrameKey ? { key: team.playerA.activeFrameKey } : null}
                           />
                           <p className="mt-1.5 line-clamp-2 text-xs font-extrabold text-white">
-                            {team.playerA.displayName}
+                            {team.playerA?.displayName ?? 'VĐV A'}
                           </p>
                         </div>
 
@@ -445,13 +465,13 @@ export function LiveDrawRoomOverlay({
 
                         <div className="flex flex-col items-center text-center">
                           <AvatarWithFrame
-                            src={team.playerB.avatarUrl}
-                            name={team.playerB.displayName}
+                            src={team.playerB?.avatarUrl}
+                            name={team.playerB?.displayName ?? 'VĐV B'}
                             size="md"
-                            frame={team.playerB.activeFrameKey ? { key: team.playerB.activeFrameKey } : null}
+                            frame={team.playerB?.activeFrameKey ? { key: team.playerB.activeFrameKey } : null}
                           />
                           <p className="mt-1.5 line-clamp-2 text-xs font-extrabold text-[#FDE68A]">
-                            {team.playerB.displayName}
+                            {team.playerB?.displayName ?? 'VĐV B'}
                           </p>
                         </div>
                       </div>
@@ -468,10 +488,10 @@ export function LiveDrawRoomOverlay({
                   ))}
                 </div>
 
-                {draw.reserve_players && draw.reserve_players.length > 0 && (
+                {reservePlayers.length > 0 && (
                   <div className="rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3.5 text-center text-sm text-amber-100">
                     <strong>⏳ Danh sách Dự bị:</strong>{' '}
-                    {draw.reserve_players.map((r) => r.displayName).join(', ')}
+                    {reservePlayers.map((r) => r?.displayName).filter(Boolean).join(', ')}
                   </div>
                 )}
               </>

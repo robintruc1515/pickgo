@@ -5,6 +5,10 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { shouldReplayLiveDraw } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
+import {
+  isGroupOrCeremonyDrawRecord,
+  safeArray,
+} from '@/lib/draw/safe-draw-snapshot';
 import type {
   DrawPresenceMember,
   DrawStartedBroadcastPayload,
@@ -100,7 +104,15 @@ export function useLiveDrawRoom({
         setError(rpcError.message);
         return null;
       }
-      const next = (data ?? null) as PublicDrawRoomState | null;
+      const raw = (data ?? null) as PublicDrawRoomState | null;
+      const next: PublicDrawRoomState | null = raw
+        ? {
+            ...raw,
+            draw: raw.draw && isGroupOrCeremonyDrawRecord(raw.draw) ? null : (raw.draw ?? null),
+            players: safeArray(raw.players),
+            fixed_pairs: safeArray(raw.fixed_pairs),
+          }
+        : null;
       setRoomState(next);
       setError(null);
       return next;

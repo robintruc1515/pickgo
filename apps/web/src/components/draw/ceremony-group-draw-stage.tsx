@@ -30,6 +30,10 @@ import type {
   CeremonyReactionBroadcast,
   PublicBracketAndDrawState,
 } from '@/lib/draw/group-draw-types';
+import {
+  extractSafeGroupDrawSnapshot,
+  safeArray,
+} from '@/lib/draw/safe-draw-snapshot';
 
 export interface CeremonyGroupDrawStageProps {
   state: PublicBracketAndDrawState;
@@ -81,16 +85,13 @@ export function CeremonyGroupDrawStage({
   onViewBracket,
   onClose,
 }: CeremonyGroupDrawStageProps) {
-  const draw = state.active_draw;
+  const draw = state?.active_draw ?? null;
   const ceremonyState = draw?.ceremony_state ?? null;
-  const rawSnapshot = draw?.result_snapshot ?? null;
-  const snapshot =
-    rawSnapshot &&
-    !Array.isArray(rawSnapshot) &&
-    typeof rawSnapshot === 'object' &&
-    Array.isArray(rawSnapshot.groups)
-      ? rawSnapshot
-      : null;
+  const safeTeams = useMemo(() => safeArray(state?.teams), [state?.teams]);
+  const snapshot = useMemo(
+    () => extractSafeGroupDrawSnapshot(draw?.result_snapshot),
+    [draw?.result_snapshot],
+  );
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [muted, setMuted] = useState<boolean>(drawAudioEngine.isMuted());
@@ -158,7 +159,7 @@ export function CeremonyGroupDrawStage({
 
   const liveTick = useMemo(() => {
     if (!ceremonyState || draw?.reveal_status === 'published') {
-      const total = state.teams.length;
+      const total = safeTeams.length;
       return {
         currentIndex: total,
         phase: 'finished' as const,
@@ -172,7 +173,7 @@ export function CeremonyGroupDrawStage({
       };
     }
     return computeCeremonyLiveTick(ceremonyState, serverNowMs);
-  }, [ceremonyState, draw?.reveal_status, serverNowMs, state.teams.length]);
+  }, [ceremonyState, draw?.reveal_status, serverNowMs, safeTeams.length]);
 
   const effectivePublicView: CeremonyPublicView | null = useMemo(() => {
     if (!ceremonyState) return draw?.ceremony_public_view ?? null;
@@ -189,23 +190,28 @@ export function CeremonyGroupDrawStage({
   }, [ceremonyState, draw?.ceremony_public_view, draw?.reveal_status, isPlatformAdmin, serverNowMs, snapshot]);
 
   const orderIds = useMemo(
-    () => ceremonyState?.reveal_order_team_ids ?? state.teams.map((t) => t.id),
-    [ceremonyState?.reveal_order_team_ids, state.teams],
+    () =>
+      Array.isArray(ceremonyState?.reveal_order_team_ids)
+        ? ceremonyState.reveal_order_team_ids
+        : safeTeams.map((t) => t.id),
+    [ceremonyState?.reveal_order_team_ids, safeTeams],
   );
   const totalTeams = Math.max(1, ceremonyState?.total_teams ?? orderIds.length);
   const currentTeamId =
     liveTick.phase === 'finished' ? null : (orderIds[liveTick.currentIndex] ?? null);
 
   const teamById = useMemo(() => {
-    const map = new Map(state.teams.map((t) => [t.id, t]));
+    const map = new Map(safeTeams.map((t) => [t.id, t]));
     return map;
-  }, [state.teams]);
+  }, [safeTeams]);
 
   const currentTeam = currentTeamId ? (teamById.get(currentTeamId) ?? null) : null;
   const currentQueueEntry = useMemo(
     () =>
       currentTeamId
-        ? effectivePublicView?.queue.find((q) => q.team_id === currentTeamId) ?? null
+        ? safeArray<CeremonyPublicView['queue'][number]>(effectivePublicView?.queue).find(
+            (q) => q.team_id === currentTeamId,
+          ) ?? null
         : null,
     [currentTeamId, effectivePublicView?.queue],
   );
@@ -331,7 +337,7 @@ export function CeremonyGroupDrawStage({
     }
 
     const revealedByGroup = new Map<string, Array<{ id: string; name: string; slotCode: string }>>();
-    for (const q of effectivePublicView?.queue ?? []) {
+    for (const q of safeArray<CeremonyPublicView['queue'][number]>(effectivePublicView?.queue)) {
       const showThis =
         q.status === 'revealed' ||
         (q.status === 'current' &&
@@ -488,7 +494,7 @@ export function CeremonyGroupDrawStage({
 
         ctx.fillStyle = '#FFFFFF';
         ctx.font = '600 25px "Be Vietnam Pro", sans-serif';
-        grp.teams.forEach((tm, tIdx) => {
+        safeArray(grp.teams).forEach((tm, tIdx) => {
           ctx.fillText(`${tm.slotCode}  •  ${tm.name}`.slice(0, 34), x + 26, y + 110 + tIdx * 50);
         });
       });

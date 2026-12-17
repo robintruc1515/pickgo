@@ -37,6 +37,11 @@ import {
   normalizeRevealPace,
   type DrawExecuteResponse,
 } from '@/lib/draw/types';
+import {
+  extractSafePartnerTeams,
+  isGroupOrCeremonyDrawRecord,
+  safeArray,
+} from '@/lib/draw/safe-draw-snapshot';
 
 export interface LiveDrawDirectorPanelProps {
   eventId: string;
@@ -105,7 +110,7 @@ export function LiveDrawDirectorPanel({
   const [redrawReason, setRedrawReason] = useState('');
   const [redrawError, setRedrawError] = useState<string | null>(null);
 
-  const players = roomState?.players ?? [];
+  const players = useMemo(() => safeArray(roomState?.players), [roomState?.players]);
   const activeDraw = roomState?.draw ?? null;
   const eventInfo = roomState?.event ?? null;
 
@@ -113,7 +118,7 @@ export function LiveDrawDirectorPanel({
   const [hasEditedFixed, setHasEditedFixed] = useState(false);
   const effectiveFixedPairs = useMemo(() => {
     if (hasEditedFixed) return fixedPairs;
-    return roomState?.fixed_pairs ?? [];
+    return safeArray(roomState?.fixed_pairs);
   }, [hasEditedFixed, fixedPairs, roomState?.fixed_pairs]);
 
   const effectiveMode = useMemo(
@@ -187,8 +192,19 @@ export function LiveDrawDirectorPanel({
 
   const hasPriorReveal =
     activeDraw !== null &&
+    !isGroupOrCeremonyDrawRecord(activeDraw) &&
     (activeDraw.reveal_status === 'revealing' || activeDraw.reveal_status === 'published');
-  const committedTeams = activeDraw?.snapshot?.teams ?? [];
+  const committedTeams = useMemo(
+    () =>
+      isGroupOrCeremonyDrawRecord(activeDraw)
+        ? []
+        : extractSafePartnerTeams(activeDraw?.snapshot),
+    [activeDraw],
+  );
+  const reservePlayers = useMemo(
+    () => safeArray(activeDraw?.reserve_players),
+    [activeDraw?.reserve_players],
+  );
   const liveRoomPath = eventInfo?.tournament_slug
     ? `/live/${eventInfo.tournament_slug}?draw=1`
     : '';
@@ -385,12 +401,12 @@ export function LiveDrawDirectorPanel({
       '────────────────',
       ...committedTeams.map(
         (t) =>
-          `${t.isFixedPair ? '🔒' : '🏓'} Cặp #${t.teamNumber}: ${t.playerA.displayName} × ${t.playerB.displayName}${t.isFixedPair ? ' (Cố định)' : ''}`,
+          `${t.isFixedPair ? '🔒' : '🏓'} Cặp #${t.teamNumber}: ${t.playerA?.displayName ?? 'VĐV A'} × ${t.playerB?.displayName ?? 'VĐV B'}${t.isFixedPair ? ' (Cố định)' : ''}`,
       ),
     ];
-    if (activeDraw?.reserve_players && activeDraw.reserve_players.length > 0) {
+    if (reservePlayers.length > 0) {
       lines.push(
-        `⏳ Dự bị: ${activeDraw.reserve_players.map((r) => r.displayName).join(', ')}`,
+        `⏳ Dự bị: ${reservePlayers.map((r) => r?.displayName).filter(Boolean).join(', ')}`,
       );
     }
     if (liveRoomPath) {
@@ -835,9 +851,9 @@ export function LiveDrawDirectorPanel({
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {committedTeams.map((team) => (
+                  {committedTeams.map((team, idx) => (
                     <div
-                      key={`${team.teamNumber}-${team.playerA.id}-${team.playerB.id}`}
+                      key={`${team.teamNumber}-${team.playerA?.id ?? idx}-${team.playerB?.id ?? idx}`}
                       className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2"
                     >
                       <div className="min-w-0">
@@ -846,12 +862,12 @@ export function LiveDrawDirectorPanel({
                             #{team.teamNumber}
                           </span>
                           <p className="truncate text-xs font-extrabold text-slate-900">
-                            {team.playerA.displayName} × {team.playerB.displayName}
+                            {team.playerA?.displayName ?? 'VĐV A'} × {team.playerB?.displayName ?? 'VĐV B'}
                           </p>
                         </div>
                         <p className="mt-0.5 text-[11px] text-slate-500">
-                          {getSkillTierLabelVi(team.playerA.skillTier)} •{' '}
-                          {getSkillTierLabelVi(team.playerB.skillTier)}
+                          {getSkillTierLabelVi(team.playerA?.skillTier)} •{' '}
+                          {getSkillTierLabelVi(team.playerB?.skillTier)}
                         </p>
                       </div>
                       <span
@@ -867,12 +883,12 @@ export function LiveDrawDirectorPanel({
                   ))}
                 </div>
 
-                {activeDraw.reserve_players && activeDraw.reserve_players.length > 0 && (
+                {reservePlayers.length > 0 && (
                   <div className="flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
                     <Users className="h-4 w-4 shrink-0 text-amber-700" />
                     <span>
                       <strong>Danh sách dự bị:</strong>{' '}
-                      {activeDraw.reserve_players.map((r) => r.displayName).join(', ')}
+                      {reservePlayers.map((r) => r?.displayName).filter(Boolean).join(', ')}
                     </span>
                   </div>
                 )}

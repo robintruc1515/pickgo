@@ -1,11 +1,15 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Monitor, Users, Volume2, VolumeX, X } from 'lucide-react';
 import { drawAudioEngine } from '@/components/draw/draw-audio-engine';
 import { GroupSlotReel, type GroupReelCandidate } from '@/components/draw/group-slot-reel';
 import { CeremonyGroupDrawStage } from '@/components/draw/ceremony-group-draw-stage';
 import { GroupRevealCard } from '@/components/draw/group-reveal-card';
+import {
+  extractSafeGroupDrawSnapshot,
+  safeArray,
+} from '@/lib/draw/safe-draw-snapshot';
 import type {
   CeremonyReactionBroadcast,
   PublicBracketAndDrawState,
@@ -63,31 +67,36 @@ export function LiveGroupDrawRoomOverlay({
 }: LiveGroupDrawRoomOverlayProps) {
   const [audioUnlocked, setAudioUnlocked] = useState(drawAudioEngine.isUnlocked());
   const [muted, setMuted] = useState(drawAudioEngine.isMuted());
-  const [spectatorTvMode, setSpectatorTvMode] = useState(false);
+  const [spectatorTvMode, setSpectatorTvMode] = useState(tvMode);
   const [revealDoneVersion, setRevealDoneVersion] = useState<number>(0);
 
-  const draw = state.active_draw;
-  const rawSnapshot = draw?.result_snapshot ?? null;
-  const snapshot =
-    rawSnapshot &&
-    !Array.isArray(rawSnapshot) &&
-    typeof rawSnapshot === 'object' &&
-    Array.isArray(rawSnapshot.groups)
-      ? rawSnapshot
-      : null;
+  useEffect(() => {
+    if (tvMode) {
+      setSpectatorTvMode(true);
+    }
+  }, [tvMode]);
+
+  const draw = state?.active_draw ?? null;
+  const safeTeams = useMemo(() => safeArray(state?.teams), [state?.teams]);
+  const snapshot = useMemo(
+    () => extractSafeGroupDrawSnapshot(draw?.result_snapshot),
+    [draw?.result_snapshot],
+  );
 
   const activeTeam = useMemo(() => {
     if (selectedTeamId) {
-      return state.teams.find((t) => t.id === selectedTeamId) ?? state.teams[0] ?? null;
+      return safeTeams.find((t) => t.id === selectedTeamId) ?? safeTeams[0] ?? null;
     }
-    return state.teams[0] ?? null;
-  }, [selectedTeamId, state.teams]);
+    return safeTeams[0] ?? null;
+  }, [selectedTeamId, safeTeams]);
 
   const assignment = useMemo(() => {
     if (!snapshot || !activeTeam) return null;
     const decoys = snapshot.decoyGroupCodes ?? {};
     if (snapshot.format === 'knockout') {
-      const slot = (snapshot.bracketSlots ?? []).find((s) => s.team?.id === activeTeam.id);
+      const slot = safeArray<typeof snapshot.bracketSlots[number]>(snapshot.bracketSlots).find(
+        (s) => s?.team?.id === activeTeam.id,
+      );
       if (!slot) return null;
       return {
         targetCode: slot.wing === 'left' ? 'NHÁNH TRÊN' : 'NHÁNH DƯỚI',
@@ -98,8 +107,8 @@ export function LiveGroupDrawRoomOverlay({
       };
     }
 
-    for (const g of snapshot.groups ?? []) {
-      const found = (g.teams ?? []).find((t) => t.id === activeTeam.id);
+    for (const g of safeArray(snapshot.groups)) {
+      const found = safeArray(g?.teams).find((t) => t?.id === activeTeam.id);
       if (found) {
         return {
           targetCode: g.code,
@@ -121,10 +130,10 @@ export function LiveGroupDrawRoomOverlay({
         { code: 'NHÁNH DƯỚI', label: 'NHÁNH DƯỚI', sublabel: 'Nửa phải sơ đồ cây' },
       ];
     }
-    return (snapshot.groups ?? []).map((g) => ({
+    return safeArray(snapshot.groups).map((g) => ({
       code: g.code,
       label: (g.name ?? g.code).toUpperCase(),
-      sublabel: `${(g.teams ?? []).length} đội thi đấu`,
+      sublabel: `${safeArray(g.teams).length} đội thi đấu`,
     }));
   }, [snapshot]);
 
@@ -211,7 +220,7 @@ export function LiveGroupDrawRoomOverlay({
         </div>
 
         {/* Team selector for Ghost Players / Spectators */}
-        {state.teams.length > 0 && !spectatorTvMode && (
+        {safeTeams.length > 0 && !spectatorTvMode && (
           <div className="rounded-2xl border border-[#C9A227]/35 bg-black/25 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-bold text-[#FDE68A] flex items-center gap-1.5">
@@ -232,7 +241,7 @@ export function LiveGroupDrawRoomOverlay({
               onChange={(e) => onSelectTeamId(e.target.value || null)}
               className="w-full h-11 rounded-xl border border-[#C9A227]/40 bg-[#071D15] px-3 text-sm font-bold text-white"
             >
-              {state.teams.map((t) => (
+              {safeTeams.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} {t.seed ? `(Hạt giống #${t.seed})` : ''}
                 </option>
@@ -247,23 +256,25 @@ export function LiveGroupDrawRoomOverlay({
               <h3 className="text-sm font-extrabold text-[#FDE68A] uppercase tracking-wide">
                 Toàn cảnh kết quả chia bảng
               </h3>
-              <button
-                type="button"
-                onClick={() => setSpectatorTvMode(false)}
-                className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-bold text-white"
-              >
-                Quay góc nhìn đội
-              </button>
+              {!tvMode && (
+                <button
+                  type="button"
+                  onClick={() => setSpectatorTvMode(false)}
+                  className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-bold text-white"
+                >
+                  Quay góc nhìn đội
+                </button>
+              )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {snapshot.groups.map((g) => (
+              {safeArray(snapshot.groups).map((g) => (
                 <div
                   key={g.code}
                   className="rounded-2xl border border-[#C9A227]/50 bg-black/30 p-3.5 space-y-2"
                 >
                   <p className="text-sm font-black text-[#FDE68A]">{g.name}</p>
                   <div className="space-y-1.5">
-                    {g.teams.map((t) => (
+                    {safeArray(g.teams).map((t) => (
                       <div
                         key={t.id}
                         className="flex items-center justify-between rounded-xl bg-white/10 px-3 py-1.5 text-xs"

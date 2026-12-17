@@ -9,6 +9,7 @@ import {
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { Badge } from '@/components/ui/badge';
+import { safeArray, safeParseJsonValue } from '@/lib/draw/safe-draw-snapshot';
 
 interface PublicBlacklistResponse {
   draw_rules: Record<string, unknown>;
@@ -90,15 +91,27 @@ export function LiveBlacklistReveal({ categoryId }: { categoryId?: string }) {
         const d = drawData as unknown as {
           version_number: number;
           rng_seed: string;
-          result_snapshot: ConstrainedPairResult[];
+          result_snapshot: unknown;
           relaxed_season_orders: number[];
         };
-        if (Array.isArray(d.result_snapshot) && d.result_snapshot.length > 0) {
+        const parsedSnap = safeParseJsonValue(d.result_snapshot);
+        const rawPairs = Array.isArray(parsedSnap)
+          ? parsedSnap
+          : parsedSnap &&
+              typeof parsedSnap === 'object' &&
+              Array.isArray((parsedSnap as { pairs?: unknown }).pairs)
+            ? (parsedSnap as { pairs: unknown[] }).pairs
+            : [];
+        const validPairs = rawPairs.filter(
+          (item): item is ConstrainedPairResult =>
+            Boolean(item && typeof item === 'object' && 'teamName' in item),
+        );
+        if (validPairs.length > 0) {
           setLatestDraw({
             versionNumber: d.version_number,
             rngSeed: d.rng_seed,
-            pairs: d.result_snapshot,
-            relaxedSeasonOrders: d.relaxed_season_orders ?? [],
+            pairs: validPairs,
+            relaxedSeasonOrders: safeArray<number>(d.relaxed_season_orders),
           });
         }
       }
@@ -113,11 +126,11 @@ export function LiveBlacklistReveal({ categoryId }: { categoryId?: string }) {
           pairs?: ConstrainedPairResult[];
           relaxedSeasonOrders?: number[];
         };
-        if (p?.pairs && p.pairs.length > 0) {
+        if (Array.isArray(p?.pairs) && p.pairs.length > 0) {
           setLatestDraw({
             rngSeed: p.rngSeed ?? '',
             pairs: p.pairs,
-            relaxedSeasonOrders: p.relaxedSeasonOrders ?? [],
+            relaxedSeasonOrders: safeArray<number>(p.relaxedSeasonOrders),
           });
           setLiveFlash(true);
           setTimeout(() => setLiveFlash(false), 4000);
