@@ -551,3 +551,24 @@ export {
   type ClubBattleImportSummary,
   type NormalizeImportedClubBattleResult,
 } from './schedule/club-battle-import.js';
+
+export {
+  EXTERNAL_RANKING_REGION_LABELS_VI,
+  EXTERNAL_RANKING_CATEGORY_LABELS_VI,
+  normalizeRankingPlayerName,
+  computeRankingDeltas,
+  validateRankingSnapshotGuardrail,
+  parseRawRankingTable,
+  formatExternalRankingScore,
+  formatTopRankingsForZalo,
+  type ExternalRankingSystemCode,
+  type ExternalRankingRegionScope,
+  type ExternalRankingMetricType,
+  type ExternalRankingCategoryKey,
+  type ExternalRankingEntryInput,
+  type ExternalRankingPreviousEntry,
+  type ExternalRankingEntryWithDelta,
+  type RankingGuardrailResult,
+  type ParsedRankingTableResult,
+  type ZaloRankingMeta,
+} from './rankings/external-rankings.js';

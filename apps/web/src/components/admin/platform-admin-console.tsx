@@ -54,6 +54,7 @@ import {
   type DuplicatePhoneGroupsPayload,
 } from '@/components/admin/duplicate-phone-merge-panel';
 import { AdminNewsBotPanel } from '@/components/admin/admin-news-bot-panel';
+import { AdminExternalRankingsPanel } from '@/components/admin/admin-external-rankings-panel';
 import { AdminClubEntitlementsPanel } from '@/components/admin/admin-club-entitlements-panel';
 import {
   DeleteGuestPlayerModal,
@@ -318,7 +319,8 @@ type AdminTab =
   | 'tournaments'
   | 'plans'
   | 'ghosts'
-  | 'news';
+  | 'news'
+  | 'rankings';
 type MemberStatusFilter = 'all' | 'active' | 'suspended' | 'admin' | 'duplicates' | 'guests';
 type ClubPlanFilter = 'all' | 'club_pro' | 'free' | 'archived';
 type GrowthMetric = 'new_users' | 'completed_matches' | 'new_tournaments';
@@ -1115,7 +1117,7 @@ export function PlatformAdminConsole({
 
       {/* Tab Switcher — scrollable pills on 390px, 7-col grid on sm+ */}
       <div className="sticky top-[calc(3.25rem+env(safe-area-inset-top))] z-20 -mx-1 px-1 py-1 bg-[#F4F6F9]/90 backdrop-blur-md">
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-7 rounded-2xl bg-white p-1.5 border border-slate-200/80 shadow-xs">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar sm:grid sm:grid-cols-8 rounded-2xl bg-white p-1.5 border border-slate-200/80 shadow-xs">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
@@ -1251,6 +1253,20 @@ export function PlatformAdminConsole({
           >
             <Zap className="hidden sm:block w-4 h-4 text-[#C9A227] shrink-0" />
             <span className="whitespace-nowrap">⚡ Bản tin Bot</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('rankings')}
+            data-testid="admin-tab-rankings"
+            className={cn(
+              'min-h-[44px] shrink-0 rounded-xl px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition',
+              activeTab === 'rankings'
+                ? 'bg-[#0F3D2E] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-50',
+            )}
+          >
+            <Trophy className="hidden sm:block w-4 h-4 text-[#C9A227] shrink-0" />
+            <span className="whitespace-nowrap">🏆 BXH VN &amp; TG</span>
           </button>
         </div>
       </div>
@@ -3192,6 +3208,11 @@ export function PlatformAdminConsole({
       {/* TAB 5: PICKGO NEWS BOT (3 VÙNG: ĐÀ NẴNG • VIỆT NAM • QUỐC TẾ)         */}
       {/* ===================================================================== */}
       {activeTab === 'news' && <AdminNewsBotPanel />}
+
+      {/* ===================================================================== */}
+      {/* TAB 6: BẢNG XẾP HẠNG PICKLEBALL VIỆT NAM & THẾ GIỚI                  */}
+      {/* ===================================================================== */}
+      {activeTab === 'rankings' && <AdminExternalRankingsPanel />}
 
       <LinkGhostAccountModal
         open={Boolean(linkGhostTarget)}

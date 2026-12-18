@@ -495,10 +495,17 @@ export function TournamentsHubClient({
         title="Trung tâm Giải đấu"
         description="Tạo và điều hành giải đấu độc lập hoặc dưới tên CLB: bốc thăm, chia bảng, trọng tài QR & BXH trực tiếp."
         actions={
-          <div className="mt-4 sm:mt-0">
+          <div className="mt-4 sm:mt-0 flex flex-wrap items-center gap-2">
+            <Link
+              href="/rankings"
+              data-testid="tournaments-hub-rankings-link"
+              className="inline-flex h-[46px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-2xl border border-white/25 bg-white/10 px-4 text-[13px] font-bold text-white whitespace-nowrap backdrop-blur-xs transition-colors hover:bg-white/20"
+            >
+              <span>🏆 BXH VN &amp; TG</span>
+            </Link>
             <Link
               href="/tournaments/new"
-              className="inline-flex h-[46px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-2xl bg-[#C9A227] px-5 text-[13.5px] font-bold text-[#0F172A] whitespace-nowrap shadow-xs transition-colors hover:bg-[#D4AF37]"
+              className="inline-flex h-[46px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-2xl bg-[#C9A227] px-5 text-[13.5px] font-bold text-[#0F172A] whitespace-nowrap shadow-xs transition-colors hover:bg-[#D4AF37]"
             >
               <Plus className="h-4 w-4 shrink-0 stroke-[2.5]" />
               <span>Tạo giải đấu mới</span>

@@ -1,0 +1,808 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  CheckCircle2,
+  Crown,
+  Download,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  EXTERNAL_RANKING_CATEGORY_LABELS_VI,
+  EXTERNAL_RANKING_REGION_LABELS_VI,
+  formatExternalRankingScore,
+  type ExternalRankingCategoryKey,
+} from '@tournament-os/engine';
+import { createClient } from '@/lib/supabase/client';
+import { cn } from '@/lib/utils';
+import type {
+  ExternalRankingSourceRow,
+  SyncSourceResult,
+} from '@/lib/external-rankings/types';
+
+interface QuickImportPreviewResponse {
+  ok: boolean;
+  error?: string;
+  valid?: boolean;
+  errors?: string[];
+  warnings?: string[];
+  parsed_count?: number;
+  previous_count?: number;
+  as_of_date?: string;
+  used_ai?: boolean;
+  published?: boolean;
+  entries_count?: number;
+  entries_preview?: Array<{
+    rank: number;
+    player_name: string;
+    country_code: string;
+    club_or_region: string | null;
+    score_value: number;
+  }>;
+}
+
+function getTodayIso(): string {
+  const now = new Date();
+  const vnTime = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return vnTime.toISOString().slice(0, 10);
+}
+
+function formatDateTimeVi(iso: string | null | undefined): string {
+  if (!iso) return 'Chưa đồng bộ';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return `${dd}/${mm} ${hh}:${mi}`;
+}
+
+export function AdminExternalRankingsPanel() {
+  const supabase = useMemo(() => createClient(), []);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db = supabase as any;
+
+  const [sources, setSources] = useState<ExternalRankingSourceRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [syncingAll, setSyncingAll] = useState(false);
+  const [syncingSourceKey, setSyncingSourceKey] = useState<string | null>(null);
+  const [togglingKey, setTogglingKey] = useState<string | null>(null);
+  const [syncBanner, setSyncBanner] = useState<{
+    ok: boolean;
+    message: string;
+    results?: SyncSourceResult[];
+  } | null>(null);
+
+  // Quick Import Modal state
+  const [importOpen, setImportOpen] = useState(false);
+  const [importSourceKey, setImportSourceKey] = useState('dupr_vietnam');
+  const [importCategoryKey, setImportCategoryKey] =
+    useState<ExternalRankingCategoryKey>('singles_men');
+  const [importAsOfDate, setImportAsOfDate] = useState(getTodayIso());
+  const [importSourceUrl, setImportSourceUrl] = useState('');
+  const [importNote, setImportNote] = useState('');
+  const [importInputMode, setImportInputMode] = useState<'raw' | 'url'>('raw');
+  const [importRawText, setImportRawText] = useState('');
+  const [importFetchUrl, setImportFetchUrl] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [publishLoading, setPublishLoading] = useState(false);
+  const [previewData, setPreviewData] = useState<QuickImportPreviewResponse | null>(null);
+
+  const loadSources = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data, error } = await db.rpc('admin_list_external_ranking_sources');
+      if (!error && data && Array.isArray(data.sources)) {
+        const list = data.sources as ExternalRankingSourceRow[];
+        setSources(list);
+        if (list.length > 0 && !list.some((s) => s.source_key === importSourceKey)) {
+          setImportSourceKey(list[0].source_key);
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [db, importSourceKey]);
+
+  useEffect(() => {
+    void loadSources();
+  }, [loadSources]);
+
+  const selectedImportSource = useMemo(
+    () => sources.find((s) => s.source_key === importSourceKey) ?? sources[0] ?? null,
+    [importSourceKey, sources],
+  );
+
+  const openImportModal = (sourceKey?: string) => {
+    const src =
+      (sourceKey ? sources.find((s) => s.source_key === sourceKey) : null) ??
+      sources[0] ??
+      null;
+    if (src) {
+      setImportSourceKey(src.source_key);
+      setImportCategoryKey(src.supported_categories?.[0] ?? 'singles_men');
+      setImportSourceUrl(src.source_url);
+      setImportFetchUrl(src.source_url);
+    }
+    setImportAsOfDate(getTodayIso());
+    setImportNote('');
+    setPreviewData(null);
+    setImportOpen(true);
+  };
+
+  const handleSyncAll = async () => {
+    setSyncingAll(true);
+    setSyncBanner(null);
+    try {
+      const res = await fetch('/api/cron/sync-external-rankings', {
+        method: 'POST',
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        total?: number;
+        success_count?: number;
+        failed_count?: number;
+        results?: SyncSourceResult[];
+      };
+      if (!res.ok) {
+        setSyncBanner({
+          ok: false,
+          message: json.error || 'Đồng bộ thất bại. Vui lòng thử lại.',
+        });
+      } else {
+        setSyncBanner({
+          ok: (json.failed_count ?? 0) === 0,
+          message: `Đã quét ${json.total ?? 0} nguồn: ${json.success_count ?? 0} thành công, ${json.failed_count ?? 0} giữ bản cũ / lỗi.`,
+          results: json.results,
+        });
+        await loadSources();
+      }
+    } catch {
+      setSyncBanner({
+        ok: false,
+        message: 'Lỗi kết nối mạng khi đồng bộ BXH.',
+      });
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
+  const handleSyncSingle = async (sourceKey: string) => {
+    setSyncingSourceKey(sourceKey);
+    setSyncBanner(null);
+    try {
+      const res = await fetch(
+        `/api/cron/sync-external-rankings?source_key=${encodeURIComponent(sourceKey)}`,
+        { method: 'POST' },
+      );
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        success_count?: number;
+        results?: SyncSourceResult[];
+      };
+      if (!res.ok) {
+        setSyncBanner({
+          ok: false,
+          message: json.error || 'Không thể đồng bộ nguồn này.',
+        });
+      } else {
+        const first = json.results?.[0];
+        setSyncBanner({
+          ok: Boolean(first?.ok),
+          message: first?.ok
+            ? `Đồng bộ "${first.display_name}" thành công (${first.entries_count ?? 0} VĐV).`
+            : `Nguồn "${first?.display_name ?? sourceKey}": ${first?.error ?? 'Giữ nguyên bản đã công bố trước đó.'}`,
+          results: json.results,
+        });
+        await loadSources();
+      }
+    } finally {
+      setSyncingSourceKey(null);
+    }
+  };
+
+  const handleToggleSource = async (src: ExternalRankingSourceRow) => {
+    setTogglingKey(src.source_key);
+    try {
+      const { error } = await db.rpc('admin_toggle_external_ranking_source', {
+        p_source_key: src.source_key,
+        p_is_active: !src.is_active,
+      });
+      if (!error) {
+        setSources((prev) =>
+          prev.map((item) =>
+            item.source_key === src.source_key
+              ? { ...item, is_active: !src.is_active }
+              : item,
+          ),
+        );
+      }
+    } finally {
+      setTogglingKey(null);
+    }
+  };
+
+  const runQuickImport = async (mode: 'preview' | 'publish') => {
+    if (mode === 'preview') {
+      setPreviewLoading(true);
+      setPreviewData(null);
+    } else {
+      setPublishLoading(true);
+    }
+
+    try {
+      const res = await fetch('/api/admin/rankings/quick-import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source_key: importSourceKey,
+          category_key: importCategoryKey,
+          as_of_date: importAsOfDate,
+          source_url: importSourceUrl || selectedImportSource?.source_url || undefined,
+          raw_text: importInputMode === 'raw' ? importRawText : undefined,
+          fetch_url: importInputMode === 'url' ? importFetchUrl : undefined,
+          mode,
+          note: importNote || undefined,
+        }),
+      });
+      const json = (await res.json()) as QuickImportPreviewResponse;
+      setPreviewData(json);
+      if (mode === 'publish' && res.ok && json.published) {
+        setSyncBanner({
+          ok: true,
+          message: `Đã công bố ${json.entries_count ?? 0} VĐV cho ${selectedImportSource?.display_name ?? importSourceKey} (${EXTERNAL_RANKING_CATEGORY_LABELS_VI[importCategoryKey]}).`,
+        });
+        setImportOpen(false);
+        await loadSources();
+      }
+    } catch {
+      setPreviewData({
+        ok: false,
+        valid: false,
+        errors: ['Lỗi kết nối mạng khi xử lý dữ liệu nhập.'],
+      });
+    } finally {
+      setPreviewLoading(false);
+      setPublishLoading(false);
+    }
+  };
+
+  return (
+    <div data-testid="admin-external-rankings-panel" className="space-y-4">
+      {/* Top Hero & Controls */}
+      <div className="rounded-3xl bg-gradient-to-br from-[#0F3D2E] via-[#134E3A] to-[#165B43] p-4 sm:p-6 text-white shadow-md space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-[#C9A227]/40 px-2.5 py-0.5 text-[11px] font-extrabold text-[#FDE68A]">
+              <Crown className="h-3.5 w-3.5" />
+              Cron 2 lần/tuần (Thứ 2 &amp; Thứ 5 • 06:00 VN)
+            </span>
+            <h2 className="text-lg sm:text-xl font-extrabold tracking-tight">
+              🏆 Điều phối BXH Việt Nam &amp; Thế giới
+            </h2>
+            <p className="text-xs text-emerald-100/85 leading-relaxed max-w-2xl">
+              Quản lý 5 nguồn tham chiếu (DUPR VN, PVNA, PPA Asia, PPA World, DUPR World). Có
+              lớp bảo vệ Snapshot: lỗi nguồn hoặc sụt bất thường sẽ tự động giữ nguyên kỳ BXH
+              trước đó.
+            </p>
+          </div>
+
+          <Link
+            href="/rankings"
+            target="_blank"
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-2xl border border-white/25 bg-white/10 px-3.5 text-xs font-bold text-white hover:bg-white/20 transition shrink-0"
+          >
+            <span>Xem trang /rankings</span>
+            <ArrowUpRight className="h-4 w-4" />
+          </Link>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={syncingAll}
+            onClick={() => void handleSyncAll()}
+            data-testid="admin-rankings-sync-all-btn"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl bg-[#C9A227] px-4 text-xs sm:text-sm font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37] disabled:opacity-60 transition shadow-xs"
+          >
+            {syncingAll ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <RefreshCw className="h-4 w-4" />
+            )}
+            <span>{syncingAll ? 'Đang đồng bộ...' : '🔄 Đồng bộ tất cả ngay'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openImportModal()}
+            data-testid="admin-rankings-quick-import-btn"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-white/25 bg-white/15 px-4 text-xs sm:text-sm font-extrabold text-white hover:bg-white/25 transition"
+          >
+            <Upload className="h-4 w-4 text-[#FDE68A]" />
+            <span>📥 Nhập nhanh bảng / CSV / Link</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Sync Result Banner */}
+      {syncBanner && (
+        <div
+          className={cn(
+            'rounded-2xl border p-3.5 text-xs space-y-2',
+            syncBanner.ok
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              : 'border-amber-200 bg-amber-50 text-amber-900',
+          )}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold">
+              {syncBanner.ok ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+              )}
+              <span>{syncBanner.message}</span>
+            </div>
+            <button
+              type="button"
+              aria-label="Đóng"
+              onClick={() => setSyncBanner(null)}
+              className="p-1 opacity-70 hover:opacity-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {syncBanner.results && syncBanner.results.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+              {syncBanner.results.map((r) => (
+                <div
+                  key={r.source_key}
+                  className="rounded-xl bg-white/80 border border-black/5 px-2.5 py-1.5 flex items-center justify-between gap-2"
+                >
+                  <span className="font-bold truncate">{r.display_name}</span>
+                  <span
+                    className={cn(
+                      'text-[11px] font-extrabold shrink-0',
+                      r.ok ? 'text-emerald-700' : 'text-amber-700',
+                    )}
+                  >
+                    {r.ok ? `✓ ${r.entries_count ?? 0} VĐV` : r.error ?? 'Giữ bản cũ'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Sources Grid */}
+      {loading ? (
+        <div className="rounded-3xl bg-white border border-slate-200 p-8 flex items-center justify-center gap-2 text-xs font-bold text-slate-500">
+          <Loader2 className="h-4 w-4 animate-spin text-[#0F3D2E]" />
+          <span>Đang tải danh sách nguồn xếp hạng...</span>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {sources.map((src) => {
+            const isSyncingOne = syncingSourceKey === src.source_key;
+            const isToggling = togglingKey === src.source_key;
+            const statusBadge =
+              src.last_status === 'success'
+                ? 'bg-emerald-100 text-emerald-800'
+                : src.last_status === 'failed'
+                  ? 'bg-rose-100 text-[#C81E3A]'
+                  : src.last_status === 'partial'
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-slate-100 text-slate-600';
+
+            return (
+              <div
+                key={src.source_key}
+                data-testid={`admin-ranking-source-${src.source_key}`}
+                className={cn(
+                  'rounded-3xl bg-white border p-4 shadow-xs space-y-3 transition',
+                  src.is_active ? 'border-slate-200/90' : 'border-slate-200/60 opacity-75',
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10.5px] font-extrabold text-[#0F3D2E]">
+                        {EXTERNAL_RANKING_REGION_LABELS_VI[src.region_scope]}
+                      </span>
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-600">
+                        {src.metric_label}
+                      </span>
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-[10.5px] font-extrabold',
+                          statusBadge,
+                        )}
+                      >
+                        {src.last_status === 'success'
+                          ? 'Ổn định'
+                          : src.last_status === 'failed'
+                            ? 'Lỗi nguồn'
+                            : src.last_status === 'partial'
+                              ? 'Cập nhật 1 phần'
+                              : 'Khởi tạo'}
+                      </span>
+                    </div>
+                    <h3 className="mt-1.5 text-base font-extrabold text-slate-900 truncate">
+                      {src.display_name}
+                    </h3>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isToggling}
+                    onClick={() => void handleToggleSource(src)}
+                    className={cn(
+                      'min-h-[36px] shrink-0 rounded-xl px-3 text-[11px] font-extrabold border transition',
+                      src.is_active
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                        : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200',
+                    )}
+                  >
+                    {src.is_active ? 'Đang bật' : 'Đang tắt'}
+                  </button>
+                </div>
+
+                {/* Metrics row */}
+                <div className="grid grid-cols-3 gap-2 rounded-2xl bg-slate-50 border border-slate-100 p-2.5 text-center">
+                  <div>
+                    <p className="text-[10.5px] font-semibold text-slate-400">Tổng VĐV</p>
+                    <p className="text-sm font-extrabold text-[#0F3D2E] tabular-nums">
+                      {Number(src.total_published_entries ?? 0).toLocaleString('vi-VN')}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] font-semibold text-slate-400">Nội dung</p>
+                    <p className="text-sm font-extrabold text-slate-800 tabular-nums">
+                      {src.published_categories_count ?? 0}/{src.supported_categories?.length ?? 0}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10.5px] font-semibold text-slate-400">Quét cuối</p>
+                    <p className="text-[11.5px] font-bold text-slate-700 tabular-nums">
+                      {formatDateTimeVi(src.last_synced_at)}
+                    </p>
+                  </div>
+                </div>
+
+                {src.last_error && (
+                  <p className="rounded-xl bg-amber-50 border border-amber-200/80 px-3 py-2 text-[11px] font-semibold text-amber-900">
+                    ⚠️ {src.last_error}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={isSyncingOne || syncingAll}
+                    onClick={() => void handleSyncSingle(src.source_key)}
+                    className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-xs font-extrabold text-white hover:bg-[#165B43] disabled:opacity-60 transition"
+                  >
+                    {isSyncingOne ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    <span>Đồng bộ</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openImportModal(src.source_key)}
+                    className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-extrabold text-slate-700 hover:bg-slate-50 transition"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#165B43]" />
+                    <span>Nhập bảng</span>
+                  </button>
+
+                  <a
+                    href={src.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-[40px] w-[40px] items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 shrink-0"
+                    title={src.source_url}
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                  </a>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Quick Import Modal */}
+      {importOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Nhập nhanh bảng xếp hạng"
+          data-testid="admin-rankings-import-modal"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => setImportOpen(false)}
+        >
+          <div
+            className="w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0F3D2E] px-5 py-4 text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="h-5 w-5 text-[#C9A227] shrink-0" />
+                <h3 className="text-base font-extrabold truncate">
+                  📥 Nhập nhanh bảng xếp hạng (AI / CSV / Link)
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng"
+                onClick={() => setImportOpen(false)}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20 shrink-0"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
+                    Nguồn xếp hạng
+                  </label>
+                  <select
+                    value={importSourceKey}
+                    onChange={(e) => {
+                      const nextKey = e.target.value;
+                      setImportSourceKey(nextKey);
+                      const found = sources.find((s) => s.source_key === nextKey);
+                      if (found) {
+                        setImportCategoryKey(found.supported_categories?.[0] ?? 'singles_men');
+                        setImportSourceUrl(found.source_url);
+                      }
+                      setPreviewData(null);
+                    }}
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm font-bold text-slate-900"
+                  >
+                    {sources.map((s) => (
+                      <option key={s.source_key} value={s.source_key}>
+                        {s.display_name} ({s.metric_label})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
+                    Nội dung thi đấu
+                  </label>
+                  <select
+                    value={importCategoryKey}
+                    onChange={(e) => {
+                      setImportCategoryKey(e.target.value as ExternalRankingCategoryKey);
+                      setPreviewData(null);
+                    }}
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm font-bold text-slate-900"
+                  >
+                    {(selectedImportSource?.supported_categories?.length
+                      ? selectedImportSource.supported_categories
+                      : (['singles_men'] as ExternalRankingCategoryKey[])
+                    ).map((c) => (
+                      <option key={c} value={c}>
+                        {EXTERNAL_RANKING_CATEGORY_LABELS_VI[c] ?? c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
+                    Ngày chốt kỳ BXH
+                  </label>
+                  <input
+                    type="date"
+                    value={importAsOfDate}
+                    onChange={(e) => setImportAsOfDate(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm font-semibold text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
+                    Ghi chú kỳ cập nhật (tùy chọn)
+                  </label>
+                  <input
+                    type="text"
+                    value={importNote}
+                    onChange={(e) => setImportNote(e.target.value)}
+                    placeholder="vd: PVNA Open Đà Nẵng T12/2026"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm font-medium text-slate-900"
+                  />
+                </div>
+              </div>
+
+              {/* Input source mode switcher */}
+              <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportInputMode('raw');
+                    setPreviewData(null);
+                  }}
+                  className={cn(
+                    'min-h-[40px] rounded-xl text-xs font-extrabold transition',
+                    importInputMode === 'raw'
+                      ? 'bg-[#0F3D2E] text-white'
+                      : 'text-slate-600 hover:bg-white/70',
+                  )}
+                >
+                  📋 Dán bảng / CSV / Zalo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportInputMode('url');
+                    setPreviewData(null);
+                  }}
+                  className={cn(
+                    'min-h-[40px] rounded-xl text-xs font-extrabold transition',
+                    importInputMode === 'url'
+                      ? 'bg-[#0F3D2E] text-white'
+                      : 'text-slate-600 hover:bg-white/70',
+                  )}
+                >
+                  🔗 Lấy từ URL công khai
+                </button>
+              </div>
+
+              {importInputMode === 'raw' ? (
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
+                    Dán nội dung bảng xếp hạng (mỗi dòng 1 VĐV: Hạng • Tên • CLB/Tỉnh • Điểm/DUPR)
+                  </label>
+                  <textarea
+                    rows={6}
+                    value={importRawText}
+                    onChange={(e) => {
+                      setImportRawText(e.target.value);
+                      setPreviewData(null);
+                    }}
+                    placeholder={
+                      '1, Lý Hoàng Nam, CLB Hải Đăng Tây Ninh, 6.240\n2, Trịnh Linh Giang, Hà Nội Pickleball, 6.185\n3, Huỳnh Thiên Phúc (Phúc Huỳnh), TP.HCM, 6.150'
+                    }
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-3 text-base sm:text-xs font-mono text-slate-900 focus:border-[#0F3D2E] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
+                    URL trang bảng xếp hạng chính thức
+                  </label>
+                  <input
+                    type="url"
+                    value={importFetchUrl}
+                    onChange={(e) => {
+                      setImportFetchUrl(e.target.value);
+                      setPreviewData(null);
+                    }}
+                    placeholder="https://www.ppatour.com/rankings/"
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-base sm:text-sm font-medium text-slate-900"
+                  />
+                </div>
+              )}
+
+              {/* Preview Box */}
+              {previewData && (
+                <div
+                  className={cn(
+                    'rounded-2xl border p-3.5 space-y-2.5 text-xs',
+                    previewData.valid
+                      ? 'border-emerald-200 bg-emerald-50/70'
+                      : 'border-rose-200 bg-rose-50/70',
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                      <Sparkles className="h-4 w-4 text-[#C9A227]" />
+                      Nhận diện {previewData.parsed_count ?? 0} VĐV
+                      {previewData.used_ai ? ' (Gemini AI)' : ' (Bộ lọc bảng chuẩn)'}
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-500">
+                      Kỳ trước: {previewData.previous_count ?? 0} VĐV
+                    </span>
+                  </div>
+
+                  {previewData.errors && previewData.errors.length > 0 && (
+                    <ul className="list-disc pl-4 space-y-1 text-[#C81E3A] font-bold">
+                      {previewData.errors.map((err, i) => (
+                        <li key={i}>{err}</li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {previewData.warnings && previewData.warnings.length > 0 && (
+                    <ul className="list-disc pl-4 space-y-1 text-amber-800 font-semibold">
+                      {previewData.warnings.map((w, i) => (
+                        <li key={i}>{w}</li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {previewData.entries_preview && previewData.entries_preview.length > 0 && (
+                    <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
+                      {previewData.entries_preview.map((row) => (
+                        <div
+                          key={`${row.rank}-${row.player_name}`}
+                          className="flex items-center justify-between gap-2 px-3 py-1.5 text-[11.5px]"
+                        >
+                          <span className="font-extrabold text-slate-500 w-8 tabular-nums">
+                            #{row.rank}
+                          </span>
+                          <span className="font-bold text-slate-900 flex-1 truncate">
+                            {row.player_name}
+                          </span>
+                          <span className="text-slate-500 truncate max-w-[120px]">
+                            {row.club_or_region || row.country_code}
+                          </span>
+                          <span className="font-extrabold text-[#0F3D2E] tabular-nums">
+                            {formatExternalRankingScore(
+                              row.score_value,
+                              selectedImportSource?.metric_type ?? 'points',
+                            )}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={
+                    previewLoading ||
+                    publishLoading ||
+                    (importInputMode === 'raw' ? !importRawText.trim() : !importFetchUrl.trim())
+                  }
+                  onClick={() => void runQuickImport('preview')}
+                  className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-2 rounded-2xl border border-[#0F3D2E] bg-white px-4 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] disabled:opacity-50 transition"
+                >
+                  {previewLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  <span>🔍 Kiểm tra &amp; Xem trước</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={publishLoading || previewLoading || !previewData?.valid}
+                  onClick={() => void runQuickImport('publish')}
+                  className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-2 rounded-2xl bg-[#0F3D2E] px-5 text-xs font-extrabold text-white hover:bg-[#165B43] disabled:opacity-45 transition"
+                >
+                  {publishLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                  <span>✅ Công bố BXH mới</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

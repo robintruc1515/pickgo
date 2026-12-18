@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
+  Award,
   CalendarDays,
   ChevronDown,
   ChevronRight,
@@ -406,6 +407,13 @@ export function FacebookTopBar({
                       href: '/news',
                       icon: Zap,
                       iconWrap: 'bg-amber-50 text-[#B45309]',
+                    },
+                    {
+                      title: 'BXH VN & Thế giới',
+                      desc: 'DUPR • PVNA • PPA',
+                      href: '/rankings',
+                      icon: Award,
+                      iconWrap: 'bg-emerald-50 text-[#0F3D2E]',
                     },
                   ].map((tile) => (
                     <Link

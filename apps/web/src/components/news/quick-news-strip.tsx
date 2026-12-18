@@ -92,13 +92,22 @@ export function QuickNewsStrip() {
               </p>
             </div>
           </div>
-          <Link
-            href="/news"
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-0.5 rounded-xl px-3 text-xs font-bold text-[#0F3D2E] hover:bg-[#ECFDF5] transition"
-          >
-            <span>Xem tất cả</span>
-            <ChevronRight className="h-4 w-4" />
-          </Link>
+          <div className="flex items-center gap-1 shrink-0">
+            <Link
+              href="/rankings"
+              data-testid="quick-strip-rankings-link"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#C9A227]/40 bg-amber-50/80 px-2.5 text-xs font-extrabold text-[#0F3D2E] hover:bg-amber-100 transition"
+            >
+              <span>🏆 BXH</span>
+            </Link>
+            <Link
+              href="/news"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-0.5 rounded-xl px-3 text-xs font-bold text-[#0F3D2E] hover:bg-[#ECFDF5] transition"
+            >
+              <span>Xem tất cả</span>
+              <ChevronRight className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
       </section>
     );
@@ -116,13 +125,22 @@ export function QuickNewsStrip() {
             ⚡ Tin Nhanh Pickleball
           </span>
         </div>
-        <Link
-          href="/news"
-          className="inline-flex min-h-[38px] shrink-0 items-center gap-0.5 rounded-xl px-2.5 text-xs font-bold text-[#0F3D2E] hover:bg-[#ECFDF5] transition"
-        >
-          <span>Xem tất cả</span>
-          <ChevronRight className="w-3.5 h-3.5" />
-        </Link>
+        <div className="flex items-center gap-1 shrink-0">
+          <Link
+            href="/rankings"
+            data-testid="quick-strip-rankings-link"
+            className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#C9A227]/40 bg-amber-50/80 px-2.5 text-xs font-extrabold text-[#0F3D2E] hover:bg-amber-100 transition"
+          >
+            <span>🏆 BXH</span>
+          </Link>
+          <Link
+            href="/news"
+            className="inline-flex min-h-[38px] shrink-0 items-center gap-0.5 rounded-xl px-2.5 text-xs font-bold text-[#0F3D2E] hover:bg-[#ECFDF5] transition"
+          >
+            <span>Xem tất cả</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
       </div>
 
       <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-0.5">

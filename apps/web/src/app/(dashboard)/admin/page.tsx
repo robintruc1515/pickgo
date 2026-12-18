@@ -161,6 +161,7 @@ export default async function PlatformSuperAdminPage({
     rawTab === 'entitlements' ||
     rawTab === 'ghosts' ||
     rawTab === 'news' ||
+    rawTab === 'rankings' ||
     rawTab === 'overview'
       ? rawTab === 'entitlements'
         ? 'plans'

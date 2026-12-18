@@ -73,9 +73,11 @@ export async function updateSession(request: NextRequest) {
     '/live',
     '/referee',
     '/overlay',
+    '/rankings',
     '/api/push/dispatch',
     '/api/cron/news-bot',
     '/api/cron/cleanup-expired-tournaments',
+    '/api/cron/sync-external-rankings',
     '/api/referee/promote-match',
   ];
   if (
@@ -95,6 +97,7 @@ export async function updateSession(request: NextRequest) {
     '/live',
     '/overlay',
     '/referee',
+    '/rankings',
     '/auth',
     '/join',
     '/claim-player',
@@ -103,6 +106,7 @@ export async function updateSession(request: NextRequest) {
     '/api/push/dispatch',
     '/api/cron/news-bot',
     '/api/cron/cleanup-expired-tournaments',
+    '/api/cron/sync-external-rankings',
     '/api/referee/promote-match',
   ];
   const isPublic =

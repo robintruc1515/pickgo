@@ -9,6 +9,10 @@
     {
       "path": "/api/cron/news-bot",
       "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron/sync-external-rankings",
+      "schedule": "0 23 * * 1,4"
     }
   ]
 }
