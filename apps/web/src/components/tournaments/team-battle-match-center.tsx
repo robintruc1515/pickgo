@@ -207,7 +207,7 @@ export function TeamBattleMatchCenter({
     const { data } = await (supabase as any)
       .from('team_sub_matches')
       .select(
-        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
+        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version, draft_score_a, draft_score_b, draft_note, draft_updated_at, queue_priority, promotion_reason, promoted_at',
       )
       .eq('event_id', eventId)
       .order('scheduled_at', { ascending: true, nullsFirst: false })

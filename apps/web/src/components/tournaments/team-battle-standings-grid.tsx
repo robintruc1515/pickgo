@@ -45,6 +45,13 @@ export interface TeamBattleSubMatchRow {
   score_a: number;
   score_b: number;
   winner_side: 'a' | 'b' | null;
+  draft_score_a?: number | null;
+  draft_score_b?: number | null;
+  draft_note?: string | null;
+  draft_updated_at?: string | null;
+  queue_priority?: number | null;
+  promotion_reason?: string | null;
+  promoted_at?: string | null;
   live_state: Record<string, unknown> | null;
   cancelled_reason?: string | null;
   cancelled_by?: string | null;

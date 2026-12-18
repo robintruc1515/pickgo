@@ -13,6 +13,7 @@ import {
   Palette,
   Plus,
   RotateCcw,
+  Save,
   Timer,
   Users,
   X,
@@ -89,6 +90,10 @@ export interface LandscapeRefereeCourtProps {
     sets: WaterSetScore[];
     liveState: PickleballLiveStateJson;
     scoringRules: WaterScoringRules;
+  }) => Promise<void> | void;
+  onSaveDraftAndExit?: (payload: {
+    sets: WaterSetScore[];
+    liveState: PickleballLiveStateJson;
   }) => Promise<void> | void;
   onApplyRules?: (rules: WaterScoringRules) => Promise<void>;
   onSubstitutePlayer?: (payload: {
@@ -191,6 +196,7 @@ export function LandscapeRefereeCourt({
   errorMsg = null,
   onPersist,
   onFinalize,
+  onSaveDraftAndExit,
   onApplyRules,
   onSubstitutePlayer,
   onClose,
@@ -954,6 +960,28 @@ export function LandscapeRefereeCourt({
             <History className="h-3.5 w-3.5" />
             <span className="text-[#C9A227] tabular-nums">{state.logs.length}</span>
           </button>
+
+          {onSaveDraftAndExit && (
+            <button
+              type="button"
+              disabled={saving}
+              data-testid="landscape-save-draft-exit-btn"
+              onClick={() =>
+                void onSaveDraftAndExit({
+                  sets: state.sets,
+                  liveState: attachRelayLiveState(
+                    extractPickleballLiveStateJson(state),
+                    relayTurnsRef.current,
+                  ),
+                })
+              }
+              title="Lưu nháp & Thoát"
+              className="flex h-[34px] items-center gap-1 rounded-lg bg-amber-400/95 px-2 text-[11px] font-black text-[#0F3D2E] transition hover:bg-amber-300 disabled:opacity-45"
+            >
+              <Save className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Lưu nháp</span>
+            </button>
+          )}
 
           <button
             type="button"

@@ -207,6 +207,13 @@ interface LiveMatch {
   team_a_slot_labels?: string[] | null;
   team_b_slot_labels?: string[] | null;
   court_label?: string | null;
+  draft_score_a?: number | null;
+  draft_score_b?: number | null;
+  draft_note?: string | null;
+  draft_updated_at?: string | null;
+  queue_priority?: number | null;
+  promotion_reason?: string | null;
+  promoted_at?: string | null;
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
 }
 
@@ -724,7 +731,7 @@ export function LivePortalClient({
     const { data } = await supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, team_a_player_ids, team_b_player_ids, team_a_slot_labels, team_b_slot_labels, court_label, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, team_a_player_ids, team_b_player_ids, team_a_slot_labels, team_b_slot_labels, court_label, draft_score_a, draft_score_b, draft_note, draft_updated_at, queue_priority, promotion_reason, promoted_at, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournament.id)
       .order('round', { ascending: true })
@@ -771,6 +778,19 @@ export function LivePortalClient({
             (m as unknown as { team_b_slot_labels?: string[] | null }).team_b_slot_labels ?? [],
           court_label:
             (m as unknown as { court_label?: string | null }).court_label ?? null,
+          draft_score_a:
+            (m as unknown as { draft_score_a?: number | null }).draft_score_a ?? null,
+          draft_score_b:
+            (m as unknown as { draft_score_b?: number | null }).draft_score_b ?? null,
+          draft_note: (m as unknown as { draft_note?: string | null }).draft_note ?? null,
+          draft_updated_at:
+            (m as unknown as { draft_updated_at?: string | null }).draft_updated_at ?? null,
+          queue_priority:
+            (m as unknown as { queue_priority?: number | null }).queue_priority ?? null,
+          promotion_reason:
+            (m as unknown as { promotion_reason?: string | null }).promotion_reason ?? null,
+          promoted_at:
+            (m as unknown as { promoted_at?: string | null }).promoted_at ?? null,
           scores: (
             (m.game_scores as unknown as Array<{
               game_number: number;
@@ -788,7 +808,7 @@ export function LivePortalClient({
     const { data } = await (supabase as any)
       .from('team_sub_matches')
       .select(
-        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
+        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version, draft_score_a, draft_score_b, draft_note, draft_updated_at, queue_priority, promotion_reason, promoted_at',
       )
       .eq('tournament_id', tournament.id)
       .order('scheduled_at', { ascending: true, nullsFirst: false })
@@ -1097,6 +1117,8 @@ export function LivePortalClient({
           slotOrder: sm.slot_order,
           round: parent?.round ?? null,
           matchIndex: parent?.match_index ?? null,
+          hasDraft: Boolean(sm.draft_updated_at),
+          queuePriority: sm.queue_priority ?? null,
         };
       }),
     [subMatches, matchById],
@@ -1118,6 +1140,8 @@ export function LivePortalClient({
         slotOrder: 1,
         round: m.round,
         matchIndex: m.match_index,
+        hasDraft: Boolean(m.draft_updated_at),
+        queuePriority: m.queue_priority ?? null,
       })),
     [matches],
   );
@@ -1462,6 +1486,15 @@ export function LivePortalClient({
                                 {subInfo.groupLabel}
                               </span>
                             )}
+                            {subInfo.sub.queue_priority !== null &&
+                              subInfo.sub.queue_priority !== undefined && (
+                                <span
+                                  data-testid={`tv-court-promoted-${court.id}`}
+                                  className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-500/25 text-amber-200 border border-amber-400/50 font-extrabold"
+                                >
+                                  ⚡ Đẩy lên sớm
+                                </span>
+                              )}
                           </div>
                           <span className="font-mono font-bold text-gray-300 tabular-nums">
                             {subInfo.roundLabel ? `${subInfo.roundLabel} • ` : ''}ĐĐ:{' '}
@@ -2139,6 +2172,15 @@ export function LivePortalClient({
                                     {subInfo.groupLabel}
                                   </span>
                                 )}
+                                {subInfo.sub.queue_priority !== null &&
+                                  subInfo.sub.queue_priority !== undefined && (
+                                    <span
+                                      data-testid={`live-court-promoted-${court.id}`}
+                                      className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-extrabold"
+                                    >
+                                      ⚡ Đẩy lên sớm
+                                    </span>
+                                  )}
                               </div>
                               <span className="text-[11px] font-bold text-slate-600 tabular-nums">
                                 {subInfo.roundLabel ? `${subInfo.roundLabel} • ` : ''}ĐĐ:{' '}

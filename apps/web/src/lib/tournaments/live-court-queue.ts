@@ -11,6 +11,8 @@ export interface CourtQueueCandidate<T> {
   slotOrder?: number | null;
   round?: number | null;
   matchIndex?: number | null;
+  hasDraft?: boolean;
+  queuePriority?: number | null;
 }
 
 const TERMINAL_STATUSES = new Set([
@@ -26,7 +28,10 @@ export function isTerminalCourtQueueStatus(status: string | null | undefined): b
   return TERMINAL_STATUSES.has(status.toLowerCase());
 }
 
-export function getCourtQueueStatusRank(status: string | null | undefined): number {
+export function getCourtQueueStatusRank(
+  status: string | null | undefined,
+  hasDraft = false,
+): number {
   switch ((status ?? '').toLowerCase()) {
     case 'in_progress':
       return 0;
@@ -37,7 +42,7 @@ export function getCourtQueueStatusRank(status: string | null | undefined): numb
     case 'scheduled':
     case 'pending':
     default:
-      return 3;
+      return hasDraft ? 2 : 3;
   }
 }
 
@@ -92,11 +97,23 @@ export function compareCourtQueueItems<T>(
   a: CourtQueueCandidate<T>,
   b: CourtQueueCandidate<T>,
 ): number {
-  const statusDiff = getCourtQueueStatusRank(a.status) - getCourtQueueStatusRank(b.status);
+  const statusDiff =
+    getCourtQueueStatusRank(a.status, Boolean(a.hasDraft)) -
+    getCourtQueueStatusRank(b.status, Boolean(b.hasDraft));
   if (statusDiff !== 0) return statusDiff;
 
   const readyDiff = (a.hasBothTeams ? 0 : 1) - (b.hasBothTeams ? 0 : 1);
   if (readyDiff !== 0) return readyDiff;
+
+  const prioA =
+    typeof a.queuePriority === 'number' && Number.isFinite(a.queuePriority)
+      ? a.queuePriority
+      : Number.POSITIVE_INFINITY;
+  const prioB =
+    typeof b.queuePriority === 'number' && Number.isFinite(b.queuePriority)
+      ? b.queuePriority
+      : Number.POSITIVE_INFINITY;
+  if (prioA !== prioB) return prioA - prioB;
 
   const timeA = parseScheduledAtMs(a.scheduledAt);
   const timeB = parseScheduledAtMs(b.scheduledAt);

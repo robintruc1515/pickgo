@@ -22,6 +22,9 @@ export interface QueuedScoreUpdate {
   id?: number;
   idempotencyKey: string;
   matchId: string;
+  kind?: 'score' | 'draft';
+  targetType?: 'team_sub_match' | 'match';
+  draftNote?: string | null;
   scores: OfflineGameScore[];
   winnerId: string | null;
   status: 'in_progress' | 'completed';
@@ -84,6 +87,40 @@ export async function enqueueScoreUpdate(input: {
   return { ...item, id };
 }
 
+/** Đưa 1 cập nhật điểm nháp vào hàng đợi IndexedDB khi mất mạng */
+export async function enqueueDraftScoreUpdate(input: {
+  targetType: 'team_sub_match' | 'match';
+  targetId: string;
+  scoreA: number;
+  scoreB: number;
+  note?: string | null;
+  scores?: OfflineGameScore[];
+  refereeToken?: string | null;
+  refereePin?: string | null;
+}): Promise<QueuedScoreUpdate> {
+  const db = getOfflineDb();
+  const item: QueuedScoreUpdate = {
+    idempotencyKey: crypto.randomUUID(),
+    matchId: input.targetId,
+    kind: 'draft',
+    targetType: input.targetType,
+    draftNote: input.note ?? null,
+    scores: input.scores ?? [{ game_number: 1, team1_score: input.scoreA, team2_score: input.scoreB }],
+    winnerId: null,
+    status: 'in_progress',
+    expectedVersion: 1,
+    refereeToken: input.refereeToken ?? null,
+    refereePin: input.refereePin ?? null,
+    syncStatus: 'pending',
+    retries: 0,
+    lastError: null,
+    createdAt: new Date().toISOString(),
+  };
+
+  const id = await db.scoreQueue.add(item);
+  return { ...item, id };
+}
+
 /** Lấy số lượng bản ghi đang chờ đồng bộ */
 export async function getPendingCount(): Promise<number> {
   const db = getOfflineDb();
@@ -128,22 +165,41 @@ export async function syncPendingScores(
     await db.scoreQueue.update(item.id, { syncStatus: 'syncing' });
 
     try {
-      const { error } = await supabase.rpc('submit_match_score', {
-        p_idempotency_key: item.idempotencyKey,
-        p_match_id: item.matchId,
-        p_scores: item.scores as unknown as Json,
-        p_winner_id: item.winnerId ?? undefined,
-        p_status: item.status,
-        p_expected_version: item.expectedVersion ?? 1,
-        p_referee_token: item.refereeToken ?? null,
-        p_referee_pin: item.refereePin ?? null,
-      });
+      let rpcErr: { message: string } | null = null;
+      if (item.kind === 'draft' && item.targetType) {
+        const s1 = item.scores[0]?.team1_score ?? 0;
+        const s2 = item.scores[0]?.team2_score ?? 0;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const res = await (supabase as any).rpc('referee_save_draft_score', {
+          p_target_type: item.targetType,
+          p_target_id: item.matchId,
+          p_score_a: s1,
+          p_score_b: s2,
+          p_draft_sets: item.targetType === 'match' ? item.scores : null,
+          p_note: item.draftNote ?? null,
+          p_token: item.refereeToken ?? null,
+          p_pin: item.refereePin ?? null,
+        });
+        rpcErr = res.error;
+      } else {
+        const { error } = await supabase.rpc('submit_match_score', {
+          p_idempotency_key: item.idempotencyKey,
+          p_match_id: item.matchId,
+          p_scores: item.scores as unknown as Json,
+          p_winner_id: item.winnerId ?? undefined,
+          p_status: item.status,
+          p_expected_version: item.expectedVersion ?? 1,
+          p_referee_token: item.refereeToken ?? null,
+          p_referee_pin: item.refereePin ?? null,
+        });
+        rpcErr = error;
+      }
 
-      if (error) {
-        const isConflict = error.message.includes('VERSION_CONFLICT');
+      if (rpcErr) {
+        const isConflict = rpcErr.message.includes('VERSION_CONFLICT');
         const friendlyMsg = isConflict
           ? 'VERSION_CONFLICT: Trận đấu vừa được người khác cập nhật, đang tải lại dữ liệu mới nhất...'
-          : error.message;
+          : rpcErr.message;
         await db.scoreQueue.update(item.id, {
           syncStatus: 'failed',
           retries: item.retries + 1,

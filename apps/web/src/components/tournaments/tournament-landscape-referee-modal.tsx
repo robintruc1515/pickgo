@@ -12,6 +12,7 @@ import {
   type WaterSetScore,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { enqueueDraftScoreUpdate } from '@/lib/offline-queue';
 import { LandscapeRefereeCourt } from '@/components/court/landscape-referee-court';
 
 export interface TournamentRefereeMatchInput {
@@ -602,6 +603,62 @@ export function TournamentLandscapeRefereeModal({
       errorMsg={errorMsg}
       onPersist={handlePersist}
       onFinalize={handleFinalize}
+      onSaveDraftAndExit={async ({ sets: draftSets }) => {
+        setSaving(true);
+        setErrorMsg(null);
+        try {
+          const sA = draftSets[0]?.score_a ?? 0;
+          const sB = draftSets[0]?.score_b ?? 0;
+          const targetType: 'team_sub_match' | 'match' = match.sub_match_id
+            ? 'team_sub_match'
+            : 'match';
+          const targetId = match.sub_match_id ?? match.id;
+          const mappedSets = draftSets.map((s) => ({
+            game_number: s.set_number,
+            team1_score: s.score_a,
+            team2_score: s.score_b,
+          }));
+
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            await enqueueDraftScoreUpdate({
+              targetType,
+              targetId,
+              scoreA: sA,
+              scoreB: sB,
+              scores: mappedSets,
+              note: 'Lưu nháp từ bảng bấm Live',
+              refereeToken: refereeToken ?? null,
+              refereePin: refereePin ?? null,
+            });
+            setIsOffline(true);
+            setOfflinePendingCount((c) => c + 1);
+            onClose();
+            return;
+          }
+
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const { error: draftErr } = await (supabase as any).rpc('referee_save_draft_score', {
+            p_target_type: targetType,
+            p_target_id: targetId,
+            p_score_a: sA,
+            p_score_b: sB,
+            p_draft_sets: targetType === 'match' ? mappedSets : null,
+            p_note: 'Lưu nháp từ bảng bấm Live',
+            p_token: refereeToken ?? null,
+            p_pin: refereePin ?? null,
+          });
+
+          if (draftErr) {
+            setErrorMsg(draftErr.message || 'Không thể lưu điểm nháp.');
+            return;
+          }
+
+          await onUpdated?.();
+          onClose();
+        } finally {
+          setSaving(false);
+        }
+      }}
       onClose={onClose}
     />
   );

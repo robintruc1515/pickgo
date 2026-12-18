@@ -25,6 +25,8 @@ function makeCandidate(
     slotOrder: overrides.slotOrder ?? 1,
     round: overrides.round ?? 1,
     matchIndex: overrides.matchIndex ?? 1,
+    hasDraft: overrides.hasDraft ?? false,
+    queuePriority: overrides.queuePriority ?? null,
   };
 }
 
@@ -191,5 +193,73 @@ describe('selectCourtLiveQueue', () => {
     expect(formatScheduleSlotBadge('2026-12-19T22:25:00Z', 'K01')).toBe('05:25 • K01');
     expect(formatScheduleSlotBadge(null, 'K01')).toBe('K01');
     expect(formatScheduleSlotBadge('2026-12-19T22:25:00Z', null)).toBe('05:25');
+  });
+
+  it('promotes K04 ahead of K02/K03 via queuePriority and restores K02 when reset to null', () => {
+    const promoted = [
+      makeCandidate({
+        id: 'k02',
+        scheduledAt: '2026-12-19T22:40:00Z',
+        scheduleSlotCode: 'K02',
+        queuePriority: null,
+      }),
+      makeCandidate({
+        id: 'k03',
+        scheduledAt: '2026-12-19T22:55:00Z',
+        scheduleSlotCode: 'K03',
+        queuePriority: null,
+      }),
+      makeCandidate({
+        id: 'k04',
+        scheduledAt: '2026-12-19T23:10:00Z',
+        scheduleSlotCode: 'K04',
+        queuePriority: -10,
+      }),
+    ];
+
+    expect(selectCourtLiveQueue(promoted, 'court-1').map((q) => q.id)).toEqual([
+      'k04',
+      'k02',
+      'k03',
+    ]);
+
+    const restored = promoted.map((c) =>
+      c.item.id === 'k04' ? { ...c, queuePriority: null } : c,
+    );
+    expect(selectCourtLiveQueue(restored, 'court-1').map((q) => q.id)).toEqual([
+      'k02',
+      'k03',
+      'k04',
+    ]);
+  });
+
+  it('orders draft matches ahead of scheduled matches and below calling', () => {
+    const candidates = [
+      makeCandidate({
+        id: 'k02-sched',
+        status: 'scheduled',
+        scheduledAt: '2026-12-19T22:40:00Z',
+        scheduleSlotCode: 'K02',
+      }),
+      makeCandidate({
+        id: 'k03-draft',
+        status: 'scheduled',
+        hasDraft: true,
+        scheduledAt: '2026-12-19T22:55:00Z',
+        scheduleSlotCode: 'K03',
+      }),
+      makeCandidate({
+        id: 'k04-calling',
+        status: 'calling',
+        scheduledAt: '2026-12-19T23:10:00Z',
+        scheduleSlotCode: 'K04',
+      }),
+    ];
+
+    expect(selectCourtLiveQueue(candidates, 'court-1').map((q) => q.id)).toEqual([
+      'k04-calling',
+      'k03-draft',
+      'k02-sched',
+    ]);
   });
 });

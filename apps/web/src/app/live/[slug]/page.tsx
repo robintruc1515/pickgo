@@ -113,7 +113,7 @@ export default async function LivePortalPage({
     supabase
       .from('matches')
       .select(
-        'id, category_id, group_id, round, match_index, team1_id, team2_id, team_a_player_ids, team_b_player_ids, team_a_slot_labels, team_b_slot_labels, court_label, winner_id, status, court_id, scheduled_time, walkover, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, game_scores(game_number, team1_score, team2_score)',
+        'id, category_id, group_id, round, match_index, team1_id, team2_id, team_a_player_ids, team_b_player_ids, team_a_slot_labels, team_b_slot_labels, court_label, winner_id, status, court_id, scheduled_time, walkover, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, draft_score_a, draft_score_b, draft_sets, draft_note, draft_updated_at, queue_priority, promotion_reason, promoted_at, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournament.id)
       .order('round', { ascending: true })
@@ -141,7 +141,7 @@ export default async function LivePortalPage({
     (supabase as any)
       .from('team_sub_matches')
       .select(
-        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
+        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version, draft_score_a, draft_score_b, draft_note, draft_updated_at, queue_priority, promotion_reason, promoted_at',
       )
       .eq('tournament_id', tournament.id)
       .order('scheduled_at', { ascending: true, nullsFirst: false })
@@ -304,6 +304,19 @@ export default async function LivePortalPage({
     resolution_note: (m as unknown as { resolution_note?: string | null }).resolution_note ?? null,
     bracket_meta:
       (m as unknown as { bracket_meta?: Record<string, unknown> | null }).bracket_meta ?? null,
+    draft_score_a:
+      (m as unknown as { draft_score_a?: number | null }).draft_score_a ?? null,
+    draft_score_b:
+      (m as unknown as { draft_score_b?: number | null }).draft_score_b ?? null,
+    draft_note: (m as unknown as { draft_note?: string | null }).draft_note ?? null,
+    draft_updated_at:
+      (m as unknown as { draft_updated_at?: string | null }).draft_updated_at ?? null,
+    queue_priority:
+      (m as unknown as { queue_priority?: number | null }).queue_priority ?? null,
+    promotion_reason:
+      (m as unknown as { promotion_reason?: string | null }).promotion_reason ?? null,
+    promoted_at:
+      (m as unknown as { promoted_at?: string | null }).promoted_at ?? null,
     scores: (
       (m.game_scores as unknown as Array<{
         game_number: number;
