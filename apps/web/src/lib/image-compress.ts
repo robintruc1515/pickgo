@@ -354,3 +354,42 @@ export async function cropAndCompressClubLogo(file: File): Promise<Blob> {
 
   return encodeCanvasWebP(canvas, FULL_IMAGE_QUALITY, 80 * 1024, 0.55);
 }
+
+/**
+ * Portrait-aware 1:1 square crop (512x512 WebP, q=0.85 -> 0.72 fallback <= 180 KB)
+ * for pro player headshots so faces/foreheads remain well-framed on /rankings.
+ */
+export async function cropAndCompressProPlayerAvatar(file: File): Promise<Blob> {
+  if (isVideoMediaFile(file)) {
+    throw new Error('Chỉ hỗ trợ tệp hình ảnh cho ảnh đại diện VĐV.');
+  }
+  validateRawImageFileSize(file.size);
+
+  const source = await decodeImageSource(file);
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    source.close();
+    throw new Error('Canvas 2D không khả dụng');
+  }
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  try {
+    const size = Math.min(source.width, source.height);
+    const sx = Math.floor((source.width - size) / 2);
+    // Shift crop slightly upward for tall portrait photos to keep faces/eyes centered
+    const sy =
+      source.height > source.width
+        ? Math.floor((source.height - size) * 0.15)
+        : Math.floor((source.height - size) / 2);
+    canvas.width = 512;
+    canvas.height = 512;
+    source.drawTo(ctx, sx, sy, size, size, 0, 0, 512, 512);
+  } finally {
+    source.close();
+  }
+
+  return encodeCanvasWebP(canvas, FULL_IMAGE_QUALITY, 180 * 1024, 0.72);
+}

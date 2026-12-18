@@ -7,6 +7,12 @@ import {
   type ExternalRankingMetricType,
 } from '@tournament-os/engine';
 import { extractRankingsWithGemini } from './ai-parser';
+import {
+  fetchProfileAvatarUrl,
+  isSafeExternalImageUrl,
+  mirrorProPlayerAvatarToStorage,
+  slugifyProPlayerKey,
+} from './avatar-sync';
 import type { ExternalRankingSourceRow, SyncSourceResult } from './types';
 
 function decodeBasicHtmlEntities(input: string): string {
@@ -42,10 +48,23 @@ export function stripHtmlToStructuredLines(html: string): string {
     .join('\n');
 }
 
+function extractFirstSafeUrl(fragment: string, pattern: RegExp, baseUrl: string): string | null {
+  const m = pattern.exec(fragment);
+  const raw = m?.[1]?.trim();
+  if (!raw || raw.startsWith('data:') || raw.startsWith('blob:')) return null;
+  try {
+    const resolved = new URL(decodeBasicHtmlEntities(raw), baseUrl).toString();
+    return isSafeExternalImageUrl(resolved) ? resolved : null;
+  } catch {
+    return null;
+  }
+}
+
 function tryExtractHtmlTableEntries(
   html: string,
   metricType: ExternalRankingMetricType,
   defaultCountry: string,
+  sourceUrl: string,
 ): Array<ExternalRankingEntryInput & { player_name_normalized: string; country_code: string }> {
   const rows: Array<
     ExternalRankingEntryInput & { player_name_normalized: string; country_code: string }
@@ -81,6 +100,15 @@ function tryExtractHtmlTableEntries(
     const playerName = cells[1]!;
     if (!playerName || playerName.length < 2) continue;
 
+    const profileUrl = extractFirstSafeUrl(tr, /<a[^>]+href=["']([^"']+)["']/i, sourceUrl);
+    const imgUrl = extractFirstSafeUrl(
+      tr,
+      /<img[^>]+(?:src|data-src)=["']([^"']+)["']/i,
+      sourceUrl,
+    );
+    const avatarUrl =
+      imgUrl && !/logo|flag|icon|sprite|placeholder/i.test(imgUrl) ? imgUrl : null;
+
     let countryCode = defaultCountry.toUpperCase();
     let clubOrRegion: string | null = null;
     for (let c = 2; c < scoreColIdx; c++) {
@@ -100,6 +128,8 @@ function tryExtractHtmlTableEntries(
       club_or_region: clubOrRegion,
       score_value:
         metricType === 'rating' ? Math.round(scoreValue * 1000) / 1000 : Math.round(scoreValue),
+      profile_url: profileUrl,
+      avatar_url: avatarUrl,
     });
   }
 
@@ -210,6 +240,7 @@ export async function syncExternalRankingSource(
       fetched.body,
       source.metric_type,
       defaultCountry,
+      source.source_url,
     );
     let asOfDate = getTodayVietnamDateIso();
 
@@ -258,6 +289,45 @@ export async function syncExternalRankingSource(
         ok: false,
         error: reason,
       };
+    }
+
+    // Best-effort headshot mirroring for top 15 entries (never fails snapshot publish)
+    const mirrorBudget = 15;
+    let mirroredAttempts = 0;
+    for (const entry of entries) {
+      if (mirroredAttempts >= mirrorBudget) break;
+      const directAvatar = entry.avatar_url?.trim();
+      const profileUrl = entry.profile_url?.trim();
+      if (!directAvatar && !profileUrl) continue;
+
+      // Skip overwriting if canonical directory already locked or hydrated an avatar
+      const { data: existingPro } = await adminClient
+        .from('external_pro_players')
+        .select('avatar_url, avatar_locked')
+        .or(`name_normalized.eq.${entry.player_name_normalized},aliases.cs.{${entry.player_name_normalized}}`)
+        .limit(1)
+        .maybeSingle();
+
+      const proRow = existingPro as { avatar_url?: string | null; avatar_locked?: boolean } | null;
+      if (proRow?.avatar_locked || proRow?.avatar_url) continue;
+
+      mirroredAttempts += 1;
+      const candidateImg =
+        directAvatar && isSafeExternalImageUrl(directAvatar)
+          ? directAvatar
+          : profileUrl
+            ? await fetchProfileAvatarUrl(profileUrl)
+            : null;
+      if (!candidateImg) continue;
+
+      const mirrored = await mirrorProPlayerAvatarToStorage(
+        adminClient,
+        candidateImg,
+        slugifyProPlayerKey(entry.player_name_normalized),
+      );
+      if (mirrored.ok && mirrored.publicUrl) {
+        entry.avatar_url = mirrored.publicUrl;
+      }
     }
 
     const { error: pubError } = await adminClient.rpc('publish_external_ranking_snapshot', {

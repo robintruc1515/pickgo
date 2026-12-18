@@ -29,6 +29,7 @@ import {
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { ChristmasFairyLights } from '@/components/festive/christmas-decorations';
+import { ProPlayerAvatar } from '@/components/rankings/ProPlayerAvatar';
 import { cn } from '@/lib/utils';
 import type {
   CrossRankingItem,
@@ -68,13 +69,6 @@ function formatDateVi(isoOrDate: string | null | undefined): string {
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const yyyy = d.getFullYear();
   return `${dd}/${mm}/${yyyy}`;
-}
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'PG';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
 }
 
 function RankDeltaBadge({
@@ -639,30 +633,15 @@ export function RankingsHubClient({
                   </div>
 
                   <div className="my-2 flex flex-col items-center text-center">
-                    <div
-                      className={cn(
-                        'flex h-10 w-10 sm:h-12 sm:w-12 items-center justify-center rounded-full text-xs sm:text-sm font-extrabold border-2 shrink-0 overflow-hidden',
-                        isFirst
-                          ? 'bg-[#C9A227]/20 border-[#C9A227] text-[#FDE68A]'
-                          : isSecond
-                            ? 'bg-slate-100 border-slate-300 text-[#0F3D2E]'
-                            : 'bg-amber-50 border-amber-300 text-amber-900',
-                      )}
-                    >
-                      {player.avatar_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={player.avatar_url}
-                          alt={player.player_name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        getInitials(player.player_name)
-                      )}
-                    </div>
+                    <ProPlayerAvatar
+                      name={player.player_name}
+                      avatarUrl={player.avatar_url}
+                      countryCode={player.country_code}
+                      size={isFirst ? 'podium1' : isSecond ? 'podium2' : 'podium3'}
+                    />
                     <p
                       className={cn(
-                        'mt-1.5 text-[12px] sm:text-sm font-extrabold leading-tight line-clamp-2',
+                        'mt-2 text-[12px] sm:text-sm font-extrabold leading-tight line-clamp-2',
                         isFirst ? 'text-white' : 'text-slate-900',
                       )}
                     >
@@ -698,7 +677,7 @@ export function RankingsHubClient({
       {/* Rank 4+ Table (or full list during search) */}
       {!loading && tableRows.length > 0 && (
         <section className="bg-white border-y border-slate-200/80 sm:rounded-3xl sm:border shadow-xs overflow-hidden">
-          <div className="grid grid-cols-[56px_minmax(0,1fr)_88px_28px] items-center gap-2 border-b border-slate-100 bg-slate-50/80 px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+          <div className="grid grid-cols-[50px_minmax(0,1fr)_80px_20px] sm:grid-cols-[56px_minmax(0,1fr)_88px_28px] items-center gap-2 border-b border-slate-100 bg-slate-50/80 px-3 sm:px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
             <span>Hạng</span>
             <span>VĐV / Khu vực</span>
             <span className="text-right">{currentSource?.metric_label ?? 'Điểm'}</span>
@@ -712,7 +691,7 @@ export function RankingsHubClient({
                 type="button"
                 data-testid={`rankings-row-${row.rank}`}
                 onClick={() => void openCrossRankingSheet(row)}
-                className="w-full min-h-[58px] grid grid-cols-[56px_minmax(0,1fr)_88px_28px] items-center gap-2 px-3.5 py-2.5 text-left hover:bg-[#ECFDF5]/50 active:bg-[#ECFDF5] transition"
+                className="w-full min-h-[60px] grid grid-cols-[50px_minmax(0,1fr)_80px_20px] sm:grid-cols-[56px_minmax(0,1fr)_88px_28px] items-center gap-2 px-3 sm:px-3.5 py-2.5 text-left hover:bg-[#ECFDF5]/50 active:bg-[#ECFDF5] transition"
               >
                 {/* Col 1: Rank + Delta */}
                 <div className="flex flex-col items-start justify-center gap-0.5">
@@ -722,20 +701,14 @@ export function RankingsHubClient({
                   <RankDeltaBadge rankDelta={row.rank_delta} isNew={row.is_new_entry} />
                 </div>
 
-                {/* Col 2: Player Name + Club/Region */}
+                {/* Col 2: Avatar + Player Name + Club/Region */}
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="hidden xs:flex sm:flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#ECFDF5] text-xs font-extrabold text-[#0F3D2E] border border-[#0F3D2E]/15 overflow-hidden">
-                    {row.avatar_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={row.avatar_url}
-                        alt={row.player_name}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      getInitials(row.player_name)
-                    )}
-                  </div>
+                  <ProPlayerAvatar
+                    name={row.player_name}
+                    avatarUrl={row.avatar_url}
+                    countryCode={row.country_code}
+                    size="md"
+                  />
                   <div className="min-w-0">
                     <p className="text-[13.5px] sm:text-sm font-bold text-slate-900 truncate leading-snug">
                       {row.player_name}
@@ -846,19 +819,27 @@ export function RankingsHubClient({
             className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden max-h-[88dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-5 py-4 text-white flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10.5px] font-bold text-[#FDE68A]">
-                  <Award className="h-3 w-3" />
-                  Đối chiếu đa bảng xếp hạng
-                </span>
-                <h2 className="mt-1.5 text-lg font-extrabold truncate">
-                  {selectedEntry.player_name}
-                </h2>
-                <p className="text-xs text-emerald-100/85 truncate">
-                  {selectedEntry.club_or_region || selectedEntry.country_code} •{' '}
-                  {selectedEntry.country_code}
-                </p>
+            <div className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-5 py-4 text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <ProPlayerAvatar
+                  name={selectedEntry.player_name}
+                  avatarUrl={crossItems[0]?.avatar_url || selectedEntry.avatar_url}
+                  countryCode={selectedEntry.country_code}
+                  size="sheet"
+                />
+                <div className="min-w-0">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10.5px] font-bold text-[#FDE68A]">
+                    <Award className="h-3 w-3" />
+                    Đối chiếu đa bảng xếp hạng
+                  </span>
+                  <h2 className="mt-1.5 text-lg font-extrabold truncate">
+                    {selectedEntry.player_name}
+                  </h2>
+                  <p className="text-xs text-emerald-100/85 truncate">
+                    {selectedEntry.club_or_region || selectedEntry.country_code} •{' '}
+                    {selectedEntry.country_code}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"

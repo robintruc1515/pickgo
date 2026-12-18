@@ -42,6 +42,7 @@ export interface ExternalRankingSnapshotMeta {
 export interface ExternalRankingEntryRow {
   id: string;
   snapshot_id: string;
+  pro_player_id?: string | null;
   rank: number;
   prev_rank: number | null;
   rank_delta: number | null;
@@ -74,6 +75,7 @@ export interface CrossRankingItem {
   category_key: ExternalRankingCategoryKey;
   as_of_date: string;
   source_url: string;
+  pro_player_id?: string | null;
   rank: number;
   prev_rank: number | null;
   rank_delta: number | null;
@@ -94,4 +96,52 @@ export interface SyncSourceResult {
   category_key?: string;
   entries_count?: number;
   error?: string;
+}
+
+export type ExternalAvatarSource =
+  | 'ppa_official'
+  | 'dupr_official'
+  | 'pvna_official'
+  | 'profile_og'
+  | 'admin_upload'
+  | 'admin_url';
+
+export interface ExternalProPlayerAdminRow {
+  id: string;
+  canonical_name: string;
+  name_normalized: string;
+  aliases: string[];
+  country_code: string;
+  avatar_url: string | null;
+  avatar_storage_path: string | null;
+  avatar_source: ExternalAvatarSource | null;
+  avatar_locked: boolean;
+  avatar_updated_at: string | null;
+  profile_links: Record<string, string>;
+  best_rank: number | null;
+  appearances_count: number;
+  region_scopes: ExternalRankingRegionScope[] | null;
+  top_source_name: string | null;
+  top_club_or_region: string | null;
+}
+
+export interface AdminProPlayersPage {
+  total: number;
+  missing_count: number;
+  with_avatar_count: number;
+  items: ExternalProPlayerAdminRow[];
+}
+
+export interface AvatarSyncResult {
+  processed: number;
+  updated: number;
+  skipped: number;
+  failed: number;
+  details: Array<{
+    pro_player_id: string;
+    canonical_name: string;
+    status: 'updated' | 'skipped' | 'failed';
+    reason?: string;
+    avatar_url?: string;
+  }>;
 }

@@ -68,6 +68,7 @@ interface RawGeminiRankingPayload {
     club_or_region?: string | null;
     score_value?: number | string;
     profile_url?: string | null;
+    avatar_url?: string | null;
   }>;
 }
 
@@ -128,6 +129,10 @@ function normalizeGeminiPayload(
         typeof row.profile_url === 'string' && /^https?:\/\//i.test(row.profile_url.trim())
           ? row.profile_url.trim()
           : null,
+      avatar_url:
+        typeof row.avatar_url === 'string' && /^https:\/\//i.test(row.avatar_url.trim())
+          ? row.avatar_url.trim()
+          : null,
     });
   }
 
@@ -167,7 +172,7 @@ export async function extractRankingsWithGemini(
     `Nội dung: ${input.categoryKey}`,
     `Kiểu điểm: ${input.metricType === 'rating' ? 'Chỉ số DUPR (số thập phân 2.000–8.000)' : 'Điểm tích lũy (số nguyên >= 0)'}`,
     'Hãy trích xuất TẤT CẢ VĐV hợp lệ từ văn bản dưới đây và trả về JSON THUẦN đúng schema:',
-    '{"as_of_date":"YYYY-MM-DD hoặc null","entries":[{"rank":1,"player_name":"...","country_code":"VN","club_or_region":"... hoặc null","score_value":6.32,"profile_url":"... hoặc null"}]}',
+    '{"as_of_date":"YYYY-MM-DD hoặc null","entries":[{"rank":1,"player_name":"...","country_code":"VN","club_or_region":"... hoặc null","score_value":6.32,"profile_url":"... hoặc null","avatar_url":"... hoặc null"}]}',
     'TUYỆT ĐỐI không bịa thêm VĐV không có trong văn bản gốc.',
     '',
     input.rawContent.slice(0, 14000),
