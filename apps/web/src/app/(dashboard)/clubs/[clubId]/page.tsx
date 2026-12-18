@@ -105,6 +105,7 @@ export default async function ClubDetailPage({
       .from('tournaments')
       .select('id, name, slug, status, start_date, end_date, location, court_count')
       .eq('club_id', resolvedClubId)
+      .is('deleted_at', null)
       .order('start_date', { ascending: false }),
     supabase
       .from('club_members')

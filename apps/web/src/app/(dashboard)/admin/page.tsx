@@ -90,10 +90,9 @@ export default async function PlatformSuperAdminPage({
       p_club_id: null,
     }),
     callRpc('admin_list_duplicate_phone_profiles'),
-    callRpc('admin_list_tournaments', {
-      p_scope: 'all',
+    callRpc('admin_list_tournaments_for_cleanup', {
+      p_filter: 'all',
       p_search: null,
-      p_status: 'all',
       p_limit: 25,
       p_offset: 0,
     }),
@@ -151,7 +150,7 @@ export default async function PlatformSuperAdminPage({
     total: 0,
     limit: 25,
     offset: 0,
-    counts: { all: 0, independent: 0, club: 0 },
+    counts: { all: 0, junk: 0, archived: 0, independent: 0, club: 0 },
   };
   const rawTab = sp.tab;
   const initialTab =

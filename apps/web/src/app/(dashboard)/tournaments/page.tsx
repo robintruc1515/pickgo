@@ -57,6 +57,7 @@ export default async function TournamentsHubPage({
           .select(
             'id, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, court_count, club_id, created_by, organizer_type, organizer_name, logo_url, clubs!tournaments_club_id_fkey(name, slug, logo_url)',
           )
+          .is('deleted_at', null)
           .order('start_date', { ascending: false })
           .limit(40),
       [],
@@ -210,6 +211,7 @@ export default async function TournamentsHubPage({
       initialClubFilter={initialClubFilter ?? null}
       initialQuery={initialQuery ?? ''}
       isPlatformAdmin={Boolean(ctx.isPlatformAdmin)}
+      superAdminMode={Boolean(ctx.isPlatformAdmin && ctx.superAdminClubBypassEnabled)}
     />
   );
 }

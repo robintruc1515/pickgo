@@ -24,6 +24,7 @@ const getLiveTournamentBySlug = cache(async (slug: string) => {
       'id, club_id, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, venue_maps_url, venue_changed_at, previous_location, venue_change_note, logo_url, player_score_mode, charter_text, charter_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
     )
     .eq('slug', slug)
+    .is('deleted_at', null)
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -129,6 +130,7 @@ export default async function LivePortalPage({
           .from('tournaments')
           .select('id, name, slug, start_date, status')
           .eq('club_id', tournament.club_id)
+          .is('deleted_at', null)
           .in('status', ['completed', 'in_progress', 'registration'])
           .order('start_date', { ascending: false })
           .limit(20)

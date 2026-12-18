@@ -60,6 +60,7 @@ export default async function ClubTournamentsPage({
           .from('tournaments')
           .select('id, name, slug, status, start_date, location')
           .eq('club_id', clubId)
+          .is('deleted_at', null)
           .order('created_at', { ascending: false })
           .limit(50),
       [],

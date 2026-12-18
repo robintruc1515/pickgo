@@ -23,6 +23,7 @@ export async function generateMetadata({
     .from('tournaments')
     .select('name, location, clubs!tournaments_club_id_fkey(name)')
     .eq('slug', slug)
+    .is('deleted_at', null)
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -55,6 +56,7 @@ export default async function PublicRegisterPage({
       'id, club_id, organizer_name, name, slug, status, start_date, end_date, location, venue_name, venue_maps_url, venue_changed_at, previous_location, venue_change_note, logo_url, payment_enabled, payment_bank_name, payment_bank_bin, payment_account_number, payment_account_holder, payment_fee_amount, payment_memo_template, payment_qr_url, payment_note, clubs!tournaments_club_id_fkey(name, logo_url)',
     )
     .eq('slug', slug)
+    .is('deleted_at', null)
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();

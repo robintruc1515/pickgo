@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -14,14 +15,28 @@ import {
   Layers,
   MapPin,
   Plus,
+  Trash2,
   Trophy,
   Users,
   X,
 } from 'lucide-react';
-import {
-  TransferTournamentToClubModal,
-  type TransferTournamentTarget,
-} from '@/components/admin/transfer-tournament-to-club-modal';
+import type { TransferTournamentTarget } from '@/components/admin/transfer-tournament-to-club-modal';
+import type { TournamentCleanupTarget } from '@/components/admin/super-admin-delete-tournament-modal';
+
+const TransferTournamentToClubModal = dynamic(
+  () =>
+    import('@/components/admin/transfer-tournament-to-club-modal').then(
+      (m) => m.TransferTournamentToClubModal,
+    ),
+  { ssr: false },
+);
+const SuperAdminDeleteTournamentModal = dynamic(
+  () =>
+    import('@/components/admin/super-admin-delete-tournament-modal').then(
+      (m) => m.SuperAdminDeleteTournamentModal,
+    ),
+  { ssr: false },
+);
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
 import {
   HUB_AVATAR_CLASS,
@@ -70,6 +85,7 @@ interface TournamentsHubClientProps {
   initialClubFilter?: string | null;
   initialQuery?: string;
   isPlatformAdmin?: boolean;
+  superAdminMode?: boolean;
 }
 
 type FilterKey = 'all' | 'registration' | 'in_progress' | 'mine' | 'completed';
@@ -127,6 +143,7 @@ export function TournamentsHubClient({
   initialClubFilter = null,
   initialQuery = '',
   isPlatformAdmin = false,
+  superAdminMode = false,
 }: TournamentsHubClientProps) {
   const router = useRouter();
   const [search, setSearch] = useState(initialQuery);
@@ -135,14 +152,17 @@ export function TournamentsHubClient({
   const [isCompletedExpanded, setIsCompletedExpanded] = useState(false);
   const [failedLogoUrls, setFailedLogoUrls] = useState<string[]>([]);
   const [transferTarget, setTransferTarget] = useState<TransferTournamentTarget | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TournamentCleanupTarget | null>(null);
+  const [hiddenTournamentIds, setHiddenTournamentIds] = useState<string[]>([]);
   const [transferToast, setTransferToast] = useState<{
     message: string;
-    clubHref: string;
+    clubHref?: string;
   } | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (tournaments ?? []).filter((t) => {
+      if (hiddenTournamentIds.includes(t.id)) return false;
       if (t.status === 'draft' && !t.is_manager) return false;
       if (clubFilter && t.club_slug !== clubFilter && t.club_id !== clubFilter) {
         return false;
@@ -365,26 +385,47 @@ export function TournamentsHubClient({
           )}
         </div>
 
-        {isPlatformAdmin && !t.club_id && (
-          <div className="mt-2 pt-2 border-t border-dashed border-slate-100 flex justify-end">
-            <button
-              type="button"
-              data-testid={`hub-transfer-tournament-btn-${t.id}`}
-              onClick={() =>
-                setTransferTarget({
-                  id: t.id,
-                  name: t.name,
-                  slug: t.slug,
-                  status: t.status,
-                  club_id: null,
-                  club_name: null,
-                })
-              }
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#0F3D2E]/30 bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D1FAE5] transition"
-            >
-              <Building2 className="w-3.5 h-3.5 shrink-0" />
-              <span>🛡️ Chuyển vào CLB</span>
-            </button>
+        {(isPlatformAdmin && (!t.club_id || superAdminMode)) && (
+          <div className="mt-2 pt-2 border-t border-dashed border-slate-100 flex items-center justify-end gap-2">
+            {!t.club_id && (
+              <button
+                type="button"
+                data-testid={`hub-transfer-tournament-btn-${t.id}`}
+                onClick={() =>
+                  setTransferTarget({
+                    id: t.id,
+                    name: t.name,
+                    slug: t.slug,
+                    status: t.status,
+                    club_id: null,
+                    club_name: null,
+                  })
+                }
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#0F3D2E]/30 bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D1FAE5] transition"
+              >
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                <span>🛡️ Chuyển vào CLB</span>
+              </button>
+            )}
+            {superAdminMode && (
+              <button
+                type="button"
+                data-testid={`hub-super-admin-delete-tournament-${t.id}`}
+                aria-label={`Xóa hoặc lưu trữ giải ${t.name}`}
+                title="🗑️ Xóa giải rác / Lưu trữ (Super Admin)"
+                onClick={() =>
+                  setDeleteTarget({
+                    id: t.id,
+                    name: t.name,
+                    slug: t.slug,
+                    clubName: t.club_name,
+                  })
+                }
+                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-rose-200 bg-rose-50 px-2.5 text-xs font-extrabold text-[#C81E3A] hover:bg-rose-100 transition shrink-0"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -400,12 +441,14 @@ export function TournamentsHubClient({
             <span>{transferToast.message}</span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <Link
-              href={transferToast.clubHref}
-              className="rounded-xl bg-[#C9A227] px-3 py-1.5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37]"
-            >
-              Mở CLB →
-            </Link>
+            {transferToast.clubHref && (
+              <Link
+                href={transferToast.clubHref}
+                className="rounded-xl bg-[#C9A227] px-3 py-1.5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D4AF37]"
+              >
+                Mở CLB →
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => setTransferToast(null)}
@@ -574,19 +617,41 @@ export function TournamentsHubClient({
       </div>
 
       {isPlatformAdmin && (
-        <TransferTournamentToClubModal
-          open={Boolean(transferTarget)}
-          target={transferTarget}
-          onClose={() => setTransferTarget(null)}
-          onTransferred={(res) => {
-            setTransferTarget(null);
-            setTransferToast({
-              message: `Đã chuyển giải "${res.tournament_name}" vào CLB "${res.new_club_name}" (đồng bộ ${res.synced_players_count} VĐV).`,
-              clubHref: `/clubs/${res.new_club_slug || res.new_club_id}`,
-            });
-            router.refresh();
-          }}
-        />
+        <>
+          <TransferTournamentToClubModal
+            open={Boolean(transferTarget)}
+            target={transferTarget}
+            onClose={() => setTransferTarget(null)}
+            onTransferred={(res) => {
+              setTransferTarget(null);
+              setTransferToast({
+                message: `Đã chuyển giải "${res.tournament_name}" vào CLB "${res.new_club_name}" (đồng bộ ${res.synced_players_count} VĐV).`,
+                clubHref: `/clubs/${res.new_club_slug || res.new_club_id}`,
+              });
+              router.refresh();
+            }}
+          />
+          {superAdminMode && (
+            <SuperAdminDeleteTournamentModal
+              open={Boolean(deleteTarget)}
+              target={deleteTarget}
+              onClose={() => setDeleteTarget(null)}
+              onCompleted={(res) => {
+                setDeleteTarget(null);
+                setHiddenTournamentIds((prev) =>
+                  prev.includes(res.tournament_id) ? prev : [...prev, res.tournament_id],
+                );
+                setTransferToast({
+                  message:
+                    res.mode === 'hard_delete'
+                      ? `Đã xóa vĩnh viễn giải rác "${res.tournament_name}"${res.cleaned_ghosts_count ? ` (+ dọn ${res.cleaned_ghosts_count} Ghost rác)` : ''}.`
+                      : `Đã lưu trữ & ẩn giải "${res.tournament_name}". Có thể khôi phục tại /admin?tab=tournaments.`,
+                });
+                router.refresh();
+              }}
+            />
+          )}
+        </>
       )}
     </HubPageFrame>
   );

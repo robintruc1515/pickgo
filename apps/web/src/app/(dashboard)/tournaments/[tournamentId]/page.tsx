@@ -30,6 +30,7 @@ export default async function TournamentPage({
             'id, club_id, organizer_type, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, venue_id, venue_maps_url, venue_changed_at, previous_location, venue_change_note, court_count, logo_url, player_score_mode, charter_text, charter_updated_at, payment_enabled, payment_bank_name, payment_bank_bin, payment_account_number, payment_account_holder, payment_fee_amount, payment_memo_template, payment_qr_url, payment_note, payment_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
           )
           .eq('id', tournamentId)
+          .is('deleted_at', null)
           .maybeSingle(),
       null,
     ),

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Activity,
@@ -17,6 +18,7 @@ import {
   GitMerge,
   History,
   Link2,
+  Loader2,
   Lock,
   Mail,
   MapPin,
@@ -74,6 +76,16 @@ import {
 } from '@/components/admin/transfer-tournament-to-club-modal';
 import { SuperAdminPresetDrawModal } from '@/components/draw/super-admin-preset-draw-modal';
 import { SuperAdminDrawHistoryModal } from '@/components/draw/super-admin-draw-history-modal';
+import type { TournamentCleanupTarget } from '@/components/admin/super-admin-delete-tournament-modal';
+import { translateTournamentDeleteRpcError } from '@/lib/tournaments/admin-tournament-cleanup';
+
+const SuperAdminDeleteTournamentModal = dynamic(
+  () =>
+    import('@/components/admin/super-admin-delete-tournament-modal').then(
+      (m) => m.SuperAdminDeleteTournamentModal,
+    ),
+  { ssr: false },
+);
 
 export interface PlatformOverviewTotals {
   total_users: number;
@@ -252,8 +264,19 @@ export interface AdminTournamentItem {
   organizer_name: string | null;
   logo_url: string | null;
   created_at: string;
+  deleted_at?: string | null;
+  delete_reason?: string | null;
+  creator_name?: string | null;
   categories_count: number;
+  teams_count?: number;
+  registrations_count?: number;
+  total_matches_count?: number;
   matches_count: number;
+  confirmed_matches_count?: number;
+  financial_entries_count?: number;
+  awards_count?: number;
+  can_hard_delete?: boolean;
+  is_likely_junk?: boolean;
 }
 
 export interface AdminTournamentsPage {
@@ -263,6 +286,8 @@ export interface AdminTournamentsPage {
   offset: number;
   counts?: {
     all: number;
+    junk?: number;
+    archived?: number;
     independent: number;
     club: number;
   };
@@ -388,10 +413,10 @@ export function PlatformAdminConsole({
   const [linkGhostTarget, setLinkGhostTarget] = useState<LinkGhostTarget | null>(null);
   const [renameGhostTarget, setRenameGhostTarget] = useState<RenameGhostPlayerTarget | null>(null);
 
-  // Tournaments tab & transfer modal
+  // Tournaments tab, transfer, archive/delete & bulk junk cleanup
   const [tournamentsPage, setTournamentsPage] =
     useState<AdminTournamentsPage>(initialTournaments);
-  const [tourScope, setTourScope] = useState<'all' | 'independent' | 'club'>('all');
+  const [tourScope, setTourScope] = useState<'all' | 'junk' | 'archived' | 'independent' | 'club'>('all');
   const [tourSearch, setTourSearch] = useState('');
   const [tourOffset, setTourOffset] = useState(0);
   const [toursLoading, setToursLoading] = useState(false);
@@ -407,6 +432,14 @@ export function PlatformAdminConsole({
   const [drawHistoryTarget, setDrawHistoryTarget] = useState<{
     id: string;
     name: string;
+  } | null>(null);
+  const [deleteTourTarget, setDeleteTourTarget] = useState<TournamentCleanupTarget | null>(null);
+  const [restoringTourId, setRestoringTourId] = useState<string | null>(null);
+  const [selectedJunkIds, setSelectedJunkIds] = useState<string[]>([]);
+  const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
+  const [bulkDeleteProgress, setBulkDeleteProgress] = useState<{
+    done: number;
+    total: number;
   } | null>(null);
 
   // Feedback toast
@@ -654,12 +687,15 @@ export function PlatformAdminConsole({
   }, [ghostSearch, ghostScope, ghostClubId, ghostOffset, fetchGhosts]);
 
   const fetchTournaments = useCallback(
-    async (scope: 'all' | 'independent' | 'club', search: string, offset: number) => {
+    async (
+      scope: 'all' | 'junk' | 'archived' | 'independent' | 'club',
+      search: string,
+      offset: number,
+    ) => {
       setToursLoading(true);
-      const { data, error } = await callRpc('admin_list_tournaments', {
-        p_scope: scope,
+      const { data, error } = await callRpc('admin_list_tournaments_for_cleanup', {
+        p_filter: scope,
         p_search: search.trim() || null,
-        p_status: 'all',
         p_limit: PAGE_SIZE,
         p_offset: offset,
       });
@@ -672,6 +708,68 @@ export function PlatformAdminConsole({
     },
     [callRpc, showToast],
   );
+
+  const handleRestoreTournament = useCallback(
+    async (t: AdminTournamentItem) => {
+      if (restoringTourId) return;
+      setRestoringTourId(t.id);
+      const { error } = await callRpc('admin_restore_tournament', {
+        p_tournament_id: t.id,
+        p_reason: 'Super Admin khôi phục từ /admin',
+      });
+      setRestoringTourId(null);
+      if (error) {
+        showToast('error', translateTournamentDeleteRpcError(error.message));
+        return;
+      }
+      showToast('success', `Đã khôi phục giải "${t.name}" về danh sách hoạt động.`);
+      void Promise.all([
+        fetchTournaments(tourScope, tourSearch, tourOffset),
+        fetchOverview(),
+      ]);
+    },
+    [callRpc, fetchOverview, fetchTournaments, restoringTourId, showToast, tourOffset, tourScope, tourSearch],
+  );
+
+  const handleBulkDeleteSelectedJunk = useCallback(async () => {
+    if (selectedJunkIds.length === 0 || bulkDeleteProgress) return;
+    const ids = [...selectedJunkIds];
+    setBulkDeleteProgress({ done: 0, total: ids.length });
+    let deletedCount = 0;
+    const failedNames: string[] = [];
+
+    for (let idx = 0; idx < ids.length; idx++) {
+      const id = ids[idx]!;
+      const item = tournamentsPage.items.find((t) => t.id === id);
+      const { error } = await callRpc('admin_hard_delete_junk_tournament', {
+        p_tournament_id: id,
+        p_reason: 'Super Admin xóa hàng loạt giải rác',
+        p_cleanup_orphan_ghosts: true,
+      });
+      if (error) {
+        failedNames.push(item?.name || id);
+      } else {
+        deletedCount += 1;
+      }
+      setBulkDeleteProgress({ done: idx + 1, total: ids.length });
+    }
+
+    setBulkDeleteProgress(null);
+    setBulkDeleteConfirmOpen(false);
+    setSelectedJunkIds([]);
+    if (failedNames.length === 0) {
+      showToast('success', `Đã xóa vĩnh viễn ${deletedCount} giải đấu rác.`);
+    } else {
+      showToast(
+        'error',
+        `Đã xóa ${deletedCount}/${ids.length} giải. Bỏ qua ${failedNames.length} giải có ràng buộc dữ liệu.`,
+      );
+    }
+    void Promise.all([
+      fetchTournaments(tourScope, tourSearch, tourOffset),
+      fetchOverview(),
+    ]);
+  }, [bulkDeleteProgress, callRpc, fetchOverview, fetchTournaments, selectedJunkIds, showToast, tourOffset, tourScope, tourSearch, tournamentsPage.items]);
 
   const handleResyncTournamentStats = useCallback(
     async (t: AdminTournamentItem) => {
@@ -2358,9 +2456,21 @@ export function PlatformAdminConsole({
                 [
                   {
                     key: 'all' as const,
-                    label: 'Tất cả giải',
+                    label: 'Tất cả',
                     testId: 'admin-filter-all-tournaments',
                     count: tournamentsPage.counts?.all ?? totals.total_tournaments,
+                  },
+                  {
+                    key: 'junk' as const,
+                    label: '🧹 Giải rác / Test',
+                    testId: 'admin-filter-junk-tournaments',
+                    count: tournamentsPage.counts?.junk ?? 0,
+                  },
+                  {
+                    key: 'archived' as const,
+                    label: '📦 Đã lưu trữ',
+                    testId: 'admin-filter-archived-tournaments',
+                    count: tournamentsPage.counts?.archived ?? 0,
                   },
                   {
                     key: 'independent' as const,
@@ -2385,6 +2495,7 @@ export function PlatformAdminConsole({
                     onClick={() => {
                       setTourScope(pill.key);
                       setTourOffset(0);
+                      setSelectedJunkIds([]);
                     }}
                     className={cn(
                       'min-h-[38px] rounded-full px-3 text-xs font-extrabold border inline-flex items-center gap-1.5 transition',
@@ -2399,9 +2510,11 @@ export function PlatformAdminConsole({
                         'rounded-full px-1.5 py-0.5 text-[10px] tabular-nums',
                         active
                           ? 'bg-white/20 text-white'
-                          : pill.key === 'independent' && pill.count > 0
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-slate-100 text-slate-600',
+                          : pill.key === 'junk' && pill.count > 0
+                            ? 'bg-rose-100 text-[#C81E3A]'
+                            : pill.key === 'independent' && pill.count > 0
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-slate-100 text-slate-600',
                       )}
                     >
                       {pill.count}
@@ -2411,6 +2524,52 @@ export function PlatformAdminConsole({
               })}
             </div>
           </div>
+
+          {/* Bulk Action Bar on Junk Tab */}
+          {tourScope === 'junk' && tournamentsPage.items.length > 0 && (() => {
+            const eligibleJunkIds = tournamentsPage.items
+              .filter((item) => Boolean(item.can_hard_delete) && (item.teams_count ?? 0) <= 2)
+              .map((item) => item.id);
+            const allEligibleSelected =
+              eligibleJunkIds.length > 0 &&
+              eligibleJunkIds.every((id) => selectedJunkIds.includes(id));
+
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5">
+                <label className="inline-flex items-center gap-2 text-xs font-extrabold text-amber-950 cursor-pointer min-h-[38px]">
+                  <input
+                    type="checkbox"
+                    checked={allEligibleSelected}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedJunkIds(eligibleJunkIds);
+                      } else {
+                        setSelectedJunkIds([]);
+                      }
+                    }}
+                    data-testid="admin-select-all-junk-checkbox"
+                    className="h-4 w-4 rounded border-amber-400 text-[#0F3D2E] focus:ring-[#0F3D2E]"
+                  />
+                  <span>
+                    Chọn giải rác an toàn (0–2 đội, 0 trận chốt: {eligibleJunkIds.length})
+                  </span>
+                </label>
+
+                {selectedJunkIds.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="admin-bulk-delete-junk-btn"
+                    disabled={Boolean(bulkDeleteProgress)}
+                    onClick={() => setBulkDeleteConfirmOpen(true)}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#C81E3A] px-3.5 text-xs font-extrabold text-white hover:bg-[#A8162E] transition disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>🗑️ Xóa nhanh {selectedJunkIds.length} giải rác đã chọn</span>
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Tournament Cards */}
           {toursLoading ? (
@@ -2425,6 +2584,10 @@ export function PlatformAdminConsole({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {tournamentsPage.items.map((t) => {
                 const isIndependent = !t.club_id;
+                const isArchived = Boolean(t.deleted_at);
+                const isBulkEligible =
+                  tourScope === 'junk' && Boolean(t.can_hard_delete) && (t.teams_count ?? 0) <= 2;
+                const isJunkSelected = selectedJunkIds.includes(t.id);
                 const logo = resolveMediaUrl(t.logo_url || t.club_logo_url);
                 const menuOpen = openTourMenuId === t.id;
 
@@ -2432,9 +2595,34 @@ export function PlatformAdminConsole({
                   <div
                     key={t.id}
                     data-testid={`admin-tournament-card-${t.id}`}
-                    className="rounded-2xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3"
+                    className={cn(
+                      'rounded-2xl bg-white border p-4 shadow-xs space-y-3',
+                      isJunkSelected
+                        ? 'border-[#C81E3A] ring-2 ring-[#C81E3A]/15'
+                        : isArchived
+                          ? 'border-slate-300 bg-slate-50/70'
+                          : 'border-slate-200/80',
+                    )}
                   >
                     <div className="flex items-start gap-3">
+                      {isBulkEligible && (
+                        <input
+                          type="checkbox"
+                          checked={isJunkSelected}
+                          aria-label={`Chọn xóa giải ${t.name}`}
+                          data-testid={`admin-junk-checkbox-${t.id}`}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedJunkIds((prev) =>
+                                prev.includes(t.id) ? prev : [...prev, t.id],
+                              );
+                            } else {
+                              setSelectedJunkIds((prev) => prev.filter((id) => id !== t.id));
+                            }
+                          }}
+                          className="mt-1.5 h-5 w-5 rounded border-slate-300 text-[#C81E3A] focus:ring-[#C81E3A] shrink-0"
+                        />
+                      )}
                       <div className="w-12 h-12 rounded-2xl border border-slate-200 bg-white overflow-hidden shrink-0 flex items-center justify-center">
                         {logo ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -2465,6 +2653,16 @@ export function PlatformAdminConsole({
                           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
                             {STATUS_LABELS[t.status] ?? t.status}
                           </span>
+                          {t.is_likely_junk && !isArchived && (
+                            <span className="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                              🧹 Giải rác / Test
+                            </span>
+                          )}
+                          {isArchived && (
+                            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-extrabold text-slate-800">
+                              📦 Đã lưu trữ
+                            </span>
+                          )}
                         </div>
 
                         <h3 className="text-sm font-extrabold text-slate-900 line-clamp-2">
@@ -2483,146 +2681,213 @@ export function PlatformAdminConsole({
                             </span>
                           )}
                           <span>
-                            {t.categories_count} nội dung • {t.matches_count} trận
+                            {t.teams_count ?? 0} đội • {t.categories_count} ND •{' '}
+                            {t.total_matches_count ?? t.matches_count} trận
+                            {(t.confirmed_matches_count ?? 0) > 0
+                              ? ` (${t.confirmed_matches_count} chốt)`
+                              : ''}
                           </span>
                         </div>
+                        {isArchived && t.delete_reason && (
+                          <p className="text-[11px] text-slate-500 italic">
+                            Lý do: {t.delete_reason} ({formatDateTimeVN(t.deleted_at)})
+                          </p>
+                        )}
                       </div>
                     </div>
 
                     {/* Actions Row */}
                     <div className="relative flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-                      <Link
-                        href={`/tournaments/${t.id}`}
-                        className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-xs font-bold text-slate-700 hover:bg-slate-100 transition"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Mở giải đấu</span>
-                      </Link>
-
-                      {isIndependent ? (
+                      {isArchived ? (
                         <>
                           <button
                             type="button"
-                            data-testid={`admin-transfer-btn-${t.id}`}
-                            onClick={() =>
-                              setTransferTarget({
-                                id: t.id,
-                                name: t.name,
-                                slug: t.slug,
-                                status: t.status,
-                                club_id: null,
-                                club_name: null,
-                              })
-                            }
-                            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E] bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D1FAE5] transition whitespace-nowrap"
+                            data-testid={`admin-restore-tournament-btn-${t.id}`}
+                            disabled={restoringTourId === t.id}
+                            onClick={() => void handleRestoreTournament(t)}
+                            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-xs font-extrabold text-white hover:bg-[#165B43] transition disabled:opacity-50"
                           >
-                            <span>🏟️ Chuyển vào CLB</span>
+                            {restoringTourId === t.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            )}
+                            <span>↩ Khôi phục</span>
                           </button>
-                          <button
-                            type="button"
-                            data-testid={`admin-preset-draw-btn-${t.id}`}
-                            aria-label="Kịch bản chia bảng (Super Admin)"
-                            title="🛡️ Kịch bản chia bảng (Super Admin)"
-                            onClick={() => setPresetDrawTarget({ id: t.id, name: t.name })}
-                            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#C9A227] bg-[#FFFDF5] px-2.5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#FEF3C7] transition"
-                          >
-                            <Shield className="w-4 h-4 text-[#0F3D2E]" />
-                          </button>
-                          <button
-                            type="button"
-                            data-testid={`admin-draw-history-btn-${t.id}`}
-                            aria-label="Quản lý / Xóa lịch sử bốc thăm"
-                            title="🗑️ Quản lý / Xóa lịch sử bốc thăm"
-                            onClick={() => setDrawHistoryTarget({ id: t.id, name: t.name })}
-                            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-red-200 bg-red-50 px-2.5 text-xs font-extrabold text-[#C81E3A] hover:bg-red-100 transition"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {t.can_hard_delete && (
+                            <button
+                              type="button"
+                              data-testid={`admin-delete-tournament-btn-${t.id}`}
+                              onClick={() =>
+                                setDeleteTourTarget({
+                                  id: t.id,
+                                  name: t.name,
+                                  slug: t.slug,
+                                  clubName: t.club_name,
+                                })
+                              }
+                              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-extrabold text-[#C81E3A] hover:bg-rose-100 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Xóa vĩnh viễn</span>
+                            </button>
+                          )}
                         </>
                       ) : (
                         <>
                           <Link
-                            href={`/clubs/${t.club_slug || t.club_id}`}
-                            className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl bg-[#0F3D2E] px-3 text-xs font-bold text-white hover:bg-[#165B43] transition whitespace-nowrap"
+                            href={`/tournaments/${t.id}`}
+                            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-xs font-bold text-slate-700 hover:bg-slate-100 transition"
                           >
-                            <Building2 className="w-3.5 h-3.5" />
-                            <span>Vào CLB</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Mở giải đấu</span>
                           </Link>
-                          <button
-                            type="button"
-                            data-testid={`admin-tournament-menu-${t.id}`}
-                            aria-label="Tùy chọn giải đấu"
-                            onClick={() =>
-                              setOpenTourMenuId((prev) => (prev === t.id ? null : t.id))
-                            }
-                            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                          >
-                            <MoreHorizontal className="w-4 h-4" />
-                          </button>
 
-                          {menuOpen && (
-                            <div className="absolute right-0 bottom-12 z-20 w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl space-y-1">
+                          {isIndependent ? (
+                            <>
                               <button
                                 type="button"
-                                data-testid={`admin-preset-draw-btn-${t.id}`}
-                                onClick={() => {
-                                  setOpenTourMenuId(null);
-                                  setPresetDrawTarget({ id: t.id, name: t.name });
-                                }}
-                                className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#FFFDF5] text-left"
-                              >
-                                <Shield className="w-3.5 h-3.5 shrink-0 text-[#C9A227]" />
-                                <span>🛡️ Kịch bản chia bảng</span>
-                              </button>
-                              <button
-                                type="button"
-                                data-testid={`admin-draw-history-btn-${t.id}`}
-                                onClick={() => {
-                                  setOpenTourMenuId(null);
-                                  setDrawHistoryTarget({ id: t.id, name: t.name });
-                                }}
-                                className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-[#C81E3A] hover:bg-red-50 text-left"
-                              >
-                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                                <span>🗑️ Quản lý / Xóa lịch sử bốc thăm</span>
-                              </button>
-                              <button
-                                type="button"
-                                data-testid={`admin-resync-stats-btn-${t.id}`}
-                                disabled={resyncingTourId === t.id}
-                                onClick={() => void handleResyncTournamentStats(t)}
-                                className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] text-left disabled:opacity-50"
-                              >
-                                <RefreshCw
-                                  className={cn(
-                                    'w-3.5 h-3.5 shrink-0',
-                                    resyncingTourId === t.id && 'animate-spin',
-                                  )}
-                                />
-                                <span>🔄 Đồng bộ lại thành tích VĐV</span>
-                              </button>
-                              <button
-                                type="button"
-                                data-testid={`admin-change-club-btn-${t.id}`}
-                                onClick={() => {
-                                  setOpenTourMenuId(null);
-                                  setTransferInitialResult(null);
+                                data-testid={`admin-transfer-btn-${t.id}`}
+                                onClick={() =>
                                   setTransferTarget({
                                     id: t.id,
                                     name: t.name,
                                     slug: t.slug,
                                     status: t.status,
-                                    club_id: t.club_id,
-                                    club_name: t.club_name,
-                                  });
-                                }}
-                                className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50 text-left"
+                                    club_id: null,
+                                    club_name: null,
+                                  })
+                                }
+                                className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E] bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D1FAE5] transition whitespace-nowrap"
                               >
-                                <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
-                                <span>⇄ Đổi CLB chủ quản</span>
+                                <span>🏟️ Chuyển vào CLB</span>
                               </button>
-                            </div>
+                              <button
+                                type="button"
+                                data-testid={`admin-preset-draw-btn-${t.id}`}
+                                aria-label="Kịch bản chia bảng (Super Admin)"
+                                title="🛡️ Kịch bản chia bảng (Super Admin)"
+                                onClick={() => setPresetDrawTarget({ id: t.id, name: t.name })}
+                                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#C9A227] bg-[#FFFDF5] px-2.5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#FEF3C7] transition"
+                              >
+                                <Shield className="w-4 h-4 text-[#0F3D2E]" />
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`admin-draw-history-btn-${t.id}`}
+                                aria-label="Quản lý / Xóa lịch sử bốc thăm"
+                                title="Lịch sử bốc thăm"
+                                onClick={() => setDrawHistoryTarget({ id: t.id, name: t.name })}
+                                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-extrabold text-slate-700 hover:bg-slate-50 transition"
+                              >
+                                <History className="w-4 h-4" />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <Link
+                                href={`/clubs/${t.club_slug || t.club_id}`}
+                                className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl bg-[#0F3D2E] px-3 text-xs font-bold text-white hover:bg-[#165B43] transition whitespace-nowrap"
+                              >
+                                <Building2 className="w-3.5 h-3.5" />
+                                <span>Vào CLB</span>
+                              </Link>
+                              <button
+                                type="button"
+                                data-testid={`admin-tournament-menu-${t.id}`}
+                                aria-label="Tùy chọn giải đấu"
+                                onClick={() =>
+                                  setOpenTourMenuId((prev) => (prev === t.id ? null : t.id))
+                                }
+                                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                              >
+                                <MoreHorizontal className="w-4 h-4" />
+                              </button>
+
+                              {menuOpen && (
+                                <div className="absolute right-0 bottom-12 z-20 w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl space-y-1">
+                                  <button
+                                    type="button"
+                                    data-testid={`admin-preset-draw-btn-${t.id}`}
+                                    onClick={() => {
+                                      setOpenTourMenuId(null);
+                                      setPresetDrawTarget({ id: t.id, name: t.name });
+                                    }}
+                                    className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#FFFDF5] text-left"
+                                  >
+                                    <Shield className="w-3.5 h-3.5 shrink-0 text-[#C9A227]" />
+                                    <span>🛡️ Kịch bản chia bảng</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-testid={`admin-draw-history-btn-${t.id}`}
+                                    onClick={() => {
+                                      setOpenTourMenuId(null);
+                                      setDrawHistoryTarget({ id: t.id, name: t.name });
+                                    }}
+                                    className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50 text-left"
+                                  >
+                                    <History className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Lịch sử bốc thăm</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-testid={`admin-resync-stats-btn-${t.id}`}
+                                    disabled={resyncingTourId === t.id}
+                                    onClick={() => void handleResyncTournamentStats(t)}
+                                    className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] text-left disabled:opacity-50"
+                                  >
+                                    <RefreshCw
+                                      className={cn(
+                                        'w-3.5 h-3.5 shrink-0',
+                                        resyncingTourId === t.id && 'animate-spin',
+                                      )}
+                                    />
+                                    <span>🔄 Đồng bộ lại thành tích VĐV</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    data-testid={`admin-change-club-btn-${t.id}`}
+                                    onClick={() => {
+                                      setOpenTourMenuId(null);
+                                      setTransferInitialResult(null);
+                                      setTransferTarget({
+                                        id: t.id,
+                                        name: t.name,
+                                        slug: t.slug,
+                                        status: t.status,
+                                        club_id: t.club_id,
+                                        club_name: t.club_name,
+                                      });
+                                    }}
+                                    className="w-full min-h-[40px] rounded-xl px-3 flex items-center gap-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50 text-left"
+                                  >
+                                    <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                                    <span>⇄ Đổi CLB chủ quản</span>
+                                  </button>
+                                </div>
+                              )}
+                            </>
                           )}
+
+                          <button
+                            type="button"
+                            data-testid={`admin-delete-tournament-btn-${t.id}`}
+                            aria-label={`Xóa hoặc lưu trữ giải ${t.name}`}
+                            title="🗑️ Xóa giải rác / Lưu trữ"
+                            onClick={() => {
+                              setOpenTourMenuId(null);
+                              setDeleteTourTarget({
+                                id: t.id,
+                                name: t.name,
+                                slug: t.slug,
+                                clubName: t.club_name,
+                              });
+                            }}
+                            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-rose-200 bg-rose-50 px-2.5 text-xs font-extrabold text-[#C81E3A] hover:bg-rose-100 transition shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </>
                       )}
                     </div>
@@ -2931,6 +3196,98 @@ export function PlatformAdminConsole({
           void fetchTournaments(tourScope, tourSearch, tourOffset);
         }}
       />
+
+      <SuperAdminDeleteTournamentModal
+        open={Boolean(deleteTourTarget)}
+        target={deleteTourTarget}
+        onClose={() => setDeleteTourTarget(null)}
+        onCompleted={(res) => {
+          setDeleteTourTarget(null);
+          showToast(
+            'success',
+            res.mode === 'hard_delete'
+              ? `Đã xóa vĩnh viễn giải rác "${res.tournament_name}"${res.cleaned_ghosts_count ? ` (+ dọn ${res.cleaned_ghosts_count} Ghost rác)` : ''}.`
+              : `Đã lưu trữ & ẩn giải "${res.tournament_name}". Có thể khôi phục tại tab Đã lưu trữ.`,
+          );
+          void Promise.all([
+            fetchTournaments(tourScope, tourSearch, tourOffset),
+            fetchOverview(),
+          ]);
+        }}
+      />
+
+      {bulkDeleteConfirmOpen && (
+        <div
+          className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4"
+          onClick={() => {
+            if (!bulkDeleteProgress) setBulkDeleteConfirmOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            data-testid="bulk-delete-junk-confirm-dialog"
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#C81E3A]">
+                Xác nhận dọn rác hàng loạt
+              </p>
+              <h3 className="text-base font-extrabold text-slate-900">
+                Xóa vĩnh viễn {selectedJunkIds.length} giải đấu rác đã chọn?
+              </h3>
+              <p className="text-xs text-slate-600">
+                Chỉ xóa các giải 0–2 đội và 0 trận chốt kết quả. Nhật ký hệ thống vẫn được giữ nguyên.
+              </p>
+            </div>
+
+            {bulkDeleteProgress && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold text-[#0F3D2E] tabular-nums">
+                  <span>Đang xóa giải rác...</span>
+                  <span>
+                    {bulkDeleteProgress.done}/{bulkDeleteProgress.total}
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className="h-full bg-[#C81E3A] transition-all"
+                    style={{
+                      width: `${Math.round((bulkDeleteProgress.done / Math.max(1, bulkDeleteProgress.total)) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={Boolean(bulkDeleteProgress)}
+                onClick={() => setBulkDeleteConfirmOpen(false)}
+                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-bulk-delete-junk-btn"
+                disabled={Boolean(bulkDeleteProgress)}
+                onClick={() => void handleBulkDeleteSelectedJunk()}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#C81E3A] text-white text-sm font-extrabold hover:bg-[#A8162E] disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+              >
+                {bulkDeleteProgress ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )}
+                <span>Xóa {selectedJunkIds.length} giải</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <AdminArchiveClubSheet
         open={Boolean(archiveClubTarget)}
