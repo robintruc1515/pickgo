@@ -81,6 +81,7 @@ export async function updateSession(request: NextRequest) {
     '/news',
     '/api/push/dispatch',
     '/api/cron/news-bot',
+    '/api/referee/promote-match',
   ];
   const isPublicAutoStartEndpoint = /^\/api\/tournaments\/[^/]+\/group-draw\/auto-start\/?$/.test(
     pathname,

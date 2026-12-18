@@ -632,6 +632,10 @@ export function LivePortalClient({
     if (sp.get('tv') === '1' || sp.get('view') === 'tv') setTvMode(true);
     if (sp.get('tab') === 'bracket') setTab('bracket');
     if (sp.get('tab') === 'charter') setTab('charter');
+    if (sp.get('mine') === '1') {
+      setOnlyMyTeamInSchedule(true);
+      setTab('schedule');
+    }
     if (sp.get('view') === 'bracket-tv') {
       setTab('bracket');
       setBracketTvMode(true);

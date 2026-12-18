@@ -175,6 +175,13 @@ export function PromoteMatchModal({
             </div>
           )}
 
+          <p
+            data-testid="promote-notify-hint"
+            className="rounded-xl bg-[#ECFDF5] border border-[#0F3D2E]/20 px-3 py-2 text-[11px] font-bold text-[#0F3D2E]"
+          >
+            📣 Tự động gửi thông báo đẩy tới 2 đội được đôn lên và Ban Tổ Chức.
+          </p>
+
           <div className="grid grid-cols-2 gap-2.5 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
             <button
               type="button"

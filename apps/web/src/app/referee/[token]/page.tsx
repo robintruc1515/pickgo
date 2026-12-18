@@ -71,6 +71,7 @@ import {
   formatScheduleSlotBadge,
   isTerminalCourtQueueStatus,
 } from '@/lib/tournaments/live-court-queue';
+import { formatPromoteSuccessToast } from '@/lib/tournaments/promote-match-notify';
 
 interface RefSession {
   tournamentId: string;
@@ -1082,11 +1083,11 @@ export default function RefereeScoringPage() {
     }
   }
 
-  const showActionToast = (msg: string) => {
+  const showActionToast = (msg: string, durationMs = 3500) => {
     setActionToast(msg);
     window.setTimeout(() => {
       setActionToast((cur) => (cur === msg ? null : cur));
-    }, 3500);
+    }, durationMs);
   };
 
   const handleSetCourtStatus = async (m: RefMatch, nextStatus: 'calling' | 'in_progress') => {
@@ -1250,47 +1251,85 @@ export default function RefereeScoringPage() {
     setPromoteError(null);
     const targetType = targetMatch.sub_match_id ? 'team_sub_match' : 'match';
     const targetId = targetMatch.sub_match_id ?? targetMatch.id;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase as any).rpc('referee_promote_court_match', {
-      p_target_type: targetType,
-      p_target_id: targetId,
-      p_reason: reason,
-      p_also_call_court: alsoCallCourt,
-      p_reset: false,
-      p_token: token,
-      p_pin: session.pin ?? null,
-    });
-    setPromoteSaving(false);
-    if (error) {
-      setPromoteError(error.message);
-      return;
+
+    try {
+      const res = await fetch('/api/referee/promote-match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetType,
+          targetId,
+          reason,
+          alsoCallCourt,
+          reset: false,
+          token,
+          pin: session.pin ?? null,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        notifiedPlayersCount?: number;
+        notifiedOrganizersCount?: number;
+        unlinkedPlayersCount?: number;
+      };
+      if (!res.ok || !json.ok) {
+        setPromoteError(json.error || 'Không thể đẩy trận lên trước.');
+        return;
+      }
+
+      const notifiedPlayersCount = Number(json.notifiedPlayersCount ?? 0) || 0;
+      const notifiedOrganizersCount = Number(json.notifiedOrganizersCount ?? 0) || 0;
+      const unlinkedPlayersCount = Number(json.unlinkedPlayersCount ?? 0) || 0;
+      const toastMsg = formatPromoteSuccessToast({
+        notifiedPlayersCount,
+        notifiedOrganizersCount,
+        unlinkedPlayersCount,
+      });
+
+      setPromoteMatchId(null);
+      await loadTournamentData(session.tournamentId);
+      showActionToast(toastMsg, unlinkedPlayersCount > 0 ? 6000 : 4000);
+    } catch (err) {
+      setPromoteError(err instanceof Error ? err.message : 'Lỗi kết nối khi đẩy trận.');
+    } finally {
+      setPromoteSaving(false);
     }
-    setPromoteMatchId(null);
-    await loadTournamentData(session.tournamentId);
-    showActionToast('Đã đẩy trận lên đầu hàng đợi & đồng bộ Live Board.');
   };
 
   const handleResetPromote = async (m: RefMatch) => {
     setActionBusyId(m.id);
     const targetType = m.sub_match_id ? 'team_sub_match' : 'match';
     const targetId = m.sub_match_id ?? m.id;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase as any).rpc('referee_promote_court_match', {
-      p_target_type: targetType,
-      p_target_id: targetId,
-      p_reason: 'Hoàn tác về vị trí cũ',
-      p_also_call_court: false,
-      p_reset: true,
-      p_token: token,
-      p_pin: session.pin ?? null,
-    });
-    setActionBusyId(null);
-    if (error) {
-      showActionToast(error.message);
-      return;
+    try {
+      const res = await fetch('/api/referee/promote-match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetType,
+          targetId,
+          reason: 'Hoàn tác về vị trí cũ',
+          alsoCallCourt: false,
+          reset: true,
+          token,
+          pin: session.pin ?? null,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !json.ok) {
+        showActionToast(json.error || 'Không thể hoàn tác thứ tự sân.');
+        return;
+      }
+      await loadTournamentData(session.tournamentId);
+      showActionToast('Đã trả trận về đúng thứ tự khung giờ gốc.');
+    } catch (err) {
+      showActionToast(err instanceof Error ? err.message : 'Lỗi kết nối khi hoàn tác.');
+    } finally {
+      setActionBusyId(null);
     }
-    await loadTournamentData(session.tournamentId);
-    showActionToast('Đã trả trận về đúng thứ tự khung giờ gốc.');
   };
 
   const quickScoreTargetMatch = quickScoreMatchId
