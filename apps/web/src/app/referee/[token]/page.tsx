@@ -50,6 +50,10 @@ import {
   resolveRefereeVisibleCourts,
   detectRefereeCourtAssignmentChange,
 } from '@/lib/tournaments/venue-and-referee';
+import {
+  compareCourtQueueItems,
+  formatScheduleSlotBadge,
+} from '@/lib/tournaments/live-court-queue';
 
 interface RefSession {
   tournamentId: string;
@@ -65,6 +69,9 @@ interface RefMatch {
   sub_match_id?: string | null;
   sub_code?: string | null;
   sub_label?: string | null;
+  schedule_slot_code?: string | null;
+  group_id?: string | null;
+  slot_order?: number | null;
   is_tiebreaker?: boolean;
   round: number;
   match_index: number;
@@ -193,7 +200,7 @@ export default function RefereeScoringPage() {
         supabase
           .from('matches')
           .select(
-            'id, round, match_index, status, team1_id, team2_id, court_id, scheduled_time, category_id, version, live_court_state, lineup_state, team_a_player_ids, team_b_player_ids, team_a_slot_labels, team_b_slot_labels, court_label, game_scores(game_number, team1_score, team2_score)',
+            'id, group_id, round, match_index, status, team1_id, team2_id, court_id, scheduled_time, category_id, version, live_court_state, lineup_state, team_a_player_ids, team_b_player_ids, team_a_slot_labels, team_b_slot_labels, court_label, game_scores(game_number, team1_score, team2_score)',
           )
           .eq('tournament_id', tournamentId)
           .in('status', ['pending', 'scheduled', 'calling', 'in_progress'])
@@ -313,6 +320,7 @@ export default function RefereeScoringPage() {
 
           return {
             id: m.id,
+            group_id: (m as unknown as { group_id?: string | null }).group_id ?? null,
             round: m.round,
             match_index: (m as unknown as { match_index?: number }).match_index ?? 0,
             status: m.status,
@@ -353,6 +361,7 @@ export default function RefereeScoringPage() {
           team_b_player_ids: string[];
           court_id: string | null;
           scheduled_at: string | null;
+          schedule_slot_code: string | null;
           status: string;
           score_a: number;
           score_b: number;
@@ -407,6 +416,9 @@ export default function RefereeScoringPage() {
             sub_match_id: sm.id,
             sub_code: sm.sub_code,
             sub_label: sm.sub_label,
+            schedule_slot_code: sm.schedule_slot_code ?? null,
+            group_id: parent.group_id ?? null,
+            slot_order: sm.slot_order,
             is_tiebreaker: sm.is_tiebreaker,
             round: parent.round,
             match_index: parent.match_index * 10 + sm.slot_order,
@@ -863,16 +875,45 @@ export default function RefereeScoringPage() {
   const visibleCourts = resolveRefereeVisibleCourts(courts, assignedCourtIds, matches);
 
   const activeMatch = matches.find((m) => m.id === activeMatchId);
-  const filteredMatches = matches.filter((m) => {
-    if ((!m.team1_id || !m.team2_id) && !m.allow_null_teams) return false;
-    if (selectedCourtId !== 'all') {
-      return m.court_id === selectedCourtId;
-    }
-    if (assignedCourtSet.size > 0) {
-      return Boolean(m.court_id && assignedCourtSet.has(m.court_id));
-    }
-    return true;
-  });
+  const filteredMatches = matches
+    .filter((m) => {
+      if ((!m.team1_id || !m.team2_id) && !m.allow_null_teams) return false;
+      if (selectedCourtId !== 'all') {
+        return m.court_id === selectedCourtId;
+      }
+      if (assignedCourtSet.size > 0) {
+        return Boolean(m.court_id && assignedCourtSet.has(m.court_id));
+      }
+      return true;
+    })
+    .sort((a, b) =>
+      compareCourtQueueItems(
+        {
+          item: a,
+          courtId: a.court_id,
+          status: a.status,
+          hasBothTeams: Boolean((a.team1_id && a.team2_id) || a.allow_null_teams),
+          scheduledAt: a.scheduled_time,
+          scheduleSlotCode: a.schedule_slot_code ?? null,
+          isGroupStage: a.group_id !== null && a.group_id !== undefined,
+          slotOrder: a.slot_order ?? 1,
+          round: a.round,
+          matchIndex: a.match_index,
+        },
+        {
+          item: b,
+          courtId: b.court_id,
+          status: b.status,
+          hasBothTeams: Boolean((b.team1_id && b.team2_id) || b.allow_null_teams),
+          scheduledAt: b.scheduled_time,
+          scheduleSlotCode: b.schedule_slot_code ?? null,
+          isGroupStage: b.group_id !== null && b.group_id !== undefined,
+          slotOrder: b.slot_order ?? 1,
+          round: b.round,
+          matchIndex: b.match_index,
+        },
+      ),
+    );
 
   return (
     <div className="min-h-screen bg-gray-950 text-white flex flex-col">
@@ -1086,8 +1127,11 @@ export default function RefereeScoringPage() {
                       onClick={() => openMatch(m)}
                       className="w-full text-left space-y-2"
                     >
-                      <div className="flex items-center justify-between text-xs text-gray-400">
-                        <span>
+                      <div className="flex items-center justify-between gap-2 text-xs text-gray-400">
+                        <span className="truncate">
+                          {formatScheduleSlotBadge(m.scheduled_time, m.schedule_slot_code)
+                            ? `${formatScheduleSlotBadge(m.scheduled_time, m.schedule_slot_code)} • `
+                            : ''}
                           {catMap.get(m.category_id)?.name ?? 'Nội dung'} •{' '}
                           {m.sub_label ? `${m.sub_label} (Lượt ${m.round})` : `Vòng ${m.round}`}
                         </span>

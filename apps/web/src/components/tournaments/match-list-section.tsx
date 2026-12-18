@@ -98,6 +98,7 @@ interface MatchListSectionProps {
   tournamentClubId?: string | null;
   canShareToClub?: boolean;
   myTeamIds?: Set<string>;
+  initialOnlyMine?: boolean;
   isAdmin?: boolean;
   playerScoreMode?: 'director_only' | 'player_submit_confirm';
   emptyText?: string;
@@ -179,6 +180,7 @@ export function MatchListSection({
   tournamentClubId = null,
   canShareToClub = false,
   myTeamIds,
+  initialOnlyMine = false,
   isAdmin = false,
   playerScoreMode = 'player_submit_confirm',
   emptyText = 'Chưa có trận đấu nào.',
@@ -192,7 +194,7 @@ export function MatchListSection({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [roundFilter, setRoundFilter] = useState<number | 'all'>('all');
   const [courtFilter, setCourtFilter] = useState<MatchCourtFilter>('all');
-  const [onlyMine, setOnlyMine] = useState(false);
+  const [onlyMine, setOnlyMine] = useState(initialOnlyMine);
   const [copiedZalo, setCopiedZalo] = useState(false);
   const filterBoxRef = useRef<HTMLDivElement | null>(null);
 
@@ -283,22 +285,31 @@ export function MatchListSection({
     ).length;
   }, [orderedMatches, myTeamIds]);
 
-  const filteredMatches = useMemo(
-    () =>
-      filterMatchesSafely(orderedMatches, {
-        search,
-        statusFilter,
-        roundFilter,
-        courtFilter,
-        onlyMine,
-        myTeamIds,
-        teamMap,
-        rosterByTeam,
-        teamMembersByTeam,
-        courtMap,
-        categoryMap,
-      }),
-    [
+  const filteredMatches = useMemo(() => {
+    const filtered = filterMatchesSafely(orderedMatches, {
+      search,
+      statusFilter,
+      roundFilter,
+      courtFilter,
+      onlyMine,
+      myTeamIds,
+      teamMap,
+      rosterByTeam,
+      teamMembersByTeam,
+      courtMap,
+      categoryMap,
+    });
+    if (!onlyMine) return filtered;
+    return [...filtered].sort((a, b) => {
+      const ta = a.scheduled_time ? Date.parse(a.scheduled_time) : Number.POSITIVE_INFINITY;
+      const tb = b.scheduled_time ? Date.parse(b.scheduled_time) : Number.POSITIVE_INFINITY;
+      const normA = Number.isFinite(ta) ? ta : Number.POSITIVE_INFINITY;
+      const normB = Number.isFinite(tb) ? tb : Number.POSITIVE_INFINITY;
+      if (normA !== normB) return normA - normB;
+      if (a.round !== b.round) return a.round - b.round;
+      return a.match_index - b.match_index;
+    });
+  }, [
       orderedMatches,
       roundFilter,
       statusFilter,

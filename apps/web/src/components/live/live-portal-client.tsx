@@ -78,6 +78,11 @@ import {
   TeamBattleStandingsGrid,
   type TeamBattleSubMatchRow,
 } from '@/components/tournaments/team-battle-standings-grid';
+import {
+  formatScheduleSlotBadge,
+  selectCourtLiveQueue,
+  type CourtQueueCandidate,
+} from '@/lib/tournaments/live-court-queue';
 import { TeamBattleMatchCenter } from '@/components/tournaments/team-battle-match-center';
 import { ClubBattleMatchCenter } from '@/components/tournaments/club-battle-match-center';
 import { RandomPartner8Center } from '@/components/tournaments/random-partner-8-center';
@@ -396,6 +401,7 @@ export function LivePortalClient({
   const [tab, setTab] = useState<'live' | 'standings' | 'bracket' | 'schedule' | 'charter'>(
     initialTab,
   );
+  const [onlyMyTeamInSchedule, setOnlyMyTeamInSchedule] = useState(false);
   const [selectedCatId, setSelectedCatId] = useState(categories[0]?.id ?? '');
   const [drawOverlayOpen, setDrawOverlayOpen] = useState<boolean>(
     Boolean(initialDrawOpen && isInitialPartnerAllowed),
@@ -785,6 +791,7 @@ export function LivePortalClient({
         'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
       )
       .eq('tournament_id', tournament.id)
+      .order('scheduled_at', { ascending: true, nullsFirst: false })
       .order('slot_order', { ascending: true });
     if (Array.isArray(data)) {
       setSubMatches(data as TeamBattleSubMatchRow[]);
@@ -980,6 +987,7 @@ export function LivePortalClient({
 
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const matchById = useMemo(() => new Map(matches.map((m) => [m.id, m])), [matches]);
+  const groupNameById = useMemo(() => new Map(groups.map((g) => [g.id, g.name])), [groups]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const selectedCategory = catMap.get(selectedCatId);
   const categoryTeams = useMemo(
@@ -1074,13 +1082,61 @@ export function LivePortalClient({
   const liveSubMatches = subMatches.filter((sm) => sm.status === 'in_progress');
   const liveActiveBadgeCount = liveSubMatches.length > 0 ? liveSubMatches.length : liveMatches.length;
 
+  const subMatchCandidates = useMemo<CourtQueueCandidate<TeamBattleSubMatchRow>[]>(
+    () =>
+      subMatches.map((sm) => {
+        const parent = matchById.get(sm.parent_match_id);
+        return {
+          item: sm,
+          courtId: sm.court_id ?? parent?.court_id ?? null,
+          status: sm.status,
+          hasBothTeams: Boolean(parent?.team1_id && parent?.team2_id),
+          scheduledAt: sm.scheduled_at ?? parent?.scheduled_time ?? null,
+          scheduleSlotCode: sm.schedule_slot_code ?? null,
+          isGroupStage: parent ? parent.group_id !== null : true,
+          slotOrder: sm.slot_order,
+          round: parent?.round ?? null,
+          matchIndex: parent?.match_index ?? null,
+        };
+      }),
+    [subMatches, matchById],
+  );
+
+  const regularMatchCandidates = useMemo<CourtQueueCandidate<LiveMatch>[]>(
+    () =>
+      matches.map((m) => ({
+        item: m,
+        courtId: m.court_id,
+        status: m.status,
+        hasBothTeams: Boolean(
+          (m.team1_id && m.team2_id) ||
+            ((m.team_a_player_ids?.length ?? 0) > 0 && (m.team_b_player_ids?.length ?? 0) > 0),
+        ),
+        scheduledAt: m.scheduled_time,
+        scheduleSlotCode: null,
+        isGroupStage: m.group_id !== null,
+        slotOrder: 1,
+        round: m.round,
+        matchIndex: m.match_index,
+      })),
+    [matches],
+  );
+
+  const resolveCourtRegularMatchQueue = useCallback(
+    (courtId: string) => {
+      const queue = selectCourtLiveQueue(regularMatchCandidates, courtId);
+      return {
+        current: queue[0] ?? null,
+        next: queue[1] ?? null,
+      };
+    },
+    [regularMatchCandidates],
+  );
+
   const resolveCourtSubMatchInfo = useCallback(
     (courtId: string) => {
-      const courtSub =
-        subMatches.find((sm) => sm.court_id === courtId && sm.status === 'in_progress') ??
-        subMatches.find((sm) => sm.court_id === courtId && sm.status === 'calling') ??
-        subMatches.find((sm) => sm.court_id === courtId && sm.status === 'scheduled') ??
-        null;
+      const queue = selectCourtLiveQueue(subMatchCandidates, courtId);
+      const courtSub = queue[0] ?? null;
       if (!courtSub) return null;
 
       const parent = matchById.get(courtSub.parent_match_id) ?? null;
@@ -1122,6 +1178,30 @@ export function LivePortalClient({
         (parent?.bracket_meta?.match_code as string | undefined) ||
         (parent?.bracket_meta?.slot_label as string | undefined) ||
         (parent ? `Lượt ${parent.round}` : '');
+      const timeSlotBadge = formatScheduleSlotBadge(
+        courtSub.scheduled_at ?? parent?.scheduled_time ?? null,
+        courtSub.schedule_slot_code ?? null,
+      );
+      const groupLabel = parent?.group_id
+        ? (groupNameById.get(parent.group_id) ?? '')
+        : ((parent?.bracket_meta?.round_name as string | undefined) ?? '');
+
+      const nextSub = queue[1] ?? null;
+      const nextInfo = nextSub
+        ? (() => {
+            const nextParent = matchById.get(nextSub.parent_match_id) ?? null;
+            return {
+              sub: nextSub,
+              timeSlotBadge: formatScheduleSlotBadge(
+                nextSub.scheduled_at ?? nextParent?.scheduled_time ?? null,
+                nextSub.schedule_slot_code ?? null,
+              ),
+              teamAName: teamMap.get(nextParent?.team1_id ?? '') ?? 'Đội A',
+              teamBName: teamMap.get(nextParent?.team2_id ?? '') ?? 'Đội B',
+              subLabel: nextSub.sub_label,
+            };
+          })()
+        : null;
 
       return {
         sub: courtSub,
@@ -1135,9 +1215,12 @@ export function LivePortalClient({
         callingRemainingSec,
         liveState,
         roundLabel,
+        timeSlotBadge,
+        groupLabel,
+        next: nextInfo,
       };
     },
-    [subMatches, matchById, teamMap, playerById, subsByParentId, nowMs],
+    [subMatchCandidates, matchById, teamMap, playerById, subsByParentId, nowMs, groupNameById],
   );
 
   // --- TV BOARD MODE (16:9 Live Court Board 6-8 Courts + Symmetric 2-Wing Knockout Bracket) ---
@@ -1293,11 +1376,10 @@ export function LivePortalClient({
               {visibleLiveCourts.map((court) => {
                 const isMaint = court.status === 'maintenance';
                 const subInfo = !isMaint ? resolveCourtSubMatchInfo(court.id) : null;
-                const courtMatch = !isMaint && !subInfo
-                  ? (liveMatches.find((m) => m.court_id === court.id) ??
-                    matches.find((m) => m.court_id === court.id && m.status === 'calling') ??
-                    matches.find((m) => m.court_id === court.id && m.status === 'scheduled'))
-                  : null;
+                const regularQueue =
+                  !isMaint && !subInfo ? resolveCourtRegularMatchQueue(court.id) : null;
+                const courtMatch = regularQueue?.current ?? null;
+                const nextCourtMatch = regularQueue?.next ?? null;
                 const activeStatus = subInfo?.sub.status ?? courtMatch?.status ?? null;
 
                 return (
@@ -1356,16 +1438,31 @@ export function LivePortalClient({
                     {subInfo ? (
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-extrabold ${
-                              subInfo.sub.is_tiebreaker
-                                ? 'bg-[#C81E3A] text-white'
-                                : 'bg-[#0F3D2E] text-[#FDE68A] border border-[#C9A227]/45'
-                            }`}
-                          >
-                            <Swords className="w-3 h-3" />
-                            <span>{subInfo.sub.sub_label}</span>
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            {subInfo.timeSlotBadge && (
+                              <span
+                                data-testid={`tv-court-slot-${court.id}`}
+                                className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#C9A227]/20 text-[#FDE68A] border border-[#C9A227]/45 font-extrabold tabular-nums"
+                              >
+                                {subInfo.timeSlotBadge}
+                              </span>
+                            )}
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-extrabold ${
+                                subInfo.sub.is_tiebreaker
+                                  ? 'bg-[#C81E3A] text-white'
+                                  : 'bg-[#0F3D2E] text-[#FDE68A] border border-[#C9A227]/45'
+                              }`}
+                            >
+                              <Swords className="w-3 h-3" />
+                              <span>{subInfo.sub.sub_label}</span>
+                            </span>
+                            {subInfo.groupLabel && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-gray-800 text-gray-200 font-bold">
+                                {subInfo.groupLabel}
+                              </span>
+                            )}
+                          </div>
                           <span className="font-mono font-bold text-gray-300 tabular-nums">
                             {subInfo.roundLabel ? `${subInfo.roundLabel} • ` : ''}ĐĐ:{' '}
                             <strong className="text-white">
@@ -1416,12 +1513,35 @@ export function LivePortalClient({
                             </span>
                           </div>
                         </div>
+
+                        {subInfo.next && (
+                          <div
+                            data-testid={`tv-court-next-${court.id}`}
+                            className="pt-2 border-t border-gray-800/80 text-[11px] text-gray-300 flex items-center gap-1.5 min-w-0"
+                          >
+                            <span className="font-bold text-[#FDE68A] shrink-0">Tiếp theo:</span>
+                            <span className="truncate tabular-nums">
+                              {subInfo.next.timeSlotBadge ? `${subInfo.next.timeSlotBadge} — ` : ''}
+                              <strong className="text-white">
+                                {subInfo.next.teamAName} vs {subInfo.next.teamBName}
+                              </strong>{' '}
+                              ({subInfo.next.subLabel})
+                            </span>
+                          </div>
+                        )}
                       </div>
                     ) : courtMatch ? (
                       <div className="space-y-4">
-                        <p className="text-xs text-gray-400">
-                          {catMap.get(courtMatch.category_id)?.name} • Vòng {courtMatch.round}
-                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs text-gray-400">
+                          <span>
+                            {catMap.get(courtMatch.category_id)?.name} • Vòng {courtMatch.round}
+                          </span>
+                          {courtMatch.scheduled_time && (
+                            <span className="px-2 py-0.5 rounded bg-[#C9A227]/20 text-[#FDE68A] font-bold tabular-nums">
+                              {formatScheduleSlotBadge(courtMatch.scheduled_time, null)}
+                            </span>
+                          )}
+                        </div>
                         <div className="space-y-3">
                           {(courtMatch.live_court_state?.callout_text ||
                             courtMatch.live_court_state?.call_text) && (
@@ -1483,6 +1603,23 @@ export function LivePortalClient({
                             </div>
                           </div>
                         </div>
+                        {nextCourtMatch && (
+                          <div
+                            data-testid={`tv-court-next-${court.id}`}
+                            className="pt-2 border-t border-gray-800/80 text-[11px] text-gray-300 flex items-center gap-1.5 min-w-0"
+                          >
+                            <span className="font-bold text-[#FDE68A] shrink-0">Tiếp theo:</span>
+                            <span className="truncate tabular-nums">
+                              {nextCourtMatch.scheduled_time
+                                ? `${formatScheduleSlotBadge(nextCourtMatch.scheduled_time, null)} — `
+                                : ''}
+                              <strong className="text-white">
+                                {resolveLiveSideName(nextCourtMatch, 'a')} vs{' '}
+                                {resolveLiveSideName(nextCourtMatch, 'b')}
+                              </strong>
+                            </span>
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <p className="text-gray-500 text-center py-6 text-sm">Chưa có trận trên sân</p>
@@ -1774,7 +1911,10 @@ export function LivePortalClient({
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => setTab('schedule')}
+                  onClick={() => {
+                    setOnlyMyTeamInSchedule(true);
+                    setTab('schedule');
+                  }}
                   className="min-h-[38px] rounded-xl bg-[#C9A227] hover:bg-[#D4AF37] text-[#0F3D2E] text-xs font-extrabold"
                 >
                   ⭐ Xem trận của tôi
@@ -1902,11 +2042,10 @@ export function LivePortalClient({
                 {visibleLiveCourts.map((court) => {
                   const isMaint = court.status === 'maintenance';
                   const subInfo = !isMaint ? resolveCourtSubMatchInfo(court.id) : null;
-                  const courtMatch = !isMaint && !subInfo
-                    ? (liveMatches.find((m) => m.court_id === court.id) ??
-                      matches.find((m) => m.court_id === court.id && m.status === 'calling') ??
-                      matches.find((m) => m.court_id === court.id && m.status === 'scheduled'))
-                    : null;
+                  const regularQueue =
+                    !isMaint && !subInfo ? resolveCourtRegularMatchQueue(court.id) : null;
+                  const courtMatch = regularQueue?.current ?? null;
+                  const nextCourtMatch = regularQueue?.next ?? null;
                   const activeStatus = subInfo?.sub.status ?? courtMatch?.status ?? null;
                   const hasLive = !isMaint && Boolean(court.livestream_url);
 
@@ -1976,16 +2115,31 @@ export function LivePortalClient({
                         {subInfo ? (
                           <div className="space-y-2 text-xs">
                             <div className="flex flex-wrap items-center justify-between gap-1.5">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
-                                  subInfo.sub.is_tiebreaker
-                                    ? 'bg-[#C81E3A] text-white'
-                                    : 'bg-[#ECFDF5] text-[#0F3D2E] border border-[#0F3D2E]/20'
-                                }`}
-                              >
-                                <Swords className="w-3 h-3" />
-                                <span>{subInfo.sub.sub_label}</span>
-                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                {subInfo.timeSlotBadge && (
+                                  <span
+                                    data-testid={`live-court-slot-${court.id}`}
+                                    className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#C9A227]/15 text-[#0F3D2E] border border-[#C9A227]/45 text-[11px] font-extrabold tabular-nums"
+                                  >
+                                    {subInfo.timeSlotBadge}
+                                  </span>
+                                )}
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
+                                    subInfo.sub.is_tiebreaker
+                                      ? 'bg-[#C81E3A] text-white'
+                                      : 'bg-[#ECFDF5] text-[#0F3D2E] border border-[#0F3D2E]/20'
+                                  }`}
+                                >
+                                  <Swords className="w-3 h-3" />
+                                  <span>{subInfo.sub.sub_label}</span>
+                                </span>
+                                {subInfo.groupLabel && (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-bold">
+                                    {subInfo.groupLabel}
+                                  </span>
+                                )}
+                              </div>
                               <span className="text-[11px] font-bold text-slate-600 tabular-nums">
                                 {subInfo.roundLabel ? `${subInfo.roundLabel} • ` : ''}ĐĐ:{' '}
                                 <strong className="text-[#0F172A]">
@@ -2046,9 +2200,39 @@ export function LivePortalClient({
                                 {subInfo.sub.score_b}
                               </span>
                             </div>
+
+                            {subInfo.next && (
+                              <div
+                                data-testid={`live-court-next-${court.id}`}
+                                className="pt-2 border-t border-dashed border-slate-200 flex items-center gap-1.5 text-[11px] text-slate-600 min-w-0"
+                              >
+                                <span className="font-bold text-[#165B43] shrink-0">
+                                  Tiếp theo:
+                                </span>
+                                <span className="truncate tabular-nums">
+                                  {subInfo.next.timeSlotBadge
+                                    ? `${subInfo.next.timeSlotBadge} — `
+                                    : ''}
+                                  <strong className="text-[#0F172A]">
+                                    {subInfo.next.teamAName} vs {subInfo.next.teamBName}
+                                  </strong>{' '}
+                                  ({subInfo.next.subLabel})
+                                </span>
+                              </div>
+                            )}
                           </div>
                         ) : courtMatch ? (
                           <div className="space-y-1.5 text-xs">
+                            {courtMatch.scheduled_time && (
+                              <div className="flex items-center gap-1.5">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#C9A227]/15 text-[#0F3D2E] border border-[#C9A227]/45 text-[11px] font-extrabold tabular-nums">
+                                  {formatScheduleSlotBadge(courtMatch.scheduled_time, null)}
+                                </span>
+                                <span className="text-[11px] font-semibold text-slate-500 truncate">
+                                  {catMap.get(courtMatch.category_id)?.name} • Vòng {courtMatch.round}
+                                </span>
+                              </div>
+                            )}
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-bold text-[#0F172A] truncate">
                                 {resolveLiveSideName(courtMatch, 'a')}
@@ -2065,6 +2249,25 @@ export function LivePortalClient({
                                 {courtMatch.scores.map((s) => s.team2_score).join(' | ') || '0'}
                               </span>
                             </div>
+                            {nextCourtMatch && (
+                              <div
+                                data-testid={`live-court-next-${court.id}`}
+                                className="pt-2 border-t border-dashed border-slate-200 flex items-center gap-1.5 text-[11px] text-slate-600 min-w-0"
+                              >
+                                <span className="font-bold text-[#165B43] shrink-0">
+                                  Tiếp theo:
+                                </span>
+                                <span className="truncate tabular-nums">
+                                  {nextCourtMatch.scheduled_time
+                                    ? `${formatScheduleSlotBadge(nextCourtMatch.scheduled_time, null)} — `
+                                    : ''}
+                                  <strong className="text-[#0F172A]">
+                                    {resolveLiveSideName(nextCourtMatch, 'a')} vs{' '}
+                                    {resolveLiveSideName(nextCourtMatch, 'b')}
+                                  </strong>
+                                </span>
+                              </div>
+                            )}
                           </div>
                         ) : isMaint ? (
                           <p className="text-xs font-medium text-amber-900">
@@ -2767,6 +2970,9 @@ export function LivePortalClient({
                 eventId={selectedCategory.id}
                 isAdmin={false}
                 currentUserId={currentUserId}
+                myTeamIds={myTeamIds}
+                onlyMyTeam={onlyMyTeamInSchedule}
+                onOnlyMyTeamChange={setOnlyMyTeamInSchedule}
                 teamBattleConfig={selectedCategory.team_battle_config ?? null}
                 scoringRules={
                   selectedCategory.scoring_rules &&
@@ -2855,6 +3061,7 @@ export function LivePortalClient({
                 canShareToClub={Boolean(currentUserId)}
                 isAdmin={false}
                 myTeamIds={myTeamIds}
+                initialOnlyMine={onlyMyTeamInSchedule}
                 playerScoreMode={playerScoreMode}
                 emptyText="Chưa có lịch thi đấu."
               />

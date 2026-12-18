@@ -144,6 +144,7 @@ export default async function LivePortalPage({
         'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
       )
       .eq('tournament_id', tournament.id)
+      .order('scheduled_at', { ascending: true, nullsFirst: false })
       .order('slot_order', { ascending: true }),
     user
       ? (supabase as unknown as {

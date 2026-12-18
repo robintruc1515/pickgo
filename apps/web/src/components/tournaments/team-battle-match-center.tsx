@@ -84,6 +84,9 @@ export interface TeamBattleMatchCenterProps {
   eventId: string;
   isAdmin: boolean;
   currentUserId?: string | null;
+  myTeamIds?: Set<string>;
+  onlyMyTeam?: boolean;
+  onOnlyMyTeamChange?: (value: boolean) => void;
   scoringRules?: Record<string, unknown> | null;
   teamBattleConfig?: unknown;
   lateForfeitMinutes?: number;
@@ -113,6 +116,9 @@ export function TeamBattleMatchCenter({
   eventId,
   isAdmin,
   currentUserId = null,
+  myTeamIds,
+  onlyMyTeam,
+  onOnlyMyTeamChange,
   scoringRules = null,
   teamBattleConfig = null,
   lateForfeitMinutes = 5,
@@ -144,6 +150,12 @@ export function TeamBattleMatchCenter({
   const [loadingSubs, setLoadingSubs] = useState(!initialSubMatches);
   const [stageFilter, setStageFilter] = useState<'all' | 'group' | 'knockout'>('all');
   const [courtFilterId, setCourtFilterId] = useState<'all' | string>('all');
+  const [internalOnlyMyTeam, setInternalOnlyMyTeam] = useState(Boolean(onlyMyTeam));
+  const effectiveOnlyMyTeam = onlyMyTeam ?? internalOnlyMyTeam;
+  const setEffectiveOnlyMyTeam = (next: boolean) => {
+    setInternalOnlyMyTeam(next);
+    onOnlyMyTeamChange?.(next);
+  };
   const userToggledViewRef = useRef(false);
   const [viewMode, setViewMode] = useState<'frames' | 'parents'>(() =>
     (initialSubMatches ?? []).some((sm) => Boolean(sm.schedule_slot_code && sm.scheduled_at))
@@ -198,6 +210,7 @@ export function TeamBattleMatchCenter({
         'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version',
       )
       .eq('event_id', eventId)
+      .order('scheduled_at', { ascending: true, nullsFirst: false })
       .order('slot_order', { ascending: true });
     if (Array.isArray(data)) {
       setSubMatches(data as TeamBattleSubMatchRow[]);
@@ -313,6 +326,12 @@ export function TeamBattleMatchCenter({
         if (stageFilter === 'knockout') return m.group_id === null;
         return true;
       })
+      .filter((m) => {
+        if (!effectiveOnlyMyTeam || !myTeamIds || myTeamIds.size === 0) return true;
+        return Boolean(
+          (m.team1_id && myTeamIds.has(m.team1_id)) || (m.team2_id && myTeamIds.has(m.team2_id)),
+        );
+      })
       .sort((a, b) => {
         const stageA = a.group_id ? 0 : 1;
         const stageB = b.group_id ? 0 : 1;
@@ -320,7 +339,7 @@ export function TeamBattleMatchCenter({
         if (a.round !== b.round) return a.round - b.round;
         return a.match_index - b.match_index;
       });
-  }, [eventId, parentMatches, stageFilter]);
+  }, [effectiveOnlyMyTeam, eventId, myTeamIds, parentMatches, stageFilter]);
 
   const parentById = useMemo(
     () =>
@@ -339,10 +358,19 @@ export function TeamBattleMatchCenter({
       if (stageFilter === 'group' && parent.group_id === null) return false;
       if (stageFilter === 'knockout' && parent.group_id !== null) return false;
       if (courtFilterId !== 'all' && sm.court_id !== courtFilterId) return false;
+      if (
+        effectiveOnlyMyTeam &&
+        myTeamIds &&
+        myTeamIds.size > 0 &&
+        !(parent.team1_id && myTeamIds.has(parent.team1_id)) &&
+        !(parent.team2_id && myTeamIds.has(parent.team2_id))
+      ) {
+        return false;
+      }
       return true;
     });
     return groupTeamBattleSubMatchesByFrames(filteredSubs, parentById, courtOrderById);
-  }, [courtFilterId, courtOrderById, parentById, stageFilter, subMatches]);
+  }, [courtFilterId, courtOrderById, effectiveOnlyMyTeam, myTeamIds, parentById, stageFilter, subMatches]);
 
   const formatPairNames = (playerIds: string[], fallbackLabel: string): string => {
     if (!playerIds || playerIds.length === 0) return fallbackLabel;
@@ -750,6 +778,20 @@ export function TeamBattleMatchCenter({
               {f.label}
             </button>
           ))}
+          {myTeamIds && myTeamIds.size > 0 && (
+            <button
+              type="button"
+              data-testid="tb-only-my-team-btn"
+              onClick={() => setEffectiveOnlyMyTeam(!effectiveOnlyMyTeam)}
+              className={`min-h-[40px] px-3 rounded-xl text-xs font-extrabold transition shrink-0 border ${
+                effectiveOnlyMyTeam
+                  ? 'bg-[#C9A227] text-[#0F3D2E] border-[#C9A227]'
+                  : 'bg-amber-50/70 text-[#0F3D2E] border-[#C9A227]/40 hover:bg-amber-100/70'
+              }`}
+            >
+              ⭐ Trận của tôi
+            </button>
+          )}
         </div>
 
         {isAdmin && (
