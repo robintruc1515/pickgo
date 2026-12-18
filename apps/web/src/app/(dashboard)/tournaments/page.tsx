@@ -12,6 +12,8 @@ import {
   type TournamentCardTeamRow,
 } from '@/lib/tournament-card-summary';
 
+export const preferredRegion = 'sin1';
+
 interface HubCategoryRow extends TournamentCardCategoryItem {
   tournament_id: string;
 }

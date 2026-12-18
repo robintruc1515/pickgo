@@ -44,6 +44,8 @@ export const FESTIVE_SNOW_PARTICLES: ReadonlyArray<SnowParticle> = [
   { id: 22, left: '15%', size: 5, duration: '15.6s', delay: '-16.9s', opacity: 0.54, variant: 'dot', drift: 'left' },
 ];
 
+export const MOBILE_MAX_SNOW_PARTICLES = 12;
+
 export function isCleanScoreboardRoute(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
   if (pathname.startsWith('/referee')) return true;
@@ -88,16 +90,16 @@ export function FestiveSnowfall() {
       data-testid="festive-snowfall"
       className="festive-snow-layer fixed inset-0 pointer-events-none z-30 overflow-hidden select-none print:hidden"
     >
-      {FESTIVE_SNOW_PARTICLES.map((flake) =>
+      {FESTIVE_SNOW_PARTICLES.map((flake, idx) =>
         flake.variant === 'crystal' ? (
           <svg
             key={flake.id}
             viewBox="0 0 16 16"
-            className={
+            className={`${
               flake.drift === 'left'
                 ? 'festive-snowflake festive-snowflake-left'
                 : 'festive-snowflake festive-snowflake-right'
-            }
+            }${idx >= MOBILE_MAX_SNOW_PARTICLES ? ' hidden md:block' : ''}`}
             style={{
               left: flake.left,
               width: `${flake.size + 2}px`,
@@ -118,11 +120,11 @@ export function FestiveSnowfall() {
         ) : (
           <span
             key={flake.id}
-            className={
+            className={`${
               flake.drift === 'left'
                 ? 'festive-snowflake festive-snowflake-dot festive-snowflake-left'
                 : 'festive-snowflake festive-snowflake-dot festive-snowflake-right'
-            }
+            }${idx >= MOBILE_MAX_SNOW_PARTICLES ? ' hidden md:block' : ''}`}
             style={{
               left: flake.left,
               width: `${flake.size}px`,

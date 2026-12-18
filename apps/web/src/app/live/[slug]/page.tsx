@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import {
@@ -6,12 +7,28 @@ import {
   type Match as EngineMatch,
   type UUID,
 } from '@tournament-os/engine';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, getServerUser } from '@/lib/supabase/server';
 import { LivePortalClient } from '@/components/live/live-portal-client';
 import type { TeamBattleSubMatchRow } from '@/components/tournaments/team-battle-standings-grid';
 import { ChampionVoteWidget } from '@/components/live/champion-vote-widget';
 import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
 import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
+
+export const preferredRegion = 'sin1';
+
+const getLiveTournamentBySlug = cache(async (slug: string) => {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from('tournaments')
+    .select(
+      'id, club_id, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, venue_maps_url, venue_changed_at, previous_location, venue_change_note, logo_url, player_score_mode, charter_text, charter_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
+    )
+    .eq('slug', slug)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data;
+});
 
 export async function generateMetadata({
   params,
@@ -19,14 +36,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const supabase = await createClient();
-  const { data: t } = await supabase
-    .from('tournaments')
-    .select('name, location, clubs!tournaments_club_id_fkey(name)')
-    .eq('slug', slug)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const t = await getLiveTournamentBySlug(slug);
 
   const title = t?.name ? `Live: ${t.name}` : 'Live Scoreboard Pickleball';
   const club = (t?.clubs as unknown as { name: string } | null)?.name ?? 'PickGo';
@@ -64,20 +74,11 @@ export default async function LivePortalPage({
     params,
     searchParams,
   ]);
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  const { data: tournament } = await supabase
-    .from('tournaments')
-    .select(
-      'id, club_id, organizer_name, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, venue_maps_url, venue_changed_at, previous_location, venue_change_note, logo_url, player_score_mode, charter_text, charter_updated_at, clubs!tournaments_club_id_fkey(name, logo_url)',
-    )
-    .eq('slug', slug)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const [supabase, user, tournament] = await Promise.all([
+    createClient(),
+    getServerUser(),
+    getLiveTournamentBySlug(slug),
+  ]);
 
   if (!tournament) {
     notFound();

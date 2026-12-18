@@ -9,6 +9,7 @@ import {
 } from '@/lib/draw/execute-group-draw-server';
 
 export const runtime = 'nodejs';
+export const preferredRegion = 'sin1';
 
 function getServerAdminClient(
   ssrClient: Awaited<ReturnType<typeof createClient>>,

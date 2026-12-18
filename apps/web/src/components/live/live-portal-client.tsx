@@ -1,6 +1,7 @@
 'use client';
 
-import { Fragment, Suspense, useEffect, useState, useCallback, useMemo } from 'react';
+import { Fragment, Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -35,10 +36,6 @@ import { Badge, statusVariant } from '@/components/ui/badge';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { LiveBlacklistReveal } from '@/components/live/live-blacklist-reveal';
-import { LiveDrawRoomOverlay } from '@/components/draw/live-draw-room-overlay';
-import { LiveGroupDrawRoomOverlay } from '@/components/draw/live-group-draw-room-overlay';
-import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
 import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 import { MatchListSection } from '@/components/tournaments/match-list-section';
 import { TeamPlayersStack } from '@/components/tournaments/team-players-stack';
@@ -46,15 +43,89 @@ import {
   StandingsTableCard,
   type StandingsTeamMember,
 } from '@/components/tournaments/standings-table-card';
-import { ShareToClubFeedModal } from '@/components/social/share-to-club-feed-modal';
-import { LivestreamPlayerModal } from '@/components/live/livestream-player-modal';
 import { formatStandingsClubPost } from '@/lib/social/club-post-share';
-import { TournamentPlayerClaimSheet } from '@/components/live/tournament-player-claim-sheet';
-import {
-  TournamentPlayerProfileSheet,
-  type PlayerMatchSummary,
-  type TappedPlayerTarget,
+import type {
+  PlayerMatchSummary,
+  TappedPlayerTarget,
 } from '@/components/tournaments/tournament-player-profile-sheet';
+import type { TeamBattleSubMatchRow } from '@/components/tournaments/team-battle-standings-grid';
+
+const DynamicPanelSkeleton = () => (
+  <div className="rounded-2xl border border-slate-200/80 bg-white p-4 space-y-3 animate-pulse">
+    <div className="h-5 w-44 rounded bg-slate-200/80" />
+    <div className="h-24 w-full rounded-xl bg-slate-100" />
+  </div>
+);
+
+const LiveBlacklistReveal = dynamic(
+  () => import('@/components/live/live-blacklist-reveal').then((m) => m.LiveBlacklistReveal),
+  { ssr: false },
+);
+const LiveDrawRoomOverlay = dynamic(
+  () => import('@/components/draw/live-draw-room-overlay').then((m) => m.LiveDrawRoomOverlay),
+  { ssr: false },
+);
+const LiveGroupDrawRoomOverlay = dynamic(
+  () =>
+    import('@/components/draw/live-group-draw-room-overlay').then(
+      (m) => m.LiveGroupDrawRoomOverlay,
+    ),
+  { ssr: false },
+);
+const ProBracketViewer = dynamic(
+  () => import('@/components/bracket/ProBracketViewer').then((m) => m.ProBracketViewer),
+  { ssr: false, loading: DynamicPanelSkeleton },
+);
+const ShareToClubFeedModal = dynamic(
+  () => import('@/components/social/share-to-club-feed-modal').then((m) => m.ShareToClubFeedModal),
+  { ssr: false },
+);
+const LivestreamPlayerModal = dynamic(
+  () => import('@/components/live/livestream-player-modal').then((m) => m.LivestreamPlayerModal),
+  { ssr: false },
+);
+const TournamentPlayerClaimSheet = dynamic(
+  () =>
+    import('@/components/live/tournament-player-claim-sheet').then(
+      (m) => m.TournamentPlayerClaimSheet,
+    ),
+  { ssr: false },
+);
+const TournamentPlayerProfileSheet = dynamic(
+  () =>
+    import('@/components/tournaments/tournament-player-profile-sheet').then(
+      (m) => m.TournamentPlayerProfileSheet,
+    ),
+  { ssr: false },
+);
+const TeamBattleStandingsGrid = dynamic(
+  () =>
+    import('@/components/tournaments/team-battle-standings-grid').then(
+      (m) => m.TeamBattleStandingsGrid,
+    ),
+  { ssr: false, loading: DynamicPanelSkeleton },
+);
+const TeamBattleMatchCenter = dynamic(
+  () =>
+    import('@/components/tournaments/team-battle-match-center').then(
+      (m) => m.TeamBattleMatchCenter,
+    ),
+  { ssr: false, loading: DynamicPanelSkeleton },
+);
+const ClubBattleMatchCenter = dynamic(
+  () =>
+    import('@/components/tournaments/club-battle-match-center').then(
+      (m) => m.ClubBattleMatchCenter,
+    ),
+  { ssr: false, loading: DynamicPanelSkeleton },
+);
+const RandomPartner8Center = dynamic(
+  () =>
+    import('@/components/tournaments/random-partner-8-center').then(
+      (m) => m.RandomPartner8Center,
+    ),
+  { ssr: false, loading: DynamicPanelSkeleton },
+);
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import {
@@ -75,22 +146,12 @@ import {
   isCourtVisibleOnLive,
 } from '@/lib/tournaments/dynamic-courts';
 import {
-  TeamBattleStandingsGrid,
-  type TeamBattleSubMatchRow,
-} from '@/components/tournaments/team-battle-standings-grid';
-import {
   formatScheduleSlotBadge,
   selectCourtLiveQueue,
   type CourtQueueCandidate,
 } from '@/lib/tournaments/live-court-queue';
-import { TeamBattleMatchCenter } from '@/components/tournaments/team-battle-match-center';
-import { ClubBattleMatchCenter } from '@/components/tournaments/club-battle-match-center';
-import { RandomPartner8Center } from '@/components/tournaments/random-partner-8-center';
 import type { OpMatch, OpRegistration } from '@/components/tournaments/tournament-operations';
-import {
-  ChristmasFairyLights,
-  FestiveHeaderRibbon,
-} from '@/components/festive/christmas-decorations';
+import { FestiveHeaderRibbon } from '@/components/festive/christmas-decorations';
 import { VenueChangeBanner } from '@/components/tournaments/venue-change-banner';
 
 interface LiveTournament {
@@ -886,14 +947,38 @@ export function LivePortalClient({
     }
   }, [supabase, tournament.id]);
 
+  const liveResyncInFlightRef = useRef(false);
+  const liveResyncPendingRef = useRef(false);
+
   const refetchLiveData = useCallback(async () => {
-    await Promise.all([
-      refetchMatches(),
-      refetchSubMatches(),
-      refetchCourts(),
-      refetchTournamentVenue(),
-    ]);
-  }, [refetchMatches, refetchSubMatches, refetchCourts, refetchTournamentVenue]);
+    if (liveResyncInFlightRef.current) {
+      liveResyncPendingRef.current = true;
+      return;
+    }
+    liveResyncInFlightRef.current = true;
+    try {
+      await Promise.all([
+        refetchMatches(),
+        refetchSubMatches(),
+        refetchCourts(),
+        refetchTournamentVenue(),
+        isGroupOrKoCategory ? refreshGroupDrawState() : Promise.resolve(),
+      ]);
+    } finally {
+      liveResyncInFlightRef.current = false;
+      if (liveResyncPendingRef.current) {
+        liveResyncPendingRef.current = false;
+        void refetchLiveData();
+      }
+    }
+  }, [
+    refetchMatches,
+    refetchSubMatches,
+    refetchCourts,
+    refetchTournamentVenue,
+    isGroupOrKoCategory,
+    refreshGroupDrawState,
+  ]);
 
   useRealtimeResync(
     `live-portal-${tournament.id}`,
@@ -905,109 +990,8 @@ export function LivePortalClient({
       { event: '*', table: 'courts', filter: `tournament_id=eq.${tournament.id}` },
       { event: 'UPDATE', table: 'tournaments', filter: `id=eq.${tournament.id}` },
     ],
+    400,
   );
-
-  useEffect(() => {
-    const channel = supabase
-      .channel(`live_tournament_${tournament.id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'tournaments',
-          filter: `id=eq.${tournament.id}`,
-        },
-        (payload) => {
-          const row = payload.new as {
-            location?: string | null;
-            venue_name?: string | null;
-            venue_address?: string | null;
-            venue_maps_url?: string | null;
-            venue_changed_at?: string | null;
-            previous_location?: string | null;
-            venue_change_note?: string | null;
-          } | null;
-          if (row) {
-            setVenueNameState(row.venue_name ?? (row.location?.trim() || null));
-            setVenueAddressState(row.venue_address ?? null);
-            setVenueMapsUrlState(row.venue_maps_url ?? null);
-            setVenueChangedAtState(row.venue_changed_at ?? null);
-            setPreviousLocationState(row.previous_location ?? null);
-            setVenueChangeNoteState(row.venue_change_note ?? null);
-          } else {
-            void refetchTournamentVenue();
-          }
-        },
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'matches',
-          filter: `tournament_id=eq.${tournament.id}`,
-        },
-        () => {
-          void refetchMatches();
-          if (isGroupOrKoCategory) {
-            void refreshGroupDrawState();
-          }
-        },
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'team_sub_matches',
-          filter: `tournament_id=eq.${tournament.id}`,
-        },
-        () => {
-          void refetchSubMatches();
-          void refetchMatches();
-          if (isGroupOrKoCategory) {
-            void refreshGroupDrawState();
-          }
-        },
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'game_scores',
-        },
-        () => {
-          void refetchMatches();
-        },
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'courts',
-          filter: `tournament_id=eq.${tournament.id}`,
-        },
-        () => {
-          void refetchCourts();
-        },
-      )
-      .subscribe();
-
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [
-    supabase,
-    tournament.id,
-    refetchMatches,
-    refetchSubMatches,
-    refetchCourts,
-    isGroupOrKoCategory,
-    refreshGroupDrawState,
-  ]);
 
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const matchById = useMemo(() => new Map(matches.map((m) => [m.id, m])), [matches]);
@@ -1280,6 +1264,8 @@ export function LivePortalClient({
                 <img
                   src={resolveMediaUrl(logoUrl ?? tournament.clubLogoUrl) ?? undefined}
                   alt={tournament.name}
+                  fetchPriority="high"
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
               ) : (
@@ -1799,7 +1785,6 @@ export function LivePortalClient({
     <div className="bg-[#F8F9FA] overflow-x-clip">
       <header className="relative overflow-hidden bg-white border-b border-[#C9A227]/35 sticky top-0 z-20">
         <FestiveHeaderRibbon />
-        <ChristmasFairyLights compact wireTone="pine" className="top-[3px]" />
         <div className="max-w-4xl mx-auto px-3 sm:px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 flex items-center justify-between gap-2.5 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
@@ -1817,6 +1802,8 @@ export function LivePortalClient({
                 <img
                   src={resolveMediaUrl(logoUrl ?? tournament.clubLogoUrl) ?? undefined}
                   alt={tournament.name}
+                  fetchPriority="high"
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
               ) : (

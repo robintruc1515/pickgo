@@ -2,6 +2,8 @@ import { redirect } from 'next/navigation';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { UnifiedFeedClient } from '@/components/social/unified-feed-client';
 
+export const preferredRegion = 'sin1';
+
 export default async function FeedPage({
   searchParams,
 }: {

@@ -11,6 +11,7 @@ export function useRealtimeResync(
   channelName: string,
   onResync: () => void | Promise<void>,
   tableFilters?: Array<{ event: '*' | 'INSERT' | 'UPDATE' | 'DELETE'; table: string; filter?: string }>,
+  debounceMs = 400,
 ) {
   const onResyncRef = useRef(onResync);
   onResyncRef.current = onResync;
@@ -38,7 +39,7 @@ export function useRealtimeResync(
         if (isActive) {
           void onResyncRef.current();
         }
-      }, 300);
+      }, debounceMs);
     };
 
     if (parsedFilters.length > 0) {
@@ -61,7 +62,7 @@ export function useRealtimeResync(
     const handleReconnect = () => {
       if (!isActive) return;
       if (document.visibilityState === 'visible' || navigator.onLine) {
-        void onResyncRef.current();
+        triggerDebouncedResync();
       }
     };
 
@@ -81,5 +82,5 @@ export function useRealtimeResync(
       window.removeEventListener('online', handleReconnect);
       void supabase.removeChannel(channel);
     };
-  }, [channelName, filtersKey]);
+  }, [channelName, debounceMs, filtersKey]);
 }

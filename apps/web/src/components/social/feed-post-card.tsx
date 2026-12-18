@@ -1185,6 +1185,8 @@ export function FeedPostCard({
                         <img
                           src={m.signedUrl}
                           alt=""
+                          loading="lazy"
+                          decoding="async"
                           className="w-full max-h-[60vh] object-contain"
                         />
                       )}

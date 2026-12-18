@@ -560,12 +560,12 @@ export function ProBracketViewer({
 
     const cardSurfaceClass = isArena
       ? tier === 'final'
-        ? 'bg-gradient-to-b from-[#541118]/95 via-[#300B12]/95 to-[#1E080D]/95 border-2 border-[#F5C542] shadow-[0_0_38px_rgba(245,197,66,0.42),inset_0_0_20px_rgba(245,197,66,0.15)]'
+        ? 'bg-gradient-to-b from-[#541118]/95 via-[#300B12]/95 to-[#1E080D]/95 border-2 border-[#F5C542] shadow-lg md:shadow-[0_0_38px_rgba(245,197,66,0.42),inset_0_0_20px_rgba(245,197,66,0.15)]'
         : tier === 'semifinal'
-          ? 'bg-gradient-to-b from-[#0E2A56]/92 to-[#071836]/96 border-2 border-sky-400/80 shadow-[0_0_24px_rgba(56,189,248,0.32)]'
+          ? 'bg-gradient-to-b from-[#0E2A56]/95 to-[#071836]/95 border-2 border-sky-400/80 shadow-md md:shadow-[0_0_24px_rgba(56,189,248,0.32)]'
           : tier === 'third_place'
-            ? 'bg-gradient-to-b from-[#2E1E16]/92 to-[#1A120E]/95 border-2 border-[#D4934A]/80 shadow-[0_0_22px_rgba(212,147,74,0.28)]'
-            : 'bg-[#0B1C38]/85 backdrop-blur-md border border-sky-400/35 shadow-md'
+            ? 'bg-gradient-to-b from-[#2E1E16]/95 to-[#1A120E]/95 border-2 border-[#D4934A]/80 shadow-md md:shadow-[0_0_22px_rgba(212,147,74,0.28)]'
+            : 'bg-[#0B1C38]/95 md:bg-[#0B1C38]/85 md:backdrop-blur-md border border-sky-400/35 shadow-sm md:shadow-md'
       : tier === 'final'
         ? 'bg-[#FFFDF5] border-2 border-[#C9A227] shadow-lg'
         : tier === 'semifinal'
@@ -873,7 +873,7 @@ export function ProBracketViewer({
             data-testid="bracket-participant-badge"
             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-black tracking-wide ${
               isArena
-                ? 'border border-[#F5C542]/55 bg-white/10 backdrop-blur-md text-[#FDE68A]'
+                ? 'border border-[#F5C542]/55 bg-[#0B1C38]/95 md:bg-white/10 md:backdrop-blur-md text-[#FDE68A]'
                 : 'border border-[#C9A227]/60 bg-amber-50 text-[#0F3D2E]'
             }`}
           >
@@ -961,8 +961,8 @@ export function ProBracketViewer({
         (state.event.format === 'rr_to_ko' || state.event.format === 'round_robin_knockout') &&
         groupStandings.length > 0 && (
         <div
-          className={`relative z-10 rounded-2xl border backdrop-blur-md p-3 space-y-3 ${
-            isArena ? 'bg-white/5 border-white/10' : 'bg-white border-slate-200'
+          className={`relative z-10 rounded-2xl border md:backdrop-blur-md p-3 space-y-3 ${
+            isArena ? 'bg-[#0B1C38]/95 md:bg-white/5 border-white/10' : 'bg-white border-slate-200'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">

@@ -8,6 +8,8 @@ import {
 } from '@/components/dashboard/dashboard-client';
 import type { PendingJoinRequestItem } from '@/components/dashboard/club-action-center';
 
+export const preferredRegion = 'sin1';
+
 export default async function ClubsHubPage() {
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
 

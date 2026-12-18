@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { useParams } from 'next/navigation';
 import {
   Wifi,
@@ -52,15 +53,27 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { TournamentLandscapeRefereeModal } from '@/components/tournaments/tournament-landscape-referee-modal';
-import {
-  RefereeQuickScoreSheet,
-  type QuickScoreSheetMatchInfo,
-} from '@/components/referee/referee-quick-score-sheet';
-import {
-  PromoteMatchModal,
-  type PromoteMatchTarget,
-} from '@/components/referee/promote-match-modal';
+import type { QuickScoreSheetMatchInfo } from '@/components/referee/referee-quick-score-sheet';
+import type { PromoteMatchTarget } from '@/components/referee/promote-match-modal';
+
+const TournamentLandscapeRefereeModal = dynamic(
+  () =>
+    import('@/components/tournaments/tournament-landscape-referee-modal').then(
+      (m) => m.TournamentLandscapeRefereeModal,
+    ),
+  { ssr: false },
+);
+const RefereeQuickScoreSheet = dynamic(
+  () =>
+    import('@/components/referee/referee-quick-score-sheet').then(
+      (m) => m.RefereeQuickScoreSheet,
+    ),
+  { ssr: false },
+);
+const PromoteMatchModal = dynamic(
+  () => import('@/components/referee/promote-match-modal').then((m) => m.PromoteMatchModal),
+  { ssr: false },
+);
 import type { PickleballLiveStateJson } from '@tournament-os/engine';
 import {
   resolveRefereeVisibleCourts,

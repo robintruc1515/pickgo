@@ -40,18 +40,13 @@ import {
   Lock,
   Unlock,
 } from 'lucide-react';
-import {
-  TransferTournamentToClubModal,
-  type TransferTournamentTarget,
-} from '@/components/admin/transfer-tournament-to-club-modal';
+import type { TransferTournamentTarget } from '@/components/admin/transfer-tournament-to-club-modal';
 import { createClient } from '@/lib/supabase/client';
 import { buildPublicAppUrl } from '@/lib/app-url';
 import { formatZaloRegistrationPost, looksLikeZaloTeamSquadLine } from '@tournament-os/engine';
 import { CopyZaloPostButton } from '@/components/zalo/copy-zalo-post-button';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { resolveEntitlements, type EntitlementStatus } from '@/lib/saas/entitlements';
-import { QuickOperatorPanel } from './hot-swap-and-override';
-import { ChangeVenueSheet } from './change-venue-sheet';
 import {
   hasTeamBattleFormat,
   isClubVsClubBattleCategory,
@@ -59,10 +54,35 @@ import {
   isTeamBattle4Category,
   isTeamSquadEvent,
 } from '@/lib/utils';
-import { TeamBattleMatchCenter } from './team-battle-match-center';
-import { ClubBattleMatchCenter } from './club-battle-match-center';
-import { RandomPartner8Center } from './random-partner-8-center';
 import type { TeamBattleSubMatchRow } from './team-battle-standings-grid';
+
+const TransferTournamentToClubModal = dynamic(
+  () =>
+    import('@/components/admin/transfer-tournament-to-club-modal').then(
+      (m) => m.TransferTournamentToClubModal,
+    ),
+  { ssr: false },
+);
+const QuickOperatorPanel = dynamic(
+  () => import('./hot-swap-and-override').then((m) => m.QuickOperatorPanel),
+  { ssr: false },
+);
+const ChangeVenueSheet = dynamic(
+  () => import('./change-venue-sheet').then((m) => m.ChangeVenueSheet),
+  { ssr: false },
+);
+const TeamBattleMatchCenter = dynamic(
+  () => import('./team-battle-match-center').then((m) => m.TeamBattleMatchCenter),
+  { ssr: false },
+);
+const ClubBattleMatchCenter = dynamic(
+  () => import('./club-battle-match-center').then((m) => m.ClubBattleMatchCenter),
+  { ssr: false },
+);
+const RandomPartner8Center = dynamic(
+  () => import('./random-partner-8-center').then((m) => m.RandomPartner8Center),
+  { ssr: false },
+);
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';

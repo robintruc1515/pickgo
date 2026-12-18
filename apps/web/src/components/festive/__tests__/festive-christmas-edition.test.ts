@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   FESTIVE_SNOW_PARTICLES,
+  MOBILE_MAX_SNOW_PARTICLES,
   isCleanScoreboardRoute,
 } from '../festive-snowfall';
 import { HEADER_SNOW_STORAGE_KEY } from '../../layout/header-snowfall';
@@ -14,9 +15,10 @@ function readWebFile(relPath: string): string {
 }
 
 describe('Festive Christmas Edition — Snowfall, Fairy Lights, Santa Logo & Clean Scoreboards', () => {
-  it('configures 18–24 lightweight multi-layer snow particles within 3px–8px and opacity 0.35–0.75', () => {
+  it('configures 18–24 lightweight multi-layer snow particles within 3px–8px and opacity 0.35–0.75 (capped <= 12 on mobile)', () => {
     expect(FESTIVE_SNOW_PARTICLES.length).toBeGreaterThanOrEqual(18);
     expect(FESTIVE_SNOW_PARTICLES.length).toBeLessThanOrEqual(24);
+    expect(MOBILE_MAX_SNOW_PARTICLES).toBeLessThanOrEqual(12);
 
     for (const p of FESTIVE_SNOW_PARTICLES) {
       expect(p.size).toBeGreaterThanOrEqual(3);
@@ -70,7 +72,7 @@ describe('Festive Christmas Edition — Snowfall, Fairy Lights, Santa Logo & Cle
     expect(unifiedFeed).toContain('FestiveGreetingStrip');
     expect(profileActions).toContain('Hiệu ứng tuyết rơi Giáng sinh');
 
-    // Scoreboard header gets fairy lights while score cards remain clean white
-    expect(livePortal).toContain('ChristmasFairyLights');
+    // Operational live scoreboards keep animated fairy lights & snowfall disabled for 60fps mobile Safari
+    expect(livePortal).not.toContain('<ChristmasFairyLights');
   });
 });

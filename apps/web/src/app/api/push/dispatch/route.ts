@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { dispatchNotificationWebhook } from '@/lib/server/push-dispatch';
 
 export const runtime = 'nodejs';
+export const preferredRegion = 'sin1';
 
 /**
  * Unified Supabase Database Webhook target for `public.user_notifications` (INSERT).

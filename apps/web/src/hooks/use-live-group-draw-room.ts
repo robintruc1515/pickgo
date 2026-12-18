@@ -118,6 +118,7 @@ export function useLiveGroupDrawRoom({
   const [reactions, setReactions] = useState<CeremonyReactionBroadcast[]>([]);
   const [autoStartError, setAutoStartError] = useState<string | null>(null);
   const lastReactionSentRef = useRef<number>(0);
+  const dbChangeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
 
@@ -265,7 +266,11 @@ export function useLiveGroupDrawRoom({
         }, 2800);
       },
       onDbChange: () => {
-        void refreshState();
+        if (dbChangeTimerRef.current) clearTimeout(dbChangeTimerRef.current);
+        dbChangeTimerRef.current = setTimeout(() => {
+          dbChangeTimerRef.current = null;
+          void refreshState();
+        }, 400);
       },
     };
 
@@ -409,6 +414,10 @@ export function useLiveGroupDrawRoom({
     return () => {
       channelRef.current = null;
       setConnected(false);
+      if (dbChangeTimerRef.current) {
+        clearTimeout(dbChangeTimerRef.current);
+        dbChangeTimerRef.current = null;
+      }
       const currentEntry = sharedRooms.get(channelName);
       if (!currentEntry) return;
       currentEntry.subscribers.delete(subscriber);
@@ -432,13 +441,10 @@ export function useLiveGroupDrawRoom({
   }, [activeTeamId, connected, currentUserId, role]);
 
   useRealtimeResync(
-    eventId && enabled ? `live-group-draw-${eventId}` : 'live-group-draw-idle',
+    eventId && enabled ? `live-group-draw-reconnect-${eventId}` : 'live-group-draw-idle',
     () => {
       void refreshState();
     },
-    eventId && enabled
-      ? [{ event: '*', table: 'draws', filter: `category_id=eq.${eventId}` }]
-      : undefined,
   );
 
   const sendBroadcast = useCallback(

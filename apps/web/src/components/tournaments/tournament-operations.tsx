@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   Shuffle,
@@ -36,11 +37,7 @@ import {
 import { buildPublicAppUrl, getPublicAppUrl } from '@/lib/app-url';
 import { isMlbMlpCategory, isTeamBattle4Category } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
-import {
-  TeamBattleStandingsGrid,
-  type TeamBattleSubMatchRow,
-} from '@/components/tournaments/team-battle-standings-grid';
-import { CourtManagementPanel } from '@/components/tournaments/court-management-panel';
+import type { TeamBattleSubMatchRow } from '@/components/tournaments/team-battle-standings-grid';
 import { isCourtOperational } from '@/lib/tournaments/dynamic-courts';
 import {
   randomDraw,
@@ -71,14 +68,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { BlacklistDrawPanel } from './blacklist-draw-panel';
-import { LiveDrawDirectorPanel } from '@/components/draw/live-draw-director-panel';
-import { LiveGroupDrawDirectorPanel } from '@/components/draw/live-group-draw-director-panel';
-import { TournamentOrganizerManager } from '@/components/tournaments/tournament-organizer-manager';
-import { ProBracketViewer } from '@/components/bracket/ProBracketViewer';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import { MatchListSection, type MatchTeamMember } from '@/components/tournaments/match-list-section';
-import { CourtLivestreamSheet } from '@/components/tournaments/court-livestream-sheet';
 import type { LivestreamPlatform } from '@/lib/livestream-embed';
 import { splitDoublesTeamName } from '@/components/tournaments/team-players-stack';
 import {
@@ -87,17 +78,76 @@ import {
   isFuzzyVietnameseNameMatch,
   normalizeVnNameForFuzzyMatch,
 } from '@/lib/tournaments/guest-partner';
-import {
-  TournamentPlayerProfileSheet,
-  type PlayerMatchSummary,
-  type TappedPlayerTarget,
+import type {
+  PlayerMatchSummary,
+  TappedPlayerTarget,
 } from '@/components/tournaments/tournament-player-profile-sheet';
 import {
   StandingsTableCard,
   type StandingsTeamMember,
 } from '@/components/tournaments/standings-table-card';
-import { ShareToClubFeedModal } from '@/components/social/share-to-club-feed-modal';
 import { formatStandingsClubPost } from '@/lib/social/club-post-share';
+
+const TeamBattleStandingsGrid = dynamic(
+  () =>
+    import('@/components/tournaments/team-battle-standings-grid').then(
+      (m) => m.TeamBattleStandingsGrid,
+    ),
+  { ssr: false },
+);
+const CourtManagementPanel = dynamic(
+  () =>
+    import('@/components/tournaments/court-management-panel').then(
+      (m) => m.CourtManagementPanel,
+    ),
+  { ssr: false },
+);
+const BlacklistDrawPanel = dynamic(
+  () => import('./blacklist-draw-panel').then((m) => m.BlacklistDrawPanel),
+  { ssr: false },
+);
+const LiveDrawDirectorPanel = dynamic(
+  () =>
+    import('@/components/draw/live-draw-director-panel').then((m) => m.LiveDrawDirectorPanel),
+  { ssr: false },
+);
+const LiveGroupDrawDirectorPanel = dynamic(
+  () =>
+    import('@/components/draw/live-group-draw-director-panel').then(
+      (m) => m.LiveGroupDrawDirectorPanel,
+    ),
+  { ssr: false },
+);
+const TournamentOrganizerManager = dynamic(
+  () =>
+    import('@/components/tournaments/tournament-organizer-manager').then(
+      (m) => m.TournamentOrganizerManager,
+    ),
+  { ssr: false },
+);
+const ProBracketViewer = dynamic(
+  () => import('@/components/bracket/ProBracketViewer').then((m) => m.ProBracketViewer),
+  { ssr: false },
+);
+const CourtLivestreamSheet = dynamic(
+  () =>
+    import('@/components/tournaments/court-livestream-sheet').then(
+      (m) => m.CourtLivestreamSheet,
+    ),
+  { ssr: false },
+);
+const TournamentPlayerProfileSheet = dynamic(
+  () =>
+    import('@/components/tournaments/tournament-player-profile-sheet').then(
+      (m) => m.TournamentPlayerProfileSheet,
+    ),
+  { ssr: false },
+);
+const ShareToClubFeedModal = dynamic(
+  () =>
+    import('@/components/social/share-to-club-feed-modal').then((m) => m.ShareToClubFeedModal),
+  { ssr: false },
+);
 import { SectionListErrorBoundary } from '@/components/ui/section-list-error-boundary';
 import {
   filterTournamentRegistrations,

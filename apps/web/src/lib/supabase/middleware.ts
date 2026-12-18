@@ -64,6 +64,26 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.next({ request });
   }
 
+  // Fast-path public operational routes & secret-authenticated webhooks:
+  // They do not rely on middleware auth refresh (saving a blocking `auth.getUser()` network hop).
+  const isPublicAutoStartEndpoint = /^\/api\/tournaments\/[^/]+\/group-draw\/auto-start\/?$/.test(
+    pathname,
+  );
+  const skipMiddlewareAuthPaths = [
+    '/live',
+    '/referee',
+    '/overlay',
+    '/api/push/dispatch',
+    '/api/cron/news-bot',
+    '/api/referee/promote-match',
+  ];
+  if (
+    isPublicAutoStartEndpoint ||
+    skipMiddlewareAuthPaths.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+  ) {
+    return NextResponse.next({ request });
+  }
+
   // Public routes — anonymous visitors allowed (webhooks authenticate via secret headers)
   const publicPaths = [
     '/',
@@ -83,9 +103,6 @@ export async function updateSession(request: NextRequest) {
     '/api/cron/news-bot',
     '/api/referee/promote-match',
   ];
-  const isPublicAutoStartEndpoint = /^\/api\/tournaments\/[^/]+\/group-draw\/auto-start\/?$/.test(
-    pathname,
-  );
   const isPublic =
     isPublicAutoStartEndpoint ||
     publicPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
