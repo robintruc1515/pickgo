@@ -1,4 +1,5 @@
 import {
+  mergeRankingEntryPages,
   normalizeRankingPlayerName,
   parseRawRankingTable,
   type ExternalRankingCategoryKey,
@@ -13,6 +14,7 @@ export interface AiRankingExtractInput {
   metricType: ExternalRankingMetricType;
   defaultCountry: string;
   sourceUrl?: string;
+  targetTopN?: number;
 }
 
 export interface AiRankingExtractResult {
@@ -142,40 +144,52 @@ function normalizeGeminiPayload(
   return { asOfDate: validDate, entries };
 }
 
-/**
- * Extracts structured ranking entries from copied text or stripped web HTML using Gemini Flash,
- * automatically falling back to deterministic `parseRawRankingTable` when offline or unconfigured.
- */
-export async function extractRankingsWithGemini(
+function cleanContentForGemini(raw: string): string {
+  const looksHtml = /<[a-z][\s\S]*>/i.test(raw);
+  if (!looksHtml) return raw.trim();
+  return raw
+    .replace(/<(script|style|svg|nav|footer|header|noscript)[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function splitContentIntoBalancedChunks(text: string, maxChunkChars = 25000): string[] {
+  if (text.length <= maxChunkChars) return [text];
+  const midpoint = Math.floor(text.length / 2);
+  const splitIdx = text.indexOf('\n', midpoint);
+  const cut = splitIdx > 0 && splitIdx < text.length - 200 ? splitIdx : midpoint;
+  return [text.slice(0, cut).trim(), text.slice(cut).trim()].filter(Boolean);
+}
+
+async function runSingleGeminiChunkExtraction(
+  chunkText: string,
   input: AiRankingExtractInput,
-): Promise<AiRankingExtractResult> {
-  const deterministic = parseRawRankingTable(
-    input.rawContent,
-    input.metricType,
-    input.defaultCountry,
-  );
-  const apiKey = (process.env.GEMINI_API_KEY ?? '').trim();
-
-  if (!apiKey) {
-    return {
-      asOfDate: null,
-      entries: deterministic.entries,
-      usedAi: false,
-      aiError: null,
-      warnings: deterministic.warnings,
-    };
-  }
-
+  apiKey: string,
+  targetTopN: number,
+): Promise<{
+  asOfDate: string | null;
+  entries: Array<
+    ExternalRankingEntryInput & {
+      player_name_normalized: string;
+      country_code: string;
+    }
+  >;
+  usedAi: boolean;
+  error: string | null;
+}> {
   const prompt = [
     'Bạn là trình trích xuất dữ liệu Bảng xếp hạng Pickleball chuẩn xác.',
     `Nguồn: ${input.sourceName} (${input.sourceUrl || 'manual'})`,
     `Nội dung: ${input.categoryKey}`,
     `Kiểu điểm: ${input.metricType === 'rating' ? 'Chỉ số DUPR (số thập phân 2.000–8.000)' : 'Điểm tích lũy (số nguyên >= 0)'}`,
-    'Hãy trích xuất TẤT CẢ VĐV hợp lệ từ văn bản dưới đây và trả về JSON THUẦN đúng schema:',
+    `Trích xuất ĐẦY ĐỦ từ hạng 1 đến hạng ${targetTopN} (không rút gọn, không bỏ qua dòng giữa).`,
+    'Trả về JSON THUẦN đúng schema:',
     '{"as_of_date":"YYYY-MM-DD hoặc null","entries":[{"rank":1,"player_name":"...","country_code":"VN","club_or_region":"... hoặc null","score_value":6.32,"profile_url":"... hoặc null","avatar_url":"... hoặc null"}]}',
     'TUYỆT ĐỐI không bịa thêm VĐV không có trong văn bản gốc.',
     '',
-    input.rawContent.slice(0, 14000),
+    chunkText.slice(0, 26000),
   ].join('\n');
 
   let lastError = '';
@@ -189,12 +203,13 @@ export async function extractRankingsWithGemini(
         'x-goog-api-key': apiKey,
         'Api-Revision': '2026-05-20',
       },
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(15_000),
       body: JSON.stringify({
         model: 'gemini-3.5-flash-lite',
         input: prompt,
         generation_config: {
           temperature: 0.1,
+          max_output_tokens: 8192,
           response_mime_type: 'application/json',
         },
       }),
@@ -209,13 +224,8 @@ export async function extractRankingsWithGemini(
           input.metricType,
           input.defaultCountry,
         );
-        if (normalized.entries.length >= 3) {
-          return {
-            ...normalized,
-            usedAi: true,
-            aiError: null,
-            warnings: [],
-          };
+        if (normalized.entries.length >= 1) {
+          return { ...normalized, usedAi: true, error: null };
         }
       }
     } else {
@@ -235,11 +245,12 @@ export async function extractRankingsWithGemini(
           'Content-Type': 'application/json',
           'x-goog-api-key': apiKey,
         },
-        signal: AbortSignal.timeout(12_000),
+        signal: AbortSignal.timeout(15_000),
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.1,
+            maxOutputTokens: 8192,
             responseMimeType: 'application/json',
           },
         }),
@@ -255,13 +266,8 @@ export async function extractRankingsWithGemini(
           input.metricType,
           input.defaultCountry,
         );
-        if (normalized.entries.length >= 3) {
-          return {
-            ...normalized,
-            usedAi: true,
-            aiError: null,
-            warnings: [],
-          };
+        if (normalized.entries.length >= 1) {
+          return { ...normalized, usedAi: true, error: null };
         }
       }
     } else {
@@ -271,11 +277,85 @@ export async function extractRankingsWithGemini(
     lastError = `${lastError ? `${lastError}; ` : ''}${err instanceof Error ? err.message : 'AI fallback error'}`;
   }
 
+  return { asOfDate: null, entries: [], usedAi: false, error: lastError || null };
+}
+
+/**
+ * Extracts structured ranking entries from copied text or stripped web HTML using Gemini Flash,
+ * supporting long Top 50 payloads via parallel 2-chunk splitting and never truncating below
+ * a valid deterministic parse.
+ */
+export async function extractRankingsWithGemini(
+  input: AiRankingExtractInput,
+): Promise<AiRankingExtractResult> {
+  const targetTopN = Math.max(10, Math.min(input.targetTopN ?? 50, 200));
+  const deterministic = parseRawRankingTable(
+    input.rawContent,
+    input.metricType,
+    input.defaultCountry,
+  );
+  const apiKey = (process.env.GEMINI_API_KEY ?? '').trim();
+
+  if (!apiKey) {
+    return {
+      asOfDate: null,
+      entries: deterministic.entries,
+      usedAi: false,
+      aiError: null,
+      warnings: deterministic.warnings,
+    };
+  }
+
+  const cleanedText = cleanContentForGemini(input.rawContent);
+  const chunks = splitContentIntoBalancedChunks(cleanedText, 25000);
+  const chunkResults = await Promise.all(
+    chunks.map((chunk) => runSingleGeminiChunkExtraction(chunk, input, apiKey, targetTopN)),
+  );
+
+  let aiEntries: Array<
+    ExternalRankingEntryInput & { player_name_normalized: string; country_code: string }
+  > = [];
+  let asOfDate: string | null = null;
+  let usedAi = false;
+  const errors: string[] = [];
+
+  for (const res of chunkResults) {
+    if (res.usedAi && res.entries.length > 0) {
+      usedAi = true;
+      aiEntries = mergeRankingEntryPages(aiEntries, res.entries, targetTopN);
+      if (!asOfDate && res.asOfDate) asOfDate = res.asOfDate;
+    } else if (res.error) {
+      errors.push(res.error);
+    }
+  }
+
+  // Never lose valid deterministic rows when deterministic parser already extracted >= 10
+  if (deterministic.entries.length >= 10 && aiEntries.length < deterministic.entries.length) {
+    const merged = mergeRankingEntryPages(aiEntries, deterministic.entries, targetTopN);
+    return {
+      asOfDate,
+      entries: merged,
+      usedAi,
+      aiError: errors.length > 0 ? errors.join('; ') : null,
+      warnings: deterministic.warnings,
+    };
+  }
+
+  if (aiEntries.length >= 3) {
+    return {
+      asOfDate,
+      entries: aiEntries,
+      usedAi: true,
+      aiError: null,
+      warnings: [],
+    };
+  }
+
   return {
     asOfDate: null,
     entries: deterministic.entries,
     usedAi: false,
-    aiError: lastError || 'Không trích xuất được dữ liệu qua AI',
+    aiError: errors.join('; ') || 'Không trích xuất được dữ liệu qua AI',
     warnings: deterministic.warnings,
   };
 }

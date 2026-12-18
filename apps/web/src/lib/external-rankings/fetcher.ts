@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  mergeRankingEntryPages,
   normalizeRankingPlayerName,
   validateRankingSnapshotGuardrail,
   type ExternalRankingCategoryKey,
@@ -208,9 +209,47 @@ export async function recordExternalRankingSyncFailure(
     .eq('source_key', sourceKey);
 }
 
+function buildPaginatedSourceUrls(source: ExternalRankingSourceRow, targetTopN: number): string[] {
+  const baseUrl = source.source_url;
+  const urls: string[] = [];
+  try {
+    const u1 = new URL(baseUrl);
+    if (source.system_code === 'ppa') {
+      if (!u1.searchParams.has('per_page') && !u1.searchParams.has('limit')) {
+        u1.searchParams.set('per_page', String(targetTopN));
+      }
+      urls.push(u1.toString());
+      for (const page of [2, 3]) {
+        const up = new URL(baseUrl);
+        up.searchParams.set('page', String(page));
+        urls.push(up.toString());
+      }
+    } else if (source.system_code === 'dupr') {
+      if (!u1.searchParams.has('limit')) {
+        u1.searchParams.set('limit', String(targetTopN));
+      }
+      urls.push(u1.toString());
+      const u2 = new URL(baseUrl);
+      u2.searchParams.set('offset', '25');
+      u2.searchParams.set('limit', '25');
+      urls.push(u2.toString());
+    } else {
+      urls.push(baseUrl);
+      for (const page of [2, 3]) {
+        const up = new URL(baseUrl);
+        up.searchParams.set('page', String(page));
+        urls.push(up.toString());
+      }
+    }
+  } catch {
+    return [baseUrl];
+  }
+  return Array.from(new Set(urls));
+}
+
 /**
- * Fetches and validates an external ranking source, publishing a new snapshot ONLY when
- * all guardrails pass. On any failure, preserves the currently published snapshot intact.
+ * Fetches and validates an external ranking source across paginated slices up to `target_top_n` (default 50),
+ * publishing a new snapshot ONLY when all guardrails pass.
  */
 export async function syncExternalRankingSource(
   adminClient: SupabaseClient,
@@ -220,43 +259,74 @@ export async function syncExternalRankingSource(
   const targetCategory: ExternalRankingCategoryKey =
     source.supported_categories[0] ?? 'doubles_men';
   const defaultCountry = source.region_scope === 'vietnam' ? 'VN' : 'US';
+  const targetTopN = Math.max(10, Math.min(source.target_top_n ?? 50, 100));
 
   try {
-    const fetched = await fetchUrlTextForRankings(source.source_url);
-    if (!fetched.ok) {
-      const errMsg = fetched.error || `Không tải được dữ liệu từ ${source.source_url}`;
-      await recordExternalRankingSyncFailure(adminClient, source.source_key, errMsg);
+    const candidateUrls = buildPaginatedSourceUrls(source, targetTopN);
+    let entries: Array<
+      ExternalRankingEntryInput & { player_name_normalized: string; country_code: string }
+    > = [];
+    let asOfDate = getTodayVietnamDateIso();
+    let firstFetchError: string | null = null;
+
+    for (let pageIdx = 0; pageIdx < candidateUrls.length; pageIdx++) {
+      const pageUrl = candidateUrls[pageIdx]!;
+      const fetched = await fetchUrlTextForRankings(pageUrl);
+      if (!fetched.ok) {
+        if (pageIdx === 0) {
+          firstFetchError = fetched.error || `Không tải được dữ liệu từ ${pageUrl}`;
+          break;
+        }
+        continue;
+      }
+
+      const stripped = stripHtmlToStructuredLines(fetched.body);
+      let pageEntries = tryExtractHtmlTableEntries(
+        fetched.body,
+        source.metric_type,
+        defaultCountry,
+        pageUrl,
+      );
+
+      if (pageEntries.length < 3) {
+        const aiExtracted = await extractRankingsWithGemini({
+          rawContent: stripped,
+          sourceName: source.display_name,
+          categoryKey: targetCategory,
+          metricType: source.metric_type,
+          defaultCountry,
+          sourceUrl: pageUrl,
+          targetTopN,
+        });
+        pageEntries = aiExtracted.entries;
+        if (aiExtracted.asOfDate) {
+          asOfDate = aiExtracted.asOfDate;
+        }
+      }
+
+      if (pageEntries.length === 0) {
+        break;
+      }
+
+      const prevMergedLen = entries.length;
+      entries = mergeRankingEntryPages(entries, pageEntries, targetTopN);
+      if (entries.length >= targetTopN) {
+        break;
+      }
+      if (pageIdx > 0 && entries.length <= prevMergedLen) {
+        // Pagination param ignored by origin server (returned duplicate page 1) -> stop looping
+        break;
+      }
+    }
+
+    if (firstFetchError && entries.length === 0) {
+      await recordExternalRankingSyncFailure(adminClient, source.source_key, firstFetchError);
       return {
         source_key: source.source_key,
         display_name: source.display_name,
         ok: false,
-        error: errMsg,
+        error: firstFetchError,
       };
-    }
-
-    // Check login wall / SPA shell with no tabular ranking data
-    const stripped = stripHtmlToStructuredLines(fetched.body);
-    let entries = tryExtractHtmlTableEntries(
-      fetched.body,
-      source.metric_type,
-      defaultCountry,
-      source.source_url,
-    );
-    let asOfDate = getTodayVietnamDateIso();
-
-    if (entries.length < 3) {
-      const aiExtracted = await extractRankingsWithGemini({
-        rawContent: stripped,
-        sourceName: source.display_name,
-        categoryKey: targetCategory,
-        metricType: source.metric_type,
-        defaultCountry,
-        sourceUrl: source.source_url,
-      });
-      entries = aiExtracted.entries;
-      if (aiExtracted.asOfDate) {
-        asOfDate = aiExtracted.asOfDate;
-      }
     }
 
     const { data: prevSnap } = await adminClient
@@ -275,6 +345,7 @@ export async function syncExternalRankingSource(
       entries,
       prevCount,
       source.metric_type,
+      { targetTopN },
     );
 
     if (!guardrail.valid) {

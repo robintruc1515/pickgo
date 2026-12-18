@@ -3,6 +3,7 @@ import {
   computeRankingDeltas,
   formatExternalRankingScore,
   formatTopRankingsForZalo,
+  mergeRankingEntryPages,
   normalizeRankingPlayerName,
   parseRawRankingTable,
   validateRankingSnapshotGuardrail,
@@ -147,5 +148,81 @@ describe('external-rankings pure engine', () => {
     expect(text).toContain('🥉 Vũ Hà Minh Đức • Hà Nội — 5.760 (Mới)');
     expect(text).toContain('https://www.pickgo.live/rankings');
     expect(formatExternalRankingScore(18450, 'points')).toBe('18.450');
+  });
+
+  it('parses full 50 rows from both CSV and multi-line Copy Card formats cleanly', () => {
+    const csvRows = Array.from({ length: 50 }, (_, idx) => {
+      const rank = idx + 1;
+      const score = (6.5 - idx * 0.025).toFixed(3);
+      return `${rank}, VĐV Số ${rank}, VN, CLB ${rank}, ${score}`;
+    }).join('\n');
+
+    const parsedCsv = parseRawRankingTable(csvRows, 'rating', 'VN');
+    expect(parsedCsv.entries).toHaveLength(50);
+    expect(parsedCsv.entries[0]!.rank).toBe(1);
+    expect(parsedCsv.entries[49]!.rank).toBe(50);
+
+    const cardRows = Array.from({ length: 50 }, (_, idx) => {
+      const rank = idx + 1;
+      const score = (18000 - idx * 150).toLocaleString('en-US');
+      return `#${rank}\nTay Vợt Card ${rank}\nUS\n${score}`;
+    }).join('\n');
+
+    const parsedCards = parseRawRankingTable(cardRows, 'points', 'US');
+    expect(parsedCards.delimiter).toBe('card_multiline');
+    expect(parsedCards.entries).toHaveLength(50);
+    expect(parsedCards.entries[47]).toMatchObject({
+      rank: 48,
+      player_name: 'Tay Vợt Card 48',
+      country_code: 'US',
+      score_value: 18000 - 47 * 150,
+    });
+  });
+
+  it('merges paginated slices 1-25 and 26-50 into full 50 unique entries', () => {
+    const page1 = Array.from({ length: 25 }, (_, i) => ({
+      rank: i + 1,
+      player_name: `VĐV ${i + 1}`,
+      country_code: 'VN',
+      score_value: 6.4 - i * 0.02,
+      avatar_url: i === 0 ? 'https://cdn.pickgo.live/top1.webp' : null,
+    }));
+    const page2 = Array.from({ length: 25 }, (_, i) => ({
+      rank: i + 26,
+      player_name: `VĐV ${i + 26}`,
+      country_code: 'VN',
+      score_value: 5.9 - i * 0.02,
+    }));
+
+    const merged = mergeRankingEntryPages(page1, page2, 50);
+    expect(merged).toHaveLength(50);
+    expect(merged[0]!.rank).toBe(1);
+    expect(merged[0]!.avatar_url).toBe('https://cdn.pickgo.live/top1.webp');
+    expect(merged[49]!.rank).toBe(50);
+
+    // Override rank 24 when same player moves from 25 -> 24
+    const updated = mergeRankingEntryPages(merged, [
+      { rank: 24, player_name: 'VĐV 25', country_code: 'VN', score_value: 6.01 },
+    ], 50);
+    expect(updated.filter((e) => e.player_name === 'VĐV 25')).toHaveLength(1);
+    expect(updated.find((e) => e.player_name === 'VĐV 25')!.rank).toBe(24);
+  });
+
+  it('emits under_target_top_n warning without blocking when fewer than 50 rows and supports allowShrinkOverride', () => {
+    const sample20 = Array.from({ length: 20 }, (_, i) => ({
+      rank: i + 1,
+      player_name: `Player ${i + 1}`,
+      score_value: 10000 - i * 100,
+    }));
+    const warnResult = validateRankingSnapshotGuardrail(sample20, 0, 'points', { targetTopN: 50 });
+    expect(warnResult.valid).toBe(true);
+    expect(warnResult.warning_codes).toContain('under_target_top_n');
+    expect(warnResult.warnings.join(' ')).toContain('20/50');
+
+    const shrinkOverride = validateRankingSnapshotGuardrail(sample20.slice(0, 5), 40, 'points', {
+      allowShrinkOverride: true,
+    });
+    expect(shrinkOverride.valid).toBe(true);
+    expect(shrinkOverride.warning_codes).toContain('shrink_warning');
   });
 });

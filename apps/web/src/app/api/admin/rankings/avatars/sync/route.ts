@@ -43,13 +43,23 @@ export async function POST(request: Request) {
     const storageAndRpcClient = getSupabaseAdminClient() ?? supabase;
 
     const body = (await request.json().catch(() => ({}))) as {
+      batch_size?: number;
       limit?: number;
-      region_scope?: ExternalRankingRegionScope;
+      region_scope?: ExternalRankingRegionScope | 'all';
+      max_rank?: number;
+      cursor_offset?: number;
     };
 
     const result = await syncMissingProPlayerAvatars(storageAndRpcClient, {
-      limit: typeof body.limit === 'number' ? body.limit : 20,
-      region_scope: body.region_scope,
+      batch_size:
+        typeof body.batch_size === 'number'
+          ? body.batch_size
+          : typeof body.limit === 'number'
+            ? body.limit
+            : 12,
+      region_scope: body.region_scope ?? 'all',
+      max_rank: typeof body.max_rank === 'number' ? body.max_rank : 50,
+      cursor_offset: typeof body.cursor_offset === 'number' ? body.cursor_offset : 0,
     });
 
     return NextResponse.json({ ok: true, ...result });

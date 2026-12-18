@@ -26,6 +26,7 @@ import { createClient } from '@/lib/supabase/client';
 import { AdminProPlayerAvatarsPanel } from '@/components/admin/admin-pro-player-avatars-panel';
 import { cn } from '@/lib/utils';
 import type {
+  ExternalRankingCoverageRow,
   ExternalRankingSourceRow,
   SyncSourceResult,
 } from '@/lib/external-rankings/types';
@@ -37,7 +38,11 @@ interface QuickImportPreviewResponse {
   errors?: string[];
   warnings?: string[];
   parsed_count?: number;
+  incoming_count?: number;
   previous_count?: number;
+  target_top_n?: number;
+  import_strategy?: 'replace' | 'merge_with_current';
+  merged_incoming_ranks?: number[];
   as_of_date?: string;
   used_ai?: boolean;
   published?: boolean;
@@ -75,6 +80,7 @@ export function AdminExternalRankingsPanel() {
 
   const [subTab, setSubTab] = useState<'sources' | 'avatars'>('sources');
   const [sources, setSources] = useState<ExternalRankingSourceRow[]>([]);
+  const [coverageItems, setCoverageItems] = useState<ExternalRankingCoverageRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncingSourceKey, setSyncingSourceKey] = useState<string | null>(null);
@@ -90,6 +96,8 @@ export function AdminExternalRankingsPanel() {
   const [importSourceKey, setImportSourceKey] = useState('dupr_vietnam');
   const [importCategoryKey, setImportCategoryKey] =
     useState<ExternalRankingCategoryKey>('singles_men');
+  const [importStrategy, setImportStrategy] = useState<'replace' | 'merge_with_current'>('replace');
+  const [allowShrinkOverride, setAllowShrinkOverride] = useState(false);
   const [importAsOfDate, setImportAsOfDate] = useState(getTodayIso());
   const [importSourceUrl, setImportSourceUrl] = useState('');
   const [importNote, setImportNote] = useState('');
@@ -103,13 +111,19 @@ export function AdminExternalRankingsPanel() {
   const loadSources = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await db.rpc('admin_list_external_ranking_sources');
-      if (!error && data && Array.isArray(data.sources)) {
-        const list = data.sources as ExternalRankingSourceRow[];
+      const [sourcesRes, coverageRes] = await Promise.all([
+        db.rpc('admin_list_external_ranking_sources'),
+        db.rpc('admin_get_external_ranking_coverage'),
+      ]);
+      if (!sourcesRes.error && sourcesRes.data && Array.isArray(sourcesRes.data.sources)) {
+        const list = sourcesRes.data.sources as ExternalRankingSourceRow[];
         setSources(list);
         if (list.length > 0 && !list.some((s) => s.source_key === importSourceKey)) {
           setImportSourceKey(list[0].source_key);
         }
+      }
+      if (!coverageRes.error && coverageRes.data && Array.isArray(coverageRes.data.items)) {
+        setCoverageItems(coverageRes.data.items as ExternalRankingCoverageRow[]);
       }
     } finally {
       setLoading(false);
@@ -125,17 +139,25 @@ export function AdminExternalRankingsPanel() {
     [importSourceKey, sources],
   );
 
-  const openImportModal = (sourceKey?: string) => {
+  const openImportModal = (
+    sourceKey?: string,
+    opts?: {
+      categoryKey?: ExternalRankingCategoryKey;
+      strategy?: 'replace' | 'merge_with_current';
+    },
+  ) => {
     const src =
       (sourceKey ? sources.find((s) => s.source_key === sourceKey) : null) ??
       sources[0] ??
       null;
     if (src) {
       setImportSourceKey(src.source_key);
-      setImportCategoryKey(src.supported_categories?.[0] ?? 'singles_men');
+      setImportCategoryKey(opts?.categoryKey ?? src.supported_categories?.[0] ?? 'singles_men');
       setImportSourceUrl(src.source_url);
       setImportFetchUrl(src.source_url);
     }
+    setImportStrategy(opts?.strategy ?? 'replace');
+    setAllowShrinkOverride(false);
     setImportAsOfDate(getTodayIso());
     setImportNote('');
     setPreviewData(null);
@@ -256,6 +278,8 @@ export function AdminExternalRankingsPanel() {
           raw_text: importInputMode === 'raw' ? importRawText : undefined,
           fetch_url: importInputMode === 'url' ? importFetchUrl : undefined,
           mode,
+          import_strategy: importStrategy,
+          allow_shrink_override: allowShrinkOverride,
           note: importNote || undefined,
         }),
       });
@@ -423,6 +447,102 @@ export function AdminExternalRankingsPanel() {
             </div>
           )}
         </div>
+      )}
+
+      {/* Top 50 Coverage Matrix */}
+      {!loading && coverageItems.length > 0 && (
+        <section
+          data-testid="admin-rankings-coverage-matrix"
+          className="rounded-3xl bg-white border border-slate-200/90 p-4 sm:p-5 shadow-xs space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm sm:text-base font-extrabold text-[#0F3D2E]">
+                📊 Độ phủ Top 50 &amp; Tỷ lệ ảnh VĐV
+              </h3>
+              <p className="text-[11.5px] text-slate-500">
+                Hiển thị trung thực số VĐV đã đồng bộ từ nguồn chính thức; bấm &ldquo;Bổ sung đủ Top
+                50&rdquo; để ghép thêm trang 26–50.
+              </p>
+            </div>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-extrabold text-slate-700 tabular-nums">
+              {coverageItems.filter((c) => c.published_entries_count >= c.target_top_n).length}/
+              {coverageItems.length} bảng đủ Top 50
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {coverageItems.map((cov) => {
+              const pct = Math.min(
+                100,
+                Math.round((cov.published_entries_count / Math.max(1, cov.target_top_n)) * 100),
+              );
+              const isFull = cov.published_entries_count >= cov.target_top_n;
+              return (
+                <div
+                  key={`${cov.source_key}-${cov.category_key}`}
+                  data-testid={`coverage-card-${cov.source_key}-${cov.category_key}`}
+                  className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between gap-2.5"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-slate-900 truncate">
+                        {cov.display_name}
+                      </span>
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-[10.5px] font-extrabold tabular-nums shrink-0',
+                          isFull
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800',
+                        )}
+                      >
+                        {cov.published_entries_count}/{cov.target_top_n} VĐV
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-bold text-[#165B43] mt-0.5">
+                      {EXTERNAL_RANKING_CATEGORY_LABELS_VI[cov.category_key] ?? cov.category_key}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                      <div
+                        className={cn(
+                          'h-full rounded-full transition-all',
+                          isFull ? 'bg-[#165B43]' : 'bg-[#C9A227]',
+                        )}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[10.5px] text-slate-500">
+                      <span className="font-semibold tabular-nums">
+                        🖼️ {cov.avatars_filled_count}/{cov.published_entries_count} có ảnh
+                      </span>
+                      {cov.missing_to_target > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openImportModal(cov.source_key, {
+                              categoryKey: cov.category_key,
+                              strategy:
+                                cov.published_entries_count > 0 ? 'merge_with_current' : 'replace',
+                            })
+                          }
+                          className="font-extrabold text-[#0F3D2E] hover:underline"
+                        >
+                          + Bổ sung đủ Top {cov.target_top_n}
+                        </button>
+                      ) : (
+                        <span className="font-extrabold text-emerald-700">✓ Đủ Top 50</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* Sources Grid */}
@@ -674,6 +794,59 @@ export function AdminExternalRankingsPanel() {
                 </div>
               </div>
 
+              {/* Import Strategy Switcher: Replace vs Merge */}
+              <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+                <p className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wide">
+                  Chiến lược nhập dữ liệu
+                </p>
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white p-1 border border-slate-200">
+                  <button
+                    type="button"
+                    data-testid="import-strategy-replace"
+                    onClick={() => {
+                      setImportStrategy('replace');
+                      setPreviewData(null);
+                    }}
+                    className={cn(
+                      'min-h-[38px] rounded-lg px-2 text-xs font-extrabold transition',
+                      importStrategy === 'replace'
+                        ? 'bg-[#0F3D2E] text-white'
+                        : 'text-slate-600 hover:bg-slate-50',
+                    )}
+                  >
+                    Thay thế toàn bộ (Replace)
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="import-strategy-merge"
+                    onClick={() => {
+                      setImportStrategy('merge_with_current');
+                      setPreviewData(null);
+                    }}
+                    className={cn(
+                      'min-h-[38px] rounded-lg px-2 text-xs font-extrabold transition',
+                      importStrategy === 'merge_with_current'
+                        ? 'bg-[#0F3D2E] text-white'
+                        : 'text-slate-600 hover:bg-slate-50',
+                    )}
+                  >
+                    Ghép nối vào bảng hiện tại (Merge)
+                  </button>
+                </div>
+                <label className="flex items-center gap-2 text-[11.5px] font-semibold text-slate-600 cursor-pointer pt-0.5">
+                  <input
+                    type="checkbox"
+                    checked={allowShrinkOverride}
+                    onChange={(e) => {
+                      setAllowShrinkOverride(e.target.checked);
+                      setPreviewData(null);
+                    }}
+                    className="h-4 w-4 rounded border-slate-300 text-[#0F3D2E]"
+                  />
+                  <span>Cho phép công bố dù số lượng ít hơn 50% kỳ trước</span>
+                </label>
+              </div>
+
               {/* Input source mode switcher */}
               <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-100 p-1">
                 <button
@@ -782,29 +955,43 @@ export function AdminExternalRankingsPanel() {
                   )}
 
                   {previewData.entries_preview && previewData.entries_preview.length > 0 && (
-                    <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
-                      {previewData.entries_preview.map((row) => (
-                        <div
-                          key={`${row.rank}-${row.player_name}`}
-                          className="flex items-center justify-between gap-2 px-3 py-1.5 text-[11.5px]"
-                        >
-                          <span className="font-extrabold text-slate-500 w-8 tabular-nums">
-                            #{row.rank}
-                          </span>
-                          <span className="font-bold text-slate-900 flex-1 truncate">
-                            {row.player_name}
-                          </span>
-                          <span className="text-slate-500 truncate max-w-[120px]">
-                            {row.club_or_region || row.country_code}
-                          </span>
-                          <span className="font-extrabold text-[#0F3D2E] tabular-nums">
-                            {formatExternalRankingScore(
-                              row.score_value,
-                              selectedImportSource?.metric_type ?? 'points',
+                    <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
+                      {previewData.entries_preview.map((row) => {
+                        const isIncomingMerged =
+                          previewData.import_strategy === 'merge_with_current' &&
+                          Array.isArray(previewData.merged_incoming_ranks) &&
+                          previewData.merged_incoming_ranks.includes(row.rank);
+                        return (
+                          <div
+                            key={`${row.rank}-${row.player_name}`}
+                            className={cn(
+                              'flex items-center justify-between gap-2 px-3 py-1.5 text-[11.5px]',
+                              isIncomingMerged && 'bg-emerald-50/70',
                             )}
-                          </span>
-                        </div>
-                      ))}
+                          >
+                            <span className="font-extrabold text-slate-500 w-8 tabular-nums">
+                              #{row.rank}
+                            </span>
+                            <span className="font-bold text-slate-900 flex-1 truncate">
+                              {row.player_name}
+                              {isIncomingMerged && (
+                                <span className="ml-1.5 rounded-full bg-[#165B43] px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
+                                  Mới ghép
+                                </span>
+                              )}
+                            </span>
+                            <span className="text-slate-500 truncate max-w-[120px]">
+                              {row.club_or_region || row.country_code}
+                            </span>
+                            <span className="font-extrabold text-[#0F3D2E] tabular-nums">
+                              {formatExternalRankingScore(
+                                row.score_value,
+                                selectedImportSource?.metric_type ?? 'points',
+                              )}
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

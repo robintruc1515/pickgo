@@ -281,45 +281,77 @@ interface MissingProPlayerCandidate {
   region_scopes: string[] | null;
 }
 
+export interface SyncMissingAvatarsOptions {
+  batch_size?: number;
+  limit?: number;
+  region_scope?: ExternalRankingRegionScope | 'all';
+  max_rank?: number;
+  cursor_offset?: number;
+}
+
 /**
- * Best-effort batch scanner triggered by Super Admin to hydrate missing portraits
- * from each pro player's saved official profile URLs (`ppa`, `dupr`, `pvna`).
+ * Best-effort batched scanner triggered by Super Admin to hydrate missing portraits
+ * for Top N pro players from their saved official profile URLs (`ppa`, `dupr`, `pvna`).
  */
 export async function syncMissingProPlayerAvatars(
   adminClient: SupabaseClient,
-  options: { limit?: number; region_scope?: ExternalRankingRegionScope } = {},
+  options: SyncMissingAvatarsOptions = {},
 ): Promise<AvatarSyncResult> {
-  const maxItems = Math.max(1, Math.min(options.limit ?? 20, 20));
-  const filterKey = options.region_scope ?? 'missing';
+  const batchSize = Math.max(1, Math.min(options.batch_size ?? options.limit ?? 12, 15));
+  const maxRank = Math.max(1, Math.min(options.max_rank ?? 50, 200));
+  const cursorOffset = Math.max(0, options.cursor_offset ?? 0);
+  const filterKey =
+    options.region_scope && options.region_scope !== 'all' ? options.region_scope : 'missing';
 
-  // Use admin_list_external_pro_players so we sort strictly by highest published rank
+  // Use admin_list_external_pro_players sorted strictly by highest published rank
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: listPayload, error: listErr } = await (adminClient as any).rpc(
     'admin_list_external_pro_players',
     {
       p_filter: filterKey,
       p_search: null,
-      p_limit: 100,
+      p_limit: 200,
       p_offset: 0,
     },
   );
 
   if (listErr || !listPayload || !Array.isArray(listPayload.items)) {
-    return { processed: 0, updated: 0, skipped: 0, failed: 0, details: [] };
+    return {
+      processed: 0,
+      updated: 0,
+      skipped: 0,
+      failed: 0,
+      total_candidates: 0,
+      remaining_missing_count: 0,
+      has_more: false,
+      next_cursor_offset: cursorOffset,
+      details: [],
+    };
   }
 
   const allItems = listPayload.items as Array<
     MissingProPlayerCandidate & { avatar_url?: string | null; avatar_locked?: boolean }
   >;
-  const candidates = allItems
-    .filter((item) => !item.avatar_url && !item.avatar_locked)
-    .slice(0, maxItems);
+  const eligibleCandidates = allItems.filter(
+    (item) =>
+      !item.avatar_url &&
+      !item.avatar_locked &&
+      (item.best_rank === null || item.best_rank <= maxRank),
+  );
+
+  const candidates = eligibleCandidates.slice(cursorOffset, cursorOffset + batchSize);
+  const nextCursorOffset = cursorOffset + candidates.length;
+  const remainingCount = Math.max(0, eligibleCandidates.length - nextCursorOffset);
 
   const result: AvatarSyncResult = {
     processed: 0,
     updated: 0,
     skipped: 0,
     failed: 0,
+    total_candidates: eligibleCandidates.length,
+    remaining_missing_count: remainingCount,
+    has_more: nextCursorOffset < eligibleCandidates.length,
+    next_cursor_offset: nextCursorOffset,
     details: [],
   };
 

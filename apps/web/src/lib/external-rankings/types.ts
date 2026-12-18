@@ -18,6 +18,7 @@ export interface ExternalRankingSourceRow {
   methodology_vi: string;
   is_active: boolean;
   display_order: number;
+  target_top_n?: number;
   last_synced_at: string | null;
   last_status: 'never' | 'success' | 'partial' | 'failed';
   last_error: string | null;
@@ -61,8 +62,27 @@ export interface ExternalRankingEntryRow {
 export interface PublicExternalRankingPayload {
   source: ExternalRankingSourceRow | null;
   snapshot: ExternalRankingSnapshotMeta | null;
+  target_top_n?: number;
+  total_entries_count?: number;
   total_entries: number;
   entries: ExternalRankingEntryRow[];
+}
+
+export interface ExternalRankingCoverageRow {
+  source_key: string;
+  display_name: string;
+  region_scope: ExternalRankingRegionScope;
+  metric_type: ExternalRankingMetricType;
+  is_active: boolean;
+  category_key: ExternalRankingCategoryKey;
+  target_top_n: number;
+  published_entries_count: number;
+  avatars_filled_count: number;
+  missing_to_target: number;
+  as_of_date: string | null;
+  synced_at: string | null;
+  last_status: 'never' | 'success' | 'partial' | 'failed';
+  last_error: string | null;
 }
 
 export interface CrossRankingItem {
@@ -137,6 +157,10 @@ export interface AvatarSyncResult {
   updated: number;
   skipped: number;
   failed: number;
+  total_candidates?: number;
+  remaining_missing_count: number;
+  has_more: boolean;
+  next_cursor_offset: number;
   details: Array<{
     pro_player_id: string;
     canonical_name: string;

@@ -38,10 +38,16 @@ export interface ExternalRankingEntryWithDelta extends ExternalRankingEntryInput
   is_new_entry: boolean;
 }
 
+export interface RankingGuardrailOptions {
+  targetTopN?: number;
+  allowShrinkOverride?: boolean;
+}
+
 export interface RankingGuardrailResult {
   valid: boolean;
   errors: string[];
   warnings: string[];
+  warning_codes?: Array<'under_target_top_n' | 'shrink_warning'>;
 }
 
 export interface ParsedRankingTableResult {
@@ -142,21 +148,27 @@ export function validateRankingSnapshotGuardrail(
   entries: ExternalRankingEntryInput[],
   previousCount: number,
   metricType: ExternalRankingMetricType,
+  options: RankingGuardrailOptions = {},
 ): RankingGuardrailResult {
   const errors: string[] = [];
   const warnings: string[] = [];
+  const warningCodes: Array<'under_target_top_n' | 'shrink_warning'> = [];
 
   if (!Array.isArray(entries) || entries.length < 3) {
     errors.push(
       `Bảng xếp hạng phải có ít nhất 3 VĐV hợp lệ (hiện nhận được ${Array.isArray(entries) ? entries.length : 0} dòng).`,
     );
-    return { valid: false, errors, warnings };
+    return { valid: false, errors, warnings, warning_codes: warningCodes };
   }
 
   if (previousCount >= 10 && entries.length < Math.ceil(previousCount * 0.5)) {
-    errors.push(
-      `Số lượng VĐV tụt bất thường xuống dưới 50% kỳ trước (${entries.length}/${previousCount} dòng) — nghi ngờ nguồn lỗi hoặc cắt trang.`,
-    );
+    const msg = `Số lượng VĐV tụt bất thường xuống dưới 50% kỳ trước (${entries.length}/${previousCount} dòng) — nghi ngờ nguồn lỗi hoặc cắt trang.`;
+    if (options.allowShrinkOverride) {
+      warnings.push(msg);
+      warningCodes.push('shrink_warning');
+    } else {
+      errors.push(msg);
+    }
   }
 
   const seenRanks = new Set<number>();
@@ -195,10 +207,22 @@ export function validateRankingSnapshotGuardrail(
     );
   }
 
+  if (
+    typeof options.targetTopN === 'number' &&
+    options.targetTopN >= 10 &&
+    entries.length < options.targetTopN
+  ) {
+    warnings.push(
+      `Nguồn chỉ trả về ${entries.length}/${options.targetTopN} VĐV — có thể bật ghép trang hoặc kiểm tra phân trang nguồn.`,
+    );
+    warningCodes.push('under_target_top_n');
+  }
+
   return {
     valid: errors.length === 0,
     errors,
     warnings,
+    warning_codes: warningCodes,
   };
 }
 
@@ -283,6 +307,14 @@ export function parseRawRankingTable(
   else if (sample.includes(';')) delimiter = ';';
   else if (sample.includes('|')) delimiter = '|';
   else if (lines.some((l) => (l.match(/,/g) ?? []).length >= 2)) delimiter = ',';
+
+  const standaloneRankLinesCount = lines.filter((l) => /^#?\d{1,3}[.)]?$/.test(l)).length;
+  if (delimiter === 'multispace' && standaloneRankLinesCount >= 3) {
+    const cardEntries = parseMultiLineCopyCards(lines, metricType, defaultCountry);
+    if (cardEntries.length >= 3) {
+      return { entries: cardEntries, warnings: [], delimiter: 'card_multiline' };
+    }
+  }
 
   const entries: Array<
     ExternalRankingEntryInput & { player_name_normalized: string; country_code: string }
@@ -391,7 +423,184 @@ export function parseRawRankingTable(
     });
   }
 
+  if (entries.length < 3) {
+    const cardEntries = parseMultiLineCopyCards(lines, metricType, defaultCountry);
+    if (cardEntries.length >= 3 && cardEntries.length > entries.length) {
+      return { entries: cardEntries, warnings: [], delimiter: 'card_multiline' };
+    }
+  }
+
   return { entries, warnings, delimiter };
+}
+
+function isIgnorableCardToken(line: string): boolean {
+  const norm = normalizeRankingPlayerName(line);
+  if (!norm) return true;
+  if (/^(hang|rank|stt|pos|player|ten|vdv|diem|points|dupr|rating|new|moi)$/.test(norm)) {
+    return true;
+  }
+  if (/^[▲▼+-]\s*\d+(\.\d+)?$/.test(line.trim())) return true;
+  return line.trim() === '-' || line.trim() === '—';
+}
+
+function parseMultiLineCopyCards(
+  lines: string[],
+  metricType: ExternalRankingMetricType,
+  defaultCountry: string,
+): Array<ExternalRankingEntryInput & { player_name_normalized: string; country_code: string }> {
+  const results: Array<
+    ExternalRankingEntryInput & { player_name_normalized: string; country_code: string }
+  > = [];
+
+  let i = 0;
+  while (i < lines.length) {
+    const rankMatch = lines[i]!.match(/^#?(\d{1,3})[.)]?$/);
+    if (!rankMatch) {
+      i++;
+      continue;
+    }
+
+    const rank = Number(rankMatch[1]);
+    if (rank < 1 || rank > 200) {
+      i++;
+      continue;
+    }
+
+    let j = i + 1;
+    let playerName = '';
+    let countryCode = defaultCountry.toUpperCase();
+    let clubOrRegion: string | null = null;
+    let scoreValue: number | null = null;
+
+    while (j < lines.length && j <= i + 6) {
+      const token = lines[j]!.trim();
+      // Stop if next card rank starts (only after we already saw a player name or score)
+      if (/^#?\d{1,3}[.)]?$/.test(token) && (playerName || scoreValue !== null)) {
+        const maybeNextRank = Number(token.replace(/[^\d]/g, ''));
+        if (scoreValue !== null || maybeNextRank === rank + 1) {
+          break;
+        }
+      }
+
+      if (isIgnorableCardToken(token)) {
+        j++;
+        continue;
+      }
+
+      const candidateScore = parseNumericScore(token, metricType);
+      const looksValidCardScore =
+        candidateScore !== null &&
+        (metricType === 'rating'
+          ? candidateScore >= 1.0 && candidateScore <= 9.0 && /[.,]/.test(token)
+          : !/^#?\d{1,3}$/.test(token) || candidateScore >= 250 || Boolean(playerName));
+
+      if (looksValidCardScore && candidateScore !== null && playerName) {
+        scoreValue = candidateScore;
+        j++;
+        break;
+      }
+
+      const upper = token.toUpperCase();
+      if (/^[A-Z]{2}$/.test(upper)) {
+        countryCode = upper;
+      } else if (!playerName) {
+        // Support "Player Name (VN)" or "Player Name • Club" on name line
+        const parenCountry = token.match(/^(.+?)\s*\(([A-Z]{2})\)$/);
+        if (parenCountry) {
+          playerName = parenCountry[1]!.trim();
+          countryCode = parenCountry[2]!.toUpperCase();
+        } else {
+          playerName = token;
+        }
+      } else if (!clubOrRegion) {
+        clubOrRegion = token;
+      }
+      j++;
+    }
+
+    if (playerName && scoreValue !== null) {
+      results.push({
+        rank,
+        player_name: playerName,
+        player_name_normalized: normalizeRankingPlayerName(playerName),
+        country_code: countryCode,
+        club_or_region: clubOrRegion,
+        score_value: metricType === 'rating' ? Math.round(scoreValue * 1000) / 1000 : Math.round(scoreValue),
+      });
+      i = j;
+    } else {
+      i++;
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Merges paginated ranking slices (e.g. ranks 1-25 + ranks 26-50) cleanly without
+ * losing existing entries or duplicating athletes, sorted by `rank ASC` up to `maxRank`.
+ */
+export function mergeRankingEntryPages(
+  baseEntries: Array<ExternalRankingEntryInput & { player_name_normalized?: string | null }>,
+  incomingEntries: Array<ExternalRankingEntryInput & { player_name_normalized?: string | null }>,
+  maxRank = 50,
+): Array<ExternalRankingEntryInput & { player_name_normalized: string; country_code: string }> {
+  const rankCap = Math.max(1, Math.min(maxRank, 200));
+  const byRank = new Map<
+    number,
+    ExternalRankingEntryInput & { player_name_normalized: string; country_code: string }
+  >();
+  const normToRank = new Map<string, number>();
+
+  const normalizeRow = (
+    row: ExternalRankingEntryInput & { player_name_normalized?: string | null },
+  ): (ExternalRankingEntryInput & { player_name_normalized: string; country_code: string }) | null => {
+    const name = (row.player_name ?? '').trim();
+    const norm = normalizeRankingPlayerName(row.player_name_normalized || name);
+    if (!name || !norm || !Number.isInteger(row.rank) || row.rank < 1 || row.rank > rankCap) {
+      return null;
+    }
+    return {
+      ...row,
+      player_name: name,
+      player_name_normalized: norm,
+      country_code: (row.country_code || 'VN').trim().toUpperCase(),
+    };
+  };
+
+  for (const raw of baseEntries) {
+    const item = normalizeRow(raw);
+    if (!item) continue;
+    const prevRankForPlayer = normToRank.get(item.player_name_normalized);
+    if (prevRankForPlayer !== undefined && prevRankForPlayer <= item.rank) continue;
+    if (prevRankForPlayer !== undefined) {
+      byRank.delete(prevRankForPlayer);
+    }
+    byRank.set(item.rank, item);
+    normToRank.set(item.player_name_normalized, item.rank);
+  }
+
+  for (const raw of incomingEntries) {
+    const item = normalizeRow(raw);
+    if (!item) continue;
+
+    // Remove previous rank for the same athlete if moved
+    const prevRankForPlayer = normToRank.get(item.player_name_normalized);
+    if (prevRankForPlayer !== undefined) {
+      byRank.delete(prevRankForPlayer);
+    }
+
+    // If another athlete occupied incoming rank, evict old rank owner mapping
+    const displaced = byRank.get(item.rank);
+    if (displaced && displaced.player_name_normalized !== item.player_name_normalized) {
+      normToRank.delete(displaced.player_name_normalized);
+    }
+
+    byRank.set(item.rank, item);
+    normToRank.set(item.player_name_normalized, item.rank);
+  }
+
+  return Array.from(byRank.values()).sort((a, b) => a.rank - b.rank);
 }
 
 export function formatExternalRankingScore(

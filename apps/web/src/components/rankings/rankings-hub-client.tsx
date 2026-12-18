@@ -177,11 +177,15 @@ export function RankingsHubClient({
   );
   const [entries, setEntries] = useState<ExternalRankingEntryRow[]>(initialPayload.entries ?? []);
   const [totalEntries, setTotalEntries] = useState<number>(initialPayload.total_entries ?? 0);
+  const [totalSnapshotEntries, setTotalSnapshotEntries] = useState<number>(
+    initialPayload.total_entries_count ?? initialPayload.total_entries ?? 0,
+  );
+  const [rankRange, setRankRange] = useState<'all' | 'top10' | '11_25' | '26_50'>('all');
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [copiedZalo, setCopiedZalo] = useState(false);
+  const [copiedZaloCount, setCopiedZaloCount] = useState<10 | 20 | null>(null);
   const [methodologyOpen, setMethodologyOpen] = useState(false);
 
   // Player Cross-Ranking Sheet state
@@ -224,6 +228,7 @@ export function RankingsHubClient({
       sourceKey: string,
       categoryKey: ExternalRankingCategoryKey,
       searchQuery: string,
+      rangeKey: 'all' | 'top10' | '11_25' | '26_50' = 'all',
       offset = 0,
       append = false,
     ) => {
@@ -237,12 +242,32 @@ export function RankingsHubClient({
 
       try {
         const normalizedSearch = searchQuery ? normalizeRankingPlayerName(searchQuery) : '';
+        const useRange = !normalizedSearch && rangeKey !== 'all';
+        const rankMin =
+          useRange && rangeKey === '11_25'
+            ? 11
+            : useRange && rangeKey === '26_50'
+              ? 26
+              : useRange && rangeKey === 'top10'
+                ? 1
+                : null;
+        const rankMax =
+          useRange && rangeKey === 'top10'
+            ? 10
+            : useRange && rangeKey === '11_25'
+              ? 25
+              : useRange && rangeKey === '26_50'
+                ? 50
+                : null;
+
         const { data, error } = await db.rpc('get_public_external_ranking', {
           p_source_key: sourceKey,
           p_category_key: categoryKey,
           p_search: normalizedSearch || null,
           p_limit: PAGE_LIMIT,
           p_offset: offset,
+          p_rank_min: rankMin,
+          p_rank_max: rankMax,
         });
 
         if (seq !== requestSeq.current) return;
@@ -256,6 +281,9 @@ export function RankingsHubClient({
         if (payload.source) setSourceMeta(payload.source);
         setSnapshot(payload.snapshot ?? null);
         setTotalEntries(Number(payload.total_entries ?? 0));
+        setTotalSnapshotEntries(
+          Number(payload.total_entries_count ?? payload.total_entries ?? 0),
+        );
         const nextEntries = Array.isArray(payload.entries) ? payload.entries : [];
         setEntries((prev) => (append ? [...prev, ...nextEntries] : nextEntries));
       } catch {
@@ -278,10 +306,11 @@ export function RankingsHubClient({
       const matchesInitial =
         activeSourceKey === initialPayload.source?.source_key &&
         activeCategoryKey === initialPayload.snapshot?.category_key &&
-        debouncedSearch === '';
+        debouncedSearch === '' &&
+        rankRange === 'all';
       if (matchesInitial) return;
     }
-    void fetchRankings(activeSourceKey, activeCategoryKey, debouncedSearch, 0, false);
+    void fetchRankings(activeSourceKey, activeCategoryKey, debouncedSearch, rankRange, 0, false);
   }, [
     activeSourceKey,
     activeCategoryKey,
@@ -289,17 +318,17 @@ export function RankingsHubClient({
     fetchRankings,
     initialPayload.snapshot?.category_key,
     initialPayload.source?.source_key,
+    rankRange,
   ]);
 
   const handleSelectRegion = (region: ExternalRankingRegionScope) => {
     setActiveRegion(region);
+    setRankRange('all');
     const firstInRegion = sources.find((s) => s.region_scope === region);
     if (firstInRegion) {
       setActiveSourceKey(firstInRegion.source_key);
       const cats = firstInRegion.supported_categories ?? [];
-      if (cats.length > 0 && !cats.includes(activeCategoryKey)) {
-        setActiveCategoryKey(cats[0]);
-      } else if (cats.length > 0) {
+      if (cats.length > 0) {
         setActiveCategoryKey(cats[0]);
       }
     }
@@ -307,6 +336,7 @@ export function RankingsHubClient({
 
   const handleSelectSource = (source: ExternalRankingSourceRow) => {
     setActiveSourceKey(source.source_key);
+    setRankRange('all');
     const cats = source.supported_categories ?? [];
     if (cats.length > 0 && !cats.includes(activeCategoryKey)) {
       setActiveCategoryKey(cats[0]);
@@ -329,8 +359,23 @@ export function RankingsHubClient({
     }
   };
 
-  const handleCopyZalo = async () => {
+  const handleCopyZalo = async (topN: 10 | 20 = 10) => {
     if (!currentSource || entries.length === 0) return;
+    let sourceRows = entries;
+    if (topN > entries.length || rankRange !== 'all' || debouncedSearch !== '') {
+      const { data } = await db.rpc('get_public_external_ranking', {
+        p_source_key: activeSourceKey,
+        p_category_key: activeCategoryKey,
+        p_search: null,
+        p_limit: topN,
+        p_offset: 0,
+        p_rank_min: 1,
+        p_rank_max: topN,
+      });
+      if (data && Array.isArray(data.entries) && data.entries.length > 0) {
+        sourceRows = data.entries as ExternalRankingEntryRow[];
+      }
+    }
     const text = formatTopRankingsForZalo(
       {
         sourceName: currentSource.display_name,
@@ -339,7 +384,7 @@ export function RankingsHubClient({
         metricType: currentSource.metric_type,
         url: snapshot?.source_url || currentSource.source_url,
       },
-      entries.map((e) => ({
+      sourceRows.map((e) => ({
         rank: e.rank,
         player_name: e.player_name,
         club_or_region: e.club_or_region,
@@ -348,19 +393,21 @@ export function RankingsHubClient({
         rank_delta: e.rank_delta,
         is_new_entry: e.is_new_entry,
       })),
-      10,
+      topN,
     );
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedZalo(true);
-      window.setTimeout(() => setCopiedZalo(false), 2500);
+      setCopiedZaloCount(topN);
+      window.setTimeout(() => setCopiedZaloCount(null), 2500);
     } catch {
-      setCopiedZalo(false);
+      setCopiedZaloCount(null);
     }
   };
 
   const isSearching = debouncedSearch.length > 0;
-  const showPodium = !isSearching && entries.length >= 3 && entries[0]?.rank === 1;
+  const targetTopN = currentSource?.target_top_n ?? initialPayload.target_top_n ?? 50;
+  const showPodium =
+    !isSearching && rankRange !== '11_25' && rankRange !== '26_50' && entries.length >= 3 && entries[0]?.rank === 1;
   const podiumTop3 = showPodium ? entries.slice(0, 3) : [];
   const tableRows = showPodium ? entries.slice(3) : entries;
   const metricType = currentSource?.metric_type ?? 'points';
@@ -486,7 +533,10 @@ export function RankingsHubClient({
                 key={catKey}
                 type="button"
                 data-testid={`rankings-category-pill-${catKey}`}
-                onClick={() => setActiveCategoryKey(catKey)}
+                onClick={() => {
+                  setRankRange('all');
+                  setActiveCategoryKey(catKey);
+                }}
                 className={cn(
                   'min-h-[40px] shrink-0 rounded-xl px-3.5 text-xs font-bold transition border',
                   active
@@ -537,9 +587,46 @@ export function RankingsHubClient({
             )}
           </div>
           <span className="font-bold text-slate-600 tabular-nums">
-            {totalEntries.toLocaleString('vi-VN')} VĐV
+            {!isSearching && totalSnapshotEntries > 0
+              ? `Top ${Math.min(targetTopN, totalSnapshotEntries)} • ${totalSnapshotEntries.toLocaleString('vi-VN')} VĐV`
+              : `${totalEntries.toLocaleString('vi-VN')} VĐV`}
           </span>
         </div>
+
+        {/* Quick Rank-Range Jump Pills when snapshot > 15 rows */}
+        {!isSearching && totalSnapshotEntries > 15 && (
+          <div
+            data-testid="rankings-range-pills"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-slate-100"
+          >
+            {(
+              [
+                { key: 'all', label: `Tất cả (${totalSnapshotEntries})` },
+                { key: 'top10', label: 'Top 10' },
+                { key: '11_25', label: '11 – 25' },
+                ...(totalSnapshotEntries >= 26 ? [{ key: '26_50', label: '26 – 50' }] : []),
+              ] as Array<{ key: 'all' | 'top10' | '11_25' | '26_50'; label: string }>
+            ).map((pill) => {
+              const active = rankRange === pill.key;
+              return (
+                <button
+                  key={pill.key}
+                  type="button"
+                  data-testid={`rankings-range-pill-${pill.key}`}
+                  onClick={() => setRankRange(pill.key)}
+                  className={cn(
+                    'min-h-[36px] shrink-0 rounded-full px-3 text-xs font-extrabold border transition',
+                    active
+                      ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100',
+                  )}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Error State */}
@@ -548,7 +635,9 @@ export function RankingsHubClient({
           <span>{errorMsg}</span>
           <button
             type="button"
-            onClick={() => fetchRankings(activeSourceKey, activeCategoryKey, debouncedSearch, 0, false)}
+            onClick={() =>
+              fetchRankings(activeSourceKey, activeCategoryKey, debouncedSearch, rankRange, 0, false)
+            }
             className="min-h-[36px] rounded-xl bg-white px-3 font-bold text-[#C81E3A] border border-rose-200 hover:bg-rose-100"
           >
             Thử lại
@@ -753,7 +842,14 @@ export function RankingsHubClient({
                 type="button"
                 disabled={loadingMore}
                 onClick={() =>
-                  fetchRankings(activeSourceKey, activeCategoryKey, debouncedSearch, entries.length, true)
+                  fetchRankings(
+                    activeSourceKey,
+                    activeCategoryKey,
+                    debouncedSearch,
+                    rankRange,
+                    entries.length,
+                    true,
+                  )
                 }
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] disabled:opacity-60 transition"
               >
@@ -771,25 +867,49 @@ export function RankingsHubClient({
       {/* Footer Action Bar */}
       <section className="px-3 sm:px-0">
         <div className="rounded-2xl bg-white border border-slate-200/80 p-3 flex flex-wrap items-center justify-between gap-2 shadow-xs">
-          <button
-            type="button"
-            data-testid="rankings-copy-zalo-btn"
-            disabled={entries.length === 0}
-            onClick={() => void handleCopyZalo()}
-            className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl bg-[#0F3D2E] px-4 text-xs font-extrabold text-white hover:bg-[#165B43] disabled:opacity-50 transition"
-          >
-            {copiedZalo ? (
-              <>
-                <Check className="h-4 w-4 text-[#C9A227]" />
-                <span>Đã sao chép Top 10!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-4 w-4 text-[#C9A227]" />
-                <span>Copy Top 10 gửi Zalo</span>
-              </>
+          <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial">
+            <button
+              type="button"
+              data-testid="rankings-copy-zalo-btn"
+              disabled={entries.length === 0}
+              onClick={() => void handleCopyZalo(10)}
+              className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl bg-[#0F3D2E] px-4 text-xs font-extrabold text-white hover:bg-[#165B43] disabled:opacity-50 transition"
+            >
+              {copiedZaloCount === 10 ? (
+                <>
+                  <Check className="h-4 w-4 text-[#C9A227]" />
+                  <span>Đã chép Top 10!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4 text-[#C9A227]" />
+                  <span>Copy Top 10</span>
+                </>
+              )}
+            </button>
+
+            {totalSnapshotEntries >= 15 && (
+              <button
+                type="button"
+                data-testid="rankings-copy-zalo-20-btn"
+                disabled={entries.length === 0}
+                onClick={() => void handleCopyZalo(20)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E]/30 bg-[#ECFDF5] px-3.5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D1FAE5] disabled:opacity-50 transition"
+              >
+                {copiedZaloCount === 20 ? (
+                  <>
+                    <Check className="h-4 w-4 text-[#165B43]" />
+                    <span>Đã chép Top 20!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5 text-[#165B43]" />
+                    <span>Copy Top 20</span>
+                  </>
+                )}
+              </button>
             )}
-          </button>
+          </div>
 
           <a
             href={officialUrl}

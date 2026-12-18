@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import {
   computeRankingDeltas,
+  mergeRankingEntryPages,
   validateRankingSnapshotGuardrail,
   type ExternalRankingCategoryKey,
+  type ExternalRankingEntryInput,
   type ExternalRankingPreviousEntry,
 } from '@tournament-os/engine';
 import { extractRankingsWithGemini } from '@/lib/external-rankings/ai-parser';
@@ -26,6 +28,8 @@ interface QuickImportBody {
   raw_text?: string;
   fetch_url?: string;
   mode?: 'preview' | 'publish';
+  import_strategy?: 'replace' | 'merge_with_current';
+  allow_shrink_override?: boolean;
   note?: string;
 }
 
@@ -88,6 +92,9 @@ export async function POST(request: Request) {
 
     const source = sourceData as unknown as ExternalRankingSourceRow;
     const defaultCountry = source.region_scope === 'vietnam' ? 'VN' : 'US';
+    const targetTopN = Math.max(10, Math.min(source.target_top_n ?? 50, 200));
+    const importStrategy =
+      body.import_strategy === 'merge_with_current' ? 'merge_with_current' : 'replace';
     let rawContent = (body.raw_text ?? '').trim();
     const effectiveUrl = (body.source_url || body.fetch_url || source.source_url).trim();
 
@@ -119,6 +126,7 @@ export async function POST(request: Request) {
       metricType: source.metric_type,
       defaultCountry,
       sourceUrl: effectiveUrl,
+      targetTopN,
     });
 
     const { data: currentPublic } = await (
@@ -132,13 +140,23 @@ export async function POST(request: Request) {
       p_source_key: sourceKey,
       p_category_key: categoryKey,
       p_search: null,
-      p_limit: 200,
+      p_limit: 100,
       p_offset: 0,
     });
 
-    const prevEntries = (
-      (currentPublic as { entries?: ExternalRankingPreviousEntry[] } | null)?.entries ?? []
-    ).map((e) => ({
+    const currentRows = (
+      (currentPublic as {
+        entries?: Array<
+          ExternalRankingPreviousEntry & {
+            club_or_region?: string | null;
+            profile_url?: string | null;
+            avatar_url?: string | null;
+          }
+        >;
+      } | null)?.entries ?? []
+    );
+
+    const prevEntries = currentRows.map((e) => ({
       rank: e.rank,
       player_name: e.player_name,
       player_name_normalized: e.player_name_normalized,
@@ -146,13 +164,33 @@ export async function POST(request: Request) {
       score_value: Number(e.score_value),
     }));
 
+    const baseForMerge: ExternalRankingEntryInput[] = currentRows.map((e) => ({
+      rank: e.rank,
+      player_name: e.player_name,
+      country_code: e.country_code,
+      club_or_region: e.club_or_region ?? null,
+      score_value: Number(e.score_value),
+      profile_url: e.profile_url ?? null,
+      avatar_url: e.avatar_url ?? null,
+    }));
+
+    const incomingRankSet = new Set(extracted.entries.map((e) => e.rank));
+    const finalEntries =
+      importStrategy === 'merge_with_current' && baseForMerge.length > 0
+        ? mergeRankingEntryPages(baseForMerge, extracted.entries, targetTopN)
+        : extracted.entries;
+
     const guardrail = validateRankingSnapshotGuardrail(
-      extracted.entries,
+      finalEntries,
       prevEntries.length,
       source.metric_type,
+      {
+        targetTopN,
+        allowShrinkOverride: body.allow_shrink_override === true,
+      },
     );
 
-    const previewEntries = computeRankingDeltas(extracted.entries, prevEntries);
+    const previewEntries = computeRankingDeltas(finalEntries, prevEntries);
     const effectiveDate =
       body.as_of_date && /^\d{4}-\d{2}-\d{2}$/.test(body.as_of_date.trim())
         ? body.as_of_date.trim()
@@ -164,8 +202,13 @@ export async function POST(request: Request) {
         valid: guardrail.valid,
         errors: guardrail.errors,
         warnings: [...guardrail.warnings, ...extracted.warnings],
+        warning_codes: guardrail.warning_codes ?? [],
         parsed_count: previewEntries.length,
+        incoming_count: extracted.entries.length,
         previous_count: prevEntries.length,
+        target_top_n: targetTopN,
+        import_strategy: importStrategy,
+        merged_incoming_ranks: Array.from(incomingRankSet),
         as_of_date: effectiveDate,
         used_ai: extracted.usedAi,
         entries_preview: previewEntries,
@@ -196,9 +239,13 @@ export async function POST(request: Request) {
       p_category_key: categoryKey,
       p_as_of_date: effectiveDate,
       p_source_url: effectiveUrl,
-      p_entries: extracted.entries,
+      p_entries: finalEntries,
       p_sync_trigger: 'manual_import',
-      p_note: body.note?.trim() || 'Super Admin nhập nhanh qua /admin',
+      p_note:
+        body.note?.trim() ||
+        (importStrategy === 'merge_with_current'
+          ? `Super Admin ghép trang bổ sung (${previewEntries.length}/${targetTopN})`
+          : 'Super Admin nhập nhanh qua /admin'),
     });
 
     if (pubError) {

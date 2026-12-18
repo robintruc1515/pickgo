@@ -28,7 +28,7 @@ import type {
 type PlayerFilter = 'missing' | 'all' | 'vietnam' | 'asia' | 'world';
 
 const FILTER_PILLS: Array<{ key: PlayerFilter; label: string }> = [
-  { key: 'missing', label: 'Thiếu ảnh (Ưu tiên Top đầu)' },
+  { key: 'missing', label: 'Thiếu ảnh (Top 50)' },
   { key: 'all', label: 'Tất cả' },
   { key: 'vietnam', label: '🇻🇳 Việt Nam' },
   { key: 'asia', label: '🌏 Châu Á' },
@@ -50,6 +50,12 @@ export function AdminProPlayerAvatarsPanel() {
   const [total, setTotal] = useState(0);
 
   const [syncingAuto, setSyncingAuto] = useState(false);
+  const [scanProgress, setScanProgress] = useState<{
+    processed: number;
+    total: number;
+    updated: number;
+  } | null>(null);
+  const stopScanRef = useRef(false);
   const [busyPlayerId, setBusyPlayerId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -99,26 +105,66 @@ export function AdminProPlayerAvatarsPanel() {
   const handleAutoScan = async () => {
     setSyncingAuto(true);
     setBanner(null);
+    stopScanRef.current = false;
+
+    let cursor = 0;
+    let totalProcessed = 0;
+    let totalUpdated = 0;
+    let totalSkipped = 0;
+    let totalFailed = 0;
+    let totalCandidates = 0;
+
     try {
-      const res = await fetch('/api/admin/rankings/avatars/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ limit: 20 }),
-      });
-      const json = (await res.json()) as { ok?: boolean; error?: string } & Partial<AvatarSyncResult>;
-      if (!res.ok) {
-        setBanner({ ok: false, message: json.error || 'Quét ảnh tự động thất bại.' });
-      } else {
-        setBanner({
-          ok: true,
-          message: `Đã quét ${json.processed ?? 0} VĐV thiếu ảnh: cập nhật ${json.updated ?? 0}, bỏ qua ${json.skipped ?? 0} (chưa có link hồ sơ), lỗi ${json.failed ?? 0}.`,
+      while (!stopScanRef.current) {
+        const res = await fetch('/api/admin/rankings/avatars/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            batch_size: 12,
+            max_rank: 50,
+            region_scope: filter === 'vietnam' || filter === 'asia' || filter === 'world' ? filter : 'all',
+            cursor_offset: cursor,
+          }),
         });
-        await loadPlayers();
+        const json = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+        } & Partial<AvatarSyncResult>;
+
+        if (!res.ok) {
+          setBanner({ ok: false, message: json.error || 'Quét ảnh tự động thất bại.' });
+          break;
+        }
+
+        totalProcessed += json.processed ?? 0;
+        totalUpdated += json.updated ?? 0;
+        totalSkipped += json.skipped ?? 0;
+        totalFailed += json.failed ?? 0;
+        totalCandidates = json.total_candidates ?? totalCandidates;
+
+        setScanProgress({
+          processed: totalProcessed,
+          total: Math.max(totalCandidates, totalProcessed),
+          updated: totalUpdated,
+        });
+
+        if (!json.has_more || (json.processed ?? 0) === 0) {
+          break;
+        }
+        cursor = json.next_cursor_offset ?? cursor + 12;
       }
+
+      setBanner({
+        ok: true,
+        message: `${stopScanRef.current ? 'Đã dừng giữa chừng — ' : ''}Quét Top 50 hoàn tất ${totalProcessed} VĐV: cập nhật ${totalUpdated}, bỏ qua ${totalSkipped} (chưa có link hồ sơ), lỗi ${totalFailed}.`,
+      });
+      await loadPlayers();
     } catch {
-      setBanner({ ok: false, message: 'Lỗi mạng khi quét ảnh tự động.' });
+      setBanner({ ok: false, message: 'Lỗi mạng khi quét ảnh tự động theo lô.' });
     } finally {
       setSyncingAuto(false);
+      setScanProgress(null);
+      stopScanRef.current = false;
     }
   };
 
@@ -307,9 +353,23 @@ export function AdminProPlayerAvatarsPanel() {
               <Sparkles className="h-4 w-4 text-[#C9A227]" />
             )}
             <span>
-              {syncingAuto ? 'Đang quét hồ sơ gốc...' : '✨ Tự động quét ảnh từ hồ sơ gốc'}
+              {syncingAuto && scanProgress
+                ? `Đang quét ảnh Top 50: ${scanProgress.processed}/${scanProgress.total}...`
+                : '✨ Tự động quét ảnh Top 50'}
             </span>
           </button>
+
+          {syncingAuto && (
+            <button
+              type="button"
+              onClick={() => {
+                stopScanRef.current = true;
+              }}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-3.5 text-xs font-extrabold text-[#C81E3A] hover:bg-rose-100"
+            >
+              Dừng
+            </button>
+          )}
 
           <div className="relative flex-1 min-w-[220px]">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
