@@ -31,6 +31,27 @@ interface HubRosterRow {
   is_active: boolean | null;
 }
 
+interface HubTournamentRow {
+  id: string;
+  name: string | null;
+  slug: string | null;
+  status: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  start_time: string | null;
+  location: string | null;
+  venue_name: string | null;
+  venue_address: string | null;
+  court_count: number | null;
+  club_id: string | null;
+  created_by: string | null;
+  organizer_type: string | null;
+  organizer_name: string | null;
+  logo_url: string | null;
+  auto_cleanup_exempt: boolean | null;
+  clubs: unknown;
+}
+
 export default async function TournamentsHubPage({
   searchParams,
 }: {
@@ -52,15 +73,19 @@ export default async function TournamentsHubPage({
   const [{ data: rawTournaments }, { data: staffRows }] = await Promise.all([
     safeSupabaseQuery(
       () =>
-        supabase
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase as any)
           .from('tournaments')
           .select(
-            'id, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, court_count, club_id, created_by, organizer_type, organizer_name, logo_url, clubs!tournaments_club_id_fkey(name, slug, logo_url)',
+            'id, name, slug, status, start_date, end_date, start_time, location, venue_name, venue_address, court_count, club_id, created_by, organizer_type, organizer_name, logo_url, auto_cleanup_exempt, clubs!tournaments_club_id_fkey(name, slug, logo_url)',
           )
           .is('deleted_at', null)
           .order('start_date', { ascending: false })
-          .limit(40),
-      [],
+          .limit(40) as PromiseLike<{
+          data: HubTournamentRow[] | null;
+          error: unknown;
+        }>,
+      [] as HubTournamentRow[],
     ),
     safeSupabaseQuery(
       () =>
@@ -76,7 +101,7 @@ export default async function TournamentsHubPage({
   const tournamentIds = (rawTournaments ?? []).map((t) => t.id).filter(Boolean);
 
   // Auxiliary isolated queries (never crash page if categories/teams/roster fail)
-  const [{ data: categoryRows }, { data: teamRows }] =
+  const [{ data: categoryRows }, { data: teamRows }, { data: startedMatchRows }] =
     tournamentIds.length > 0
       ? await Promise.all([
           safeSupabaseQuery(
@@ -101,8 +126,21 @@ export default async function TournamentsHubPage({
               }>,
             [] as HubTeamRow[],
           ),
+          safeSupabaseQuery(
+            () =>
+              supabase
+                .from('matches')
+                .select('tournament_id')
+                .in('tournament_id', tournamentIds)
+                .in('status', ['in_progress', 'submitted', 'completed', 'walkover']),
+            [] as Array<{ tournament_id: string }>,
+          ),
         ])
-      : [{ data: [] as HubCategoryRow[] }, { data: [] as HubTeamRow[] }];
+      : [
+          { data: [] as HubCategoryRow[] },
+          { data: [] as HubTeamRow[] },
+          { data: [] as Array<{ tournament_id: string }> },
+        ];
 
   const activeTeamIds = (teamRows ?? [])
     .filter((tm) => !tm.withdrawn)
@@ -159,6 +197,7 @@ export default async function TournamentsHubPage({
 
   const staffTournamentIds = new Set((staffRows ?? []).map((r) => r.tournament_id));
   const staffClubIds = new Set(cachedStaffClubIds ?? []);
+  const startedTournamentIds = new Set((startedMatchRows ?? []).map((m) => m.tournament_id));
 
   const tournaments: TournamentHubItem[] = (rawTournaments ?? []).map((t) => {
     const clubObj = t.clubs as unknown as {
@@ -202,6 +241,10 @@ export default async function TournamentsHubPage({
       teams_count: teamsCount,
       players_count: playersCount,
       is_manager: isManager,
+      auto_cleanup_exempt: Boolean(
+        (t as unknown as { auto_cleanup_exempt?: boolean | null }).auto_cleanup_exempt,
+      ),
+      has_started_matches: startedTournamentIds.has(t.id),
     };
   });
 

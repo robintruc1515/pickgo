@@ -75,6 +75,7 @@ export async function updateSession(request: NextRequest) {
     '/overlay',
     '/api/push/dispatch',
     '/api/cron/news-bot',
+    '/api/cron/cleanup-expired-tournaments',
     '/api/referee/promote-match',
   ];
   if (
@@ -101,6 +102,7 @@ export async function updateSession(request: NextRequest) {
     '/news',
     '/api/push/dispatch',
     '/api/cron/news-bot',
+    '/api/cron/cleanup-expired-tournaments',
     '/api/referee/promote-match',
   ];
   const isPublic =

@@ -53,6 +53,7 @@ import {
   formatCategoryDisplayLabel,
   type TournamentCardCategoryItem,
 } from '@/lib/tournament-card-summary';
+import { computeExpiredGraceCountdown } from '@/lib/tournaments/admin-tournament-cleanup';
 
 export interface TournamentHubItem {
   id: string;
@@ -78,6 +79,8 @@ export interface TournamentHubItem {
   teams_count: number;
   players_count?: number;
   is_manager: boolean;
+  auto_cleanup_exempt?: boolean;
+  has_started_matches?: boolean;
 }
 
 interface TournamentsHubClientProps {
@@ -186,7 +189,7 @@ export function TournamentsHubClient({
       }
       return true;
     });
-  }, [tournaments, filter, search, clubFilter]);
+  }, [tournaments, filter, search, clubFilter, hiddenTournamentIds]);
 
   const { priorityTournaments, completedTournaments } = useMemo(() => {
     const active: TournamentHubItem[] = [];
@@ -282,6 +285,32 @@ export function TournamentsHubClient({
             <h2 className="mt-1.5 text-[17px] font-bold leading-snug text-[#0F172A] line-clamp-2">
               {t.name}
             </h2>
+
+            {(t.is_manager || isPlatformAdmin) && (() => {
+              const expiredDaysLeft = computeExpiredGraceCountdown({
+                startDate: t.start_date,
+                endDate: t.end_date,
+                status: t.status,
+                autoCleanupExempt: t.auto_cleanup_exempt,
+                hasStartedMatches: t.has_started_matches,
+              });
+              if (expiredDaysLeft === null) return null;
+              return (
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/90 px-2.5 py-1.5 text-[11px] font-bold text-amber-900">
+                  <span>
+                    {expiredDaysLeft === 0
+                      ? '⏰ Quá hạn • Sắp tự lưu trữ'
+                      : `⏰ Quá hạn • Tự lưu trữ sau ${expiredDaysLeft} ngày`}
+                  </span>
+                  <Link
+                    href={`/tournaments/${t.id}`}
+                    className="font-extrabold text-[#0F3D2E] hover:underline whitespace-nowrap"
+                  >
+                    Đổi ngày / Hoàn thành →
+                  </Link>
+                </div>
+              );
+            })()}
 
             <div className="mt-1.5 space-y-1 text-[13px] text-slate-600 tabular-nums">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">

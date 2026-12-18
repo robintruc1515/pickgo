@@ -107,6 +107,8 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   super_admin_hard_delete_tournament: 'Xóa vĩnh viễn giải đấu rác (Super Admin)',
   super_admin_archive_tournament: 'Lưu trữ / ẩn giải đấu (Super Admin)',
   super_admin_restore_tournament: 'Khôi phục giải đấu đã lưu trữ (Super Admin)',
+  auto_archive_expired_tournament: 'Tự động lưu trữ giải đấu quá hạn',
+  auto_purge_expired_tournament: 'Tự động xóa vĩnh viễn giải quá hạn',
   super_admin_resync_tournament_stats: 'Đồng bộ lại thành tích & danh hiệu VĐV của giải',
   super_admin_upsert_draw_preset: 'Cập nhật kịch bản chia bảng (Super Admin)',
   super_admin_disable_draw_preset: 'Tắt kịch bản chia bảng (Super Admin)',

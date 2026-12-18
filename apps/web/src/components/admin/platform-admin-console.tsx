@@ -12,8 +12,10 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Crown,
   ExternalLink,
+  Eye,
   Ghost,
   GitMerge,
   History,
@@ -77,7 +79,11 @@ import {
 import { SuperAdminPresetDrawModal } from '@/components/draw/super-admin-preset-draw-modal';
 import { SuperAdminDrawHistoryModal } from '@/components/draw/super-admin-draw-history-modal';
 import type { TournamentCleanupTarget } from '@/components/admin/super-admin-delete-tournament-modal';
-import { translateTournamentDeleteRpcError } from '@/lib/tournaments/admin-tournament-cleanup';
+import {
+  computeAutoPurgeRemainingDays,
+  translateTournamentDeleteRpcError,
+  type ExpiredCleanupPreviewResult,
+} from '@/lib/tournaments/admin-tournament-cleanup';
 
 const SuperAdminDeleteTournamentModal = dynamic(
   () =>
@@ -441,6 +447,10 @@ export function PlatformAdminConsole({
     done: number;
     total: number;
   } | null>(null);
+  const [expiredPreview, setExpiredPreview] = useState<ExpiredCleanupPreviewResult | null>(null);
+  const [expiredPreviewLoading, setExpiredPreviewLoading] = useState(false);
+  const [expiredRunConfirmOpen, setExpiredRunConfirmOpen] = useState(false);
+  const [expiredRunning, setExpiredRunning] = useState(false);
 
   // Feedback toast
   const [toast, setToast] = useState<{
@@ -713,7 +723,7 @@ export function PlatformAdminConsole({
     async (t: AdminTournamentItem) => {
       if (restoringTourId) return;
       setRestoringTourId(t.id);
-      const { error } = await callRpc('admin_restore_tournament', {
+      const { data, error } = await callRpc('admin_restore_tournament', {
         p_tournament_id: t.id,
         p_reason: 'Super Admin khôi phục từ /admin',
       });
@@ -722,7 +732,13 @@ export function PlatformAdminConsole({
         showToast('error', translateTournamentDeleteRpcError(error.message));
         return;
       }
-      showToast('success', `Đã khôi phục giải "${t.name}" về danh sách hoạt động.`);
+      const res = (data ?? {}) as { was_auto_expired?: boolean };
+      showToast(
+        'success',
+        res.was_auto_expired
+          ? `Đã khôi phục "${t.name}" & miễn tự động ẩn — nhớ cập nhật lại ngày thi đấu mới nếu giải còn diễn ra.`
+          : `Đã khôi phục giải "${t.name}" về danh sách hoạt động.`,
+      );
       void Promise.all([
         fetchTournaments(tourScope, tourSearch, tourOffset),
         fetchOverview(),
@@ -730,6 +746,48 @@ export function PlatformAdminConsole({
     },
     [callRpc, fetchOverview, fetchTournaments, restoringTourId, showToast, tourOffset, tourScope, tourSearch],
   );
+
+  const handlePreviewExpiredCleanup = useCallback(async () => {
+    if (expiredPreviewLoading) return;
+    setExpiredPreviewLoading(true);
+    const { data, error } = await callRpc('admin_run_expired_tournament_cleanup', {
+      p_archive_grace_days: 3,
+      p_purge_after_days: 7,
+      p_dry_run: true,
+    });
+    setExpiredPreviewLoading(false);
+    if (error) {
+      showToast('error', translateTournamentDeleteRpcError(error.message));
+      return;
+    }
+    setExpiredPreview(data as ExpiredCleanupPreviewResult);
+  }, [callRpc, expiredPreviewLoading, showToast]);
+
+  const handleExecuteExpiredCleanup = useCallback(async () => {
+    if (expiredRunning) return;
+    setExpiredRunning(true);
+    const { data, error } = await callRpc('admin_run_expired_tournament_cleanup', {
+      p_archive_grace_days: 3,
+      p_purge_after_days: 7,
+      p_dry_run: false,
+    });
+    setExpiredRunning(false);
+    setExpiredRunConfirmOpen(false);
+    if (error) {
+      showToast('error', translateTournamentDeleteRpcError(error.message));
+      return;
+    }
+    const res = data as ExpiredCleanupPreviewResult;
+    setExpiredPreview(res);
+    showToast(
+      'success',
+      `Đã tự lưu trữ ${res.archived_count} giải quá hạn và xóa vĩnh viễn ${res.purged_count} giải hết hạn lưu trữ.`,
+    );
+    void Promise.all([
+      fetchTournaments(tourScope, tourSearch, tourOffset),
+      fetchOverview(),
+    ]);
+  }, [callRpc, expiredRunning, fetchOverview, fetchTournaments, showToast, tourOffset, tourScope, tourSearch]);
 
   const handleBulkDeleteSelectedJunk = useCallback(async () => {
     if (selectedJunkIds.length === 0 || bulkDeleteProgress) return;
@@ -2421,6 +2479,139 @@ export function PlatformAdminConsole({
       {/* ===================================================================== */}
       {activeTab === 'tournaments' && (
         <div className="space-y-4">
+          {/* Expired Auto-Cleanup Control Card (2-Stage: 3d archive -> 7d purge) */}
+          <div
+            data-testid="admin-expired-cleanup-card"
+            className="rounded-2xl bg-gradient-to-br from-white to-amber-50/40 border border-[#C9A227]/35 p-3.5 sm:p-4 shadow-xs space-y-3"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+              <div className="space-y-0.5 min-w-0">
+                <h3 className="text-sm font-extrabold text-[#0F3D2E] flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-[#C9A227] shrink-0" />
+                  <span>⏰ Tự động dọn giải quá hạn (3 ngày ẩn • 7 ngày xóa hẳn)</span>
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Chạy tự động 03:00 sáng mỗi ngày (UTC+7). Bảo vệ tuyệt đối giải đang đấu, hoàn thành lịch sử, có sổ quỹ/cúp và giải sắp tới.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-testid="admin-preview-expired-cleanup-btn"
+                  disabled={expiredPreviewLoading}
+                  onClick={() => void handlePreviewExpiredCleanup()}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E]/30 bg-white px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] transition disabled:opacity-50"
+                >
+                  {expiredPreviewLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Eye className="w-3.5 h-3.5" />
+                  )}
+                  <span>👁 Xem trước giải quá hạn</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="admin-run-expired-cleanup-btn"
+                  disabled={expiredRunning}
+                  onClick={() => {
+                    if (!expiredPreview) {
+                      void handlePreviewExpiredCleanup();
+                    }
+                    setExpiredRunConfirmOpen(true);
+                  }}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-extrabold text-white hover:bg-[#165B43] transition disabled:opacity-50"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[#C9A227]" />
+                  <span>🧹 Quét &amp; lưu trữ ngay</span>
+                </button>
+              </div>
+            </div>
+
+            {expiredPreview && (
+              <div
+                data-testid="admin-expired-cleanup-preview-panel"
+                className="rounded-xl border border-slate-200 bg-white p-3 space-y-2.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-extrabold text-slate-800">
+                    {expiredPreview.dry_run ? 'Kết quả xem trước (Dry-run)' : 'Kết quả vừa thực thi'} • Mốc quá hạn &lt;{' '}
+                    <span className="tabular-nums">{expiredPreview.cutoff_date}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setExpiredPreview(null)}
+                    className="text-[11px] font-bold text-slate-500 hover:text-slate-800"
+                  >
+                    Đóng ✕
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-xl bg-amber-50 border border-amber-200/80 px-3 py-2">
+                    <p className="text-[11px] font-bold text-amber-900">Nấc 1 • Tự lưu trữ (3 ngày)</p>
+                    <p className="text-base font-extrabold text-amber-950 tabular-nums">
+                      {expiredPreview.dry_run
+                        ? `${expiredPreview.to_archive_count} giải`
+                        : `${expiredPreview.archived_count}/${expiredPreview.to_archive_count} giải`}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-rose-50 border border-rose-200/80 px-3 py-2">
+                    <p className="text-[11px] font-bold text-[#C81E3A]">Nấc 2 • Xóa vĩnh viễn (7 ngày)</p>
+                    <p className="text-base font-extrabold text-[#C81E3A] tabular-nums">
+                      {expiredPreview.dry_run
+                        ? `${expiredPreview.to_purge_count} giải`
+                        : `${expiredPreview.purged_count}/${expiredPreview.to_purge_count} giải`}
+                    </p>
+                  </div>
+                </div>
+
+                {(expiredPreview.archived_tournaments?.length ?? 0) > 0 && (
+                  <div className="space-y-1">
+                    <p className="font-bold text-slate-700">Danh sách Nấc 1 (tự ẩn khỏi /tournaments):</p>
+                    <ul className="space-y-1 max-h-40 overflow-y-auto">
+                      {expiredPreview.archived_tournaments.map((item) => (
+                        <li
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5"
+                        >
+                          <span className="font-semibold text-slate-800 truncate">{item.name}</span>
+                          <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
+                            {formatDateVN(item.start_date)} • {item.teams_count ?? 0} đội
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {(expiredPreview.purged_tournaments?.length ?? 0) > 0 && (
+                  <div className="space-y-1">
+                    <p className="font-bold text-[#C81E3A]">Danh sách Nấc 2 (xóa vĩnh viễn):</p>
+                    <ul className="space-y-1 max-h-32 overflow-y-auto">
+                      {expiredPreview.purged_tournaments.map((item) => (
+                        <li
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-rose-50/70 px-2.5 py-1.5"
+                        >
+                          <span className="font-semibold text-rose-950 truncate">{item.name}</span>
+                          <span className="text-[11px] text-[#C81E3A] tabular-nums shrink-0">
+                            Ẩn từ {formatDateVN(item.deleted_at)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {expiredPreview.to_archive_count === 0 && expiredPreview.to_purge_count === 0 && (
+                  <p className="text-emerald-800 font-semibold">
+                    ✓ Không có giải quá hạn nào cần dọn dẹp ở thời điểm hiện tại.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Search & Scope Filter Chips */}
           <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-xs space-y-3">
             <div className="relative">
@@ -2663,6 +2854,23 @@ export function PlatformAdminConsole({
                               📦 Đã lưu trữ
                             </span>
                           )}
+                          {isArchived && (() => {
+                            const purgeDaysLeft = computeAutoPurgeRemainingDays(
+                              t.deleted_at,
+                              t.delete_reason,
+                            );
+                            if (purgeDaysLeft === null) return null;
+                            return (
+                              <span
+                                data-testid={`admin-auto-purge-badge-${t.id}`}
+                                className="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-extrabold text-amber-900 tabular-nums"
+                              >
+                                {purgeDaysLeft === 0
+                                  ? '⏰ Quá hạn tự động • Sắp xóa hẳn'
+                                  : `⏰ Quá hạn tự động • Xóa hẳn sau ${purgeDaysLeft} ngày`}
+                              </span>
+                            );
+                          })()}
                         </div>
 
                         <h3 className="text-sm font-extrabold text-slate-900 line-clamp-2">
@@ -3283,6 +3491,61 @@ export function PlatformAdminConsole({
                   <Trash2 className="w-4 h-4" />
                 )}
                 <span>Xóa {selectedJunkIds.length} giải</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {expiredRunConfirmOpen && (
+        <div
+          className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4"
+          onClick={() => {
+            if (!expiredRunning) setExpiredRunConfirmOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            data-testid="expired-cleanup-confirm-dialog"
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#0F3D2E]">
+                Chạy quét dọn giải quá hạn ngay
+              </p>
+              <h3 className="text-base font-extrabold text-slate-900">
+                Xác nhận lưu trữ giải quá hạn 3 ngày &amp; xóa giải đã ẩn đủ 7 ngày?
+              </h3>
+              <p className="text-xs text-slate-600">
+                {expiredPreview
+                  ? `Dự kiến: ${expiredPreview.to_archive_count} giải vào lưu trữ, ${expiredPreview.to_purge_count} giải xóa vĩnh viễn. Các giải đang đấu, hoàn thành hoặc có quỹ/cúp được bảo vệ tuyệt đối.`
+                  : 'Hệ thống sẽ chỉ ẩn các giải quá hạn trên 3 ngày chưa thi đấu, chưa phát sinh quỹ/cúp và bảo vệ tuyệt đối giải lịch sử.'}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={expiredRunning}
+                onClick={() => setExpiredRunConfirmOpen(false)}
+                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-run-expired-cleanup-btn"
+                disabled={expiredRunning}
+                onClick={() => void handleExecuteExpiredCleanup()}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#0F3D2E] text-white text-sm font-extrabold hover:bg-[#165B43] disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+              >
+                {expiredRunning ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4 text-[#C9A227]" />
+                )}
+                <span>Xác nhận chạy ngay</span>
               </button>
             </div>
           </div>

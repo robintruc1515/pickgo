@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeAutoPurgeRemainingDays,
+  computeExpiredGraceCountdown,
   evaluateTournamentDeleteGuard,
   extractPublicAssetLogoPath,
   isExactTournamentNameMatch,
@@ -94,5 +96,76 @@ describe('admin-tournament-cleanup helpers', () => {
     expect(translateTournamentDeleteRpcError('CANNOT_HARD_DELETE_HAS_AWARDS')).toContain(
       'cúp',
     );
+  });
+
+  it('computes 3-day expired grace countdown and respects exemptions/started matches', () => {
+    expect(
+      computeExpiredGraceCountdown({
+        startDate: '2026-12-18',
+        status: 'registration',
+        todayIsoVN: '2026-12-18',
+      }),
+    ).toBeNull();
+
+    expect(
+      computeExpiredGraceCountdown({
+        startDate: '2026-12-17',
+        status: 'registration',
+        todayIsoVN: '2026-12-18',
+      }),
+    ).toBe(3);
+
+    expect(
+      computeExpiredGraceCountdown({
+        startDate: '2026-12-15',
+        status: 'registration',
+        todayIsoVN: '2026-12-18',
+      }),
+    ).toBe(1);
+
+    expect(
+      computeExpiredGraceCountdown({
+        startDate: '2026-12-14',
+        status: 'registration',
+        todayIsoVN: '2026-12-18',
+      }),
+    ).toBe(0);
+
+    expect(
+      computeExpiredGraceCountdown({
+        startDate: '2026-12-14',
+        status: 'completed',
+        todayIsoVN: '2026-12-18',
+      }),
+    ).toBeNull();
+
+    expect(
+      computeExpiredGraceCountdown({
+        startDate: '2026-12-14',
+        status: 'registration',
+        autoCleanupExempt: true,
+        todayIsoVN: '2026-12-18',
+      }),
+    ).toBeNull();
+
+    expect(
+      computeExpiredGraceCountdown({
+        startDate: '2026-12-14',
+        status: 'registration',
+        hasStartedMatches: true,
+        todayIsoVN: '2026-12-18',
+      }),
+    ).toBeNull();
+  });
+
+  it('computes remaining purge days only for auto_expired archived tournaments', () => {
+    const baseMs = Date.UTC(2026, 11, 18, 12, 0, 0);
+    const twoDaysAgoIso = new Date(baseMs - 2 * 86_400_000).toISOString();
+    expect(
+      computeAutoPurgeRemainingDays(twoDaysAgoIso, 'auto_expired_after_3_days', 7, baseMs),
+    ).toBe(5);
+    expect(
+      computeAutoPurgeRemainingDays(twoDaysAgoIso, 'Super Admin lưu trữ giải đấu', 7, baseMs),
+    ).toBeNull();
   });
 });

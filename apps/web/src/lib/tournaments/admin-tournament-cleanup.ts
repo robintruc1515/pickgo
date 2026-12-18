@@ -121,3 +121,122 @@ export function translateTournamentDeleteRpcError(rawMessage: string): string {
   }
   return msg || 'Không thể thực hiện thao tác. Vui lòng thử lại.';
 }
+
+export interface ExpiredCleanupCandidateItem {
+  id: string;
+  name: string;
+  slug?: string | null;
+  club_name?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  status?: string | null;
+  teams_count?: number;
+  deleted_at?: string | null;
+  delete_reason?: string | null;
+}
+
+export interface ExpiredCleanupSkippedItem {
+  id: string;
+  name: string;
+  start_date?: string | null;
+  reason: string;
+}
+
+export interface ExpiredCleanupPreviewResult {
+  dry_run: boolean;
+  cutoff_date: string;
+  purge_before: string;
+  archive_grace_days: number;
+  purge_after_days: number;
+  to_archive_count: number;
+  archived_count: number;
+  archived_tournaments: ExpiredCleanupCandidateItem[];
+  to_purge_count: number;
+  purged_count: number;
+  purged_tournaments: ExpiredCleanupCandidateItem[];
+  skipped_reasons: ExpiredCleanupSkippedItem[];
+}
+
+export function getTodayIsoVietnam(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const year = parts.find((p) => p.type === 'year')?.value ?? '1970';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
+function parseIsoDayUtcMs(isoDate: string | null | undefined): number | null {
+  if (!isoDate) return null;
+  const dateOnly = isoDate.slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateOnly);
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const ms = Date.UTC(y, m - 1, d);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Returns remaining whole days before auto-archive for expired unplayed tournaments.
+ * Returns `null` when protected, exempted, cancelled/completed/in_progress, or not yet expired.
+ * Returns `0` when already past the grace cutoff and pending next daily cron sweep.
+ */
+export function computeExpiredGraceCountdown({
+  startDate,
+  endDate,
+  status,
+  autoCleanupExempt = false,
+  hasStartedMatches = false,
+  todayIsoVN,
+  graceDays = 3,
+}: {
+  startDate?: string | null;
+  endDate?: string | null;
+  status: string;
+  autoCleanupExempt?: boolean;
+  hasStartedMatches?: boolean;
+  todayIsoVN?: string;
+  graceDays?: number;
+}): number | null {
+  if (autoCleanupExempt || hasStartedMatches) return null;
+  const normalized = (status || '').toLowerCase();
+  if (['in_progress', 'completed', 'archived', 'cancelled'].includes(normalized)) {
+    return null;
+  }
+
+  const effectiveIso = endDate || startDate;
+  const effectiveMs = parseIsoDayUtcMs(effectiveIso);
+  const todayMs = parseIsoDayUtcMs(todayIsoVN ?? getTodayIsoVietnam());
+  if (effectiveMs === null || todayMs === null) return null;
+
+  const daysPast = Math.floor((todayMs - effectiveMs) / 86_400_000);
+  if (daysPast <= 0) return null;
+
+  if (daysPast > graceDays) return 0;
+  return Math.max(1, graceDays - daysPast + 1);
+}
+
+/**
+ * Computes remaining whole days before a tournament auto-archived by cron (`auto_expired_%`)
+ * is permanently purged (default 7 days after `deleted_at`).
+ */
+export function computeAutoPurgeRemainingDays(
+  deletedAt: string | null | undefined,
+  deleteReason: string | null | undefined,
+  purgeAfterDays = 7,
+  nowMs = Date.now(),
+): number | null {
+  if (!deletedAt || !deleteReason || !deleteReason.startsWith('auto_expired_')) {
+    return null;
+  }
+  const deletedMs = Date.parse(deletedAt);
+  if (!Number.isFinite(deletedMs)) return null;
+  const purgeAtMs = deletedMs + Math.max(1, purgeAfterDays) * 86_400_000;
+  return Math.max(0, Math.ceil((purgeAtMs - nowMs) / 86_400_000));
+}
