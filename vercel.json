@@ -11,12 +11,8 @@
       "schedule": "0 0 * * *"
     },
     {
-      "path": "/api/cron/sync-external-rankings",
-      "schedule": "0 23 * * 1,4"
-    },
-    {
-      "path": "/api/cron/sync-external-avatars",
-      "schedule": "0 */6 * * *"
+      "path": "/api/cron/daily",
+      "schedule": "0 23 * * *"
     }
   ]
 }
