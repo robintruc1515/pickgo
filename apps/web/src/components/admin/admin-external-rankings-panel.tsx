@@ -311,7 +311,7 @@ export function AdminExternalRankingsPanel() {
   };
 
   return (
-    <div data-testid="admin-external-rankings-panel" className="space-y-4">
+    <div data-testid="admin-external-rankings-panel" className="space-y-4 pt-1">
       {/* Sub-tab switcher: Sources & Sync vs Pro Player Avatars */}
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-white border border-slate-200/80 p-1.5 shadow-xs">
         <button
@@ -347,14 +347,14 @@ export function AdminExternalRankingsPanel() {
       ) : (
         <>
           {/* Top Hero & Controls */}
-          <div className="mt-1 scroll-mt-28 rounded-3xl bg-gradient-to-br from-[#0F3D2E] via-[#134E3A] to-[#165B43] px-4 pt-5 pb-5 sm:p-6 text-white shadow-md space-y-4">
+          <div className="mt-1 scroll-mt-28 overflow-visible rounded-3xl bg-gradient-to-br from-[#0F3D2E] via-[#134E3A] to-[#165B43] px-4 pt-5 pb-5 sm:p-6 text-white shadow-md space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1.5 min-w-0 flex-1">
+          <div className="space-y-1.5 min-w-0 flex-1 overflow-visible">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-[#C9A227]/40 px-2.5 py-1 text-[11px] font-extrabold text-[#FDE68A] whitespace-normal">
               <Crown className="h-3.5 w-3.5 shrink-0" />
               <span>Cron 2 lần/tuần (Thứ 2 &amp; Thứ 5 • 06:00 VN)</span>
             </span>
-            <h2 className="pt-0.5 text-[18px] sm:text-xl font-extrabold tracking-tight leading-[1.35] text-white break-words">
+            <h2 className="pt-1 text-[18px] sm:text-xl font-extrabold tracking-tight leading-[1.4] text-white break-words">
               🏆 Điều phối BXH Việt Nam &amp; Thế giới
             </h2>
             <p className="text-xs text-emerald-100/90 leading-relaxed max-w-2xl">
@@ -432,7 +432,7 @@ export function AdminExternalRankingsPanel() {
           </div>
 
           {syncBanner.results && syncBanner.results.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
               {syncBanner.results.map((r) => {
                 const parserLabel =
                   r.parser_used === 'json_api'
@@ -444,46 +444,69 @@ export function AdminExternalRankingsPanel() {
                         : r.parser_used === 'manual_only'
                           ? 'Nhập tay'
                           : null;
+                const isManual =
+                  r.status_mode === 'manual_assisted' || Boolean(r.manual_required);
+                const isSynced = !isManual && r.ok;
+                const statusBadgeText =
+                  r.status_badge ||
+                  (isManual
+                    ? r.source_key === 'dupr_vietnam'
+                      ? 'DUPR khóa đăng nhập'
+                      : 'Cần nhập nhanh'
+                    : isSynced
+                      ? `✓ ${r.entries_count ?? 0} VĐV`
+                      : r.http_status && r.http_status >= 300
+                        ? `HTTP ${r.http_status}`
+                        : 'Lỗi nguồn');
                 return (
                   <div
                     key={r.source_key}
                     data-testid={`sync-result-card-${r.source_key}`}
-                    className="rounded-xl bg-white/90 border border-black/10 px-3 py-2.5 flex flex-col gap-1.5 min-w-0"
+                    className="flex flex-col gap-1.5 rounded-xl bg-white border border-black/10 p-3 min-w-0 overflow-hidden"
                   >
                     <div className="flex items-center justify-between gap-2 min-w-0">
-                      <span className="font-extrabold text-slate-900 text-xs break-words min-w-0">
+                      <span className="font-extrabold text-slate-900 text-xs sm:text-[13px] leading-snug break-words min-w-0">
                         {r.display_name}
                       </span>
-                      {parserLabel && (
-                        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                          {parserLabel}
-                        </span>
-                      )}
+                      <span
+                        className={cn(
+                          'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap border',
+                          isManual
+                            ? 'bg-amber-100 text-amber-900 border-amber-200'
+                            : isSynced
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                              : 'bg-rose-100 text-rose-800 border-rose-200',
+                        )}
+                      >
+                        {statusBadgeText}
+                      </span>
                     </div>
                     <p
                       className={cn(
-                        'text-[11px] font-bold leading-snug whitespace-normal break-words',
-                        r.manual_required
-                          ? 'text-sky-800'
-                          : r.ok
-                            ? 'text-emerald-700'
-                            : 'text-amber-800',
+                        'text-xs leading-relaxed whitespace-normal break-words',
+                        isSynced ? 'text-emerald-800 font-medium' : 'text-amber-900 font-medium',
                       )}
                     >
-                      {r.manual_required
-                        ? r.error || 'Cần nhập nhanh (nguồn khóa đăng nhập)'
-                        : r.ok
-                          ? `✓ Đã đồng bộ ${r.categories_synced ?? 1}/${r.total_categories ?? 1} bảng • Top ${r.entries_count ?? 0} VĐV`
-                          : r.error || 'Giữ nguyên bản đã công bố'}
+                      {parserLabel && (
+                        <span className="mr-1.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 align-middle">
+                          {parserLabel}
+                        </span>
+                      )}
+                      {isManual
+                        ? r.error ||
+                          'Cần nhập nhanh (nguồn khóa đăng nhập) — giữ nguyên bản đã công bố.'
+                        : isSynced
+                          ? `Đã đồng bộ ${r.categories_synced ?? 1}/${r.total_categories ?? 1} bảng • Top ${r.entries_count ?? 0} VĐV`
+                          : r.error || 'Giữ nguyên bản đã công bố.'}
                     </p>
-                    {(r.manual_required || !r.ok) && (
+                    {(isManual || !r.ok) && (
                       <div>
                         <button
                           type="button"
                           onClick={() => openImportModal(r.source_key)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#0F3D2E] px-2.5 text-[11px] font-extrabold text-white hover:bg-[#165B43] transition"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#0F3D2E] px-3 text-xs font-extrabold text-white hover:bg-[#165B43] transition"
                         >
-                          <span>📥 Dán bảng ngay</span>
+                          <span>📥 Nhập nhanh</span>
                         </button>
                       </div>
                     )}

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   inferIsoFromFlagUrl,
@@ -155,5 +157,17 @@ describe('external-rankings multi-source parsers', () => {
     expect(map.get('singles_men')).toHaveLength(4);
     expect(map.get('singles_women')).toHaveLength(4);
     expect(map.get('doubles_men')![0]).toMatchObject({ rank: 1, player_name: 'MD 1', score_value: 7.0 });
+  });
+
+  it('guards admin sync result banner cards against overflow and column overlap', () => {
+    const panelPath = resolve(
+      __dirname,
+      '../../../components/admin/admin-external-rankings-panel.tsx',
+    );
+    const source = readFileSync(panelPath, 'utf8');
+    expect(source).toContain('grid-cols-1 md:grid-cols-2 gap-2.5');
+    expect(source).toContain('min-w-0 overflow-hidden');
+    expect(source).toContain('whitespace-normal break-words');
+    expect(source).toContain('📥 Nhập nhanh');
   });
 });

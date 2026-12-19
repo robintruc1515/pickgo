@@ -118,6 +118,8 @@ export interface SyncSourceResult {
   categories_synced?: number;
   total_categories?: number;
   manual_required?: boolean;
+  status_mode?: 'synced' | 'manual_assisted' | 'error';
+  status_badge?: string;
   parser_used?: 'json_api' | 'html_dom' | 'jina_reader_ai' | 'manual_only';
   final_url?: string;
   http_status?: number;

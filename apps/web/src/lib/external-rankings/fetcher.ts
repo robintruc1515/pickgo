@@ -731,10 +731,16 @@ export async function syncExternalRankingSource(
       display_name: source.display_name,
       ok: true,
       manual_required: true,
+      status_mode: 'manual_assisted',
+      status_badge:
+        source.source_key === 'dupr_vietnam' ? 'DUPR khóa đăng nhập' : 'Cần nhập nhanh',
       parser_used: 'manual_only',
       final_url: source.source_url,
       http_status: 200,
-      error: 'Cần nhập nhanh (DUPR khóa lọc Việt Nam sau đăng nhập)',
+      error:
+        source.source_key === 'dupr_vietnam'
+          ? 'DUPR khóa bộ lọc Việt Nam sau đăng nhập — giữ nguyên bản đã công bố. Bấm Nhập nhanh để dán bảng.'
+          : 'Nguồn yêu cầu đăng nhập — giữ nguyên bản đã công bố. Bấm Nhập nhanh để dán bảng.',
     };
   }
 
@@ -925,6 +931,8 @@ export async function syncExternalRankingSource(
         source_key: source.source_key,
         display_name: source.display_name,
         ok: false,
+        status_mode: 'error',
+        status_badge: httpStatus && httpStatus >= 300 ? `HTTP ${httpStatus}` : 'Lỗi nguồn',
         parser_used: parserUsed,
         final_url: finalUrl,
         http_status: httpStatus,
@@ -1024,6 +1032,8 @@ export async function syncExternalRankingSource(
         source_key: source.source_key,
         display_name: source.display_name,
         ok: false,
+        status_mode: 'error',
+        status_badge: httpStatus && httpStatus >= 300 ? `HTTP ${httpStatus}` : 'Lỗi công bố',
         parser_used: parserUsed,
         final_url: finalUrl,
         http_status: httpStatus,
@@ -1034,12 +1044,15 @@ export async function syncExternalRankingSource(
       };
     }
 
+    const primaryCount = categoryResults[0]?.entries_count ?? totalEntriesPublished;
     return {
       source_key: source.source_key,
       display_name: source.display_name,
       ok: true,
+      status_mode: 'synced',
+      status_badge: `✓ ${primaryCount} VĐV`,
       category_key: categoryResults[0]?.category_key,
-      entries_count: categoryResults[0]?.entries_count ?? totalEntriesPublished,
+      entries_count: primaryCount,
       categories_synced: syncedCount,
       total_categories: source.supported_categories.length,
       parser_used: parserUsed,
@@ -1054,6 +1067,8 @@ export async function syncExternalRankingSource(
       source_key: source.source_key,
       display_name: source.display_name,
       ok: false,
+      status_mode: 'error',
+      status_badge: httpStatus && httpStatus >= 300 ? `HTTP ${httpStatus}` : 'Lỗi nguồn',
       parser_used: parserUsed,
       final_url: finalUrl,
       http_status: httpStatus,
