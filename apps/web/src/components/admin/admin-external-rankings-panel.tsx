@@ -176,6 +176,7 @@ export function AdminExternalRankingsPanel() {
         error?: string;
         total?: number;
         success_count?: number;
+        manual_count?: number;
         failed_count?: number;
         results?: SyncSourceResult[];
       };
@@ -185,9 +186,11 @@ export function AdminExternalRankingsPanel() {
           message: json.error || 'Đồng bộ thất bại. Vui lòng thử lại.',
         });
       } else {
+        const manualPart =
+          (json.manual_count ?? 0) > 0 ? `, ${json.manual_count} cần nhập tay` : '';
         setSyncBanner({
           ok: (json.failed_count ?? 0) === 0,
-          message: `Đã quét ${json.total ?? 0} nguồn: ${json.success_count ?? 0} thành công, ${json.failed_count ?? 0} giữ bản cũ / lỗi.`,
+          message: `Đã quét ${json.total ?? 0} nguồn: ${json.success_count ?? 0} thành công${manualPart}, ${json.failed_count ?? 0} lỗi.`,
           results: json.results,
         });
         await loadSources();
@@ -225,9 +228,11 @@ export function AdminExternalRankingsPanel() {
         const first = json.results?.[0];
         setSyncBanner({
           ok: Boolean(first?.ok),
-          message: first?.ok
-            ? `Đồng bộ "${first.display_name}" thành công (${first.entries_count ?? 0} VĐV).`
-            : `Nguồn "${first?.display_name ?? sourceKey}": ${first?.error ?? 'Giữ nguyên bản đã công bố trước đó.'}`,
+          message: first?.manual_required
+            ? `"${first.display_name}": Cần nhập nhanh (nguồn khóa đăng nhập).`
+            : first?.ok
+              ? `Đồng bộ "${first.display_name}" thành công (${first.categories_synced ?? 1}/${first.total_categories ?? 1} bảng, ${first.entries_count ?? 0} VĐV).`
+              : `Nguồn "${first?.display_name ?? sourceKey}": ${first?.error ?? 'Giữ nguyên bản đã công bố trước đó.'}`,
           results: json.results,
         });
         await loadSources();
@@ -342,17 +347,17 @@ export function AdminExternalRankingsPanel() {
       ) : (
         <>
           {/* Top Hero & Controls */}
-          <div className="rounded-3xl bg-gradient-to-br from-[#0F3D2E] via-[#134E3A] to-[#165B43] p-4 sm:p-6 text-white shadow-md space-y-4">
+          <div className="mt-1 scroll-mt-28 rounded-3xl bg-gradient-to-br from-[#0F3D2E] via-[#134E3A] to-[#165B43] px-4 pt-5 pb-5 sm:p-6 text-white shadow-md space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-[#C9A227]/40 px-2.5 py-0.5 text-[11px] font-extrabold text-[#FDE68A]">
-              <Crown className="h-3.5 w-3.5" />
-              Cron 2 lần/tuần (Thứ 2 &amp; Thứ 5 • 06:00 VN)
+          <div className="space-y-1.5 min-w-0 flex-1">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-[#C9A227]/40 px-2.5 py-1 text-[11px] font-extrabold text-[#FDE68A] whitespace-normal">
+              <Crown className="h-3.5 w-3.5 shrink-0" />
+              <span>Cron 2 lần/tuần (Thứ 2 &amp; Thứ 5 • 06:00 VN)</span>
             </span>
-            <h2 className="text-lg sm:text-xl font-extrabold tracking-tight">
+            <h2 className="pt-0.5 text-[18px] sm:text-xl font-extrabold tracking-tight leading-[1.35] text-white break-words">
               🏆 Điều phối BXH Việt Nam &amp; Thế giới
             </h2>
-            <p className="text-xs text-emerald-100/85 leading-relaxed max-w-2xl">
+            <p className="text-xs text-emerald-100/90 leading-relaxed max-w-2xl">
               Quản lý 5 nguồn tham chiếu (DUPR VN, PVNA, PPA Asia, PPA World, DUPR World). Có
               lớp bảo vệ Snapshot: lỗi nguồn hoặc sụt bất thường sẽ tự động giữ nguyên kỳ BXH
               trước đó.
@@ -427,23 +432,64 @@ export function AdminExternalRankingsPanel() {
           </div>
 
           {syncBanner.results && syncBanner.results.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
-              {syncBanner.results.map((r) => (
-                <div
-                  key={r.source_key}
-                  className="rounded-xl bg-white/80 border border-black/5 px-2.5 py-1.5 flex items-center justify-between gap-2"
-                >
-                  <span className="font-bold truncate">{r.display_name}</span>
-                  <span
-                    className={cn(
-                      'text-[11px] font-extrabold shrink-0',
-                      r.ok ? 'text-emerald-700' : 'text-amber-700',
-                    )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              {syncBanner.results.map((r) => {
+                const parserLabel =
+                  r.parser_used === 'json_api'
+                    ? 'JSON API'
+                    : r.parser_used === 'html_dom'
+                      ? 'HTML'
+                      : r.parser_used === 'jina_reader_ai'
+                        ? 'Reader+AI'
+                        : r.parser_used === 'manual_only'
+                          ? 'Nhập tay'
+                          : null;
+                return (
+                  <div
+                    key={r.source_key}
+                    data-testid={`sync-result-card-${r.source_key}`}
+                    className="rounded-xl bg-white/90 border border-black/10 px-3 py-2.5 flex flex-col gap-1.5 min-w-0"
                   >
-                    {r.ok ? `✓ ${r.entries_count ?? 0} VĐV` : r.error ?? 'Giữ bản cũ'}
-                  </span>
-                </div>
-              ))}
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="font-extrabold text-slate-900 text-xs break-words min-w-0">
+                        {r.display_name}
+                      </span>
+                      {parserLabel && (
+                        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                          {parserLabel}
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      className={cn(
+                        'text-[11px] font-bold leading-snug whitespace-normal break-words',
+                        r.manual_required
+                          ? 'text-sky-800'
+                          : r.ok
+                            ? 'text-emerald-700'
+                            : 'text-amber-800',
+                      )}
+                    >
+                      {r.manual_required
+                        ? r.error || 'Cần nhập nhanh (nguồn khóa đăng nhập)'
+                        : r.ok
+                          ? `✓ Đã đồng bộ ${r.categories_synced ?? 1}/${r.total_categories ?? 1} bảng • Top ${r.entries_count ?? 0} VĐV`
+                          : r.error || 'Giữ nguyên bản đã công bố'}
+                    </p>
+                    {(r.manual_required || !r.ok) && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => openImportModal(r.source_key)}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#0F3D2E] px-2.5 text-[11px] font-extrabold text-white hover:bg-[#165B43] transition"
+                        >
+                          <span>📥 Dán bảng ngay</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -586,16 +632,20 @@ export function AdminExternalRankingsPanel() {
                       <span
                         className={cn(
                           'rounded-full px-2 py-0.5 text-[10.5px] font-extrabold',
-                          statusBadge,
+                          src.sync_mode === 'manual_only'
+                            ? 'bg-sky-100 text-sky-800'
+                            : statusBadge,
                         )}
                       >
-                        {src.last_status === 'success'
-                          ? 'Ổn định'
-                          : src.last_status === 'failed'
-                            ? 'Lỗi nguồn'
-                            : src.last_status === 'partial'
-                              ? 'Cập nhật 1 phần'
-                              : 'Khởi tạo'}
+                        {src.sync_mode === 'manual_only'
+                          ? 'Nhập tay'
+                          : src.last_status === 'success'
+                            ? 'Ổn định'
+                            : src.last_status === 'failed'
+                              ? 'Lỗi nguồn'
+                              : src.last_status === 'partial'
+                                ? 'Cập nhật 1 phần'
+                                : 'Khởi tạo'}
                       </span>
                     </div>
                     <h3 className="mt-1.5 text-base font-extrabold text-slate-900 truncate">

@@ -115,6 +115,18 @@ export interface SyncSourceResult {
   ok: boolean;
   category_key?: string;
   entries_count?: number;
+  categories_synced?: number;
+  total_categories?: number;
+  manual_required?: boolean;
+  parser_used?: 'json_api' | 'html_dom' | 'jina_reader_ai' | 'manual_only';
+  final_url?: string;
+  http_status?: number;
+  category_results?: Array<{
+    category_key: string;
+    entries_count: number;
+    ok: boolean;
+    error?: string;
+  }>;
   error?: string;
 }
 

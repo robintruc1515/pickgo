@@ -116,8 +116,6 @@ async function handleSync(request: Request) {
 
     if (sourceKeyFilter) {
       query = query.eq('source_key', sourceKeyFilter);
-    } else {
-      query = query.eq('sync_mode', 'auto');
     }
 
     const { data: sources, error: fetchErr } = await query;
@@ -145,12 +143,15 @@ async function handleSync(request: Request) {
       }
     }
 
-    const successCount = results.filter((r) => r.ok).length;
+    const manualCount = results.filter((r) => r.manual_required).length;
+    const successCount = results.filter((r) => r.ok && !r.manual_required).length;
+    const failedCount = results.filter((r) => !r.ok).length;
     return NextResponse.json({
       ok: true,
       total: results.length,
       success_count: successCount,
-      failed_count: results.length - successCount,
+      manual_count: manualCount,
+      failed_count: failedCount,
       results,
     });
   } catch (err: unknown) {
