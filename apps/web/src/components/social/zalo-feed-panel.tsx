@@ -512,14 +512,20 @@ export function ZaloFeedPanel({
     effectiveClubIds.length === 1
       ? `zalo-feed-${effectiveClubIds[0]}`
       : `zalo-feed-multi-${effectiveClubIds.length}`;
-  useRealtimeResync(realtimeKey, loadFeed, [
-    effectiveClubIds.length === 1
-      ? { event: '*', table: 'club_posts', filter: `club_id=eq.${effectiveClubIds[0]}` }
-      : { event: '*', table: 'club_posts' },
-    { event: '*', table: 'club_post_reactions' },
-    { event: '*', table: 'club_post_comments' },
-    { event: '*', table: 'tournament_invitations' },
-  ]);
+  useRealtimeResync(
+    realtimeKey,
+    loadFeed,
+    [
+      effectiveClubIds.length === 1
+        ? { event: '*', table: 'club_posts', filter: `club_id=eq.${effectiveClubIds[0]}` }
+        : { event: '*', table: 'club_posts' },
+      { event: '*', table: 'club_post_reactions' },
+      { event: '*', table: 'club_post_comments' },
+      { event: '*', table: 'tournament_invitations' },
+    ],
+    400,
+    300,
+  );
 
   useEffect(() => {
     const handler = (e: Event) => {

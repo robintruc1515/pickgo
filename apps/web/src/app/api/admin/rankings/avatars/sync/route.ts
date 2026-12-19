@@ -7,6 +7,7 @@ import {
 } from '@/lib/external-rankings/avatar-discovery';
 import { getSupabaseAdminClient } from '@/lib/server/web-push';
 import { createClient } from '@/lib/supabase/server';
+import { RANKINGS_CACHE_TAG, safeRevalidateTag } from '@/lib/cache/public-data-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -78,6 +79,9 @@ export async function POST(request: Request) {
         storageAndRpcClient,
         row as ProPlayerForDiscovery,
       );
+      if (single.status === 'found') {
+        safeRevalidateTag(RANKINGS_CACHE_TAG);
+      }
       return NextResponse.json({
         ok: true,
         processed: 1,
@@ -121,6 +125,9 @@ export async function POST(request: Request) {
       include_not_found_retry: Boolean(body.include_not_found_retry),
     });
 
+    if ((result as { updated?: number }).updated) {
+      safeRevalidateTag(RANKINGS_CACHE_TAG);
+    }
     return NextResponse.json({ ok: true, ...result });
   } catch (err: unknown) {
     return NextResponse.json(

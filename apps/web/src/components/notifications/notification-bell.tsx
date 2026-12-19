@@ -112,6 +112,8 @@ export function NotificationBell({
     `notifications-${userId}-${instanceId}`,
     loadNotifications,
     realtimeFilters,
+    400,
+    mode === 'bell' ? 500 : 250,
   );
 
   const handleLoadMore = async () => {

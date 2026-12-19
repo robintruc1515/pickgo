@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { ChevronDown, Layers, Star, Trophy, Users } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
@@ -11,7 +12,10 @@ import {
   useActiveClub,
   type ActiveClubSummary,
 } from '@/components/clubs/active-club-context';
-import { ClubSwitcherSheet } from '@/components/clubs/club-switcher-sheet';
+const ClubSwitcherSheet = dynamic(
+  () => import('@/components/clubs/club-switcher-sheet').then((m) => m.ClubSwitcherSheet),
+  { ssr: false },
+);
 import { ClubHeroWall, type HeroTrophyBanner } from '@/components/social/club-hero-wall';
 import { StoriesBar } from '@/components/social/stories-bar';
 import { ZaloFeedPanel } from '@/components/social/zalo-feed-panel';
@@ -262,13 +266,15 @@ function UnifiedFeedInner({
       />
 
       {/* Shared Club Switcher Sheet */}
-      <ClubSwitcherSheet
-        open={switcherOpen}
-        onClose={() => setSwitcherOpen(false)}
-        mode="feed"
-        selectedScope={feedScope}
-        onSelectScope={(scope) => setFeedScope(scope)}
-      />
+      {switcherOpen && (
+        <ClubSwitcherSheet
+          open={switcherOpen}
+          onClose={() => setSwitcherOpen(false)}
+          mode="feed"
+          selectedScope={feedScope}
+          onSelectScope={(scope) => setFeedScope(scope)}
+        />
+      )}
     </div>
   );
 }

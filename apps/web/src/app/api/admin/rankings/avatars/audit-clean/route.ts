@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { auditAndCleanBadAvatars } from '@/lib/external-rankings/avatar-discovery';
 import { getSupabaseAdminClient } from '@/lib/server/web-push';
 import { createClient } from '@/lib/supabase/server';
+import { RANKINGS_CACHE_TAG, safeRevalidateTag } from '@/lib/cache/public-data-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -52,6 +53,9 @@ export async function POST(request: Request) {
       dry_run: Boolean(body.dry_run),
     });
 
+    if (!body.dry_run) {
+      safeRevalidateTag(RANKINGS_CACHE_TAG);
+    }
     return NextResponse.json({
       ok: true,
       ...result,

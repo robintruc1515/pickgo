@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { getCached, setCached } from '@/lib/client-cache';
 import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 import { fetchActiveFramesByUserIds } from '@/lib/prestige-frame-loader';
@@ -175,11 +176,16 @@ export function StoriesBar({
     setAuthorFrames(frameMap);
 
     setStories(hydrated);
+    setCached(`stories:${effectiveClubIds.join(',')}`, hydrated);
   }, [effectiveClubIds, clubNameMap, supabase]);
 
   useEffect(() => {
+    const cached = getCached<StoryItem[]>(`stories:${effectiveClubIds.join(',')}`, 60_000);
+    if (cached && cached.length > 0) {
+      setStories(cached);
+    }
     void loadStories();
-  }, [loadStories]);
+  }, [effectiveClubIds, loadStories]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -202,6 +208,8 @@ export function StoriesBar({
     effectiveClubIds.length === 1
       ? [{ event: '*', table: 'club_stories', filter: `club_id=eq.${effectiveClubIds[0]}` }]
       : [{ event: '*', table: 'club_stories' }],
+    400,
+    300,
   );
 
   if (effectiveClubIds.length === 0) return null;

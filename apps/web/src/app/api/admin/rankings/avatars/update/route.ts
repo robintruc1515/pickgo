@@ -8,6 +8,7 @@ import {
 import type { ExternalAvatarSource } from '@/lib/external-rankings/types';
 import { getSupabaseAdminClient } from '@/lib/server/web-push';
 import { createClient } from '@/lib/supabase/server';
+import { RANKINGS_CACHE_TAG, safeRevalidateTag } from '@/lib/cache/public-data-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -236,6 +237,7 @@ export async function POST(request: Request) {
         .eq('id', proPlayerId);
     }
 
+    safeRevalidateTag(RANKINGS_CACHE_TAG);
     return NextResponse.json({ ok: true, player: updatedPlayer });
   } catch (err: unknown) {
     return NextResponse.json(

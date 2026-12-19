@@ -8,6 +8,7 @@ import type {
 } from '@/lib/external-rankings/types';
 import { getSupabaseAdminClient } from '@/lib/server/web-push';
 import { createClient } from '@/lib/supabase/server';
+import { RANKINGS_CACHE_TAG, safeRevalidateTag } from '@/lib/cache/public-data-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -175,6 +176,9 @@ async function handleSync(request: Request) {
     const manualCount = results.filter((r) => r.manual_required).length;
     const successCount = results.filter((r) => r.ok && !r.manual_required).length;
     const failedCount = results.filter((r) => !r.ok).length;
+    if (successCount > 0) {
+      safeRevalidateTag(RANKINGS_CACHE_TAG);
+    }
     return NextResponse.json({
       ok: true,
       total: results.length,

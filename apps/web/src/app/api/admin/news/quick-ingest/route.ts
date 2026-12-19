@@ -9,6 +9,7 @@ import {
 import type { NewsRegionScope } from '@/lib/news-bot/types';
 import { checkRateLimit, rateLimitExceededResponse } from '@/lib/server/rate-limit';
 import { createClient } from '@/lib/supabase/server';
+import { NEWS_CACHE_TAG, safeRevalidateTag } from '@/lib/cache/public-data-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -173,6 +174,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: insErr.message }, { status: 500 });
     }
 
+    safeRevalidateTag(NEWS_CACHE_TAG);
     return NextResponse.json({
       ok: true,
       used_ai: edited.used_ai,

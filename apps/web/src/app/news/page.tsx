@@ -1,17 +1,21 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { FestiveSnowfall } from '@/components/festive/festive-snowfall';
+import {
+  getCachedPublishedNews,
+  hasRequestSupabaseAuthCookie,
+} from '@/lib/cache/public-data-cache';
+import { LazyFestiveSnowfall } from '@/components/layout/dashboard-deferred-overlays';
 import { PickGoSantaWordmark } from '@/components/festive/christmas-decorations';
 import { FacebookTopBar } from '@/components/layout/facebook-top-bar';
 import { Sidebar } from '@/components/layout/sidebar';
 import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 import { NewsHubClient } from '@/components/news/news-hub-client';
-import type { NewsItemRow, NewsRegionScope } from '@/lib/news-bot/types';
-import { createClient } from '@/lib/supabase/server';
+import type { NewsRegionScope } from '@/lib/news-bot/types';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 
 export const dynamic = 'force-dynamic';
+export const preferredRegion = 'sin1';
 
 export const metadata: Metadata = {
   title: 'Bản Tin Pickleball Đà Nẵng • Việt Nam • Quốc Tế | PickGo',
@@ -24,23 +28,16 @@ export default async function PickGoNewsPage({
 }: {
   searchParams: Promise<{ region?: string }>;
 }) {
-  const [supabase, ctx, sp] = await Promise.all([
-    createClient(),
-    getCachedUserContext(),
+  const [items, ctx, sp] = await Promise.all([
+    getCachedPublishedNews(90),
+    (async () => {
+      const hasAuth = await hasRequestSupabaseAuthCookie();
+      if (!hasAuth) return null;
+      return getCachedUserContext().catch(() => null);
+    })(),
     searchParams,
   ]);
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const db = supabase as any;
-  const { data: rawNews } = await db
-    .from('news_items')
-    .select('*')
-    .eq('status', 'published')
-    .order('is_breaking', { ascending: false })
-    .order('published_at', { ascending: false })
-    .limit(90);
-
-  const items = (rawNews ?? []) as NewsItemRow[];
   const rawRegion = (sp.region ?? '').trim();
   const initialRegion: 'all' | NewsRegionScope =
     rawRegion === 'danang' || rawRegion === 'vietnam' || rawRegion === 'international'
@@ -48,16 +45,7 @@ export default async function PickGoNewsPage({
       : 'all';
 
   if (ctx) {
-    const { user, profile, clubs, activeClubId, staffClubIds, userName, isPlatformAdmin } = ctx;
-    let pendingClubRequests = 0;
-    if (staffClubIds.length > 0) {
-      const { count } = await supabase
-        .from('club_members')
-        .select('id', { count: 'exact', head: true })
-        .in('club_id', staffClubIds)
-        .eq('status', 'pending');
-      pendingClubRequests = count ?? 0;
-    }
+    const { user, profile, clubs, activeClubId, userName, isPlatformAdmin } = ctx;
 
     return (
       <div className="flex min-h-[100dvh] w-full bg-[#F8FAFC]">
@@ -75,7 +63,7 @@ export default async function PickGoNewsPage({
               activeClubId={activeClubId}
               userName={userName}
               userAvatar={profile?.avatar_url ?? null}
-              pendingClubRequests={pendingClubRequests}
+              pendingClubRequests={0}
               isPlatformAdmin={isPlatformAdmin}
             />
           </Suspense>
@@ -96,11 +84,11 @@ export default async function PickGoNewsPage({
             userId={user.id}
             userAvatar={profile?.avatar_url ?? null}
             userName={userName}
-            pendingClubRequests={pendingClubRequests}
+            pendingClubRequests={0}
           />
         </Suspense>
         <Suspense fallback={null}>
-          <FestiveSnowfall />
+          <LazyFestiveSnowfall />
         </Suspense>
       </div>
     );

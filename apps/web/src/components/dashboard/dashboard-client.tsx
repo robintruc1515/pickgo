@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -31,10 +32,13 @@ import {
 } from '@/components/layout/hub-template';
 import { ClubActionCenter, type PendingJoinRequestItem } from './club-action-center';
 import { SuperAdminClubBypassToggle } from '@/components/clubs/super-admin-club-bypass-toggle';
-import {
-  AdminArchiveClubSheet,
-  type ArchiveClubTarget,
-} from '@/components/clubs/admin-archive-club-sheet';
+import type { ArchiveClubTarget } from '@/components/clubs/admin-archive-club-sheet';
+
+const AdminArchiveClubSheet = dynamic(
+  () =>
+    import('@/components/clubs/admin-archive-club-sheet').then((m) => m.AdminArchiveClubSheet),
+  { ssr: false },
+);
 
 export interface MyClubItem {
   id: string;
@@ -592,41 +596,43 @@ export function DashboardClient({
         )}
       </div>
 
-      <AdminArchiveClubSheet
-        open={Boolean(archiveTarget)}
-        club={archiveTarget}
-        onClose={() => setArchiveTarget(null)}
-        onArchived={(res) => {
-          setArchiveTarget(null);
-          setMyClubs((prev) => prev.filter((c) => c.id !== res.club_id));
-          setRecruitingClubs((prev) => prev.filter((c) => c.id !== res.club_id));
-          try {
-            const rawPins = localStorage.getItem('pickgo_pinned_club_ids');
-            if (rawPins) {
-              const parsed = JSON.parse(rawPins);
-              if (Array.isArray(parsed)) {
-                localStorage.setItem(
-                  'pickgo_pinned_club_ids',
-                  JSON.stringify(parsed.filter((id) => id !== res.club_id)),
-                );
+      {archiveTarget && (
+        <AdminArchiveClubSheet
+          open={Boolean(archiveTarget)}
+          club={archiveTarget}
+          onClose={() => setArchiveTarget(null)}
+          onArchived={(res) => {
+            setArchiveTarget(null);
+            setMyClubs((prev) => prev.filter((c) => c.id !== res.club_id));
+            setRecruitingClubs((prev) => prev.filter((c) => c.id !== res.club_id));
+            try {
+              const rawPins = localStorage.getItem('pickgo_pinned_club_ids');
+              if (rawPins) {
+                const parsed = JSON.parse(rawPins);
+                if (Array.isArray(parsed)) {
+                  localStorage.setItem(
+                    'pickgo_pinned_club_ids',
+                    JSON.stringify(parsed.filter((id) => id !== res.club_id)),
+                  );
+                }
               }
+              if (localStorage.getItem('pickgo_last_chat_club_id') === res.club_id) {
+                localStorage.removeItem('pickgo_last_chat_club_id');
+              }
+              if (localStorage.getItem('pickgo_last_posted_club_id') === res.club_id) {
+                localStorage.removeItem('pickgo_last_posted_club_id');
+              }
+            } catch {
+              // ignore localStorage errors
             }
-            if (localStorage.getItem('pickgo_last_chat_club_id') === res.club_id) {
-              localStorage.removeItem('pickgo_last_chat_club_id');
-            }
-            if (localStorage.getItem('pickgo_last_posted_club_id') === res.club_id) {
-              localStorage.removeItem('pickgo_last_posted_club_id');
-            }
-          } catch {
-            // ignore localStorage errors
-          }
-          showToast(
-            `Đã lưu trữ CLB ${res.club_name} — có thể khôi phục trong /admin`,
-            'ok',
-          );
-          router.refresh();
-        }}
-      />
+            showToast(
+              `Đã lưu trữ CLB ${res.club_name} — có thể khôi phục trong /admin`,
+              'ok',
+            );
+            router.refresh();
+          }}
+        />
+      )}
     </HubPageFrame>
   );
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -31,7 +32,10 @@ import {
 } from 'lucide-react';
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { createClient } from '@/lib/supabase/client';
-import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
+const PwaInstallGuide = dynamic(
+  () => import('@/components/pwa/pwa-install-guide').then((m) => m.PwaInstallGuide),
+  { ssr: false },
+);
 import { cn, ROLE_LABELS } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { PickGoSantaWordmark } from '@/components/festive/christmas-decorations';

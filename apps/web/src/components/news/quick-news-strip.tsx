@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight, Zap } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { getCached, setCached } from '@/lib/client-cache';
 import {
   formatRelativeTimeVi,
   NEWS_CATEGORY_META,
@@ -32,6 +33,12 @@ export function QuickNewsStrip() {
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
+    const cached = getCached<QuickNewsCardItem[]>('quick-news:strip', 120_000);
+    if (cached) {
+      setItems(cached);
+      setLoaded(true);
+      return;
+    }
     let active = true;
     const supabase = createClient();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -57,7 +64,9 @@ export function QuickNewsStrip() {
           if (aDaNang !== bDaNang) return bDaNang - aDaNang;
           return new Date(b.published_at).getTime() - new Date(a.published_at).getTime();
         });
-        setItems(ranked.slice(0, 6));
+        const top = ranked.slice(0, 6);
+        setCached('quick-news:strip', top);
+        setItems(top);
         setLoaded(true);
       })
       .catch(() => {

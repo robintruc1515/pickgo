@@ -17,45 +17,65 @@ export default async function ClubsHubPage() {
     redirect('/login?reauth=1');
   }
 
-  const { user, profile, clubs } = ctx;
+  const { user, profile, clubs, staffClubIds } = ctx;
 
   if (profile && !profile.onboarding_completed_at) {
     redirect('/onboarding/profile');
   }
 
-  const recruitingRes = await supabase.rpc('list_recruiting_clubs', { p_search: null });
+  // Collapse recruiting clubs, admin entitlements, and pending join requests into 1 parallel round-trip
+  const [recruitingRes, entRes, pendingRes] = await Promise.all([
+    supabase.rpc('list_recruiting_clubs', { p_search: null }),
+    ctx.isPlatformAdmin
+      ? (
+          supabase as unknown as {
+            from: (tbl: string) => {
+              select: (cols: string) => Promise<{
+                data: Array<{
+                  club_id: string;
+                  plan_code: string;
+                  status: string;
+                  expires_at: string | null;
+                }> | null;
+              }>;
+            };
+          }
+        )
+          .from('club_entitlements')
+          .select('club_id, plan_code, status, expires_at')
+      : Promise.resolve({
+          data: null as Array<{
+            club_id: string;
+            plan_code: string;
+            status: string;
+            expires_at: string | null;
+          }> | null,
+        }),
+    staffClubIds.length > 0
+      ? supabase
+          .from('club_members')
+          .select(
+            'id, club_id, user_id, joined_at, profiles!club_members_user_id_fkey(display_name, name)',
+          )
+          .in('club_id', staffClubIds)
+          .eq('status', 'pending')
+          .order('joined_at', { ascending: false })
+          .limit(20)
+      : Promise.resolve({ data: [] }),
+  ]);
 
   const planBadgeMap = new Map<string, 'free' | 'pro' | 'enterprise' | 'expired'>();
-  if (ctx.isPlatformAdmin) {
-    const { data: entRows } = await (
-      supabase as unknown as {
-        from: (tbl: string) => {
-          select: (cols: string) => Promise<{
-            data: Array<{
-              club_id: string;
-              plan_code: string;
-              status: string;
-              expires_at: string | null;
-            }> | null;
-          }>;
-        };
-      }
-    )
-      .from('club_entitlements')
-      .select('club_id, plan_code, status, expires_at');
-
-    for (const row of entRows ?? []) {
-      const expired =
-        row.plan_code !== 'free' &&
-        (row.status === 'expired' ||
-          (Boolean(row.expires_at) && new Date(row.expires_at!).getTime() < Date.now()));
-      if (expired) {
-        planBadgeMap.set(row.club_id, 'expired');
-      } else if (row.plan_code === 'pro' || row.plan_code === 'enterprise') {
-        planBadgeMap.set(row.club_id, row.plan_code);
-      } else {
-        planBadgeMap.set(row.club_id, 'free');
-      }
+  for (const row of entRes.data ?? []) {
+    const expired =
+      row.plan_code !== 'free' &&
+      (row.status === 'expired' ||
+        (Boolean(row.expires_at) && new Date(row.expires_at!).getTime() < Date.now()));
+    if (expired) {
+      planBadgeMap.set(row.club_id, 'expired');
+    } else if (row.plan_code === 'pro' || row.plan_code === 'enterprise') {
+      planBadgeMap.set(row.club_id, row.plan_code);
+    } else {
+      planBadgeMap.set(row.club_id, 'free');
     }
   }
 
@@ -113,23 +133,7 @@ export default async function ClubsHubPage() {
       .filter((c) => c.member_count > 0);
   }
 
-  const staffClubIds = myClubs
-    .filter((c) => c.role === 'owner' || c.role === 'admin')
-    .map((c) => c.id);
   const clubNameMap = new Map(myClubs.map((c) => [c.id, c.name]));
-
-  const pendingRes =
-    staffClubIds.length > 0
-      ? await supabase
-          .from('club_members')
-          .select(
-            'id, club_id, user_id, joined_at, profiles!club_members_user_id_fkey(display_name, name)',
-          )
-          .in('club_id', staffClubIds)
-          .eq('status', 'pending')
-          .order('joined_at', { ascending: false })
-          .limit(20)
-      : { data: [] };
 
   const pendingJoinRequests: PendingJoinRequestItem[] = (pendingRes.data ?? []).map((row) => {
     const p = row.profiles as unknown as {

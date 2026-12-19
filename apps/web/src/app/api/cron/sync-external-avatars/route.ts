@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { runAutoAvatarDiscoveryBatch } from '@/lib/external-rankings/avatar-discovery';
 import { getSupabaseAdminClient } from '@/lib/server/web-push';
 import { createClient } from '@/lib/supabase/server';
+import { RANKINGS_CACHE_TAG, safeRevalidateTag } from '@/lib/cache/public-data-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -133,6 +134,9 @@ async function handleAvatarCron(request: Request) {
       include_not_found_retry: false,
     });
 
+    if ((result as { updated?: number }).updated) {
+      safeRevalidateTag(RANKINGS_CACHE_TAG);
+    }
     return NextResponse.json({
       ok: true,
       trigger: auth.trigger,

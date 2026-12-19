@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
-import { createClient, getServerUser } from '@/lib/supabase/server';
+import { createClient } from '@/lib/supabase/server';
+import { getCachedAuthUser } from '@/lib/supabase/server-cache';
 import { ProfileHeaderActions } from '@/components/profile/profile-header-actions';
 import {
   ProfileInstagramTabs,
@@ -18,6 +19,7 @@ import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage
 import { HubPageFrame } from '@/components/layout/hub-template';
 
 export const dynamic = 'force-dynamic';
+export const preferredRegion = 'sin1';
 
 export default async function MyProfilePage({
   searchParams,
@@ -26,7 +28,7 @@ export default async function MyProfilePage({
 }) {
   const [supabase, user, resolvedSearchParams] = await Promise.all([
     createClient(),
-    getServerUser(),
+    getCachedAuthUser(),
     searchParams,
   ]);
   const rawOpenCard = resolvedSearchParams.openCard;
@@ -47,6 +49,8 @@ export default async function MyProfilePage({
     { data: careerRankRows },
     { data: legacyRows },
     { data: friendshipRows },
+    { data: activePrestigeRow },
+    { data: clubTopHonorRows },
   ] = await Promise.all([
     supabase
       .from('profiles')
@@ -112,6 +116,16 @@ export default async function MyProfilePage({
       .select('status, requester_id')
       .or(`user_a_id.eq.${user.id},user_b_id.eq.${user.id}`)
       .in('status', ['accepted', 'pending']),
+    supabase
+      .from('player_active_frame')
+      .select('asset_key, prestige_asset_definitions(asset_key, name, rarity, asset_url, css_fallback_ring)')
+      .eq('user_id', user.id)
+      .maybeSingle(),
+    supabase
+      .from('club_top_tier_honors')
+      .select('club_id, top_rank, title_label, tier_code, tier_name')
+      .eq('profile_id', user.id)
+      .order('top_rank', { ascending: true }),
   ]);
 
   const friendsCount = (friendshipRows ?? []).filter((f) => f.status === 'accepted').length;
@@ -127,7 +141,41 @@ export default async function MyProfilePage({
     .filter((c): c is NonNullable<typeof c> => c !== null);
 
   const playerIds = (myPlayers ?? []).map((p) => p.id);
-  const [{ data: careerRows }, { data: badgeRows }, { data: memoryTags }] = await Promise.all([
+  const displayName = profile?.display_name || profile?.name || 'Thành viên';
+  const clubIds = clubs.map((c) => c.id);
+  const orCond =
+    playerIds.length > 0
+      ? playerIds.flatMap((id) => [`player_a_id.eq.${id}`, `player_b_id.eq.${id}`]).join(',')
+      : '';
+
+  const mediaTagPaths = (mediaTagRows ?? [])
+    .map((t) => {
+      const media = t.club_post_media as unknown as {
+        storage_path: string;
+        thumbnail_path?: string | null;
+      } | null;
+      return {
+        id: `pm-${t.id}`,
+        path: media?.thumbnail_path || media?.storage_path || null,
+      };
+    })
+    .filter((x): x is { id: string; path: string } => Boolean(x.path));
+
+  // Stage 2: run all dependent DB queries + media URL resolutions in 1 parallel batch
+  const [
+    { data: careerRows },
+    { data: badgeRows },
+    { data: memoryTags },
+    { data: rivRows },
+    { data: partRows },
+    { data: clubPlayers },
+    { data: equippedFrameRow },
+    { data: featuredTitleRow },
+    { data: skillBadgeRows },
+    highlights,
+    postGrid,
+    resolvedMediaTags,
+  ] = await Promise.all([
     playerIds.length > 0
       ? supabase.from('v_player_career_stats').select('*').in('player_id', playerIds)
       : Promise.resolve({ data: [] }),
@@ -144,87 +192,117 @@ export default async function MyProfilePage({
           .in('player_id', playerIds)
           .limit(24)
       : Promise.resolve({ data: [] }),
-  ]);
-
-  const displayName = profile?.display_name || profile?.name || 'Thành viên';
-
-  const highlights: StoryItem[] = await Promise.all(
-    (highlightRows ?? []).map(async (h) => {
-      const signedUrl = await resolveClubMediaDisplayUrl(supabase, h.media_path, 3600);
-      return {
-        id: h.id,
-        club_id: h.club_id,
-        author_user_id: h.author_user_id,
-        author_name: displayName,
-        author_avatar: resolveMediaUrl(profile?.avatar_url) ?? null,
-        media_path: h.media_path,
-        media_type: (h.media_type === 'video' ? 'video' : 'image') as 'image' | 'video',
-        duration_sec: h.duration_sec,
-        caption: h.caption,
-        stickers: Array.isArray(h.stickers) ? (h.stickers as unknown as StorySticker[]) : [],
-        is_highlight: h.is_highlight,
-        created_at: h.created_at,
-        signedUrl: signedUrl ?? undefined,
-      };
-    }),
-  );
-
-  const postGrid: ProfilePostGridItem[] = await Promise.all(
-    (myPosts ?? []).map(async (p) => {
-      const media =
-        (p.club_post_media as unknown as Array<{
-          storage_path: string;
-          thumbnail_path?: string | null;
-          sort_order: number;
-        }>) ?? [];
-      const firstMedia = media.sort((a, b) => a.sort_order - b.sort_order)[0];
-      let imageUrl: string | null = null;
-      let thumbnailUrl: string | null = null;
-      if (firstMedia?.storage_path) {
-        const [imgUrl, thumbUrl] = await Promise.all([
-          resolveClubMediaDisplayUrl(supabase, firstMedia.storage_path, 3600),
-          firstMedia.thumbnail_path
-            ? resolveClubMediaDisplayUrl(supabase, firstMedia.thumbnail_path, 3600)
-            : Promise.resolve(null),
-        ]);
-        imageUrl = imgUrl;
-        thumbnailUrl = thumbUrl;
-      }
-      return {
-        postId: p.id,
-        content: p.content,
-        createdAt: p.created_at,
-        imageUrl,
-        thumbnailUrl,
-      };
-    }),
-  );
-
-  const taggedPaths = [
-    ...(mediaTagRows ?? []).map((t) => {
-      const media = t.club_post_media as unknown as {
-        storage_path: string;
-        thumbnail_path?: string | null;
-      } | null;
-      return {
-        id: `pm-${t.id}`,
-        path: media?.thumbnail_path || media?.storage_path || null,
-      };
-    }),
-    ...(memoryTags ?? []).map((t) => ({
-      id: `mem-${t.photo_id}`,
-      path: (t.memory_photos as unknown as { storage_path: string } | null)?.storage_path ?? null,
-    })),
-  ].filter((x): x is { id: string; path: string } => Boolean(x.path));
-
-  const taggedImages = (
-    await Promise.all(
-      taggedPaths.map(async (tp) => {
+    playerIds.length > 0
+      ? supabase.from('rivalry_pair_stats').select('*').or(orCond).limit(20)
+      : Promise.resolve({ data: [] }),
+    playerIds.length > 0
+      ? supabase.from('partnership_stats').select('*').or(orCond).limit(20)
+      : Promise.resolve({ data: [] }),
+    playerIds.length > 0 && clubIds.length > 0
+      ? supabase.from('v_public_players').select('id, name').in('club_id', clubIds)
+      : Promise.resolve({ data: [] }),
+    profile?.equipped_frame_id
+      ? supabase
+          .from('avatar_frame_definitions')
+          .select('id, key, name, rarity, css_ring_class, badge_icon')
+          .eq('id', profile.equipped_frame_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    profile?.featured_title_award_id
+      ? supabase
+          .from('title_awards')
+          .select('id, title_definitions(name)')
+          .eq('id', profile.featured_title_award_id)
+          .eq('status', 'approved')
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    playerIds.length > 0
+      ? supabase
+          .from('player_skill_badges')
+          .select('player_id, tier_code, tier_name, tier_order, updated_at')
+          .or(`profile_id.eq.${user.id},player_id.in.(${playerIds.join(',')})`)
+      : supabase
+          .from('player_skill_badges')
+          .select('player_id, tier_code, tier_name, tier_order, updated_at')
+          .eq('profile_id', user.id),
+    Promise.all(
+      (highlightRows ?? []).map(async (h): Promise<StoryItem> => {
+        const signedUrl = await resolveClubMediaDisplayUrl(supabase, h.media_path, 3600);
+        return {
+          id: h.id,
+          club_id: h.club_id,
+          author_user_id: h.author_user_id,
+          author_name: displayName,
+          author_avatar: resolveMediaUrl(profile?.avatar_url) ?? null,
+          media_path: h.media_path,
+          media_type: (h.media_type === 'video' ? 'video' : 'image') as 'image' | 'video',
+          duration_sec: h.duration_sec,
+          caption: h.caption,
+          stickers: Array.isArray(h.stickers) ? (h.stickers as unknown as StorySticker[]) : [],
+          is_highlight: h.is_highlight,
+          created_at: h.created_at,
+          signedUrl: signedUrl ?? undefined,
+        };
+      }),
+    ),
+    Promise.all(
+      (myPosts ?? []).map(async (p): Promise<ProfilePostGridItem> => {
+        const media =
+          (p.club_post_media as unknown as Array<{
+            storage_path: string;
+            thumbnail_path?: string | null;
+            sort_order: number;
+          }>) ?? [];
+        const firstMedia = media.sort((a, b) => a.sort_order - b.sort_order)[0];
+        let imageUrl: string | null = null;
+        let thumbnailUrl: string | null = null;
+        if (firstMedia?.storage_path) {
+          const [imgUrl, thumbUrl] = await Promise.all([
+            resolveClubMediaDisplayUrl(supabase, firstMedia.storage_path, 3600),
+            firstMedia.thumbnail_path
+              ? resolveClubMediaDisplayUrl(supabase, firstMedia.thumbnail_path, 3600)
+              : Promise.resolve(null),
+          ]);
+          imageUrl = imgUrl;
+          thumbnailUrl = thumbUrl;
+        }
+        return {
+          postId: p.id,
+          content: p.content,
+          createdAt: p.created_at,
+          imageUrl,
+          thumbnailUrl,
+        };
+      }),
+    ),
+    Promise.all(
+      mediaTagPaths.map(async (tp) => {
         const url = await resolveClubMediaDisplayUrl(supabase, tp.path, 3600);
         return url ? { id: tp.id, url } : null;
       }),
-    )
-  ).filter((x): x is { id: string; url: string } => x !== null);
+    ),
+  ]);
+
+  const memoryTagPaths = (memoryTags ?? [])
+    .map((t) => ({
+      id: `mem-${t.photo_id}`,
+      path: (t.memory_photos as unknown as { storage_path: string } | null)?.storage_path ?? null,
+    }))
+    .filter((x): x is { id: string; path: string } => Boolean(x.path));
+
+  const resolvedMemoryTags =
+    memoryTagPaths.length > 0
+      ? await Promise.all(
+          memoryTagPaths.map(async (tp) => {
+            const url = await resolveClubMediaDisplayUrl(supabase, tp.path, 3600);
+            return url ? { id: tp.id, url } : null;
+          }),
+        )
+      : [];
+
+  const taggedImages = [...resolvedMediaTags, ...resolvedMemoryTags].filter(
+    (x): x is { id: string; url: string } => x !== null,
+  );
 
   const badges = (badgeRows ?? []).map((b) => {
     const cb = b.club_badges as unknown as {
@@ -268,12 +346,6 @@ export default async function MyProfilePage({
   let partners: PartnerSummaryItem[] = [];
   if (playerIds.length > 0) {
     const mySet = new Set(playerIds);
-    const orCond = playerIds.flatMap((id) => [`player_a_id.eq.${id}`, `player_b_id.eq.${id}`]).join(',');
-    const [{ data: rivRows }, { data: partRows }, { data: clubPlayers }] = await Promise.all([
-      supabase.from('rivalry_pair_stats').select('*').or(orCond).limit(20),
-      supabase.from('partnership_stats').select('*').or(orCond).limit(20),
-      supabase.from('v_public_players').select('id, name').in('club_id', clubs.map((c) => c.id)),
-    ]);
     const pNameMap = new Map((clubPlayers ?? []).map((p) => [p.id, p.name]));
 
     rivals = (rivRows ?? []).map((r) => {
@@ -325,49 +397,6 @@ export default async function MyProfilePage({
         : skillTierRaw === 'trung_cap'
           ? 'Trung cấp'
           : null;
-
-  const [
-    { data: activePrestigeRow },
-    { data: equippedFrameRow },
-    { data: featuredTitleRow },
-    { data: skillBadgeRows },
-    { data: clubTopHonorRows },
-  ] = await Promise.all([
-    supabase
-      .from('player_active_frame')
-      .select('asset_key, prestige_asset_definitions(asset_key, name, rarity, asset_url, css_fallback_ring)')
-      .eq('user_id', user.id)
-      .maybeSingle(),
-    profile?.equipped_frame_id
-      ? supabase
-          .from('avatar_frame_definitions')
-          .select('id, key, name, rarity, css_ring_class, badge_icon')
-          .eq('id', profile.equipped_frame_id)
-          .maybeSingle()
-      : Promise.resolve({ data: null }),
-    profile?.featured_title_award_id
-      ? supabase
-          .from('title_awards')
-          .select('id, title_definitions(name)')
-          .eq('id', profile.featured_title_award_id)
-          .eq('status', 'approved')
-          .maybeSingle()
-      : Promise.resolve({ data: null }),
-    playerIds.length > 0
-      ? supabase
-          .from('player_skill_badges')
-          .select('player_id, tier_code, tier_name, tier_order, updated_at')
-          .or(`profile_id.eq.${user.id},player_id.in.(${playerIds.join(',')})`)
-      : supabase
-          .from('player_skill_badges')
-          .select('player_id, tier_code, tier_name, tier_order, updated_at')
-          .eq('profile_id', user.id),
-    supabase
-      .from('club_top_tier_honors')
-      .select('club_id, top_rank, title_label, tier_code, tier_name')
-      .eq('profile_id', user.id)
-      .order('top_rank', { ascending: true }),
-  ]);
 
   const skillBadgeRow = pickAuthoritativeSkillBadge(skillBadgeRows);
 

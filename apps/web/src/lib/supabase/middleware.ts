@@ -74,6 +74,7 @@ export async function updateSession(request: NextRequest) {
     '/referee',
     '/overlay',
     '/rankings',
+    '/news',
     '/api/push/dispatch',
     '/api/cron/news-bot',
     '/api/cron/cleanup-expired-tournaments',

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -40,15 +41,25 @@ import {
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { PollCreatorModal } from '@/components/social/poll-creator-modal';
-import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
 import { HeaderSnowfall } from '@/components/layout/header-snowfall';
 import {
   ActiveClubProvider,
   type ActiveClubSummary,
 } from '@/components/clubs/active-club-context';
-import { ClubSwitcherSheet } from '@/components/clubs/club-switcher-sheet';
 import { SparseStateActionCard } from '@/components/ui/sparse-state-action-card';
+
+const ClubSwitcherSheet = dynamic(
+  () => import('@/components/clubs/club-switcher-sheet').then((m) => m.ClubSwitcherSheet),
+  { ssr: false },
+);
+const PollCreatorModal = dynamic(
+  () => import('@/components/social/poll-creator-modal').then((m) => m.PollCreatorModal),
+  { ssr: false },
+);
+const PwaInstallGuide = dynamic(
+  () => import('@/components/pwa/pwa-install-guide').then((m) => m.PwaInstallGuide),
+  { ssr: false },
+);
 
 interface ClubOption {
   id: string;
@@ -636,19 +647,21 @@ export function ZaloChatList({
       )}
 
       {/* Shared Club Switcher Bottom Sheet (Chat mode: anchored to 1 specific club) */}
-      <ActiveClubProvider clubs={resolvedActiveClubs}>
-        <ClubSwitcherSheet
-          open={switcherOpen}
-          onClose={() => setSwitcherOpen(false)}
-          mode="chat"
-          selectedScope={clubId}
-          onSelectScope={(scope) => {
-            if (scope !== 'all' && scope !== clubId) {
-              router.push(`/clubs/${scope}/chat`);
-            }
-          }}
-        />
-      </ActiveClubProvider>
+      {switcherOpen && (
+        <ActiveClubProvider clubs={resolvedActiveClubs}>
+          <ClubSwitcherSheet
+            open={switcherOpen}
+            onClose={() => setSwitcherOpen(false)}
+            mode="chat"
+            selectedScope={clubId}
+            onSelectScope={(scope) => {
+              if (scope !== 'all' && scope !== clubId) {
+                router.push(`/clubs/${scope}/chat`);
+              }
+            }}
+          />
+        </ActiveClubProvider>
+      )}
 
       {/* Invite QR Modal */}
       {inviteModalOpen && (

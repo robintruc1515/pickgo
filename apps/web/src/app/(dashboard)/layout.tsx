@@ -1,44 +1,30 @@
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
-import { safeSupabaseQuery } from '@/lib/resilience/error-recovery';
 import { Sidebar } from '@/components/layout/sidebar';
 import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
-import { PushNotificationBanner } from '@/components/notifications/push-notification-banner';
-import { CelebrationOverlay } from '@/components/celebration/CelebrationOverlay';
-import { HonorRevealOverlay } from '@/components/HonorRevealOverlay';
-import { SkillPromotionModal } from '@/components/skill/skill-promotion-modal';
 import { FacebookTopBar } from '@/components/layout/facebook-top-bar';
 import { OfflineStatusBanner } from '@/components/layout/offline-status-banner';
 import { MobileRouteShell } from '@/components/layout/mobile-route-shell';
-import { FestiveSnowfall } from '@/components/festive/festive-snowfall';
+import {
+  DashboardDeferredOverlays,
+  LazyPushNotificationBanner,
+} from '@/components/layout/dashboard-deferred-overlays';
+
+export const preferredRegion = 'sin1';
 
 export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
+  const ctx = await getCachedUserContext();
 
   if (!ctx) {
     redirect('/login?reauth=1');
   }
 
-  const { user, profile, clubs, activeClubId, staffClubIds, userName, isPlatformAdmin } = ctx;
-
-  let pendingClubRequests = 0;
-  if (staffClubIds.length > 0) {
-    const { data: pendingCount } = await safeSupabaseQuery(async () => {
-      const { count, error } = await supabase
-        .from('club_members')
-        .select('id', { count: 'exact', head: true })
-        .in('club_id', staffClubIds)
-        .eq('status', 'pending');
-      return { data: count ?? 0, error };
-    }, 0);
-    pendingClubRequests = pendingCount;
-  }
+  const { user, profile, clubs, activeClubId, userName, isPlatformAdmin } = ctx;
 
   return (
     <div className="flex min-h-[100dvh] w-full bg-[#F8FAFC]">
@@ -57,7 +43,7 @@ export default async function DashboardLayout({
             activeClubId={activeClubId}
             userName={userName}
             userAvatar={profile?.avatar_url ?? null}
-            pendingClubRequests={pendingClubRequests}
+            pendingClubRequests={0}
             isPlatformAdmin={isPlatformAdmin}
           />
         </Suspense>
@@ -65,7 +51,7 @@ export default async function DashboardLayout({
         <main className="flex-1 min-w-0 w-full px-0 pt-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:p-6 md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:p-8 lg:pb-8">
           <div className="mx-auto w-full max-w-6xl">
             <OfflineStatusBanner />
-            <PushNotificationBanner />
+            <LazyPushNotificationBanner />
             <MobileRouteShell>{children}</MobileRouteShell>
           </div>
         </main>
@@ -76,15 +62,10 @@ export default async function DashboardLayout({
           userId={user.id}
           userAvatar={profile?.avatar_url ?? null}
           userName={userName}
-          pendingClubRequests={pendingClubRequests}
+          pendingClubRequests={0}
         />
       </Suspense>
-      <Suspense fallback={null}>
-        <FestiveSnowfall />
-      </Suspense>
-      <CelebrationOverlay currentUserId={user.id} />
-      <HonorRevealOverlay currentUserId={user.id} />
-      <SkillPromotionModal />
+      <DashboardDeferredOverlays userId={user.id} />
     </div>
   );
 }

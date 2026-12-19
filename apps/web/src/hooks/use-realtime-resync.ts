@@ -6,12 +6,14 @@ import { createClient } from '@/lib/supabase/client';
 /**
  * Automatically resyncs data and re-subscribes Supabase Realtime channels
  * when iOS Safari unlocks screen (`visibilitychange`) or network reconnects (`online`).
+ * Supports `initialDelayMs` so background subscriptions don't compete with initial paint.
  */
 export function useRealtimeResync(
   channelName: string,
   onResync: () => void | Promise<void>,
   tableFilters?: Array<{ event: '*' | 'INSERT' | 'UPDATE' | 'DELETE'; table: string; filter?: string }>,
   debounceMs = 400,
+  initialDelayMs = 0,
 ) {
   const onResyncRef = useRef(onResync);
   onResyncRef.current = onResync;
@@ -21,9 +23,9 @@ export function useRealtimeResync(
   useEffect(() => {
     let isActive = true;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let startTimer: ReturnType<typeof setTimeout> | null = null;
     const supabase = createClient();
-    const uniqueChannelName = `${channelName}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    let channel = supabase.channel(uniqueChannelName);
+    let channel: ReturnType<typeof supabase.channel> | null = null;
 
     const parsedFilters = JSON.parse(filtersKey) as Array<{
       event: '*' | 'INSERT' | 'UPDATE' | 'DELETE';
@@ -42,9 +44,13 @@ export function useRealtimeResync(
       }, debounceMs);
     };
 
-    if (parsedFilters.length > 0) {
+    const subscribeChannel = () => {
+      if (!isActive || parsedFilters.length === 0) return;
+      const uniqueChannelName = `${channelName}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      let nextChannel = supabase.channel(uniqueChannelName);
+
       for (const tf of parsedFilters) {
-        channel = channel.on(
+        nextChannel = nextChannel.on(
           'postgres_changes',
           {
             event: tf.event,
@@ -55,9 +61,21 @@ export function useRealtimeResync(
           triggerDebouncedResync,
         );
       }
-    }
 
-    channel.subscribe();
+      channel = nextChannel;
+      channel.subscribe();
+    };
+
+    if (parsedFilters.length > 0) {
+      if (initialDelayMs > 0) {
+        startTimer = setTimeout(() => {
+          startTimer = null;
+          subscribeChannel();
+        }, initialDelayMs);
+      } else {
+        subscribeChannel();
+      }
+    }
 
     const handleReconnect = () => {
       if (!isActive) return;
@@ -77,10 +95,13 @@ export function useRealtimeResync(
 
     return () => {
       isActive = false;
+      if (startTimer) clearTimeout(startTimer);
       if (debounceTimer) clearTimeout(debounceTimer);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', handleReconnect);
-      void supabase.removeChannel(channel);
+      if (channel) {
+        void supabase.removeChannel(channel);
+      }
     };
-  }, [channelName, debounceMs, filtersKey]);
+  }, [channelName, debounceMs, filtersKey, initialDelayMs]);
 }

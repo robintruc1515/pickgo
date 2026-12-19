@@ -5,6 +5,7 @@ import { getPublicAppUrl } from '@/lib/app-url';
 import { runNewsBotCrawl } from '@/lib/news-bot/crawler-runner';
 import { getSupabaseAdminClient } from '@/lib/server/web-push';
 import { createClient } from '@/lib/supabase/server';
+import { NEWS_CACHE_TAG, safeRevalidateTag } from '@/lib/cache/public-data-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -111,6 +112,7 @@ async function handleCrawlRequest(request: Request) {
       publicAppUrl: getPublicAppUrl(),
     });
 
+    safeRevalidateTag(NEWS_CACHE_TAG);
     return NextResponse.json({
       ok: true,
       auth_mode: auth.authMode,

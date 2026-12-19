@@ -119,7 +119,7 @@ export function ProPlayerAvatar({
           <img
             src={cleanUrl}
             alt={name}
-            loading="lazy"
+            loading={size === 'podium1' || size === 'podium2' || size === 'podium3' ? 'eager' : 'lazy'}
             decoding="async"
             onError={() => setImgFailed(true)}
             className="h-full w-full object-cover object-top"

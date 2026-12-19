@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -24,7 +25,12 @@ import {
   PickGoSantaWordmark,
 } from '@/components/festive/christmas-decorations';
 import { createClient } from '@/lib/supabase/client';
-import { PwaInstallGuide, PwaInstallTriggerButton } from '@/components/pwa/pwa-install-guide';
+import { PwaInstallTriggerButton } from '@/components/pwa/pwa-install-guide';
+
+const PwaInstallGuide = dynamic(
+  () => import('@/components/pwa/pwa-install-guide').then((m) => m.PwaInstallGuide),
+  { ssr: false },
+);
 
 interface SidebarClub {
   id: string;

@@ -6,6 +6,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { Bell, Home, Trophy, User, Users } from 'lucide-react';
 import { formatUnreadBadge } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { getCached, setCached } from '@/lib/client-cache';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { cn } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
@@ -60,11 +61,21 @@ export function ZaloBottomNav({
     }
     prevUnreadRef.current = nextUnread;
     setUnreadNotifs(nextUnread);
+    setCached(`nav:unread:${userId}`, nextUnread);
   }, [supabase, userId]);
 
   useEffect(() => {
-    void loadUnreadCount();
-  }, [loadUnreadCount]);
+    if (!userId) return;
+    const cached = getCached<number>(`nav:unread:${userId}`, 30_000);
+    if (typeof cached === 'number') {
+      prevUnreadRef.current = cached;
+      setUnreadNotifs(cached);
+    }
+    const timer = window.setTimeout(() => {
+      void loadUnreadCount();
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [loadUnreadCount, userId]);
 
   useEffect(() => {
     const onNotificationsChanged = () => {
@@ -94,6 +105,8 @@ export function ZaloBottomNav({
     `notifications-nav-${userId ?? 'anon'}-${instanceId}`,
     loadUnreadCount,
     realtimeFilters,
+    400,
+    500,
   );
 
   // Auto-hide in chat detail (group channel or DM 1-1), referee, onboarding, or fullscreen TV view

@@ -5,19 +5,21 @@ import type {
   ExternalRankingCategoryKey,
   ExternalRankingRegionScope,
 } from '@tournament-os/engine';
-import { createClient } from '@/lib/supabase/server';
+import {
+  getCachedPublicRanking,
+  getCachedRankingSources,
+  getCachedVnGeoSummary,
+  hasRequestSupabaseAuthCookie,
+} from '@/lib/cache/public-data-cache';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { Sidebar } from '@/components/layout/sidebar';
 import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 import { FacebookTopBar } from '@/components/layout/facebook-top-bar';
 import { MobileRouteShell } from '@/components/layout/mobile-route-shell';
-import { FestiveSnowfall } from '@/components/festive/festive-snowfall';
+import { LazyFestiveSnowfall } from '@/components/layout/dashboard-deferred-overlays';
 import { PickGoSantaWordmark } from '@/components/festive/christmas-decorations';
 import { RankingsHubClient } from '@/components/rankings/rankings-hub-client';
-import type {
-  ExternalRankingSourceRow,
-  PublicExternalRankingPayload,
-} from '@/lib/external-rankings/types';
+import type { PublicExternalRankingPayload } from '@/lib/external-rankings/types';
 
 export const dynamic = 'force-dynamic';
 export const preferredRegion = 'sin1';
@@ -38,25 +40,17 @@ export default async function RankingsPage({
 }: {
   searchParams: Promise<{ region?: string; source?: string; category?: string }>;
 }) {
-  const [sp, supabase, ctx] = await Promise.all([
+  const [sp, sources, ctx] = await Promise.all([
     searchParams,
-    createClient(),
-    getCachedUserContext().catch(() => null),
+    getCachedRankingSources(),
+    (async () => {
+      const hasAuth = await hasRequestSupabaseAuthCookie();
+      if (!hasAuth) return null;
+      return getCachedUserContext().catch(() => null);
+    })(),
   ]);
 
   const initialRegion = parseRegion(sp.region);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const db = supabase as any;
-
-  const { data: rawSources } = await db
-    .from('external_ranking_sources')
-    .select(
-      'source_key, display_name, system_code, region_scope, metric_type, metric_label, source_url, sync_mode, supported_categories, methodology_vi, is_active, display_order, last_synced_at, last_status, last_error',
-    )
-    .eq('is_active', true)
-    .order('display_order', { ascending: true });
-
-  const sources = (Array.isArray(rawSources) ? rawSources : []) as ExternalRankingSourceRow[];
 
   const preferredSource =
     (sp.source ? sources.find((s) => s.source_key === sp.source) : null) ??
@@ -75,21 +69,22 @@ export default async function RankingsPage({
       ? requestedCategory
       : supportedCats[0] ?? 'singles_men';
 
-  const { data: payloadData } = await db.rpc('get_public_external_ranking', {
-    p_source_key: sourceKey,
-    p_category_key: categoryKey,
-    p_search: null,
-    p_limit: 50,
-    p_offset: 0,
-  });
+  const effectiveRegion: ExternalRankingRegionScope =
+    preferredSource?.region_scope ?? initialRegion;
 
-  const initialPayload: PublicExternalRankingPayload =
-    (payloadData as PublicExternalRankingPayload | null) ?? {
-      source: preferredSource,
-      snapshot: null,
-      total_entries: 0,
-      entries: [],
-    };
+  const [payloadData, initialGeoSummary] = await Promise.all([
+    getCachedPublicRanking(sourceKey, categoryKey, 50, 0),
+    effectiveRegion === 'vietnam'
+      ? getCachedVnGeoSummary(sourceKey, categoryKey)
+      : Promise.resolve(null),
+  ]);
+
+  const initialPayload: PublicExternalRankingPayload = payloadData ?? {
+    source: preferredSource,
+    snapshot: null,
+    total_entries: 0,
+    entries: [],
+  };
 
   if (ctx) {
     const { user, profile, clubs, activeClubId, userName, isPlatformAdmin } = ctx;
@@ -120,7 +115,8 @@ export default async function RankingsPage({
                 <RankingsHubClient
                   initialSources={sources}
                   initialPayload={initialPayload}
-                  initialRegion={initialRegion}
+                  initialGeoSummary={initialGeoSummary}
+                  initialRegion={effectiveRegion}
                   initialSourceKey={sourceKey}
                   initialCategoryKey={categoryKey}
                   isGuest={false}
@@ -140,7 +136,7 @@ export default async function RankingsPage({
           />
         </Suspense>
         <Suspense fallback={null}>
-          <FestiveSnowfall />
+          <LazyFestiveSnowfall />
         </Suspense>
       </div>
     );
@@ -149,7 +145,7 @@ export default async function RankingsPage({
   return (
     <div className="min-h-[100dvh] bg-[#F8FAFC] flex flex-col">
       <Suspense fallback={null}>
-        <FestiveSnowfall />
+        <LazyFestiveSnowfall />
       </Suspense>
       <header className="sticky top-0 z-30 border-b border-emerald-950/15 bg-[#0F3D2E] text-white pt-[env(safe-area-inset-top)]">
         <div className="mx-auto max-w-4xl px-3.5 h-14 flex items-center justify-between gap-2">
@@ -176,7 +172,8 @@ export default async function RankingsPage({
         <RankingsHubClient
           initialSources={sources}
           initialPayload={initialPayload}
-          initialRegion={initialRegion}
+          initialGeoSummary={initialGeoSummary}
+          initialRegion={effectiveRegion}
           initialSourceKey={sourceKey}
           initialCategoryKey={categoryKey}
           isGuest

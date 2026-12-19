@@ -5,6 +5,7 @@ import {
 } from '@tournament-os/engine';
 import { getSupabaseAdminClient } from '@/lib/server/web-push';
 import { createClient } from '@/lib/supabase/server';
+import { RANKINGS_CACHE_TAG, safeRevalidateTag } from '@/lib/cache/public-data-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -131,6 +132,7 @@ export async function POST(request: Request) {
         })
         .eq('pro_player_id', targetId);
 
+      safeRevalidateTag(RANKINGS_CACHE_TAG);
       return NextResponse.json({
         ok: true,
         pro_player_id: targetId,
@@ -276,6 +278,9 @@ export async function POST(request: Request) {
       .is('vn_province_code', null)
       .eq('location_locked', false);
 
+    if (tagged > 0) {
+      safeRevalidateTag(RANKINGS_CACHE_TAG);
+    }
     return NextResponse.json({
       ok: true,
       processed: rows.length,

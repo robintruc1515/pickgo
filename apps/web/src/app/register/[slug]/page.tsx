@@ -12,6 +12,8 @@ import {
   type TournamentPaymentConfig,
 } from '@/lib/tournaments/payment-qr';
 
+export const preferredRegion = 'sin1';
+
 export async function generateMetadata({
   params,
 }: {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -33,10 +34,16 @@ import {
   type VnRegionCode,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
+import { buildRankingsCacheKey, getCached, setCached } from '@/lib/client-cache';
 import { ChristmasFairyLights } from '@/components/festive/christmas-decorations';
 import { ProPlayerAvatar } from '@/components/rankings/ProPlayerAvatar';
-import { VnProvincePickerModal } from '@/components/rankings/VnProvincePickerModal';
 import { cn } from '@/lib/utils';
+
+const VnProvincePickerModal = dynamic(
+  () =>
+    import('@/components/rankings/VnProvincePickerModal').then((m) => m.VnProvincePickerModal),
+  { ssr: false },
+);
 import type {
   CrossRankingItem,
   ExternalRankingEntryRow,
@@ -49,6 +56,7 @@ import type {
 interface RankingsHubClientProps {
   initialSources: ExternalRankingSourceRow[];
   initialPayload: PublicExternalRankingPayload;
+  initialGeoSummary?: VnRankingGeoSummary | null;
   initialRegion?: ExternalRankingRegionScope;
   initialSourceKey?: string;
   initialCategoryKey?: ExternalRankingCategoryKey;
@@ -133,6 +141,7 @@ function RankDeltaBadge({
 export function RankingsHubClient({
   initialSources,
   initialPayload,
+  initialGeoSummary = null,
   initialRegion = 'vietnam',
   initialSourceKey,
   initialCategoryKey,
@@ -192,7 +201,9 @@ export function RankingsHubClient({
   >('all');
   const [vnRegionFilter, setVnRegionFilter] = useState<VnRegionCode | null>(null);
   const [vnProvinceCode, setVnProvinceCode] = useState<string | null>(null);
-  const [vnGeoSummary, setVnGeoSummary] = useState<VnRankingGeoSummary | null>(null);
+  const [vnGeoSummary, setVnGeoSummary] = useState<VnRankingGeoSummary | null>(
+    initialGeoSummary ?? null,
+  );
   const [provincePickerOpen, setProvincePickerOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -208,6 +219,32 @@ export function RankingsHubClient({
 
   const isFirstMount = useRef(true);
   const requestSeq = useRef(0);
+  const seededInitialCache = useRef(false);
+
+  // Seed client RAM cache once from SSR payload so switching away and back is 0ms
+  useEffect(() => {
+    if (seededInitialCache.current) return;
+    seededInitialCache.current = true;
+    const initSrcKey = initialPayload.source?.source_key ?? resolvedInitialSource?.source_key;
+    const initCatKey = initialPayload.snapshot?.category_key ?? activeCategoryKey;
+    if (initSrcKey && initCatKey && initialPayload.snapshot) {
+      setCached(
+        buildRankingsCacheKey({
+          sourceKey: initSrcKey,
+          categoryKey: initCatKey,
+          search: '',
+          rangeKey: 'all',
+          regionFilter: null,
+          provinceFilter: null,
+          offset: 0,
+        }),
+        initialPayload,
+      );
+      if (initialGeoSummary) {
+        setCached(`rankings-geo:${initSrcKey}:${initCatKey}`, initialGeoSummary);
+      }
+    }
+  }, [activeCategoryKey, initialGeoSummary, initialPayload, resolvedInitialSource?.source_key]);
 
   const regionSources = useMemo(
     () => sources.filter((s) => s.region_scope === activeRegion),
@@ -248,15 +285,37 @@ export function RankingsHubClient({
       provinceFilter: string | null = null,
     ) => {
       const seq = ++requestSeq.current;
-      if (append) {
-        setLoadingMore(true);
-      } else {
+      const normalizedSearch = searchQuery ? normalizeRankingPlayerName(searchQuery) : '';
+      const cacheKey = buildRankingsCacheKey({
+        sourceKey,
+        categoryKey,
+        search: normalizedSearch,
+        rangeKey,
+        regionFilter,
+        provinceFilter,
+        offset,
+      });
+
+      if (!append) {
+        const hit = getCached<PublicExternalRankingPayload>(cacheKey, 120_000);
+        if (hit) {
+          if (hit.source) setSourceMeta(hit.source);
+          setSnapshot(hit.snapshot ?? null);
+          setTotalEntries(Number(hit.filtered_total_count ?? hit.total_entries ?? 0));
+          setTotalSnapshotEntries(Number(hit.total_entries_count ?? hit.total_entries ?? 0));
+          setEntries(Array.isArray(hit.entries) ? hit.entries : []);
+          setErrorMsg(null);
+          setLoading(false);
+          setLoadingMore(false);
+          return;
+        }
         setLoading(true);
+      } else {
+        setLoadingMore(true);
       }
       setErrorMsg(null);
 
       try {
-        const normalizedSearch = searchQuery ? normalizeRankingPlayerName(searchQuery) : '';
         const useRange = !normalizedSearch && !regionFilter && !provinceFilter && rangeKey !== 'all';
         const rankMin = useRange
           ? rangeKey === 'top10'
@@ -305,6 +364,7 @@ export function RankingsHubClient({
         }
 
         const payload = (data ?? {}) as PublicExternalRankingPayload;
+        setCached(cacheKey, payload);
         if (payload.source) setSourceMeta(payload.source);
         setSnapshot(payload.snapshot ?? null);
         setTotalEntries(Number(payload.filtered_total_count ?? payload.total_entries ?? 0));
@@ -327,10 +387,16 @@ export function RankingsHubClient({
     [db],
   );
 
-  // Fetch VN 3-region / 34-province distribution summary when viewing Vietnam
+  // Fetch VN 3-region / 34-province distribution summary when viewing Vietnam (cached 120s)
   useEffect(() => {
     if (activeRegion !== 'vietnam') {
       setVnGeoSummary(null);
+      return;
+    }
+    const geoCacheKey = `rankings-geo:${activeSourceKey}:${activeCategoryKey}`;
+    const cachedGeo = getCached<VnRankingGeoSummary>(geoCacheKey, 120_000);
+    if (cachedGeo) {
+      setVnGeoSummary(cachedGeo);
       return;
     }
     let cancelled = false;
@@ -340,7 +406,9 @@ export function RankingsHubClient({
         p_category_key: activeCategoryKey,
       });
       if (!cancelled && !error && data) {
-        setVnGeoSummary(data as VnRankingGeoSummary);
+        const summary = data as VnRankingGeoSummary;
+        setCached(geoCacheKey, summary);
+        setVnGeoSummary(summary);
       }
     })();
     return () => {
@@ -1340,18 +1408,20 @@ export function RankingsHubClient({
         </div>
       )}
 
-      <VnProvincePickerModal
-        open={provincePickerOpen}
-        onClose={() => setProvincePickerOpen(false)}
-        selectedProvinceCode={vnProvinceCode}
-        activeRegionFilter={vnRegionFilter}
-        provinceSummaries={vnGeoSummary?.provinces ?? []}
-        onSelectProvince={(code, reg) => {
-          setVnProvinceCode(code);
-          if (code && reg) setVnRegionFilter(reg);
-          setRankRange('all');
-        }}
-      />
+      {provincePickerOpen && (
+        <VnProvincePickerModal
+          open={provincePickerOpen}
+          onClose={() => setProvincePickerOpen(false)}
+          selectedProvinceCode={vnProvinceCode}
+          activeRegionFilter={vnRegionFilter}
+          provinceSummaries={vnGeoSummary?.provinces ?? []}
+          onSelectProvince={(code, reg) => {
+            setVnProvinceCode(code);
+            if (code && reg) setVnRegionFilter(reg);
+            setRankRange('all');
+          }}
+        />
+      )}
     </div>
   );
 }
