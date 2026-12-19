@@ -2,12 +2,16 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ExternalRankingRegionScope } from '@tournament-os/engine';
 import type { AvatarSyncResult, ExternalAvatarSource } from './types';
 
+const MIN_AVATAR_BYTES = 8 * 1024;
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 const IMAGE_FETCH_TIMEOUT_MS = 8_000;
 const PROFILE_FETCH_TIMEOUT_MS = 8_000;
 
 export const PRO_PLAYER_AVATARS_BUCKET = 'public-assets';
 export const PRO_PLAYER_AVATARS_PREFIX = 'external-rankings/avatars';
+
+export const JUNK_AVATAR_URL_PATTERN =
+  /logo|favicon|sprite|placeholder|default-avatar|opengraph-image|ppa-asia-photo|upa-ball-icon|ppa-horizontal-blue|share-image|og-default|site-icon|cropped-ppa|flag_of_|circle-flags|\.svg(?:\?|$)|\.gif(?:\?|$)/i;
 
 export function slugifyProPlayerKey(nameNormalized: string, fallbackId?: string): string {
   const base = (nameNormalized || '')
@@ -104,7 +108,7 @@ export function extractOgImageFromHtml(html: string, baseUrl: string): string | 
   for (const regex of metaPatterns) {
     const m = regex.exec(html);
     const resolved = resolveAbsoluteHttpsUrl(m?.[1], baseUrl);
-    if (resolved && !/logo|favicon|sprite|placeholder|default-avatar/i.test(resolved)) {
+    if (resolved && !JUNK_AVATAR_URL_PATTERN.test(resolved)) {
       return resolved;
     }
   }
@@ -128,10 +132,12 @@ export function extractOgImageFromHtml(html: string, baseUrl: string): string | 
     const candidate = imgMatch[1] ?? '';
     if (
       /headshot|player|avatar|portrait|profile/i.test(`${fullTag} ${candidate}`) &&
-      !/logo|icon|flag|badge|sponsor|banner/i.test(`${fullTag} ${candidate}`)
+      !/logo|icon|flag|badge|sponsor|banner|opengraph-image|ppa-asia-photo|upa-ball-icon|cropped-ppa/i.test(
+        `${fullTag} ${candidate}`,
+      )
     ) {
       const resolved = resolveAbsoluteHttpsUrl(candidate, baseUrl);
-      if (resolved) return resolved;
+      if (resolved && !JUNK_AVATAR_URL_PATTERN.test(resolved)) return resolved;
     }
   }
 
@@ -184,69 +190,179 @@ export interface MirrorAvatarResult {
   ok: boolean;
   publicUrl?: string;
   storagePath?: string;
+  contentType?: string;
+  byteLength?: number;
   error?: string;
 }
 
+export interface DownloadedAvatarResult {
+  ok: boolean;
+  bytes?: Uint8Array;
+  contentType?: string;
+  finalUrl?: string;
+  error?: string;
+}
+
+export interface ConvertedWebpResult {
+  bytes: Uint8Array;
+  contentType: string;
+  ext: string;
+  convertedToWebp: boolean;
+}
+
 /**
- * Downloads an external HTTPS portrait safely (SSRF-checked, 8s timeout, <= 5MB)
- * and mirrors it to Supabase Storage `public-assets/external-rankings/avatars/...`
- * so the frontend never relies on fragile third-party hotlinks.
+ * Safely downloads an external HTTPS portrait (SSRF-checked before & after redirects,
+ * strictly image/jpeg | image/png | image/webp, 8KB..5MB).
  */
-export async function mirrorProPlayerAvatarToStorage(
-  adminClient: SupabaseClient,
+export async function downloadAndValidateAvatarBytes(
   externalImageUrl: string,
-  proPlayerSlug: string,
-): Promise<MirrorAvatarResult> {
+  options: { minBytes?: number; maxBytes?: number; timeoutMs?: number } = {},
+): Promise<DownloadedAvatarResult> {
   if (!isSafeExternalImageUrl(externalImageUrl)) {
     return { ok: false, error: 'URL ảnh phải dùng HTTPS công khai hợp lệ.' };
   }
+  const minBytes = options.minBytes ?? MIN_AVATAR_BYTES;
+  const maxBytes = options.maxBytes ?? MAX_AVATAR_BYTES;
+  const timeoutMs = options.timeoutMs ?? IMAGE_FETCH_TIMEOUT_MS;
 
   try {
     const res = await fetch(externalImageUrl, {
       method: 'GET',
+      redirect: 'follow',
       headers: {
-        'User-Agent': 'PickGo-AvatarMirror/1.0 (+https://www.pickgo.live/rankings)',
-        Accept: 'image/webp,image/jpeg,image/png,image/*;q=0.8',
+        'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'image/webp,image/jpeg,image/png,*/*;q=0.5',
       },
-      signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       cache: 'no-store',
     });
 
     if (!res.ok) {
       return { ok: false, error: `Nguồn ảnh trả HTTP ${res.status}.` };
     }
-    if (res.url && !isSafeExternalImageUrl(res.url)) {
+    const finalUrl = res.url || externalImageUrl;
+    if (!isSafeExternalImageUrl(finalUrl)) {
       return { ok: false, error: 'URL chuyển hướng không hợp lệ hoặc không an toàn.' };
     }
 
-    const contentType = res.headers.get('content-type') || '';
-    if (!contentType.toLowerCase().startsWith('image/') || contentType.toLowerCase().includes('svg')) {
-      return { ok: false, error: 'Liên kết không trả về tệp hình ảnh hợp lệ.' };
+    const rawType = (res.headers.get('content-type') || '').split(';')[0]?.trim().toLowerCase() ?? '';
+    const allowedTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+    const format = allowedTypes.has(rawType)
+      ? rawType === 'image/jpg'
+        ? 'image/jpeg'
+        : rawType
+      : (() => {
+          const inferred = inferImageExtension(rawType, finalUrl);
+          return inferred && inferred.ext !== 'gif' ? inferred.mime : null;
+        })();
+
+    if (!format || rawType.includes('svg') || rawType.includes('gif') || rawType.startsWith('text/')) {
+      return { ok: false, error: 'Chỉ chấp nhận tệp ảnh JPEG, PNG hoặc WebP hợp lệ.' };
     }
 
     const declaredLength = Number(res.headers.get('content-length') || '0');
-    if (declaredLength > MAX_AVATAR_BYTES) {
+    if (declaredLength > maxBytes) {
       return { ok: false, error: 'Dung lượng ảnh vượt quá giới hạn tối đa 5MB.' };
     }
 
     const arrayBuf = await res.arrayBuffer();
-    if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > MAX_AVATAR_BYTES) {
-      return { ok: false, error: 'Kích thước ảnh không hợp lệ (rỗng hoặc > 5MB).' };
+    if (arrayBuf.byteLength < minBytes) {
+      return { ok: false, error: `Ảnh quá nhỏ (${arrayBuf.byteLength}B < ${minBytes}B).` };
+    }
+    if (arrayBuf.byteLength > maxBytes) {
+      return { ok: false, error: 'Dung lượng ảnh vượt quá giới hạn tối đa 5MB.' };
     }
 
-    const format = inferImageExtension(contentType, res.url || externalImageUrl);
-    if (!format) {
-      return { ok: false, error: 'Chỉ hỗ trợ định dạng ảnh WebP, JPEG, PNG hoặc GIF.' };
-    }
+    return {
+      ok: true,
+      bytes: new Uint8Array(arrayBuf),
+      contentType: format,
+      finalUrl,
+    };
+  } catch (err: unknown) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Không thể tải ảnh từ liên kết đã chọn.',
+    };
+  }
+}
 
+/**
+ * Normalizes portrait bytes to a 512x512 WebP headshot using sharp when available.
+ * Gracefully falls back to original bytes if sharp is unavailable at runtime.
+ */
+export async function convertImageBytesToWebp(
+  bytes: Uint8Array,
+  fallbackContentType = 'image/jpeg',
+): Promise<ConvertedWebpResult> {
+  try {
+    const sharpMod = await import('sharp');
+    const sharpFn = sharpMod.default;
+    if (typeof sharpFn === 'function') {
+      const output = await sharpFn(Buffer.from(bytes))
+        .rotate()
+        .resize(512, 512, { fit: 'cover', position: 'attention' })
+        .webp({ quality: 84 })
+        .toBuffer();
+      if (output && output.byteLength > 0) {
+        return {
+          bytes: new Uint8Array(output),
+          contentType: 'image/webp',
+          ext: 'webp',
+          convertedToWebp: true,
+        };
+      }
+    }
+  } catch {
+    // Graceful fallback below
+  }
+  const fallback = inferImageExtension(fallbackContentType, '');
+  return {
+    bytes,
+    contentType: fallback?.mime ?? 'image/jpeg',
+    ext: fallback?.ext ?? 'jpg',
+    convertedToWebp: false,
+  };
+}
+
+/**
+ * Downloads an external HTTPS portrait safely (SSRF-checked, 8s timeout, 8KB..5MB),
+ * converts it to 512x512 WebP when sharp is available, and mirrors it to Supabase Storage
+ * `public-assets/external-rankings/avatars/...`.
+ */
+export async function mirrorProPlayerAvatarToStorage(
+  adminClient: SupabaseClient,
+  externalImageUrl: string,
+  proPlayerSlug: string,
+  prefetched?: { bytes?: Uint8Array; contentType?: string; suffix?: string },
+): Promise<MirrorAvatarResult> {
+  let rawBytes = prefetched?.bytes;
+  let rawMime = prefetched?.contentType;
+
+  if (!rawBytes || rawBytes.byteLength === 0) {
+    const dl = await downloadAndValidateAvatarBytes(externalImageUrl, {
+      minBytes: prefetched?.suffix === 'manual' ? 1 : MIN_AVATAR_BYTES,
+    });
+    if (!dl.ok || !dl.bytes) {
+      return { ok: false, error: dl.error || 'Không thể tải ảnh từ liên kết đã chọn.' };
+    }
+    rawBytes = dl.bytes;
+    rawMime = dl.contentType;
+  }
+
+  try {
+    const processed = await convertImageBytesToWebp(rawBytes, rawMime || 'image/jpeg');
     const safeSlug = slugifyProPlayerKey(proPlayerSlug);
-    const storagePath = `${PRO_PLAYER_AVATARS_PREFIX}/${safeSlug}.${format.ext}`;
-    const bytes = new Uint8Array(arrayBuf);
+    const suffixPart = prefetched?.suffix
+      ? `-${prefetched.suffix.replace(/[^a-z0-9-]/gi, '').slice(0, 12)}`
+      : '';
+    const storagePath = `${PRO_PLAYER_AVATARS_PREFIX}/${safeSlug}${suffixPart}.${processed.ext}`;
 
     const { error: uploadErr } = await adminClient.storage
       .from(PRO_PLAYER_AVATARS_BUCKET)
-      .upload(storagePath, bytes, {
-        contentType: format.mime,
+      .upload(storagePath, processed.bytes, {
+        contentType: processed.contentType,
         cacheControl: '604800',
         upsert: true,
       });
@@ -263,6 +379,8 @@ export async function mirrorProPlayerAvatarToStorage(
       ok: true,
       publicUrl: `${publicUrl}?v=${Date.now()}`,
       storagePath,
+      contentType: processed.contentType,
+      byteLength: processed.bytes.byteLength,
     };
   } catch (err: unknown) {
     return {

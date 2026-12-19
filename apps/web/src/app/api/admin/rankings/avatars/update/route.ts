@@ -217,6 +217,25 @@ export async function POST(request: Request) {
       );
     }
 
+    // Sync avatar_discovery_status cleanly without modifying the existing upsert RPC
+    const updatedRow = (updatedPlayer ?? null) as { avatar_url?: string | null } | null;
+    if (avatarUrl) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (storageClient as any)
+        .from('external_pro_players')
+        .update({
+          avatar_discovery_status: 'manual',
+          avatar_next_retry_at: null,
+        })
+        .eq('id', proPlayerId);
+    } else if (lock === true && updatedRow?.avatar_url) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (storageClient as any)
+        .from('external_pro_players')
+        .update({ avatar_discovery_status: 'verified' })
+        .eq('id', proPlayerId);
+    }
+
     return NextResponse.json({ ok: true, player: updatedPlayer });
   } catch (err: unknown) {
     return NextResponse.json(

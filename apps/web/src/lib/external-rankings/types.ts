@@ -138,7 +138,26 @@ export type ExternalAvatarSource =
   | 'pvna_official'
   | 'profile_og'
   | 'admin_upload'
-  | 'admin_url';
+  | 'admin_url'
+  | 'ppa_directory'
+  | 'wikipedia'
+  | 'web_ai_discovery'
+  | 'news_og';
+
+export type ExternalAvatarDiscoveryStatus =
+  | 'pending'
+  | 'found'
+  | 'not_found'
+  | 'verified'
+  | 'manual';
+
+export interface AvatarCandidateItem {
+  url: string;
+  source: ExternalAvatarSource;
+  page_url?: string | null;
+  score: number;
+  rejected?: boolean;
+}
 
 export interface ExternalProPlayerAdminRow {
   id: string;
@@ -151,6 +170,11 @@ export interface ExternalProPlayerAdminRow {
   avatar_source: ExternalAvatarSource | null;
   avatar_locked: boolean;
   avatar_updated_at: string | null;
+  avatar_candidates?: AvatarCandidateItem[];
+  avatar_discovery_status?: ExternalAvatarDiscoveryStatus;
+  avatar_last_attempt_at?: string | null;
+  avatar_attempt_count?: number;
+  avatar_next_retry_at?: string | null;
   profile_links: Record<string, string>;
   best_rank: number | null;
   appearances_count: number;
@@ -166,20 +190,32 @@ export interface AdminProPlayersPage {
   items: ExternalProPlayerAdminRow[];
 }
 
+export interface AvatarSyncBatchItem {
+  pro_player_id: string;
+  canonical_name: string;
+  status: 'updated' | 'not_found' | 'skipped' | 'failed';
+  avatar_url?: string | null;
+  avatar_source?: ExternalAvatarSource | null;
+  reason?: string;
+}
+
 export interface AvatarSyncResult {
   processed: number;
   updated: number;
+  not_found?: number;
   skipped: number;
   failed: number;
   total_candidates?: number;
   remaining_missing_count: number;
   has_more: boolean;
   next_cursor_offset: number;
+  items?: AvatarSyncBatchItem[];
   details: Array<{
     pro_player_id: string;
     canonical_name: string;
-    status: 'updated' | 'skipped' | 'failed';
+    status: 'updated' | 'not_found' | 'skipped' | 'failed';
     reason?: string;
     avatar_url?: string;
+    avatar_source?: ExternalAvatarSource | null;
   }>;
 }

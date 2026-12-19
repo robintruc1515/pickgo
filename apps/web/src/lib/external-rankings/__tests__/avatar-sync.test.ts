@@ -1,4 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  doesTitleOrTextMatchPlayer,
+  generateSearchNameVariants,
+  isLikelyJunkImageUrl,
+} from '../avatar-discovery';
 import {
   extractOgImageFromHtml,
   isSafeExternalImageUrl,
@@ -48,5 +55,47 @@ describe('external-rankings avatar-sync helpers', () => {
     expect(slugifyProPlayerKey('truong vinh hien')).toBe('truong-vinh-hien');
     expect(slugifyProPlayerKey('  Ben   Johns! ')).toBe('ben-johns');
     expect(slugifyProPlayerKey('', 'abc-123')).toBe('abc-123');
+  });
+
+  it('rejects generic fallback OG images, flags, favicons, and gifs', () => {
+    expect(isLikelyJunkImageUrl('https://www.ppatour.com/opengraph-image?71ed8365fafbc871')).toBe(true);
+    expect(isLikelyJunkImageUrl('https://www.ppatour-asia.com/wp-content/uploads/2026/10/PPA-Asia-photo.png')).toBe(true);
+    expect(isLikelyJunkImageUrl('https://www.ppatour-asia.com/wp-content/uploads/2025/08/Flag_of_Vietnam.svg')).toBe(true);
+    expect(isLikelyJunkImageUrl('https://cdn.example.com/favicon.png')).toBe(true);
+    expect(isLikelyJunkImageUrl('https://cdn.example.com/anim.gif')).toBe(true);
+    expect(isLikelyJunkImageUrl('https://127.0.0.1/photo.jpg')).toBe(true);
+    expect(isLikelyJunkImageUrl('https://www.ppatour.com/ppa/pros/ben-johns.jpg')).toBe(false);
+    expect(isLikelyJunkImageUrl('https://cdn.example.com/players/ly-hoang-nam.webp')).toBe(false);
+
+    const genericOgHtml = `<meta property="og:image" content="https://www.ppatour-asia.com/wp-content/uploads/2026/10/PPA-Asia-photo.png" />`;
+    expect(extractOgImageFromHtml(genericOgHtml, 'https://www.ppatour-asia.com/athlete/phuc-huynh-2/')).toBeNull();
+  });
+
+  it('matches player names accurately with Vietnamese aliases and rejects homonyms', () => {
+    expect(doesTitleOrTextMatchPlayer('Hoang Nam Ly', 'Lý Hoàng Nam', ['ly hoang nam'])).toBe(true);
+    expect(
+      doesTitleOrTextMatchPlayer('Phuc Huynh — PPA Tour Profile', 'Huỳnh Thiên Phúc', ['phuc huynh']),
+    ).toBe(true);
+    expect(doesTitleOrTextMatchPlayer('Tyra Banks', 'Hurricane Tyra Black', [])).toBe(false);
+    expect(doesTitleOrTextMatchPlayer('Hurricane Tyra Black', 'Hurricane Tyra Black', [])).toBe(true);
+  });
+
+  it('generates Western reversed search variants for Vietnamese player names', () => {
+    const variants = generateSearchNameVariants('Lý Hoàng Nam', ['ly hoang nam'], 'VN');
+    expect(variants).toContain('Lý Hoàng Nam');
+    expect(variants).toContain('ly hoang nam');
+    expect(variants).toContain('hoang nam ly');
+    expect(variants).toContain('nam ly');
+  });
+
+  it('exposes 1-tap auto discovery and 1-click cycle controls in admin avatars panel', () => {
+    const panelPath = resolve(
+      __dirname,
+      '../../../components/admin/admin-pro-player-avatars-panel.tsx',
+    );
+    const source = readFileSync(panelPath, 'utf8');
+    expect(source).toContain('🤖 Tự động tìm & tải ảnh toàn bộ');
+    expect(source).toContain('🔄 Đổi ảnh khác');
+    expect(source).toContain('/api/admin/rankings/avatars/cycle');
   });
 });

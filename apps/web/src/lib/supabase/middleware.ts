@@ -78,6 +78,7 @@ export async function updateSession(request: NextRequest) {
     '/api/cron/news-bot',
     '/api/cron/cleanup-expired-tournaments',
     '/api/cron/sync-external-rankings',
+    '/api/cron/sync-external-avatars',
     '/api/referee/promote-match',
   ];
   if (
@@ -107,6 +108,7 @@ export async function updateSession(request: NextRequest) {
     '/api/cron/news-bot',
     '/api/cron/cleanup-expired-tournaments',
     '/api/cron/sync-external-rankings',
+    '/api/cron/sync-external-avatars',
     '/api/referee/promote-match',
   ];
   const isPublic =
