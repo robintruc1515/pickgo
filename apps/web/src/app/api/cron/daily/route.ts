@@ -10,6 +10,7 @@ import type {
 } from '@/lib/external-rankings/types';
 import { getSupabaseAdminClient } from '@/lib/server/web-push';
 import { createClient } from '@/lib/supabase/server';
+import { RANKINGS_CACHE_TAG, safeRevalidateTag } from '@/lib/cache/public-data-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -145,7 +146,11 @@ async function handleDailyCron(request: Request) {
       const results: SyncSourceResult[] = [];
       for (const src of sourceList) {
         try {
-          const res = await syncExternalRankingSource(auth.client, src, auth.trigger);
+          const res = await syncExternalRankingSource(auth.client, src, auth.trigger, {
+            rank_from: 1,
+            rank_to: 100,
+            merge_with_current: true,
+          });
           results.push(res);
         } catch (err: unknown) {
           results.push({
@@ -163,6 +168,9 @@ async function handleDailyCron(request: Request) {
         failed_count: results.filter((r) => !r.ok).length,
         results,
       };
+      if (rankingsSummary.success_count > 0) {
+        safeRevalidateTag(RANKINGS_CACHE_TAG);
+      }
     }
 
     // Fast pending check before running auto-avatar discovery batch

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  getVietnamProvinceByCode,
   mergeRankingEntryPages,
   normalizeRankingPlayerName,
   resolveVietnamProvince,
@@ -456,6 +457,177 @@ export function parsePvnaWebPlayers(
 }
 
 /**
+ * Maps Vietnam GSO 2-digit province codes ('01'..'96', including pre-2025 provinces)
+ * to the merged 34-province slug codes in `VN_PROVINCES_34`.
+ */
+const GSO_TO_PROVINCE_SLUG_34: Record<string, string> = {
+  '01': 'ha-noi',
+  '02': 'tuyen-quang', // Hà Giang -> Tuyên Quang
+  '04': 'cao-bang',
+  '06': 'thai-nguyen', // Bắc Kạn -> Thái Nguyên
+  '08': 'tuyen-quang',
+  '10': 'lao-cai',
+  '11': 'dien-bien',
+  '12': 'lai-chau',
+  '14': 'son-la',
+  '15': 'lao-cai', // Yên Bái -> Lào Cai
+  '17': 'phu-tho', // Hòa Bình -> Phú Thọ
+  '19': 'thai-nguyen',
+  '20': 'lang-son',
+  '22': 'quang-ninh',
+  '24': 'bac-ninh', // Bắc Giang -> Bắc Ninh
+  '25': 'phu-tho',
+  '26': 'phu-tho', // Vĩnh Phúc -> Phú Thọ
+  '27': 'bac-ninh',
+  '30': 'hai-phong', // Hải Dương -> Hải Phòng
+  '31': 'hai-phong',
+  '33': 'hung-yen',
+  '34': 'hung-yen', // Thái Bình -> Hưng Yên
+  '35': 'ninh-binh', // Hà Nam -> Ninh Bình
+  '36': 'ninh-binh', // Nam Định -> Ninh Bình
+  '37': 'ninh-binh',
+  '38': 'thanh-hoa',
+  '40': 'nghe-an',
+  '42': 'ha-tinh',
+  '44': 'quang-tri', // Quảng Bình -> Quảng Trị
+  '45': 'quang-tri',
+  '46': 'hue',
+  '48': 'da-nang',
+  '49': 'da-nang', // Quảng Nam -> Đà Nẵng
+  '51': 'quang-ngai',
+  '52': 'gia-lai', // Bình Định -> Gia Lai
+  '54': 'dak-lak', // Phú Yên -> Đắk Lắk
+  '56': 'khanh-hoa',
+  '58': 'khanh-hoa', // Ninh Thuận -> Khánh Hòa
+  '60': 'lam-dong', // Bình Thuận -> Lâm Đồng
+  '62': 'quang-ngai', // Kon Tum -> Quảng Ngãi
+  '64': 'gia-lai',
+  '66': 'dak-lak',
+  '67': 'lam-dong', // Đắk Nông -> Lâm Đồng
+  '68': 'lam-dong',
+  '70': 'dong-nai', // Bình Phước -> Đồng Nai
+  '72': 'tay-ninh',
+  '74': 'ho-chi-minh', // Bình Dương -> TP.HCM
+  '75': 'dong-nai',
+  '77': 'ho-chi-minh', // BR-VT -> TP.HCM
+  '79': 'ho-chi-minh',
+  '80': 'tay-ninh', // Long An -> Tây Ninh
+  '82': 'dong-thap', // Tiền Giang -> Đồng Tháp
+  '83': 'vinh-long', // Bến Tre -> Vĩnh Long
+  '84': 'vinh-long', // Trà Vinh -> Vĩnh Long
+  '86': 'vinh-long',
+  '87': 'dong-thap',
+  '89': 'an-giang',
+  '91': 'an-giang', // Kiên Giang -> An Giang
+  '92': 'can-tho',
+  '93': 'can-tho', // Hậu Giang -> Cần Thơ
+  '94': 'can-tho', // Sóc Trăng -> Cần Thơ
+  '95': 'ca-mau', // Bạc Liêu -> Cà Mau
+  '96': 'ca-mau',
+};
+
+export function resolveVietnamGsoProvinceCode(rawCode: string | number | null | undefined) {
+  if (rawCode === null || rawCode === undefined) return null;
+  const trimmed = String(rawCode).trim();
+  if (!trimmed) return null;
+  const padded = /^\d+$/.test(trimmed) ? trimmed.padStart(2, '0') : trimmed;
+  const slug = GSO_TO_PROVINCE_SLUG_34[padded];
+  if (slug) return getVietnamProvinceByCode(slug);
+  return getVietnamProvinceByCode(trimmed);
+}
+
+/**
+ * Parses Sportix Vietnam `/api/players?sport=pickleball` JSON rows strictly stripping PII.
+ * Converts Sportix 2000..8000 ELO integer scale into standard 2.000..8.000 decimal rating.
+ */
+export function parseSportixPlayers(
+  rawRows: unknown[],
+  options: { gender?: 'male' | 'female' | 'all'; maxRank?: number } = {},
+): NormalizedRankingEntry[] {
+  const maxRank = options.maxRank ?? 500;
+  const genderFilter = options.gender ?? 'all';
+  const collected: Array<NormalizedRankingEntry> = [];
+  const seenNames = new Set<string>();
+
+  for (const raw of rawRows) {
+    if (!raw || typeof raw !== 'object') continue;
+    const row = raw as {
+      username?: string | null;
+      gender?: string | null;
+      pickleball_elo_rating?: number | string | null;
+      pickleball_verified_matches?: number | null;
+      province_code?: string | number | null;
+      district?: string | null;
+      profile?: {
+        full_name?: string | null;
+        avatar_url?: string | null;
+      } | null;
+      skill_profile?: {
+        pickleball?: {
+          rating?: number | string | null;
+          tier_code?: string | null;
+          status?: string | null;
+        } | null;
+      } | null;
+    };
+
+    const g = (row.gender ?? '').trim().toLowerCase();
+    if (genderFilter === 'female' && g !== 'female') continue;
+    if (genderFilter === 'male' && g === 'female') continue;
+
+    const rawName = (row.profile?.full_name || row.username || '').trim();
+    const norm = normalizeRankingPlayerName(rawName);
+    if (!rawName || !norm || seenNames.has(norm)) continue;
+
+    const rawScoreNum = Number(row.pickleball_elo_rating ?? row.skill_profile?.pickleball?.rating);
+    if (!Number.isFinite(rawScoreNum) || rawScoreNum <= 0) continue;
+    const normalizedScore = rawScoreNum > 20 ? rawScoreNum / 1000 : rawScoreNum;
+    if (normalizedScore < 1.0 || normalizedScore > 9.0) continue;
+    seenNames.add(norm);
+
+    const gsoProv = resolveVietnamGsoProvinceCode(row.province_code);
+    const fallbackProv = !gsoProv && row.district ? resolveVietnamProvince(row.district) : null;
+    const vnProvinceCode = gsoProv?.code ?? fallbackProv?.provinceCode ?? null;
+    const vnRegionCode = gsoProv?.regionCode ?? fallbackProv?.regionCode ?? null;
+    const locationLabel =
+      gsoProv?.name ?? fallbackProv?.provinceName ?? row.district?.trim() ?? 'Việt Nam';
+
+    const safeAvatar =
+      typeof row.profile?.avatar_url === 'string' && isSafeExternalImageUrl(row.profile.avatar_url)
+        ? row.profile.avatar_url.trim()
+        : null;
+    const username = typeof row.username === 'string' ? row.username.trim() : '';
+
+    collected.push({
+      rank: 0,
+      player_name: rawName,
+      player_name_normalized: norm,
+      country_code: 'VN',
+      club_or_region: locationLabel,
+      score_value: Math.round(normalizedScore * 1000) / 1000,
+      profile_url: username
+        ? `https://www.sportix.vn/players/${encodeURIComponent(username)}`
+        : 'https://www.sportix.vn/bang-xep-hang',
+      avatar_url: safeAvatar,
+      ...(vnProvinceCode && vnRegionCode
+        ? { vn_province_code: vnProvinceCode, vn_region_code: vnRegionCode }
+        : {}),
+      extra_meta: {
+        verified_matches: row.pickleball_verified_matches ?? null,
+        tier_code: row.skill_profile?.pickleball?.tier_code ?? null,
+        rating_status: row.skill_profile?.pickleball?.status ?? null,
+      },
+    });
+  }
+
+  collected.sort((a, b) => b.score_value - a.score_value);
+  return collected.slice(0, maxRank).map((entry, idx) => ({
+    ...entry,
+    rank: idx + 1,
+  }));
+}
+
+/**
  * Parses public DUPR Webflow ranking sections at `https://www.dupr.com/rankings`:
  * Section 1 -> doubles_men, Section 2 -> doubles_women, Section 3 -> singles_men, Section 4 -> singles_women.
  */
@@ -627,19 +799,25 @@ async function fetchPpaDivisionCategories(
   defaultCountry: string,
   maxRank: number,
   rankFrom = 1,
+  onlyCategoryKey?: ExternalRankingCategoryKey | null,
 ): Promise<Map<ExternalRankingCategoryKey, NormalizedRankingEntry[]>> {
-  const targets: Array<{ category: ExternalRankingCategoryKey; gender: 'M' | 'F'; division: string }> = [
+  const allTargets: Array<{ category: ExternalRankingCategoryKey; gender: 'M' | 'F'; division: string }> = [
     { category: 'singles_men', gender: 'M', division: 'singles' },
     { category: 'doubles_men', gender: 'M', division: 'doubles' },
     { category: 'singles_women', gender: 'F', division: 'singles' },
     { category: 'doubles_women', gender: 'F', division: 'doubles' },
     { category: 'mixed_doubles', gender: 'M', division: 'mixed' },
   ];
+  const targets = onlyCategoryKey
+    ? allTargets.filter((t) => t.category === onlyCategoryKey)
+    : allTargets;
 
   const pageSize = 50;
   const startPage = Math.max(1, Math.floor((rankFrom - 1) / pageSize) + 1);
   const endPage = Math.max(startPage, Math.ceil(maxRank / pageSize));
   const out = new Map<ExternalRankingCategoryKey, NormalizedRankingEntry[]>();
+
+  if (targets.length === 0) return out;
 
   const settled = await Promise.allSettled(
     targets.map(async (t) => {
@@ -653,9 +831,10 @@ async function fetchPpaDivisionCategories(
           cache: 'no-store',
         });
         if (!res.ok) break;
-        const json = await res.json();
+        const json = (await res.json()) as { data?: { rankings?: unknown[] } };
+        const rawList = Array.isArray(json?.data?.rankings) ? json.data.rankings : [];
+        if (rawList.length === 0) break;
         const pageEntries = parsePpaWpJsonRankings(json, defaultCountry, pageSize);
-        if (pageEntries.length === 0) break;
         const baseRank = (page - 1) * pageSize;
         for (let i = 0; i < pageEntries.length; i++) {
           const item = pageEntries[i]!;
@@ -666,7 +845,8 @@ async function fetchPpaDivisionCategories(
             rank: baseRank + i + 1,
           });
         }
-        if (pageEntries.length < pageSize) break;
+        // Check RAW API page count (not filtered count) so skipped rows never stop pagination early
+        if (rawList.length < pageSize) break;
       }
       return collected.length >= 3 ? { category: t.category, entries: collected } : null;
     }),
@@ -733,6 +913,9 @@ async function mirrorTopEntryAvatarsBestEffort(
 }
 
 export interface SyncExternalRankingOptions {
+  category_key?: ExternalRankingCategoryKey | null;
+  page_from?: number;
+  page_to?: number;
   rank_from?: number;
   rank_to?: number;
   merge_with_current?: boolean;
@@ -740,7 +923,8 @@ export interface SyncExternalRankingOptions {
 
 /**
  * Fetches and validates an external ranking source across supported categories up to `target_top_n` (500),
- * supporting chunked pagination (`rank_from`..`rank_to`) and merging cleanly with existing published rows.
+ * supporting single-category runs, chunked pagination (`page_from`..`page_to` / `rank_from`..`rank_to`),
+ * and merge-safe updates so existing ranks 101..500 are preserved without false `< 50%` guardrail errors.
  */
 export async function syncExternalRankingSource(
   adminClient: SupabaseClient,
@@ -749,12 +933,34 @@ export async function syncExternalRankingSource(
   options: SyncExternalRankingOptions = {},
 ): Promise<SyncSourceResult> {
   const sourceMaxTop = Math.max(10, Math.min(source.target_top_n ?? 500, 1000));
-  const rankFrom = Math.max(1, Math.min(options.rank_from ?? 1, sourceMaxTop));
+  const onlyCategoryKey = options.category_key ?? null;
+  const pageSizeRef = 50;
+
+  const derivedRankFrom =
+    Number.isFinite(options.page_from) && (options.page_from ?? 0) >= 1
+      ? (Math.floor(options.page_from!) - 1) * pageSizeRef + 1
+      : options.rank_from;
+  const derivedRankTo =
+    Number.isFinite(options.page_to) && (options.page_to ?? 0) >= 1
+      ? Math.floor(options.page_to!) * pageSizeRef
+      : options.rank_to;
+
+  const rankFrom = Math.max(1, Math.min(derivedRankFrom ?? 1, sourceMaxTop));
+  const defaultRankTo = onlyCategoryKey
+    ? Math.min(sourceMaxTop, 500)
+    : syncTrigger === 'cron'
+      ? Math.min(rankFrom + 99, sourceMaxTop)
+      : Math.min(rankFrom + 299, sourceMaxTop);
   const rankTo = Math.max(
     rankFrom,
-    Math.min(options.rank_to ?? Math.min(rankFrom + 99, sourceMaxTop), sourceMaxTop),
+    Math.min(derivedRankTo ?? defaultRankTo, sourceMaxTop),
   );
-  const shouldMerge = Boolean(options.merge_with_current) || rankFrom > 1;
+  // Always merge when running partial chunks, daily cron, or explicitly requested
+  const shouldMerge =
+    Boolean(options.merge_with_current) ||
+    rankFrom > 1 ||
+    rankTo < sourceMaxTop ||
+    syncTrigger === 'cron';
   const targetTopN = sourceMaxTop;
   const defaultCountry = source.region_scope === 'vietnam' ? 'VN' : 'US';
   const asOfDate = getTodayVietnamDateIso();
@@ -794,46 +1000,67 @@ export async function syncExternalRankingSource(
   try {
     if (source.source_key === 'ppa_world') {
       parserUsed = 'json_api';
+      const wantsOverallOnly =
+        onlyCategoryKey === 'overall_men' || onlyCategoryKey === 'overall_women';
+      const wantsOverall = !onlyCategoryKey || wantsOverallOnly;
+      const wantsDivisions = !wantsOverallOnly;
+
       const [worldHtmlRes, divisionMap] = await Promise.all([
-        rankFrom === 1
+        wantsOverall && rankFrom === 1
           ? fetchUrlTextForRankings('https://www.ppatour.com/rankings/')
-          : Promise.resolve({ ok: false, status: 200, finalUrl: 'https://www.ppatour.com/rankings/', body: '' }),
-        fetchPpaDivisionCategories('US', rankTo, rankFrom),
+          : Promise.resolve({
+              ok: false,
+              status: 200,
+              finalUrl: 'https://www.ppatour-asia.com/wp-json/player-rankings/v1/list',
+              body: '',
+            }),
+        wantsDivisions
+          ? fetchPpaDivisionCategories('US', rankTo, rankFrom, onlyCategoryKey)
+          : Promise.resolve(new Map<ExternalRankingCategoryKey, NormalizedRankingEntry[]>()),
       ]);
       httpStatus = worldHtmlRes.status;
       finalUrl = worldHtmlRes.finalUrl;
 
       if (worldHtmlRes.ok) {
         const overallMap = parsePpaWorldRscDivisions(worldHtmlRes.body, Math.min(rankTo, 100));
-        for (const [k, v] of overallMap) categoriesMap.set(k, v);
+        for (const [k, v] of overallMap) {
+          if (!onlyCategoryKey || k === onlyCategoryKey) {
+            categoriesMap.set(k, v);
+          }
+        }
       }
-      for (const [k, v] of divisionMap) categoriesMap.set(k, v);
+      for (const [k, v] of divisionMap) {
+        if (!onlyCategoryKey || k === onlyCategoryKey) {
+          categoriesMap.set(k, v);
+        }
+      }
     } else if (source.source_key === 'ppa_asia') {
       parserUsed = 'json_api';
       finalUrl = 'https://www.ppatour-asia.com/wp-json/player-rankings/v1/list';
-      categoriesMap = await fetchPpaDivisionCategories('US', rankTo, rankFrom);
+      categoriesMap = await fetchPpaDivisionCategories('US', rankTo, rankFrom, onlyCategoryKey);
       if (categoriesMap.size === 0) {
         parserUsed = 'jina_reader_ai';
         const jina = await fetchViaJinaReader(source.source_url);
         if (jina.ok) {
+          const fallbackCat = onlyCategoryKey ?? source.supported_categories[0] ?? 'singles_men';
           const ai = await extractRankingsWithGemini({
             rawContent: jina.text,
             sourceName: source.display_name,
-            categoryKey: source.supported_categories[0] ?? 'singles_men',
+            categoryKey: fallbackCat,
             metricType: source.metric_type,
             defaultCountry,
             sourceUrl: source.source_url,
             targetTopN,
           });
           if (ai.entries.length >= 3) {
-            categoriesMap.set(source.supported_categories[0] ?? 'singles_men', ai.entries);
+            categoriesMap.set(fallbackCat, ai.entries);
           }
         }
       }
     } else if (source.source_key === 'pvna_vietnam') {
       parserUsed = 'json_api';
       finalUrl = 'https://pvna.vn/api/webPlayers';
-      const pvnaTargets: Array<{
+      const allPvnaTargets: Array<{
         category: ExternalRankingCategoryKey;
         gender: 'male' | 'female';
         scoreField: 'doubleScore' | 'singleScore';
@@ -843,6 +1070,9 @@ export async function syncExternalRankingSource(
         { category: 'doubles_women', gender: 'female', scoreField: 'doubleScore' },
         { category: 'singles_women', gender: 'female', scoreField: 'singleScore' },
       ];
+      const pvnaTargets = onlyCategoryKey
+        ? allPvnaTargets.filter((t) => t.category === onlyCategoryKey)
+        : allPvnaTargets;
 
       const pvnaPageSize = 50;
       const pvnaStartPage = Math.max(1, Math.floor((rankFrom - 1) / pvnaPageSize) + 1);
@@ -860,19 +1090,26 @@ export async function syncExternalRankingSource(
               cache: 'no-store',
             });
             if (!res.ok) break;
-            const json = await res.json();
+            const json = (await res.json()) as { data?: { players?: unknown[] } };
+            const rawList = Array.isArray(json?.data?.players) ? json.data.players : [];
+            if (rawList.length === 0) break;
             const pageEntries = parsePvnaWebPlayers(json, t.scoreField, pvnaPageSize);
-            if (pageEntries.length === 0) break;
-            const baseRank = (page - 1) * pvnaPageSize;
-            for (let i = 0; i < pageEntries.length; i++) {
-              const entry = pageEntries[i]!;
+            for (const entry of pageEntries) {
               if (seenNorms.has(entry.player_name_normalized)) continue;
               seenNorms.add(entry.player_name_normalized);
-              collected.push({ ...entry, rank: baseRank + i + 1 });
+              // Keep avatar_url null for PVNA raw feeds (Vision discovery avoids cartoon/banner avatars)
+              collected.push({ ...entry, avatar_url: null });
             }
-            if (pageEntries.length < pvnaPageSize) break;
+            // Check RAW API page count (never filtered count!) so deduplicated/invalid rows don't truncate pagination
+            if (rawList.length < pvnaPageSize) break;
           }
-          return collected.length >= 1 ? { category: t.category, entries: collected } : null;
+          if (collected.length === 0) return null;
+          collected.sort((a, b) => b.score_value - a.score_value);
+          const ranked = collected.map((entry, idx) => ({
+            ...entry,
+            rank: rankFrom + idx,
+          }));
+          return { category: t.category, entries: ranked };
         }),
       );
 
@@ -886,18 +1123,60 @@ export async function syncExternalRankingSource(
         parserUsed = 'jina_reader_ai';
         const jina = await fetchViaJinaReader('https://pvna.vn/players');
         if (jina.ok) {
+          const fallbackCat = onlyCategoryKey ?? 'doubles_men';
           const ai = await extractRankingsWithGemini({
             rawContent: jina.text,
             sourceName: source.display_name,
-            categoryKey: 'doubles_men',
+            categoryKey: fallbackCat,
             metricType: 'rating',
             defaultCountry: 'VN',
             sourceUrl: 'https://pvna.vn/players',
             targetTopN,
           });
           if (ai.entries.length >= 3) {
-            categoriesMap.set('doubles_men', ai.entries);
+            categoriesMap.set(fallbackCat, ai.entries);
           }
+        }
+      }
+    } else if (source.source_key === 'sportix_vietnam') {
+      parserUsed = 'json_api';
+      finalUrl = 'https://api.sportix.vn/api/players?sport=pickleball';
+      const sportixPageSize = 50;
+      const sportixMaxPages = Math.min(10, Math.max(1, Math.ceil(rankTo / sportixPageSize)));
+      const allRawPlayers: unknown[] = [];
+
+      for (let page = 1; page <= sportixMaxPages; page++) {
+        const apiUrl = `https://api.sportix.vn/api/players?sport=pickleball&limit=${sportixPageSize}&page=${page}`;
+        const res = await fetch(apiUrl, {
+          headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+          signal: AbortSignal.timeout(10_000),
+          cache: 'no-store',
+        });
+        httpStatus = res.status;
+        if (!res.ok) break;
+        const json = (await res.json()) as {
+          data?: unknown[];
+          meta?: { hasMore?: boolean };
+        };
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        if (rows.length === 0) break;
+        allRawPlayers.push(...rows);
+        if (json?.meta?.hasMore === false || rows.length < sportixPageSize) break;
+      }
+
+      const maleEntries = parseSportixPlayers(allRawPlayers, { gender: 'male', maxRank: rankTo });
+      const femaleEntries = parseSportixPlayers(allRawPlayers, { gender: 'female', maxRank: rankTo });
+
+      const candidates: Array<[ExternalRankingCategoryKey, NormalizedRankingEntry[]]> = [
+        ['doubles_men', maleEntries],
+        ['singles_men', maleEntries],
+        ['doubles_women', femaleEntries],
+        ['singles_women', femaleEntries],
+      ];
+      for (const [catKey, rows] of candidates) {
+        if (onlyCategoryKey && catKey !== onlyCategoryKey) continue;
+        if (rows.length >= 3) {
+          categoriesMap.set(catKey, rows);
         }
       }
     } else if (source.source_key === 'dupr_world') {
@@ -1062,8 +1341,8 @@ export async function syncExternalRankingSource(
         continue;
       }
 
-      // Mirror up to 15 portraits best-effort for the primary category per sync run to stay within Serverless timeout
-      if (!mirroredForSource) {
+      // Mirror up to 15 portraits best-effort for the primary category per sync run (skip PVNA raw cartoon avatars)
+      if (!mirroredForSource && source.source_key !== 'pvna_vietnam') {
         mirroredForSource = true;
         await mirrorTopEntryAvatarsBestEffort(adminClient, entries, 15);
       }
@@ -1126,17 +1405,21 @@ export async function syncExternalRankingSource(
       };
     }
 
-    const primaryCount = categoryResults[0]?.entries_count ?? totalEntriesPublished;
+    const okCategoryResults = categoryResults.filter((c) => c.ok);
+    const primaryCount =
+      okCategoryResults.length > 0
+        ? Math.max(...okCategoryResults.map((c) => c.entries_count))
+        : totalEntriesPublished;
     return {
       source_key: source.source_key,
       display_name: source.display_name,
       ok: true,
       status_mode: 'synced',
       status_badge: `✓ ${primaryCount} VĐV`,
-      category_key: categoryResults[0]?.category_key,
+      category_key: okCategoryResults[0]?.category_key ?? categoryResults[0]?.category_key,
       entries_count: primaryCount,
       categories_synced: syncedCount,
-      total_categories: source.supported_categories.length,
+      total_categories: onlyCategoryKey ? 1 : source.supported_categories.length,
       parser_used: parserUsed,
       final_url: finalUrl,
       http_status: httpStatus,

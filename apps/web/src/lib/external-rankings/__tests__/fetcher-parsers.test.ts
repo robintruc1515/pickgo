@@ -2,11 +2,17 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  mergeRankingEntryPages,
+  validateRankingSnapshotGuardrail,
+} from '@tournament-os/engine';
+import {
   inferIsoFromFlagUrl,
   parseDuprWebflowRankings,
   parsePpaWorldRscDivisions,
   parsePpaWpJsonRankings,
   parsePvnaWebPlayers,
+  parseSportixPlayers,
+  resolveVietnamGsoProvinceCode,
 } from '../fetcher';
 
 describe('external-rankings multi-source parsers', () => {
@@ -169,5 +175,98 @@ describe('external-rankings multi-source parsers', () => {
     expect(source).toContain('min-w-0 overflow-hidden');
     expect(source).toContain('whitespace-normal break-words');
     expect(source).toContain('📥 Nhập nhanh');
+  });
+
+  it('parses Sportix Vietnam /api/players rows, converts 2000-8000 ELO, maps GSO provinces, and strips PII', () => {
+    const raw = [
+      {
+        profile_id: 'secret-1',
+        username: 'nguyen_dang',
+        gender: 'male',
+        pickleball_elo_rating: 5590,
+        province_code: '48',
+        profile: { full_name: 'Đăng Khoa Nguyễn', avatar_url: 'https://lh3.googleusercontent.com/a/abc.png' },
+        skill_profile: { pickleball: { rating: 5590, tier_code: 'K+', status: 'self_reported' } },
+      },
+      {
+        profile_id: 'secret-2',
+        username: 'tran_luan',
+        gender: 'male',
+        pickleball_elo_rating: 4525,
+        province_code: '79',
+        profile: { full_name: 'Luận Trần', avatar_url: null },
+        skill_profile: { pickleball: { rating: 4525, tier_code: 'TB+' } },
+      },
+      {
+        profile_id: 'secret-3',
+        username: 'unrated_user',
+        gender: 'male',
+        pickleball_elo_rating: null,
+        province_code: '14',
+        profile: { full_name: 'Chưa Xếp Hạng' },
+      },
+      {
+        profile_id: 'secret-4',
+        username: 'nu_player',
+        gender: 'female',
+        pickleball_elo_rating: 3800,
+        province_code: '01',
+        profile: { full_name: 'Minh Anh' },
+      },
+    ];
+
+    const males = parseSportixPlayers(raw, { gender: 'male', maxRank: 500 });
+    expect(males).toHaveLength(2);
+    expect(males[0]).toMatchObject({
+      rank: 1,
+      player_name: 'Đăng Khoa Nguyễn',
+      score_value: 5.59,
+      country_code: 'VN',
+      vn_province_code: 'da-nang',
+      vn_region_code: 'central',
+      club_or_region: 'Đà Nẵng',
+    });
+    expect(males[1]).toMatchObject({
+      rank: 2,
+      vn_province_code: 'ho-chi-minh',
+      vn_region_code: 'south',
+    });
+    expect(JSON.stringify(males)).not.toContain('secret-1');
+
+    const females = parseSportixPlayers(raw, { gender: 'female', maxRank: 500 });
+    expect(females).toHaveLength(1);
+    expect(females[0]).toMatchObject({ vn_province_code: 'ha-noi', vn_region_code: 'north' });
+
+    expect(resolveVietnamGsoProvinceCode('14')?.code).toBe('son-la');
+    expect(resolveVietnamGsoProvinceCode('34')?.code).toBe('hung-yen');
+    expect(resolveVietnamGsoProvinceCode('74')?.code).toBe('ho-chi-minh');
+  });
+
+  it('preserves tail entries (101..282) when refreshing top 97 with merge-safe guardrail', () => {
+    const prevRows = Array.from({ length: 282 }, (_, i) => ({
+      rank: i + 1,
+      player_name: `VĐV ${i + 1}`,
+      country_code: 'VN',
+      club_or_region: 'Đà Nẵng',
+      score_value: Number((6.0 - i * 0.005).toFixed(3)),
+    }));
+    const incomingTop97 = Array.from({ length: 97 }, (_, i) => ({
+      rank: i + 1,
+      player_name: `VĐV ${i + 1}`,
+      country_code: 'VN',
+      club_or_region: 'Đà Nẵng',
+      score_value: Number((6.05 - i * 0.005).toFixed(3)),
+    }));
+
+    const merged = mergeRankingEntryPages(prevRows, incomingTop97, 500);
+    expect(merged).toHaveLength(282);
+    expect(merged[0]?.score_value).toBe(6.05);
+    expect(merged[281]?.rank).toBe(282);
+
+    const guardrail = validateRankingSnapshotGuardrail(merged, 282, 'rating', {
+      targetTopN: 500,
+      allowShrinkOverride: true,
+    });
+    expect(guardrail.valid).toBe(true);
   });
 });

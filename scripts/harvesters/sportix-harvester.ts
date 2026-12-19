@@ -2,6 +2,7 @@ import { pathToFileURL } from 'node:url';
 import {
   BROWSER_UA,
   getCliFlag,
+  isOfficialSafeHttps,
   maybeSaveJsonOutput,
   normalizeNameAscii,
   postHarvestBatch,
@@ -12,46 +13,128 @@ import {
   type IngestSummary,
 } from './shared';
 
-/**
- * Extracts real rows from Sportix Vietnam leaderboard (https://www.sportix.vn/bang-xep-hang)
- * via Playwright network interception when available, with safe HTML/table fallback.
- */
-function parseSportixCandidateArray(rawList: unknown[], cap = 500): HarvestedEntry[] {
+const GSO_PROVINCE_NAMES: Record<string, string> = {
+  '01': 'Hà Nội',
+  '11': 'Điện Biên',
+  '12': 'Lai Châu',
+  '14': 'Sơn La',
+  '31': 'Hải Phòng',
+  '34': 'Hưng Yên',
+  '35': 'Ninh Bình',
+  '46': 'Huế',
+  '48': 'Đà Nẵng',
+  '56': 'Khánh Hòa',
+  '79': 'TP. Hồ Chí Minh',
+  '92': 'Cần Thơ',
+};
+
+function parseSportixApiRows(rawList: unknown[], cap = 500, genderFilter: 'male' | 'female' = 'male'): HarvestedEntry[] {
   const out: HarvestedEntry[] = [];
   const seen = new Set<string>();
   for (const item of rawList) {
     if (!item || typeof item !== 'object') continue;
     const row = item as Record<string, unknown>;
-    const name = String(
-      row.name ?? row.fullName ?? row.displayName ?? row.playerName ?? '',
-    ).trim();
+    const g = String(row.gender ?? '').trim().toLowerCase();
+    if (genderFilter === 'female' && g !== 'female') continue;
+    if (genderFilter === 'male' && g === 'female') continue;
+
+    const profile = (row.profile ?? {}) as Record<string, unknown>;
+    const username = String(row.username ?? '').trim();
+    const name = String(profile.full_name ?? row.name ?? row.fullName ?? username ?? '').trim();
     const norm = normalizeNameAscii(name);
-    const rawScore = Number(
-      row.sr ?? row.rating ?? row.score ?? row.points ?? row.sportixRating ?? row.elo,
-    );
-    if (!name || !norm || seen.has(norm) || !Number.isFinite(rawScore)) continue;
-    if (rawScore < 1.0 || rawScore > 9.0) continue;
+    const skillPb = ((row.skill_profile as Record<string, unknown> | undefined)?.pickleball ?? {}) as Record<string, unknown>;
+    const rawNum = Number(row.pickleball_elo_rating ?? skillPb.rating ?? row.rating ?? row.score);
+    if (!name || !norm || seen.has(norm) || !Number.isFinite(rawNum) || rawNum <= 0) continue;
+    const score = rawNum > 20 ? rawNum / 1000 : rawNum;
+    if (score < 1.0 || score > 9.0) continue;
     seen.add(norm);
-    const location = String(
-      row.province ?? row.city ?? row.region ?? row.location ?? row.clubName ?? '',
-    ).trim();
+
+    const rawProv = String(row.province_code ?? '').trim().padStart(2, '0');
+    const location =
+      GSO_PROVINCE_NAMES[rawProv] ??
+      String(row.district ?? row.province ?? row.city ?? '').trim() ??
+      'Việt Nam';
+
     out.push({
       rank: 0,
       player_name: name,
       country_code: 'VN',
-      club_or_region: location || null,
-      score_value: Math.round(rawScore * 1000) / 1000,
-      profile_url: 'https://www.sportix.vn/bang-xep-hang',
+      club_or_region: location || 'Việt Nam',
+      score_value: Math.round(score * 1000) / 1000,
+      profile_url: username
+        ? `https://www.sportix.vn/players/${encodeURIComponent(username)}`
+        : 'https://www.sportix.vn/bang-xep-hang',
+      avatar_url: isOfficialSafeHttps(profile.avatar_url),
     });
   }
   out.sort((a, b) => b.score_value - a.score_value);
   return out.slice(0, cap).map((e, i) => ({ ...e, rank: i + 1 }));
 }
 
+/**
+ * Extracts real rows from Sportix Vietnam Pickleball public JSON API
+ * (`https://api.sportix.vn/api/players?sport=pickleball&limit=50&page=N`)
+ * with Playwright DOM fallback only if the API is unreachable.
+ */
 export async function harvestSportix(maxRank = 500): Promise<HarvestBatch[]> {
   const cap = Math.max(50, Math.min(maxRank, 500));
-  const intercepted: unknown[] = [];
+  const pageSize = 50;
+  const maxPages = Math.ceil(cap / pageSize);
 
+  // 1. Primary path: Direct public JSON API (fast, reliable, zero PII)
+  try {
+    const rawPlayers: unknown[] = [];
+    for (let page = 1; page <= maxPages; page++) {
+      const url = `https://api.sportix.vn/api/players?sport=pickleball&limit=${pageSize}&page=${page}`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!res.ok) break;
+      const json = (await res.json()) as {
+        data?: unknown[];
+        meta?: { hasMore?: boolean };
+      };
+      const rows = Array.isArray(json?.data) ? json.data : [];
+      if (rows.length === 0) break;
+      rawPlayers.push(...rows);
+      if (json?.meta?.hasMore === false || rows.length < pageSize) break;
+    }
+
+    const batches: HarvestBatch[] = [];
+    const males = parseSportixApiRows(rawPlayers, cap, 'male');
+    const females = parseSportixApiRows(rawPlayers, cap, 'female');
+    if (males.length >= 3) {
+      for (const cat of ['doubles_men', 'singles_men']) {
+        batches.push({
+          source_key: 'sportix_vietnam',
+          category_key: cat,
+          source_url: 'https://www.sportix.vn/bang-xep-hang',
+          entries: males,
+          note: `Sportix JSON API Harvester (${males.length} VĐV thật)`,
+          mirror_official_avatars: false,
+        });
+      }
+    }
+    if (females.length >= 3) {
+      for (const cat of ['doubles_women', 'singles_women']) {
+        batches.push({
+          source_key: 'sportix_vietnam',
+          category_key: cat,
+          source_url: 'https://www.sportix.vn/bang-xep-hang',
+          entries: females,
+          note: `Sportix JSON API Harvester (${females.length} VĐV nữ thật)`,
+          mirror_official_avatars: false,
+        });
+      }
+    }
+    if (batches.length > 0) return batches;
+  } catch (err) {
+    console.warn('[sportix] JSON API error, trying Playwright fallback:', (err as Error).message);
+  }
+
+  // 2. Playwright fallback
+  const intercepted: unknown[] = [];
   const launched = await tryLaunchChromiumBrowser();
   if (launched) {
     try {
@@ -60,22 +143,11 @@ export async function harvestSportix(maxRank = 500): Promise<HarvestBatch[]> {
         try {
           const ct = resp.headers()['content-type'] || '';
           if (!ct.includes('application/json')) return;
-          const u = resp.url();
-          if (!/ranking|leaderboard|players|xep-hang|bang-xep-hang/i.test(u)) return;
-          const body = (await resp.json()) as unknown;
-          if (Array.isArray(body)) {
-            intercepted.push(...body);
-          } else if (body && typeof body === 'object') {
-            const obj = body as Record<string, unknown>;
-            const arr =
-              (Array.isArray(obj.data) ? obj.data : null) ??
-              (Array.isArray(obj.players) ? obj.players : null) ??
-              (Array.isArray(obj.items) ? obj.items : null) ??
-              (Array.isArray(obj.rankings) ? obj.rankings : null);
-            if (arr) intercepted.push(...arr);
-          }
+          if (!/api\/players|ranking|leaderboard/i.test(resp.url())) return;
+          const body = (await resp.json()) as { data?: unknown[] };
+          if (Array.isArray(body?.data)) intercepted.push(...body.data);
         } catch {
-          // Ignore non-JSON or aborted responses
+          // ignore
         }
       });
 
@@ -84,12 +156,8 @@ export async function harvestSportix(maxRank = 500): Promise<HarvestBatch[]> {
         timeout: 30_000,
       });
       await page.waitForTimeout(2000);
-      for (let i = 0; i < 4; i++) {
-        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-        await page.waitForTimeout(800);
-      }
 
-      const entriesFromApi = parseSportixCandidateArray(intercepted, cap);
+      const entriesFromApi = parseSportixApiRows(intercepted, cap, 'male');
       if (entriesFromApi.length >= 3) {
         return [
           {
@@ -97,39 +165,7 @@ export async function harvestSportix(maxRank = 500): Promise<HarvestBatch[]> {
             category_key: 'doubles_men',
             source_url: 'https://www.sportix.vn/bang-xep-hang',
             entries: entriesFromApi,
-            note: `Sportix Harvester (${entriesFromApi.length} VĐV thật)`,
-          },
-        ];
-      }
-
-      // DOM table extraction fallback
-      const domRows = (await page.evaluate(() => {
-        const rows: Array<{ name: string; location: string; score: number }> = [];
-        document.querySelectorAll('table tbody tr').forEach((tr) => {
-          const cells = Array.from(tr.querySelectorAll('td')).map((td) => td.textContent?.trim() || '');
-          if (cells.length >= 3) {
-            const maybeScore = Number(cells[cells.length - 1]?.replace(',', '.'));
-            if (Number.isFinite(maybeScore) && maybeScore >= 1.0 && maybeScore <= 9.0) {
-              rows.push({
-                name: cells[1] || cells[0] || '',
-                location: cells.length >= 4 ? cells[2] || '' : '',
-                score: maybeScore,
-              });
-            }
-          }
-        });
-        return rows;
-      })) as Array<{ name: string; location: string; score: number }>;
-
-      const fromDom = parseSportixCandidateArray(domRows, cap);
-      if (fromDom.length >= 3) {
-        return [
-          {
-            source_key: 'sportix_vietnam',
-            category_key: 'doubles_men',
-            source_url: 'https://www.sportix.vn/bang-xep-hang',
-            entries: fromDom,
-            note: `Sportix DOM Harvester (${fromDom.length} VĐV)`,
+            note: `Sportix Playwright Harvester (${entriesFromApi.length} VĐV thật)`,
           },
         ];
       }
@@ -141,7 +177,7 @@ export async function harvestSportix(maxRank = 500): Promise<HarvestBatch[]> {
   }
 
   console.info(
-    '[sportix] Không tìm thấy JSON API/bảng công khai ở lần chạy hiện tại — giữ nguyên snapshot cũ (nếu có).',
+    '[sportix] Không tìm thấy dữ liệu công khai ở lần chạy hiện tại — giữ nguyên snapshot cũ (nếu có).',
   );
   return [];
 }

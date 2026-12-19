@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { ExternalRankingCategoryKey } from '@tournament-os/engine';
 import { syncExternalRankingSource } from '@/lib/external-rankings/fetcher';
 import type {
   ExternalRankingSourceRow,
@@ -108,29 +109,89 @@ async function handleSync(request: Request) {
 
     const url = new URL(request.url);
     const sourceKeyFilter = url.searchParams.get('source_key')?.trim() || null;
+    const categoryKeyParam = url.searchParams.get('category_key')?.trim() || null;
+    const pageFromParam = Number(url.searchParams.get('page_from') || '');
+    const pageToParam = Number(url.searchParams.get('page_to') || '');
     const rankFromParam = Number(url.searchParams.get('rank_from') || '');
     const rankToParam = Number(url.searchParams.get('rank_to') || '');
-    const mergeParam = url.searchParams.get('merge_with_current') === '1';
+    const mergeParam = url.searchParams.get('merge_with_current');
 
-    let bodyOptions: { rank_from?: number; rank_to?: number; merge_with_current?: boolean } = {};
+    let bodyOptions: {
+      source_key?: string;
+      category_key?: ExternalRankingCategoryKey;
+      page_from?: number;
+      page_to?: number;
+      rank_from?: number;
+      rank_to?: number;
+      merge_with_current?: boolean;
+    } = {};
     if (request.method === 'POST') {
       bodyOptions = (await request.json().catch(() => ({}))) as typeof bodyOptions;
     }
 
+    const effectiveSourceKey = bodyOptions.source_key?.trim() || sourceKeyFilter;
+    const effectiveCategoryKey = (bodyOptions.category_key?.trim() ||
+      categoryKeyParam ||
+      null) as ExternalRankingCategoryKey | null;
+
+    const effectivePageFrom =
+      Number.isFinite(bodyOptions.page_from) && (bodyOptions.page_from ?? 0) >= 1
+        ? bodyOptions.page_from
+        : Number.isFinite(pageFromParam) && pageFromParam >= 1
+          ? pageFromParam
+          : undefined;
+    const effectivePageTo =
+      Number.isFinite(bodyOptions.page_to) && (bodyOptions.page_to ?? 0) >= 1
+        ? bodyOptions.page_to
+        : Number.isFinite(pageToParam) && pageToParam >= 1
+          ? pageToParam
+          : undefined;
+
+    const effectiveRankFrom: number =
+      Number.isFinite(bodyOptions.rank_from) && (bodyOptions.rank_from ?? 0) >= 1
+        ? bodyOptions.rank_from!
+        : Number.isFinite(rankFromParam) && rankFromParam >= 1
+          ? rankFromParam
+          : effectivePageFrom
+            ? (Math.floor(effectivePageFrom) - 1) * 50 + 1
+            : 1;
+
+    const defaultRankTo =
+      auth.syncTrigger === 'cron'
+        ? 100
+        : effectiveCategoryKey
+          ? 500
+          : 300;
+    const effectiveRankTo: number =
+      Number.isFinite(bodyOptions.rank_to) && (bodyOptions.rank_to ?? 0) >= 1
+        ? bodyOptions.rank_to!
+        : Number.isFinite(rankToParam) && rankToParam >= 1
+          ? rankToParam
+          : effectivePageTo
+            ? Math.floor(effectivePageTo) * 50
+            : defaultRankTo;
+
+    // Default to merge-safe updates for daily cron, chunked runs, and partial refreshes
+    const explicitMerge =
+      typeof bodyOptions.merge_with_current === 'boolean'
+        ? bodyOptions.merge_with_current
+        : mergeParam === '1'
+          ? true
+          : mergeParam === '0'
+            ? false
+            : null;
+    const effectiveMerge =
+      explicitMerge !== null
+        ? explicitMerge
+        : auth.syncTrigger === 'cron' || effectiveRankFrom > 1 || effectiveRankTo < 500;
+
     const syncOptions = {
-      rank_from:
-        Number.isFinite(bodyOptions.rank_from) && (bodyOptions.rank_from ?? 0) >= 1
-          ? bodyOptions.rank_from
-          : Number.isFinite(rankFromParam) && rankFromParam >= 1
-            ? rankFromParam
-            : 1,
-      rank_to:
-        Number.isFinite(bodyOptions.rank_to) && (bodyOptions.rank_to ?? 0) >= 1
-          ? bodyOptions.rank_to
-          : Number.isFinite(rankToParam) && rankToParam >= 1
-            ? rankToParam
-            : 100,
-      merge_with_current: Boolean(bodyOptions.merge_with_current) || mergeParam,
+      category_key: effectiveCategoryKey,
+      page_from: effectivePageFrom,
+      page_to: effectivePageTo,
+      rank_from: effectiveRankFrom,
+      rank_to: effectiveRankTo,
+      merge_with_current: effectiveMerge,
     };
 
     let query = auth.client
@@ -139,8 +200,8 @@ async function handleSync(request: Request) {
       .eq('is_active', true)
       .order('display_order', { ascending: true });
 
-    if (sourceKeyFilter) {
-      query = query.eq('source_key', sourceKeyFilter);
+    if (effectiveSourceKey) {
+      query = query.eq('source_key', effectiveSourceKey);
     }
 
     const { data: sources, error: fetchErr } = await query;

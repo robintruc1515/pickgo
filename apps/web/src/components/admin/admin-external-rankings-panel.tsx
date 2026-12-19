@@ -147,6 +147,8 @@ export function AdminExternalRankingsPanel() {
     lastEntriesCount: number;
   } | null>(null);
   const stopChunkRef = useRef(false);
+  const [syncAllProgress, setSyncAllProgress] = useState<string | null>(null);
+  const stopAllSyncRef = useRef(false);
   const [geoTagging, setGeoTagging] = useState(false);
   const [geoProgressText, setGeoProgressText] = useState<string | null>(null);
   const stopGeoRef = useRef(false);
@@ -209,37 +211,211 @@ export function AdminExternalRankingsPanel() {
     setImportOpen(true);
   };
 
+  const syncMultiCategorySource = async (
+    src: ExternalRankingSourceRow,
+    rankTo: number,
+    onStep?: (cat: ExternalRankingCategoryKey, idx: number, total: number) => void,
+    shouldStop?: () => boolean,
+  ): Promise<SyncSourceResult> => {
+    const categories = src.supported_categories ?? [];
+    const aggregatedCatResults: Array<{
+      category_key: string;
+      entries_count: number;
+      ok: boolean;
+      error?: string;
+    }> = [];
+    let syncedCount = 0;
+    let maxEntries = 0;
+    let firstError: string | undefined;
+    let parserUsed: SyncSourceResult['parser_used'] = 'json_api';
+    let lastHttpStatus = 200;
+
+    for (let i = 0; i < categories.length; i++) {
+      if (shouldStop?.()) break;
+      const cat = categories[i]!;
+      onStep?.(cat, i + 1, categories.length);
+      try {
+        const res = await fetch(
+          `/api/cron/sync-external-rankings?source_key=${encodeURIComponent(src.source_key)}&category_key=${encodeURIComponent(cat)}&rank_from=1&rank_to=${rankTo}&merge_with_current=1`,
+          { method: 'POST' },
+        );
+        const json = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          results?: SyncSourceResult[];
+        };
+        const r = json.results?.[0];
+        if (r?.parser_used) parserUsed = r.parser_used;
+        if (typeof r?.http_status === 'number') lastHttpStatus = r.http_status;
+
+        if (!res.ok || !r?.ok) {
+          const errText = r?.error || json.error || `Lỗi khi đồng bộ bảng ${cat}`;
+          if (!firstError) firstError = errText;
+          aggregatedCatResults.push({
+            category_key: cat,
+            entries_count: r?.entries_count ?? 0,
+            ok: false,
+            error: errText,
+          });
+        } else {
+          syncedCount += 1;
+          const cnt = Number(r.entries_count ?? 0);
+          if (cnt > maxEntries) maxEntries = cnt;
+          aggregatedCatResults.push({
+            category_key: cat,
+            entries_count: cnt,
+            ok: true,
+          });
+        }
+      } catch {
+        const errText = `Mất kết nối khi đồng bộ bảng ${cat}`;
+        if (!firstError) firstError = errText;
+        aggregatedCatResults.push({
+          category_key: cat,
+          entries_count: 0,
+          ok: false,
+          error: errText,
+        });
+      }
+    }
+
+    if (syncedCount === 0) {
+      return {
+        source_key: src.source_key,
+        display_name: src.display_name,
+        ok: false,
+        status_mode: 'error',
+        status_badge: lastHttpStatus >= 300 ? `HTTP ${lastHttpStatus}` : 'Lỗi nguồn',
+        parser_used: parserUsed,
+        http_status: lastHttpStatus,
+        categories_synced: 0,
+        total_categories: categories.length,
+        category_results: aggregatedCatResults,
+        error: firstError || 'Không đồng bộ được bảng nào.',
+      };
+    }
+
+    return {
+      source_key: src.source_key,
+      display_name: src.display_name,
+      ok: true,
+      status_mode: 'synced',
+      status_badge: `✓ ${maxEntries} VĐV`,
+      entries_count: maxEntries,
+      categories_synced: syncedCount,
+      total_categories: categories.length,
+      parser_used: parserUsed,
+      http_status: lastHttpStatus,
+      category_results: aggregatedCatResults,
+    };
+  };
+
   const handleSyncAll = async () => {
     setSyncingAll(true);
     setSyncBanner(null);
+    stopAllSyncRef.current = false;
+    const activeSources = sources.filter((s) => s.is_active);
+    const results: SyncSourceResult[] = [];
+
     try {
-      const res = await fetch('/api/cron/sync-external-rankings', {
-        method: 'POST',
-      });
-      const json = (await res.json()) as {
-        ok?: boolean;
-        error?: string;
-        total?: number;
-        success_count?: number;
-        manual_count?: number;
-        failed_count?: number;
-        results?: SyncSourceResult[];
-      };
-      if (!res.ok) {
+      for (let sIdx = 0; sIdx < activeSources.length; sIdx++) {
+        if (stopAllSyncRef.current) break;
+        const src = activeSources[sIdx]!;
+        const prefix = `(${sIdx + 1}/${activeSources.length})`;
+
+        if (src.sync_mode === 'manual_only') {
+          setSyncAllProgress(`⏳ ${prefix} Bỏ qua ${src.display_name} (khóa đăng nhập)...`);
+          results.push({
+            source_key: src.source_key,
+            display_name: src.display_name,
+            ok: true,
+            manual_required: true,
+            status_mode: 'manual_assisted',
+            status_badge:
+              src.source_key === 'dupr_vietnam' ? 'DUPR khóa đăng nhập' : 'Cần nhập nhanh',
+            parser_used: 'manual_only',
+            http_status: 200,
+            error:
+              src.source_key === 'dupr_vietnam'
+                ? 'DUPR khóa bộ lọc Việt Nam sau đăng nhập — giữ nguyên bản đã công bố. Bấm Nhập nhanh để dán bảng.'
+                : 'Nguồn yêu cầu đăng nhập — giữ nguyên bản đã công bố. Bấm Nhập nhanh để dán bảng.',
+          });
+          setSyncBanner({
+            ok: true,
+            message: `Đang đồng bộ ${sIdx + 1}/${activeSources.length} nguồn...`,
+            results: [...results],
+          });
+          continue;
+        }
+
+        const isMultiCategoryApi =
+          src.source_key === 'pvna_vietnam' ||
+          src.source_key === 'ppa_asia' ||
+          src.source_key === 'ppa_world';
+
+        let sourceResult: SyncSourceResult;
+        if (isMultiCategoryApi) {
+          sourceResult = await syncMultiCategorySource(
+            src,
+            300,
+            (cat, cIdx, cTotal) => {
+              const catLabel = EXTERNAL_RANKING_CATEGORY_LABELS_VI[cat] ?? cat;
+              setSyncAllProgress(
+                `⏳ ${prefix} ${src.display_name} — ${catLabel} (${cIdx}/${cTotal})...`,
+              );
+            },
+            () => stopAllSyncRef.current,
+          );
+        } else {
+          setSyncAllProgress(`⏳ ${prefix} Đang đồng bộ ${src.display_name}...`);
+          try {
+            const res = await fetch(
+              `/api/cron/sync-external-rankings?source_key=${encodeURIComponent(src.source_key)}&rank_from=1&rank_to=500&merge_with_current=1`,
+              { method: 'POST' },
+            );
+            const json = (await res.json()) as {
+              ok?: boolean;
+              error?: string;
+              results?: SyncSourceResult[];
+            };
+            sourceResult = json.results?.[0] ?? {
+              source_key: src.source_key,
+              display_name: src.display_name,
+              ok: false,
+              status_mode: 'error',
+              status_badge: 'Lỗi nguồn',
+              error: json.error || 'Đồng bộ nguồn thất bại.',
+            };
+          } catch {
+            sourceResult = {
+              source_key: src.source_key,
+              display_name: src.display_name,
+              ok: false,
+              status_mode: 'error',
+              status_badge: 'Lỗi mạng',
+              error: 'Lỗi kết nối mạng khi đồng bộ nguồn này.',
+            };
+          }
+        }
+
+        results.push(sourceResult);
         setSyncBanner({
-          ok: false,
-          message: json.error || 'Đồng bộ thất bại. Vui lòng thử lại.',
+          ok: results.every((r) => r.ok || r.manual_required),
+          message: `Đang đồng bộ (${sIdx + 1}/${activeSources.length} nguồn)...`,
+          results: [...results],
         });
-      } else {
-        const manualPart =
-          (json.manual_count ?? 0) > 0 ? `, ${json.manual_count} cần nhập tay` : '';
-        setSyncBanner({
-          ok: (json.failed_count ?? 0) === 0,
-          message: `Đã quét ${json.total ?? 0} nguồn: ${json.success_count ?? 0} thành công${manualPart}, ${json.failed_count ?? 0} lỗi.`,
-          results: json.results,
-        });
-        await loadSources();
       }
+
+      const manualCount = results.filter((r) => r.manual_required).length;
+      const successCount = results.filter((r) => r.ok && !r.manual_required).length;
+      const failedCount = results.filter((r) => !r.ok).length;
+      const manualPart = manualCount > 0 ? `, ${manualCount} cần nhập tay` : '';
+      setSyncBanner({
+        ok: failedCount === 0,
+        message: `${stopAllSyncRef.current ? 'Đã dừng — ' : ''}Đã quét ${results.length} nguồn: ${successCount} thành công${manualPart}, ${failedCount} lỗi.`,
+        results,
+      });
+      await loadSources();
     } catch {
       setSyncBanner({
         ok: false,
@@ -247,6 +423,8 @@ export function AdminExternalRankingsPanel() {
       });
     } finally {
       setSyncingAll(false);
+      setSyncAllProgress(null);
+      stopAllSyncRef.current = false;
     }
   };
 
@@ -361,10 +539,41 @@ export function AdminExternalRankingsPanel() {
     setSyncBanner(null);
     stopChunkRef.current = false;
     const targetTop = Math.max(100, Math.min(source.target_top_n ?? 500, 500));
-    const step = 100;
-    let lastCount = 0;
 
     try {
+      const isMultiCategoryApi =
+        source.source_key === 'pvna_vietnam' ||
+        source.source_key === 'ppa_asia' ||
+        source.source_key === 'ppa_world';
+
+      if (isMultiCategoryApi) {
+        const aggregated = await syncMultiCategorySource(
+          source,
+          targetTop,
+          (cat, cIdx, cTotal) => {
+            setChunkProgress({
+              sourceKey: source.source_key,
+              label: `${source.display_name} • ${EXTERNAL_RANKING_CATEGORY_LABELS_VI[cat] ?? cat}`,
+              rankFrom: cIdx,
+              rankTo: cTotal,
+              lastEntriesCount: 0,
+            });
+          },
+          () => stopChunkRef.current,
+        );
+        setSyncBanner({
+          ok: aggregated.ok,
+          message: aggregated.ok
+            ? `${source.display_name}: đã đồng bộ ${aggregated.categories_synced ?? 0}/${aggregated.total_categories ?? 0} bảng (Top ${aggregated.entries_count ?? 0} VĐV).`
+            : `${source.display_name}: ${aggregated.error || 'Không thể đồng bộ.'}`,
+          results: [aggregated],
+        });
+        await loadSources();
+        return;
+      }
+
+      const step = 250;
+      let lastCount = 0;
       for (let from = 1; from <= targetTop; from += step) {
         if (stopChunkRef.current) break;
         const to = Math.min(from + step - 1, targetTop);
@@ -377,7 +586,7 @@ export function AdminExternalRankingsPanel() {
         });
 
         const res = await fetch(
-          `/api/cron/sync-external-rankings?source_key=${encodeURIComponent(source.source_key)}&rank_from=${from}&rank_to=${to}&merge_with_current=${from > 1 ? '1' : '0'}`,
+          `/api/cron/sync-external-rankings?source_key=${encodeURIComponent(source.source_key)}&rank_from=${from}&rank_to=${to}&merge_with_current=1`,
           { method: 'POST' },
         );
         const json = (await res.json()) as {
@@ -591,7 +800,7 @@ export function AdminExternalRankingsPanel() {
   };
 
   return (
-    <div data-testid="admin-external-rankings-panel" className="space-y-4 pt-1">
+    <div data-testid="admin-external-rankings-panel" className="space-y-4 pt-2 sm:pt-1">
       {/* Sub-tab switcher: Sources & Sync vs Pro Player Avatars */}
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-white border border-slate-200/80 p-1.5 shadow-xs">
         <button
@@ -709,11 +918,30 @@ export function AdminExternalRankingsPanel() {
           )}
         </div>
 
+        {syncAllProgress && (
+          <div className="rounded-2xl bg-white/10 border border-white/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+            <span className="tabular-nums leading-relaxed">{syncAllProgress}</span>
+            <button
+              type="button"
+              onClick={() => {
+                stopAllSyncRef.current = true;
+              }}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-rose-600 px-3 text-[11px] font-extrabold text-white"
+            >
+              <Square className="h-3 w-3 fill-current" />
+              <span>⏹ Dừng</span>
+            </button>
+          </div>
+        )}
+
         {chunkProgress && (
           <div className="rounded-2xl bg-white/10 border border-white/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-            <span className="tabular-nums">
+            <span className="tabular-nums leading-relaxed">
               ⏳ Đang đồng bộ {chunkProgress.label}: chặng {chunkProgress.rankFrom}–
-              {chunkProgress.rankTo} ({chunkProgress.lastEntriesCount}/500 VĐV)
+              {chunkProgress.rankTo}
+              {chunkProgress.lastEntriesCount > 0
+                ? ` (${chunkProgress.lastEntriesCount}/500 VĐV)`
+                : ''}
             </span>
             <button
               type="button"
@@ -733,20 +961,20 @@ export function AdminExternalRankingsPanel() {
       {syncBanner && (
         <div
           className={cn(
-            'rounded-2xl border p-3.5 text-xs space-y-2',
+            'mt-3 scroll-mt-36 rounded-2xl border px-3.5 pt-4 pb-3.5 text-xs space-y-2',
             syncBanner.ok
               ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
               : 'border-amber-200 bg-amber-50 text-amber-900',
           )}
         >
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 font-bold">
+            <div className="flex items-start gap-2 font-bold leading-relaxed min-w-0">
               {syncBanner.ok ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-600 shrink-0" />
               ) : (
-                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                <AlertTriangle className="mt-0.5 h-4 w-4 text-amber-600 shrink-0" />
               )}
-              <span>{syncBanner.message}</span>
+              <span className="break-words">{syncBanner.message}</span>
             </div>
             <button
               type="button"
