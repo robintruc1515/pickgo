@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import {
   computeRankingDeltas,
+  getVietnamProvinceByCode,
   mergeRankingEntryPages,
+  parseRawRankingTable,
+  resolveVietnamProvince,
   validateRankingSnapshotGuardrail,
   type ExternalRankingCategoryKey,
   type ExternalRankingEntryInput,
@@ -30,6 +33,7 @@ interface QuickImportBody {
   mode?: 'preview' | 'publish';
   import_strategy?: 'replace' | 'merge_with_current';
   allow_shrink_override?: boolean;
+  default_vn_province_code?: string | null;
   note?: string;
 }
 
@@ -92,7 +96,8 @@ export async function POST(request: Request) {
 
     const source = sourceData as unknown as ExternalRankingSourceRow;
     const defaultCountry = source.region_scope === 'vietnam' ? 'VN' : 'US';
-    const targetTopN = Math.max(10, Math.min(source.target_top_n ?? 50, 200));
+    const targetTopN = Math.max(10, Math.min(source.target_top_n ?? 500, 1000));
+    const defaultVnProvince = getVietnamProvinceByCode(body.default_vn_province_code ?? null);
     const importStrategy =
       body.import_strategy === 'merge_with_current' ? 'merge_with_current' : 'replace';
     let rawContent = (body.raw_text ?? '').trim();
@@ -119,42 +124,86 @@ export async function POST(request: Request) {
       );
     }
 
-    const extracted = await extractRankingsWithGemini({
-      rawContent,
-      sourceName: source.display_name,
-      categoryKey,
-      metricType: source.metric_type,
-      defaultCountry,
-      sourceUrl: effectiveUrl,
-      targetTopN,
-    });
-
-    const { data: currentPublic } = await (
-      supabase as unknown as {
-        rpc: (
-          fn: string,
-          args: Record<string, unknown>,
-        ) => Promise<{ data: unknown }>;
-      }
-    ).rpc('get_public_external_ranking', {
-      p_source_key: sourceKey,
-      p_category_key: categoryKey,
-      p_search: null,
-      p_limit: 100,
-      p_offset: 0,
-    });
-
-    const currentRows = (
-      (currentPublic as {
-        entries?: Array<
-          ExternalRankingPreviousEntry & {
-            club_or_region?: string | null;
-            profile_url?: string | null;
-            avatar_url?: string | null;
+    // Fast path for large structured CSV/TSV (e.g. 500 rows) to avoid slow AI timeouts
+    const deterministic = parseRawRankingTable(rawContent, source.metric_type, defaultCountry);
+    const extracted =
+      deterministic.entries.length >= 10
+        ? {
+            asOfDate: null as string | null,
+            entries: deterministic.entries,
+            usedAi: false,
+            warnings: deterministic.warnings,
           }
-        >;
-      } | null)?.entries ?? []
-    );
+        : await extractRankingsWithGemini({
+            rawContent,
+            sourceName: source.display_name,
+            categoryKey,
+            metricType: source.metric_type,
+            defaultCountry,
+            sourceUrl: effectiveUrl,
+            targetTopN,
+          });
+
+    // Apply VN province resolution + optional default province fallback
+    const enrichedIncoming: ExternalRankingEntryInput[] = extracted.entries.map((entry) => {
+      if (entry.vn_province_code) return entry;
+      const fromText =
+        defaultCountry === 'VN' || entry.country_code === 'VN'
+          ? resolveVietnamProvince(entry.club_or_region)
+          : null;
+      if (fromText) {
+        return {
+          ...entry,
+          vn_province_code: fromText.provinceCode,
+          vn_region_code: fromText.regionCode,
+        };
+      }
+      if (defaultVnProvince) {
+        return {
+          ...entry,
+          vn_province_code: defaultVnProvince.code,
+          vn_region_code: defaultVnProvince.regionCode,
+          club_or_region: entry.club_or_region || defaultVnProvince.name,
+        };
+      }
+      return entry;
+    });
+
+    // Read full published snapshot directly (up to 500 rows, never truncated to 100)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: latestSnap } = await (supabase as any)
+      .from('external_ranking_snapshots')
+      .select('id')
+      .eq('source_key', sourceKey)
+      .eq('category_key', categoryKey)
+      .eq('status', 'published')
+      .order('as_of_date', { ascending: false })
+      .order('synced_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    let currentRows: Array<
+      ExternalRankingPreviousEntry & {
+        club_or_region?: string | null;
+        profile_url?: string | null;
+        avatar_url?: string | null;
+        vn_province_code?: string | null;
+        vn_region_code?: 'north' | 'central' | 'south' | null;
+      }
+    > = [];
+
+    if (latestSnap?.id) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: fullRows } = await (supabase as any)
+        .from('external_ranking_entries')
+        .select(
+          'rank, player_name, player_name_normalized, country_code, club_or_region, score_value, profile_url, avatar_url, vn_province_code, vn_region_code',
+        )
+        .eq('snapshot_id', latestSnap.id)
+        .order('rank', { ascending: true })
+        .limit(targetTopN);
+      if (Array.isArray(fullRows)) currentRows = fullRows;
+    }
 
     const prevEntries = currentRows.map((e) => ({
       rank: e.rank,
@@ -172,13 +221,15 @@ export async function POST(request: Request) {
       score_value: Number(e.score_value),
       profile_url: e.profile_url ?? null,
       avatar_url: e.avatar_url ?? null,
+      vn_province_code: e.vn_province_code ?? null,
+      vn_region_code: e.vn_region_code ?? null,
     }));
 
-    const incomingRankSet = new Set(extracted.entries.map((e) => e.rank));
+    const incomingRankSet = new Set(enrichedIncoming.map((e) => e.rank));
     const finalEntries =
       importStrategy === 'merge_with_current' && baseForMerge.length > 0
-        ? mergeRankingEntryPages(baseForMerge, extracted.entries, targetTopN)
-        : extracted.entries;
+        ? mergeRankingEntryPages(baseForMerge, enrichedIncoming, targetTopN)
+        : enrichedIncoming;
 
     const guardrail = validateRankingSnapshotGuardrail(
       finalEntries,

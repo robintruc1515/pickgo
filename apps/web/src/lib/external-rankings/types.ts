@@ -3,6 +3,7 @@ import type {
   ExternalRankingMetricType,
   ExternalRankingRegionScope,
   ExternalRankingSystemCode,
+  VnRegionCode,
 } from '@tournament-os/engine';
 
 export interface ExternalRankingSourceRow {
@@ -56,6 +57,11 @@ export interface ExternalRankingEntryRow {
   score_delta: number | null;
   profile_url: string | null;
   avatar_url: string | null;
+  local_rank?: number | null;
+  vn_province_code?: string | null;
+  vn_region_code?: VnRegionCode | null;
+  vn_province_name?: string | null;
+  vn_region_name?: string | null;
   extra_meta: Record<string, unknown>;
 }
 
@@ -64,8 +70,33 @@ export interface PublicExternalRankingPayload {
   snapshot: ExternalRankingSnapshotMeta | null;
   target_top_n?: number;
   total_entries_count?: number;
+  filtered_total_count?: number;
   total_entries: number;
   entries: ExternalRankingEntryRow[];
+}
+
+export interface VnProvinceSummaryItem {
+  code: string;
+  name: string;
+  region_code: VnRegionCode;
+  region_name: string;
+  aliases: string[];
+  player_count: number;
+  top_player_name: string | null;
+  top_player_rank: number | null;
+}
+
+export interface VnRankingGeoSummary {
+  source_key: string;
+  category_key: string;
+  total_entries: number;
+  regions: {
+    north: number;
+    central: number;
+    south: number;
+    unassigned: number;
+  };
+  provinces: VnProvinceSummaryItem[];
 }
 
 export interface ExternalRankingCoverageRow {
@@ -78,6 +109,7 @@ export interface ExternalRankingCoverageRow {
   target_top_n: number;
   published_entries_count: number;
   avatars_filled_count: number;
+  geo_tagged_count?: number;
   missing_to_target: number;
   as_of_date: string | null;
   synced_at: string | null;
@@ -175,6 +207,9 @@ export interface ExternalProPlayerAdminRow {
   avatar_last_attempt_at?: string | null;
   avatar_attempt_count?: number;
   avatar_next_retry_at?: string | null;
+  vn_province_code?: string | null;
+  vn_region_code?: VnRegionCode | null;
+  location_locked?: boolean;
   profile_links: Record<string, string>;
   best_rank: number | null;
   appearances_count: number;

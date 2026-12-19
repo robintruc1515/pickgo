@@ -225,4 +225,49 @@ describe('external-rankings pure engine', () => {
     expect(shrinkOverride.valid).toBe(true);
     expect(shrinkOverride.warning_codes).toContain('shrink_warning');
   });
+
+  it('parses 500-row CSV with Vietnam provinces and merges 5 paginated slices into 500 unique entries', () => {
+    const csv500 = [
+      'Rank,Player,Country,Province,Rating',
+      ...Array.from({ length: 500 }, (_, i) => {
+        const rank = i + 1;
+        const prov = i % 3 === 0 ? 'Quảng Nam' : i % 3 === 1 ? 'Bình Dương' : 'Hà Nội';
+        const score = (6.8 - i * 0.005).toFixed(3);
+        return `${rank},Tay Vợt ${rank},VN,"${prov}",${score}`;
+      }),
+    ].join('\n');
+
+    const parsed = parseRawRankingTable(csv500, 'rating', 'VN');
+    expect(parsed.entries).toHaveLength(500);
+    expect(parsed.entries[0]).toMatchObject({ vn_province_code: 'da-nang', vn_region_code: 'central' });
+    expect(parsed.entries[1]).toMatchObject({ vn_province_code: 'ho-chi-minh', vn_region_code: 'south' });
+    expect(parsed.entries[2]).toMatchObject({ vn_province_code: 'ha-noi', vn_region_code: 'north' });
+    expect(parsed.entries[499]!.rank).toBe(500);
+
+    let acc: typeof parsed.entries = [];
+    for (let start = 0; start < 500; start += 100) {
+      acc = mergeRankingEntryPages(acc, parsed.entries.slice(start, start + 100), 500);
+    }
+    expect(acc).toHaveLength(500);
+    expect(acc[0]!.rank).toBe(1);
+    expect(acc[499]!.rank).toBe(500);
+  });
+
+  it('formats localized Zalo copy with local_rank and national rank reference', () => {
+    const zalo = formatTopRankingsForZalo(
+      {
+        sourceName: 'DUPR Việt Nam',
+        categoryKey: 'doubles_men',
+        metricType: 'rating',
+        asOfDate: '2026-12-19',
+        locationLabel: 'Đà Nẵng',
+      },
+      [
+        { rank: 14, local_rank: 1, player_name: 'Lê Minh', club_or_region: 'Đà Nẵng', score_value: 5.45 },
+      ],
+      10,
+    );
+    expect(zalo).toContain('TOP 1 DUPR VIỆT NAM — Đôi Nam (ĐÀ NẴNG)');
+    expect(zalo).toContain('🥇 Lê Minh (#14 VN) • Đà Nẵng — 5.450');
+  });
 });

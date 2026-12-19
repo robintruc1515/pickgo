@@ -970,7 +970,7 @@ export async function runAutoAvatarDiscoveryBatch(
   options: AutoAvatarBatchOptions = {},
 ): Promise<AvatarSyncResult> {
   const batchSize = Math.max(1, Math.min(options.batch_size ?? 6, 8));
-  const maxRank = Math.max(1, Math.min(options.max_rank ?? 50, 200));
+  const maxRank = Math.max(1, Math.min(options.max_rank ?? 500, 500));
   const includeRetry = Boolean(options.include_not_found_retry);
   const filterKey =
     options.region_scope && options.region_scope !== 'all' ? options.region_scope : 'missing';
@@ -1021,9 +1021,18 @@ export async function runAutoAvatarDiscoveryBatch(
     return true;
   });
 
-  // Sort strictly by highest rank first (Top 1-10 -> 11-25 -> 26-50)
+  // Sort strictly across 3 priority bands: Top 1-50 -> Top 51-150 -> Top 151-500
+  const getRankBand = (rank: number | null) => {
+    const r = rank ?? 9999;
+    if (r <= 50) return 0;
+    if (r <= 150) return 1;
+    return 2;
+  };
   eligible.sort(
-    (a, b) => (a.best_rank ?? 9999) - (b.best_rank ?? 9999) || a.canonical_name.localeCompare(b.canonical_name),
+    (a, b) =>
+      getRankBand(a.best_rank) - getRankBand(b.best_rank) ||
+      (a.best_rank ?? 9999) - (b.best_rank ?? 9999) ||
+      a.canonical_name.localeCompare(b.canonical_name),
   );
 
   const batch = eligible.slice(0, batchSize);

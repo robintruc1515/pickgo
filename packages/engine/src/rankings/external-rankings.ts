@@ -1,3 +1,5 @@
+import { resolveVietnamProvince, type VnRegionCode } from './vietnam-geo.js';
+
 export type ExternalRankingSystemCode = 'dupr' | 'ppa' | 'pvna';
 export type ExternalRankingRegionScope = 'vietnam' | 'asia' | 'world';
 export type ExternalRankingMetricType = 'rating' | 'points';
@@ -18,6 +20,8 @@ export interface ExternalRankingEntryInput {
   score_value: number;
   profile_url?: string | null;
   avatar_url?: string | null;
+  vn_province_code?: string | null;
+  vn_region_code?: VnRegionCode | null;
   extra_meta?: Record<string, unknown>;
 }
 
@@ -62,6 +66,7 @@ export interface ZaloRankingMeta {
   metricType: ExternalRankingMetricType;
   asOfDate: string;
   url?: string;
+  locationLabel?: string | null;
 }
 
 export const EXTERNAL_RANKING_REGION_LABELS_VI: Record<ExternalRankingRegionScope, string> = {
@@ -402,14 +407,25 @@ export function parseRawRankingTable(
 
     let countryCode = defaultCountry.toUpperCase();
     let clubOrRegion: string | null = null;
+    let vnProvinceCode: string | null = null;
+    let vnRegionCode: VnRegionCode | null = null;
 
     for (let k = cursor + 1; k < scoreIdx; k++) {
       const token = cells[k]!.trim();
       if (!token) continue;
       if (KNOWN_ISO_COUNTRY.test(token.toUpperCase()) && token.length === 2) {
         countryCode = token.toUpperCase();
-      } else if (!clubOrRegion) {
-        clubOrRegion = token;
+      } else {
+        const resolved = defaultCountry.toUpperCase() === 'VN' || countryCode === 'VN'
+          ? resolveVietnamProvince(token)
+          : null;
+        if (resolved && !vnProvinceCode) {
+          vnProvinceCode = resolved.provinceCode;
+          vnRegionCode = resolved.regionCode;
+        }
+        if (!clubOrRegion) {
+          clubOrRegion = token;
+        }
       }
     }
 
@@ -420,6 +436,7 @@ export function parseRawRankingTable(
       country_code: countryCode,
       club_or_region: clubOrRegion,
       score_value: scoreValue,
+      ...(vnProvinceCode ? { vn_province_code: vnProvinceCode, vn_region_code: vnRegionCode } : {}),
     });
   }
 
@@ -461,7 +478,7 @@ function parseMultiLineCopyCards(
     }
 
     const rank = Number(rankMatch[1]);
-    if (rank < 1 || rank > 200) {
+    if (rank < 1 || rank > 1000) {
       i++;
       continue;
     }
@@ -519,6 +536,8 @@ function parseMultiLineCopyCards(
     }
 
     if (playerName && scoreValue !== null) {
+      const resolved =
+        countryCode === 'VN' && clubOrRegion ? resolveVietnamProvince(clubOrRegion) : null;
       results.push({
         rank,
         player_name: playerName,
@@ -526,6 +545,9 @@ function parseMultiLineCopyCards(
         country_code: countryCode,
         club_or_region: clubOrRegion,
         score_value: metricType === 'rating' ? Math.round(scoreValue * 1000) / 1000 : Math.round(scoreValue),
+        ...(resolved
+          ? { vn_province_code: resolved.provinceCode, vn_region_code: resolved.regionCode }
+          : {}),
       });
       i = j;
     } else {
@@ -543,9 +565,9 @@ function parseMultiLineCopyCards(
 export function mergeRankingEntryPages(
   baseEntries: Array<ExternalRankingEntryInput & { player_name_normalized?: string | null }>,
   incomingEntries: Array<ExternalRankingEntryInput & { player_name_normalized?: string | null }>,
-  maxRank = 50,
+  maxRank = 500,
 ): Array<ExternalRankingEntryInput & { player_name_normalized: string; country_code: string }> {
-  const rankCap = Math.max(1, Math.min(maxRank, 200));
+  const rankCap = Math.max(1, Math.min(maxRank, 1000));
   const byRank = new Map<
     number,
     ExternalRankingEntryInput & { player_name_normalized: string; country_code: string }
@@ -624,6 +646,7 @@ export function formatTopRankingsForZalo(
   meta: ZaloRankingMeta,
   entries: Array<{
     rank: number;
+    local_rank?: number | null;
     player_name: string;
     country_code?: string | null;
     club_or_region?: string | null;
@@ -636,16 +659,20 @@ export function formatTopRankingsForZalo(
   const categoryLabel =
     EXTERNAL_RANKING_CATEGORY_LABELS_VI[meta.categoryKey as ExternalRankingCategoryKey] ??
     meta.categoryKey;
+  const locationSuffix = meta.locationLabel?.trim() ? ` (${meta.locationLabel.trim().toUpperCase()})` : '';
   const top = entries.slice(0, Math.max(1, topN));
   const lines: string[] = [
-    `🏆 TOP ${top.length} ${meta.sourceName.toUpperCase()} — ${categoryLabel}`,
+    `🏆 TOP ${top.length} ${meta.sourceName.toUpperCase()} — ${categoryLabel}${locationSuffix}`,
     `📅 Chốt dữ liệu: ${formatDateDdMmYyyy(meta.asOfDate)}`,
     '',
   ];
 
   for (const row of top) {
+    const displayRank = typeof row.local_rank === 'number' && row.local_rank >= 1 ? row.local_rank : row.rank;
     const medal =
-      row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : row.rank === 3 ? '🥉' : `${row.rank}.`;
+      displayRank === 1 ? '🥇' : displayRank === 2 ? '🥈' : displayRank === 3 ? '🥉' : `${displayRank}.`;
+    const nationalTag =
+      typeof row.local_rank === 'number' && row.local_rank >= 1 ? ` (#${row.rank} VN)` : '';
     const deltaTag = row.is_new_entry
       ? ' (Mới)'
       : typeof row.rank_delta === 'number' && row.rank_delta > 0
@@ -655,7 +682,7 @@ export function formatTopRankingsForZalo(
           : '';
     const region = row.club_or_region ? ` • ${row.club_or_region}` : '';
     const scoreStr = formatExternalRankingScore(row.score_value, meta.metricType);
-    lines.push(`${medal} ${row.player_name}${region} — ${scoreStr}${deltaTag}`);
+    lines.push(`${medal} ${row.player_name}${nationalTag}${region} — ${scoreStr}${deltaTag}`);
   }
 
   lines.push('');

@@ -107,6 +107,30 @@ async function handleSync(request: Request) {
 
     const url = new URL(request.url);
     const sourceKeyFilter = url.searchParams.get('source_key')?.trim() || null;
+    const rankFromParam = Number(url.searchParams.get('rank_from') || '');
+    const rankToParam = Number(url.searchParams.get('rank_to') || '');
+    const mergeParam = url.searchParams.get('merge_with_current') === '1';
+
+    let bodyOptions: { rank_from?: number; rank_to?: number; merge_with_current?: boolean } = {};
+    if (request.method === 'POST') {
+      bodyOptions = (await request.json().catch(() => ({}))) as typeof bodyOptions;
+    }
+
+    const syncOptions = {
+      rank_from:
+        Number.isFinite(bodyOptions.rank_from) && (bodyOptions.rank_from ?? 0) >= 1
+          ? bodyOptions.rank_from
+          : Number.isFinite(rankFromParam) && rankFromParam >= 1
+            ? rankFromParam
+            : 1,
+      rank_to:
+        Number.isFinite(bodyOptions.rank_to) && (bodyOptions.rank_to ?? 0) >= 1
+          ? bodyOptions.rank_to
+          : Number.isFinite(rankToParam) && rankToParam >= 1
+            ? rankToParam
+            : 100,
+      merge_with_current: Boolean(bodyOptions.merge_with_current) || mergeParam,
+    };
 
     let query = auth.client
       .from('external_ranking_sources')
@@ -131,7 +155,12 @@ async function handleSync(request: Request) {
 
     for (const src of sourceList) {
       try {
-        const res = await syncExternalRankingSource(auth.client, src, auth.syncTrigger);
+        const res = await syncExternalRankingSource(
+          auth.client,
+          src,
+          auth.syncTrigger,
+          syncOptions,
+        );
         results.push(res);
       } catch (err: unknown) {
         results.push({

@@ -13,6 +13,7 @@ import {
   Globe2,
   Info,
   Loader2,
+  MapPin,
   Search,
   Sparkles,
   Trophy,
@@ -21,15 +22,19 @@ import {
 import {
   EXTERNAL_RANKING_CATEGORY_LABELS_VI,
   EXTERNAL_RANKING_REGION_LABELS_VI,
+  VN_REGIONS,
   formatExternalRankingScore,
   formatTopRankingsForZalo,
+  getVietnamProvinceByCode,
   normalizeRankingPlayerName,
   type ExternalRankingCategoryKey,
   type ExternalRankingRegionScope,
+  type VnRegionCode,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { ChristmasFairyLights } from '@/components/festive/christmas-decorations';
 import { ProPlayerAvatar } from '@/components/rankings/ProPlayerAvatar';
+import { VnProvincePickerModal } from '@/components/rankings/VnProvincePickerModal';
 import { cn } from '@/lib/utils';
 import type {
   CrossRankingItem,
@@ -37,6 +42,7 @@ import type {
   ExternalRankingSnapshotMeta,
   ExternalRankingSourceRow,
   PublicExternalRankingPayload,
+  VnRankingGeoSummary,
 } from '@/lib/external-rankings/types';
 
 interface RankingsHubClientProps {
@@ -180,7 +186,13 @@ export function RankingsHubClient({
   const [totalSnapshotEntries, setTotalSnapshotEntries] = useState<number>(
     initialPayload.total_entries_count ?? initialPayload.total_entries ?? 0,
   );
-  const [rankRange, setRankRange] = useState<'all' | 'top10' | '11_25' | '26_50'>('all');
+  const [rankRange, setRankRange] = useState<
+    'all' | 'top10' | '11_25' | '26_50' | '51_100' | '101_250' | '251_500'
+  >('all');
+  const [vnRegionFilter, setVnRegionFilter] = useState<VnRegionCode | null>(null);
+  const [vnProvinceCode, setVnProvinceCode] = useState<string | null>(null);
+  const [vnGeoSummary, setVnGeoSummary] = useState<VnRankingGeoSummary | null>(null);
+  const [provincePickerOpen, setProvincePickerOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -228,9 +240,11 @@ export function RankingsHubClient({
       sourceKey: string,
       categoryKey: ExternalRankingCategoryKey,
       searchQuery: string,
-      rangeKey: 'all' | 'top10' | '11_25' | '26_50' = 'all',
+      rangeKey: 'all' | 'top10' | '11_25' | '26_50' | '51_100' | '101_250' | '251_500' = 'all',
       offset = 0,
       append = false,
+      regionFilter: VnRegionCode | null = null,
+      provinceFilter: string | null = null,
     ) => {
       const seq = ++requestSeq.current;
       if (append) {
@@ -242,23 +256,33 @@ export function RankingsHubClient({
 
       try {
         const normalizedSearch = searchQuery ? normalizeRankingPlayerName(searchQuery) : '';
-        const useRange = !normalizedSearch && rangeKey !== 'all';
-        const rankMin =
-          useRange && rangeKey === '11_25'
-            ? 11
-            : useRange && rangeKey === '26_50'
-              ? 26
-              : useRange && rangeKey === 'top10'
-                ? 1
-                : null;
-        const rankMax =
-          useRange && rangeKey === 'top10'
+        const useRange = !normalizedSearch && !regionFilter && !provinceFilter && rangeKey !== 'all';
+        const rankMin = useRange
+          ? rangeKey === 'top10'
+            ? 1
+            : rangeKey === '11_25'
+              ? 11
+              : rangeKey === '26_50'
+                ? 26
+                : rangeKey === '51_100'
+                  ? 51
+                  : rangeKey === '101_250'
+                    ? 101
+                    : 251
+          : null;
+        const rankMax = useRange
+          ? rangeKey === 'top10'
             ? 10
-            : useRange && rangeKey === '11_25'
+            : rangeKey === '11_25'
               ? 25
-              : useRange && rangeKey === '26_50'
+              : rangeKey === '26_50'
                 ? 50
-                : null;
+                : rangeKey === '51_100'
+                  ? 100
+                  : rangeKey === '101_250'
+                    ? 250
+                    : 500
+          : null;
 
         const { data, error } = await db.rpc('get_public_external_ranking', {
           p_source_key: sourceKey,
@@ -268,6 +292,8 @@ export function RankingsHubClient({
           p_offset: offset,
           p_rank_min: rankMin,
           p_rank_max: rankMax,
+          p_vn_region: regionFilter,
+          p_vn_province_code: provinceFilter,
         });
 
         if (seq !== requestSeq.current) return;
@@ -280,7 +306,7 @@ export function RankingsHubClient({
         const payload = (data ?? {}) as PublicExternalRankingPayload;
         if (payload.source) setSourceMeta(payload.source);
         setSnapshot(payload.snapshot ?? null);
-        setTotalEntries(Number(payload.total_entries ?? 0));
+        setTotalEntries(Number(payload.filtered_total_count ?? payload.total_entries ?? 0));
         setTotalSnapshotEntries(
           Number(payload.total_entries_count ?? payload.total_entries ?? 0),
         );
@@ -300,6 +326,27 @@ export function RankingsHubClient({
     [db],
   );
 
+  // Fetch VN 3-region / 34-province distribution summary when viewing Vietnam
+  useEffect(() => {
+    if (activeRegion !== 'vietnam') {
+      setVnGeoSummary(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await db.rpc('get_vn_ranking_geo_summary', {
+        p_source_key: activeSourceKey,
+        p_category_key: activeCategoryKey,
+      });
+      if (!cancelled && !error && data) {
+        setVnGeoSummary(data as VnRankingGeoSummary);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCategoryKey, activeRegion, activeSourceKey, db]);
+
   useEffect(() => {
     if (isFirstMount.current) {
       isFirstMount.current = false;
@@ -307,23 +354,41 @@ export function RankingsHubClient({
         activeSourceKey === initialPayload.source?.source_key &&
         activeCategoryKey === initialPayload.snapshot?.category_key &&
         debouncedSearch === '' &&
-        rankRange === 'all';
+        rankRange === 'all' &&
+        !vnRegionFilter &&
+        !vnProvinceCode;
       if (matchesInitial) return;
     }
-    void fetchRankings(activeSourceKey, activeCategoryKey, debouncedSearch, rankRange, 0, false);
+    void fetchRankings(
+      activeSourceKey,
+      activeCategoryKey,
+      debouncedSearch,
+      rankRange,
+      0,
+      false,
+      activeRegion === 'vietnam' ? vnRegionFilter : null,
+      activeRegion === 'vietnam' ? vnProvinceCode : null,
+    );
   }, [
-    activeSourceKey,
     activeCategoryKey,
+    activeRegion,
+    activeSourceKey,
     debouncedSearch,
     fetchRankings,
     initialPayload.snapshot?.category_key,
     initialPayload.source?.source_key,
     rankRange,
+    vnProvinceCode,
+    vnRegionFilter,
   ]);
 
   const handleSelectRegion = (region: ExternalRankingRegionScope) => {
     setActiveRegion(region);
     setRankRange('all');
+    if (region !== 'vietnam') {
+      setVnRegionFilter(null);
+      setVnProvinceCode(null);
+    }
     const firstInRegion = sources.find((s) => s.region_scope === region);
     if (firstInRegion) {
       setActiveSourceKey(firstInRegion.source_key);
@@ -359,6 +424,17 @@ export function RankingsHubClient({
     }
   };
 
+  const selectedProvinceMeta = vnProvinceCode ? getVietnamProvinceByCode(vnProvinceCode) : null;
+  const activeGeoLabel =
+    activeRegion === 'vietnam'
+      ? selectedProvinceMeta
+        ? selectedProvinceMeta.name
+        : vnRegionFilter
+          ? VN_REGIONS.find((r) => r.code === vnRegionFilter)?.name ?? null
+          : null
+      : null;
+  const hasActiveGeoFilter = Boolean(activeGeoLabel);
+
   const handleCopyZalo = async (topN: 10 | 20 = 10) => {
     if (!currentSource || entries.length === 0) return;
     let sourceRows = entries;
@@ -369,8 +445,10 @@ export function RankingsHubClient({
         p_search: null,
         p_limit: topN,
         p_offset: 0,
-        p_rank_min: 1,
-        p_rank_max: topN,
+        p_rank_min: hasActiveGeoFilter ? null : 1,
+        p_rank_max: hasActiveGeoFilter ? null : topN,
+        p_vn_region: activeRegion === 'vietnam' ? vnRegionFilter : null,
+        p_vn_province_code: activeRegion === 'vietnam' ? vnProvinceCode : null,
       });
       if (data && Array.isArray(data.entries) && data.entries.length > 0) {
         sourceRows = data.entries as ExternalRankingEntryRow[];
@@ -383,11 +461,13 @@ export function RankingsHubClient({
         asOfDate: snapshot?.as_of_date ?? currentSource.latest_as_of_date ?? 'Hôm nay',
         metricType: currentSource.metric_type,
         url: snapshot?.source_url || currentSource.source_url,
+        locationLabel: activeGeoLabel,
       },
       sourceRows.map((e) => ({
         rank: e.rank,
+        local_rank: hasActiveGeoFilter ? e.local_rank ?? null : null,
         player_name: e.player_name,
-        club_or_region: e.club_or_region,
+        club_or_region: e.vn_province_name || e.club_or_region,
         country_code: e.country_code,
         score_value: Number(e.score_value),
         rank_delta: e.rank_delta,
@@ -405,9 +485,14 @@ export function RankingsHubClient({
   };
 
   const isSearching = debouncedSearch.length > 0;
-  const targetTopN = currentSource?.target_top_n ?? initialPayload.target_top_n ?? 50;
+  const targetTopN = currentSource?.target_top_n ?? initialPayload.target_top_n ?? 500;
+  const isFirstBand =
+    rankRange === 'all' || rankRange === 'top10';
   const showPodium =
-    !isSearching && rankRange !== '11_25' && rankRange !== '26_50' && entries.length >= 3 && entries[0]?.rank === 1;
+    !isSearching &&
+    isFirstBand &&
+    entries.length >= 3 &&
+    (hasActiveGeoFilter ? (entries[0]?.local_rank ?? 1) === 1 : entries[0]?.rank === 1);
   const podiumTop3 = showPodium ? entries.slice(0, 3) : [];
   const tableRows = showPodium ? entries.slice(3) : entries;
   const metricType = currentSource?.metric_type ?? 'points';
@@ -593,19 +678,110 @@ export function RankingsHubClient({
           </span>
         </div>
 
-        {/* Quick Rank-Range Jump Pills when snapshot > 15 rows */}
-        {!isSearching && totalSnapshotEntries > 15 && (
+        {/* Vietnam 3-Region & 34-Province Filter Bar */}
+        {activeRegion === 'vietnam' && (
+          <div
+            data-testid="rankings-vn-geo-bar"
+            className="rounded-2xl bg-[#F4F8F6] border border-[#0F3D2E]/10 p-2.5 space-y-2"
+          >
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {[
+                { key: null as VnRegionCode | null, label: 'Toàn quốc' },
+                { key: 'north' as VnRegionCode, label: 'Miền Bắc' },
+                { key: 'central' as VnRegionCode, label: 'Miền Trung' },
+                { key: 'south' as VnRegionCode, label: 'Miền Nam' },
+              ].map((reg) => {
+                const active = vnRegionFilter === reg.key && !vnProvinceCode;
+                const count =
+                  reg.key === null
+                    ? vnGeoSummary?.total_entries
+                    : vnGeoSummary?.regions?.[reg.key];
+                return (
+                  <button
+                    key={reg.key ?? 'all'}
+                    type="button"
+                    data-testid={`rankings-vn-region-${reg.key ?? 'all'}`}
+                    onClick={() => {
+                      setVnRegionFilter(reg.key);
+                      setVnProvinceCode(null);
+                      setRankRange('all');
+                    }}
+                    className={cn(
+                      'min-h-[38px] shrink-0 rounded-full px-3 text-xs font-extrabold border transition flex items-center gap-1',
+                      active
+                        ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-[#0F3D2E]/35',
+                    )}
+                  >
+                    <span>{reg.label}</span>
+                    {typeof count === 'number' && count > 0 && (
+                      <span
+                        className={cn(
+                          'text-[10px] font-bold tabular-nums',
+                          active ? 'text-[#FDE68A]' : 'text-slate-400',
+                        )}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="rankings-vn-province-picker-btn"
+                onClick={() => setProvincePickerOpen(true)}
+                className={cn(
+                  'inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold border transition',
+                  selectedProvinceMeta
+                    ? 'bg-[#C9A227]/20 border-[#C9A227] text-[#0F3D2E]'
+                    : 'bg-white border-slate-200 text-[#0F3D2E] hover:bg-[#ECFDF5]',
+                )}
+              >
+                <MapPin className="h-3.5 w-3.5 text-[#165B43]" />
+                <span>
+                  {selectedProvinceMeta
+                    ? `${selectedProvinceMeta.name} (${totalEntries} VĐV)`
+                    : 'Chọn Tỉnh/Thành (34)'}
+                </span>
+              </button>
+
+              {selectedProvinceMeta && (
+                <button
+                  type="button"
+                  onClick={() => setVnProvinceCode(null)}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-slate-200/80 px-2.5 text-[11px] font-bold text-slate-700 hover:bg-slate-300"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>Xóa tỉnh</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Quick Rank-Range Jump Pills (Top 500 bands when > 50, compact when 16..50) */}
+        {!isSearching && !hasActiveGeoFilter && totalSnapshotEntries > 15 && (
           <div
             data-testid="rankings-range-pills"
             className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-slate-100"
           >
-            {(
-              [
-                { key: 'all', label: `Tất cả (${totalSnapshotEntries})` },
-                { key: 'top10', label: 'Top 10' },
-                { key: '11_25', label: '11 – 25' },
-                ...(totalSnapshotEntries >= 26 ? [{ key: '26_50', label: '26 – 50' }] : []),
-              ] as Array<{ key: 'all' | 'top10' | '11_25' | '26_50'; label: string }>
+            {(totalSnapshotEntries > 50
+              ? [
+                  { key: 'all', label: `Top 50` },
+                  { key: '51_100', label: '51 – 100' },
+                  ...(totalSnapshotEntries >= 101 ? [{ key: '101_250', label: '101 – 250' }] : []),
+                  ...(totalSnapshotEntries >= 251 ? [{ key: '251_500', label: '251 – 500' }] : []),
+                ]
+              : [
+                  { key: 'all', label: `Tất cả (${totalSnapshotEntries})` },
+                  { key: 'top10', label: 'Top 10' },
+                  { key: '11_25', label: '11 – 25' },
+                  ...(totalSnapshotEntries >= 26 ? [{ key: '26_50', label: '26 – 50' }] : []),
+                ]
             ).map((pill) => {
               const active = rankRange === pill.key;
               return (
@@ -613,7 +789,18 @@ export function RankingsHubClient({
                   key={pill.key}
                   type="button"
                   data-testid={`rankings-range-pill-${pill.key}`}
-                  onClick={() => setRankRange(pill.key)}
+                  onClick={() =>
+                    setRankRange(
+                      pill.key as
+                        | 'all'
+                        | 'top10'
+                        | '11_25'
+                        | '26_50'
+                        | '51_100'
+                        | '101_250'
+                        | '251_500',
+                    )
+                  }
                   className={cn(
                     'min-h-[36px] shrink-0 rounded-full px-3 text-xs font-extrabold border transition',
                     active
@@ -684,13 +871,14 @@ export function RankingsHubClient({
         <section aria-label="Top 3 dẫn đầu" className="px-2.5 sm:px-0">
           <div className="grid grid-cols-3 gap-2 sm:gap-3 items-end">
             {[podiumTop3[1], podiumTop3[0], podiumTop3[2]].map((player) => {
-              const isFirst = player.rank === 1;
-              const isSecond = player.rank === 2;
+              const displayRank = hasActiveGeoFilter ? (player.local_rank ?? player.rank) : player.rank;
+              const isFirst = displayRank === 1;
+              const isSecond = displayRank === 2;
               return (
                 <button
                   key={player.id}
                   type="button"
-                  data-testid={`rankings-podium-rank-${player.rank}`}
+                  data-testid={`rankings-podium-rank-${displayRank}`}
                   onClick={() => void openCrossRankingSheet(player)}
                   className={cn(
                     'group relative text-left rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 transition active:scale-[0.98] flex flex-col justify-between border shadow-xs',
@@ -712,7 +900,7 @@ export function RankingsHubClient({
                             : 'bg-amber-100 text-amber-800',
                       )}
                     >
-                      {isFirst ? '👑 #1' : `#${player.rank}`}
+                      {isFirst ? '👑 #1' : `#${displayRank}`}
                     </span>
                     <RankDeltaBadge
                       rankDelta={player.rank_delta}
@@ -742,11 +930,11 @@ export function RankingsHubClient({
                         isFirst ? 'text-emerald-100/80' : 'text-slate-500',
                       )}
                     >
-                      {player.club_or_region || player.country_code}
+                      {player.vn_province_name || player.club_or_region || player.country_code}
                     </p>
                   </div>
 
-                  <div className="pt-1.5 border-t border-current/10 flex items-center justify-center">
+                  <div className="pt-1.5 border-t border-current/10 flex flex-col items-center justify-center gap-0.5">
                     <span
                       className={cn(
                         'text-sm sm:text-base font-extrabold tabular-nums tracking-tight',
@@ -755,6 +943,16 @@ export function RankingsHubClient({
                     >
                       {formatExternalRankingScore(Number(player.score_value), metricType)}
                     </span>
+                    {hasActiveGeoFilter && (
+                      <span
+                        className={cn(
+                          'text-[10px] font-bold tabular-nums',
+                          isFirst ? 'text-emerald-100/85' : 'text-slate-500',
+                        )}
+                      >
+                        Hạng #{player.rank} VN
+                      </span>
+                    )}
                   </div>
                 </button>
               );
@@ -782,15 +980,21 @@ export function RankingsHubClient({
                 onClick={() => void openCrossRankingSheet(row)}
                 className="w-full min-h-[60px] grid grid-cols-[50px_minmax(0,1fr)_80px_20px] sm:grid-cols-[56px_minmax(0,1fr)_88px_28px] items-center gap-2 px-3 sm:px-3.5 py-2.5 text-left hover:bg-[#ECFDF5]/50 active:bg-[#ECFDF5] transition"
               >
-                {/* Col 1: Rank + Delta */}
+                {/* Col 1: Rank + National Rank / Delta */}
                 <div className="flex flex-col items-start justify-center gap-0.5">
                   <span className="text-sm font-extrabold text-slate-900 tabular-nums leading-none">
-                    #{row.rank}
+                    #{hasActiveGeoFilter ? (row.local_rank ?? row.rank) : row.rank}
                   </span>
-                  <RankDeltaBadge rankDelta={row.rank_delta} isNew={row.is_new_entry} />
+                  {hasActiveGeoFilter ? (
+                    <span className="text-[10px] font-bold text-slate-400 tabular-nums">
+                      (#{row.rank} VN)
+                    </span>
+                  ) : (
+                    <RankDeltaBadge rankDelta={row.rank_delta} isNew={row.is_new_entry} />
+                  )}
                 </div>
 
-                {/* Col 2: Avatar + Player Name + Club/Region */}
+                {/* Col 2: Avatar + Player Name + Club/Province */}
                 <div className="flex items-center gap-2.5 min-w-0">
                   <ProPlayerAvatar
                     name={row.player_name}
@@ -802,11 +1006,18 @@ export function RankingsHubClient({
                     <p className="text-[13.5px] sm:text-sm font-bold text-slate-900 truncate leading-snug">
                       {row.player_name}
                     </p>
-                    <p className="text-[11.5px] text-slate-500 truncate">
-                      {row.club_or_region || row.country_code}
-                      {row.country_code && row.club_or_region
-                        ? ` • ${row.country_code}`
-                        : ''}
+                    <p className="text-[11.5px] text-slate-500 truncate flex items-center gap-1.5">
+                      {row.vn_province_name && !vnProvinceCode && (
+                        <span className="inline-flex shrink-0 rounded bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] font-bold text-[#165B43]">
+                          {row.vn_province_name}
+                        </span>
+                      )}
+                      <span className="truncate">
+                        {row.club_or_region || row.country_code}
+                        {row.country_code && row.club_or_region && activeRegion !== 'vietnam'
+                          ? ` • ${row.country_code}`
+                          : ''}
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -849,14 +1060,15 @@ export function RankingsHubClient({
                     rankRange,
                     entries.length,
                     true,
+                    activeRegion === 'vietnam' ? vnRegionFilter : null,
+                    activeRegion === 'vietnam' ? vnProvinceCode : null,
                   )
                 }
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] disabled:opacity-60 transition"
               >
                 {loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
                 <span>
-                  Xem thêm ({Math.min(PAGE_LIMIT, totalEntries - entries.length)} /{' '}
-                  {totalEntries - entries.length} VĐV còn lại)
+                  Tải thêm 50 VĐV (đang hiện {entries.length}/{totalEntries})
                 </span>
               </button>
             </div>
@@ -883,7 +1095,11 @@ export function RankingsHubClient({
               ) : (
                 <>
                   <Copy className="h-4 w-4 text-[#C9A227]" />
-                  <span>Copy Top 10</span>
+                  <span>
+                    {activeGeoLabel
+                      ? `Copy Top 10 ${activeGeoLabel} gửi Zalo`
+                      : 'Copy Top 10'}
+                  </span>
                 </>
               )}
             </button>
@@ -1090,6 +1306,19 @@ export function RankingsHubClient({
           </div>
         </div>
       )}
+
+      <VnProvincePickerModal
+        open={provincePickerOpen}
+        onClose={() => setProvincePickerOpen(false)}
+        selectedProvinceCode={vnProvinceCode}
+        activeRegionFilter={vnRegionFilter}
+        provinceSummaries={vnGeoSummary?.provinces ?? []}
+        onSelectProvince={(code, reg) => {
+          setVnProvinceCode(code);
+          if (code && reg) setVnRegionFilter(reg);
+          setRankRange('all');
+        }}
+      />
     </div>
   );
 }

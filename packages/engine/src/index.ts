@@ -574,3 +574,15 @@ export {
   type ParsedRankingTableResult,
   type ZaloRankingMeta,
 } from './rankings/external-rankings.js';
+export {
+  VN_REGIONS,
+  VN_PROVINCES_34,
+  getVietnamProvinceByCode,
+  resolveVietnamProvince,
+  searchVietnamProvinces,
+  type VnRegionCode,
+  type VnRegionMeta,
+  type VnProvinceMeta,
+  type ResolvedVnProvince,
+  type VnProvinceSearchResult,
+} from './rankings/vietnam-geo.js';

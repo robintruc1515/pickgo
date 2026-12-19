@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -9,16 +9,20 @@ import {
   Crown,
   Download,
   ExternalLink,
+  FolderOpen,
   Loader2,
+  MapPin,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Square,
   Upload,
   X,
 } from 'lucide-react';
 import {
   EXTERNAL_RANKING_CATEGORY_LABELS_VI,
   EXTERNAL_RANKING_REGION_LABELS_VI,
+  VN_PROVINCES_34,
   formatExternalRankingScore,
   type ExternalRankingCategoryKey,
 } from '@tournament-os/engine';
@@ -104,9 +108,24 @@ export function AdminExternalRankingsPanel() {
   const [importInputMode, setImportInputMode] = useState<'raw' | 'url'>('raw');
   const [importRawText, setImportRawText] = useState('');
   const [importFetchUrl, setImportFetchUrl] = useState('');
+  const [importDefaultProvince, setImportDefaultProvince] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
   const [publishLoading, setPublishLoading] = useState(false);
   const [previewData, setPreviewData] = useState<QuickImportPreviewResponse | null>(null);
+
+  // Chunked Top 500 Sync & Auto Geo-Tagging state
+  const [chunkProgress, setChunkProgress] = useState<{
+    sourceKey: string;
+    label: string;
+    rankFrom: number;
+    rankTo: number;
+    lastEntriesCount: number;
+  } | null>(null);
+  const stopChunkRef = useRef(false);
+  const [geoTagging, setGeoTagging] = useState(false);
+  const [geoProgressText, setGeoProgressText] = useState<string | null>(null);
+  const stopGeoRef = useRef(false);
+  const csvFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadSources = useCallback(async () => {
     setLoading(true);
@@ -158,6 +177,7 @@ export function AdminExternalRankingsPanel() {
     }
     setImportStrategy(opts?.strategy ?? 'replace');
     setAllowShrinkOverride(false);
+    setImportDefaultProvince('');
     setImportAsOfDate(getTodayIso());
     setImportNote('');
     setPreviewData(null);
@@ -285,6 +305,7 @@ export function AdminExternalRankingsPanel() {
           mode,
           import_strategy: importStrategy,
           allow_shrink_override: allowShrinkOverride,
+          default_vn_province_code: importDefaultProvince || null,
           note: importNote || undefined,
         }),
       });
@@ -307,6 +328,127 @@ export function AdminExternalRankingsPanel() {
     } finally {
       setPreviewLoading(false);
       setPublishLoading(false);
+    }
+  };
+
+  const handleChunkedSyncTop500 = async (source: ExternalRankingSourceRow) => {
+    setSyncingSourceKey(source.source_key);
+    setSyncBanner(null);
+    stopChunkRef.current = false;
+    const targetTop = Math.max(100, Math.min(source.target_top_n ?? 500, 500));
+    const step = 100;
+    let lastCount = 0;
+
+    try {
+      for (let from = 1; from <= targetTop; from += step) {
+        if (stopChunkRef.current) break;
+        const to = Math.min(from + step - 1, targetTop);
+        setChunkProgress({
+          sourceKey: source.source_key,
+          label: source.display_name,
+          rankFrom: from,
+          rankTo: to,
+          lastEntriesCount: lastCount,
+        });
+
+        const res = await fetch(
+          `/api/cron/sync-external-rankings?source_key=${encodeURIComponent(source.source_key)}&rank_from=${from}&rank_to=${to}&merge_with_current=${from > 1 ? '1' : '0'}`,
+          { method: 'POST' },
+        );
+        const json = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          results?: SyncSourceResult[];
+        };
+        if (!res.ok) {
+          setSyncBanner({ ok: false, message: json.error || 'Đồng bộ chặng thất bại.' });
+          break;
+        }
+        const first = json.results?.[0];
+        const countNow = Number(first?.entries_count ?? 0);
+        if (from > 1 && countNow <= lastCount) {
+          setSyncBanner({
+            ok: true,
+            message: `${source.display_name}: đã quét hết dữ liệu nguồn (${countNow}/${targetTop} VĐV).`,
+            results: json.results,
+          });
+          break;
+        }
+        lastCount = countNow;
+        setSyncBanner({
+          ok: (first?.ok ?? false) || Boolean(first?.manual_required),
+          message: `${source.display_name}: đã đồng bộ chặng ${from}–${to} (${countNow}/${targetTop} VĐV).`,
+          results: json.results,
+        });
+        if (first?.manual_required || !first?.ok) break;
+      }
+      await loadSources();
+    } catch {
+      setSyncBanner({ ok: false, message: 'Lỗi mạng khi đồng bộ chặng Top 500.' });
+    } finally {
+      setSyncingSourceKey(null);
+      setChunkProgress(null);
+      stopChunkRef.current = false;
+    }
+  };
+
+  const handleAutoTagVnGeo = async () => {
+    setGeoTagging(true);
+    setGeoProgressText('Đang khởi động nhận diện Tỉnh/Miền VN...');
+    stopGeoRef.current = false;
+    let totalTagged = 0;
+    let totalProcessed = 0;
+
+    try {
+      while (!stopGeoRef.current) {
+        const res = await fetch('/api/admin/rankings/geo/auto-tag', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ batch_size: 20, use_ai: true }),
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          processed?: number;
+          tagged?: number;
+          remaining_untagged?: number;
+          has_more?: boolean;
+        };
+        if (!res.ok || !json.ok) {
+          setSyncBanner({ ok: false, message: json.error || 'Tự động gắn tỉnh/miền thất bại.' });
+          break;
+        }
+        totalProcessed += json.processed ?? 0;
+        totalTagged += json.tagged ?? 0;
+        setGeoProgressText(
+          `Đã quét ${totalProcessed} VĐV • Gắn thành công ${totalTagged} • Còn lại ${json.remaining_untagged ?? 0}`,
+        );
+        if (!json.has_more || (json.processed ?? 0) === 0) break;
+      }
+      setSyncBanner({
+        ok: true,
+        message: `${stopGeoRef.current ? 'Đã dừng — ' : ''}Hoàn tất gắn Tỉnh/Miền VN: đã nhận diện ${totalTagged}/${totalProcessed} VĐV.`,
+      });
+      await loadSources();
+    } catch {
+      setSyncBanner({ ok: false, message: 'Lỗi kết nối khi tự động gắn Tỉnh/Miền VN.' });
+    } finally {
+      setGeoTagging(false);
+      setGeoProgressText(null);
+      stopGeoRef.current = false;
+    }
+  };
+
+  const handleCsvFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setImportInputMode('raw');
+      setImportRawText(text);
+      setPreviewData(null);
+    } finally {
+      if (csvFileInputRef.current) csvFileInputRef.current.value = '';
     }
   };
 
@@ -399,7 +541,54 @@ export function AdminExternalRankingsPanel() {
             <Upload className="h-4 w-4 text-[#FDE68A]" />
             <span>📥 Nhập nhanh bảng / CSV / Link</span>
           </button>
+
+          <button
+            type="button"
+            disabled={geoTagging}
+            onClick={() => void handleAutoTagVnGeo()}
+            data-testid="admin-rankings-auto-geo-btn"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-white/25 bg-emerald-900/50 px-4 text-xs sm:text-sm font-extrabold text-white hover:bg-emerald-900/80 disabled:opacity-60 transition"
+          >
+            {geoTagging ? (
+              <Loader2 className="h-4 w-4 animate-spin text-[#FDE68A]" />
+            ) : (
+              <MapPin className="h-4 w-4 text-[#FDE68A]" />
+            )}
+            <span>{geoProgressText || '📍 Tự động gắn Tỉnh/Miền VN'}</span>
+          </button>
+
+          {geoTagging && (
+            <button
+              type="button"
+              onClick={() => {
+                stopGeoRef.current = true;
+              }}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-2xl bg-rose-600 px-3.5 text-xs font-extrabold text-white"
+            >
+              <Square className="h-3 w-3 fill-current" />
+              <span>Dừng</span>
+            </button>
+          )}
         </div>
+
+        {chunkProgress && (
+          <div className="rounded-2xl bg-white/10 border border-white/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+            <span className="tabular-nums">
+              ⏳ Đang đồng bộ {chunkProgress.label}: chặng {chunkProgress.rankFrom}–
+              {chunkProgress.rankTo} ({chunkProgress.lastEntriesCount}/500 VĐV)
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                stopChunkRef.current = true;
+              }}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-rose-600 px-3 text-[11px] font-extrabold text-white"
+            >
+              <Square className="h-3 w-3 fill-current" />
+              <span>⏹ Dừng</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Sync Result Banner */}
@@ -518,7 +707,7 @@ export function AdminExternalRankingsPanel() {
         </div>
       )}
 
-      {/* Top 50 Coverage Matrix */}
+      {/* Top 500 Coverage Matrix */}
       {!loading && coverageItems.length > 0 && (
         <section
           data-testid="admin-rankings-coverage-matrix"
@@ -527,16 +716,16 @@ export function AdminExternalRankingsPanel() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm sm:text-base font-extrabold text-[#0F3D2E]">
-                📊 Độ phủ Top 50 &amp; Tỷ lệ ảnh VĐV
+                📊 Độ phủ Top 500, Ảnh &amp; Tỉnh/Miền VN
               </h3>
               <p className="text-[11.5px] text-slate-500">
-                Hiển thị trung thực số VĐV đã đồng bộ từ nguồn chính thức; bấm &ldquo;Bổ sung đủ Top
-                50&rdquo; để ghép thêm trang 26–50.
+                Hiển thị trung thực số VĐV thực tế đã đồng bộ (tối đa 500/mục); bấm &ldquo;+ Bổ
+                sung&rdquo; để ghép thêm file CSV hoặc các chặng tiếp theo.
               </p>
             </div>
             <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-extrabold text-slate-700 tabular-nums">
               {coverageItems.filter((c) => c.published_entries_count >= c.target_top_n).length}/
-              {coverageItems.length} bảng đủ Top 50
+              {coverageItems.length} bảng đủ Top 500
             </span>
           </div>
 
@@ -584,9 +773,12 @@ export function AdminExternalRankingsPanel() {
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[10.5px] text-slate-500">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-500">
                       <span className="font-semibold tabular-nums">
-                        🖼️ {cov.avatars_filled_count}/{cov.published_entries_count} có ảnh
+                        🖼️ {cov.avatars_filled_count}/{cov.published_entries_count} ảnh
+                        {cov.region_scope === 'vietnam'
+                          ? ` • 📍 ${cov.geo_tagged_count ?? 0} đã gắn tỉnh`
+                          : ''}
                       </span>
                       {cov.missing_to_target > 0 ? (
                         <button
@@ -600,10 +792,10 @@ export function AdminExternalRankingsPanel() {
                           }
                           className="font-extrabold text-[#0F3D2E] hover:underline"
                         >
-                          + Bổ sung đủ Top {cov.target_top_n}
+                          + Bổ sung ({cov.target_top_n})
                         </button>
                       ) : (
-                        <span className="font-extrabold text-emerald-700">✓ Đủ Top 50</span>
+                        <span className="font-extrabold text-emerald-700">✓ Đủ Top {cov.target_top_n}</span>
                       )}
                     </div>
                   </div>
@@ -723,7 +915,7 @@ export function AdminExternalRankingsPanel() {
                   <button
                     type="button"
                     disabled={isSyncingOne || syncingAll}
-                    onClick={() => void handleSyncSingle(src.source_key)}
+                    onClick={() => void handleChunkedSyncTop500(src)}
                     className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3 text-xs font-extrabold text-white hover:bg-[#165B43] disabled:opacity-60 transition"
                   >
                     {isSyncingOne ? (
@@ -731,7 +923,7 @@ export function AdminExternalRankingsPanel() {
                     ) : (
                       <RefreshCw className="h-3.5 w-3.5" />
                     )}
-                    <span>Đồng bộ</span>
+                    <span>Đồng bộ Top 500</span>
                   </button>
 
                   <button
@@ -955,10 +1147,51 @@ export function AdminExternalRankingsPanel() {
               </div>
 
               {importInputMode === 'raw' ? (
-                <div>
-                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
-                    Dán nội dung bảng xếp hạng (mỗi dòng 1 VĐV: Hạng • Tên • CLB/Tỉnh • Điểm/DUPR)
-                  </label>
+                <div className="space-y-2.5">
+                  <input
+                    ref={csvFileInputRef}
+                    type="file"
+                    accept=".csv,.tsv,.txt"
+                    className="hidden"
+                    onChange={(e) => void handleCsvFileSelected(e)}
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-[11px] font-extrabold text-slate-600">
+                      Dán bảng hoặc tải file .CSV (tối đa 500 dòng)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => csvFileInputRef.current?.click()}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#0F3D2E]/30 bg-[#ECFDF5] px-3 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#D1FAE5]"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                      <span>📂 Chọn file .CSV</span>
+                    </button>
+                  </div>
+
+                  {selectedImportSource?.region_scope === 'vietnam' && (
+                    <div>
+                      <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
+                        Gắn mặc định Tỉnh/Thành VN (tùy chọn — cho dòng chưa ghi tỉnh)
+                      </label>
+                      <select
+                        value={importDefaultProvince}
+                        onChange={(e) => {
+                          setImportDefaultProvince(e.target.value);
+                          setPreviewData(null);
+                        }}
+                        className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-base sm:text-sm font-semibold text-slate-900"
+                      >
+                        <option value="">— Tự động nhận diện từ tên CLB/địa phương —</option>
+                        {VN_PROVINCES_34.map((p) => (
+                          <option key={p.code} value={p.code}>
+                            {p.name} ({p.regionName})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
                   <textarea
                     rows={6}
                     value={importRawText}
@@ -967,7 +1200,7 @@ export function AdminExternalRankingsPanel() {
                       setPreviewData(null);
                     }}
                     placeholder={
-                      '1, Lý Hoàng Nam, CLB Hải Đăng Tây Ninh, 6.240\n2, Trịnh Linh Giang, Hà Nội Pickleball, 6.185\n3, Huỳnh Thiên Phúc (Phúc Huỳnh), TP.HCM, 6.150'
+                      '1, Lý Hoàng Nam, VN, Tây Ninh, 6.240\n2, Trịnh Linh Giang, VN, Hà Nội, 6.185\n3, Lê Minh, VN, Đà Nẵng, 6.150'
                     }
                     className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-3 text-base sm:text-xs font-mono text-slate-900 focus:border-[#0F3D2E] focus:bg-white focus:outline-none"
                   />

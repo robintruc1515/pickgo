@@ -18,6 +18,10 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import {
+  VN_PROVINCES_34,
+  getVietnamProvinceByCode,
+} from '@tournament-os/engine';
 import { cropAndCompressProPlayerAvatar } from '@/lib/image-compress';
 import { createClient } from '@/lib/supabase/client';
 import { ProPlayerAvatar } from '@/components/rankings/ProPlayerAvatar';
@@ -457,6 +461,47 @@ export function AdminProPlayerAvatarsPanel() {
     }
   };
 
+  const handleUpdateProvince = async (player: ExternalProPlayerAdminRow, nextCode: string) => {
+    setBusyPlayerId(player.id);
+    try {
+      const res = await fetch('/api/admin/rankings/geo/auto-tag', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          pro_player_id: player.id,
+          vn_province_code: nextCode || null,
+          lock: true,
+        }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        vn_province_code?: string | null;
+        vn_region_code?: 'north' | 'central' | 'south' | null;
+        vn_province_name?: string | null;
+      };
+      if (res.ok && json.ok) {
+        setItems((prev) =>
+          prev.map((item) =>
+            item.id === player.id
+              ? {
+                  ...item,
+                  vn_province_code: json.vn_province_code ?? null,
+                  vn_region_code: json.vn_region_code ?? null,
+                  location_locked: true,
+                }
+              : item,
+          ),
+        );
+        setBanner({
+          ok: true,
+          message: `Đã khóa địa phương ${json.vn_province_name || 'Chưa gán'} cho ${player.canonical_name}.`,
+        });
+      }
+    } finally {
+      setBusyPlayerId(null);
+    }
+  };
+
   const progressPct = scanProgress
     ? Math.min(100, Math.round((scanProgress.processed / Math.max(scanProgress.total, 1)) * 100))
     : 0;
@@ -739,6 +784,11 @@ export function AdminProPlayerAvatarsPanel() {
                             Chưa có nguồn
                           </span>
                         )}
+                        {player.vn_province_code && (
+                          <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                            📍 {getVietnamProvinceByCode(player.vn_province_code)?.name ?? player.vn_province_code}
+                          </span>
+                        )}
                       </div>
 
                       <p className="mt-0.5 text-[11.5px] text-slate-500 whitespace-normal break-words">
@@ -869,6 +919,23 @@ export function AdminProPlayerAvatarsPanel() {
                         <Tag className="h-3.5 w-3.5 text-slate-500" />
                         <span>Aliases</span>
                       </button>
+
+                      {player.country_code === 'VN' && (
+                        <select
+                          aria-label={`Tỉnh/Thành của ${player.canonical_name}`}
+                          disabled={isBusy}
+                          value={player.vn_province_code ?? ''}
+                          onChange={(e) => void handleUpdateProvince(player, e.target.value)}
+                          className="min-h-[38px] rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-700"
+                        >
+                          <option value="">📍 Chọn tỉnh VN</option>
+                          {VN_PROVINCES_34.map((p) => (
+                            <option key={p.code} value={p.code}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
                   </details>
                 </div>

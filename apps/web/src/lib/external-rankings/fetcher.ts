@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   mergeRankingEntryPages,
   normalizeRankingPlayerName,
+  resolveVietnamProvince,
   validateRankingSnapshotGuardrail,
   type ExternalRankingCategoryKey,
   type ExternalRankingEntryInput,
@@ -433,19 +434,25 @@ export function parsePvnaWebPlayers(
 
   sanitized.sort((a, b) => b.score - a.score);
 
-  return sanitized.slice(0, maxRank).map((item, idx) => ({
-    rank: idx + 1,
-    player_name: item.name,
-    player_name_normalized: item.norm,
-    country_code: 'VN',
-    club_or_region: item.city || 'Việt Nam',
-    score_value: item.score,
-    profile_url: 'https://pvna.vn/players',
-    avatar_url: item.avatarUrl,
-    extra_meta: {
-      matches_played: item.played,
-    },
-  }));
+  return sanitized.slice(0, maxRank).map((item, idx) => {
+    const resolved = item.city ? resolveVietnamProvince(item.city) : null;
+    return {
+      rank: idx + 1,
+      player_name: item.name,
+      player_name_normalized: item.norm,
+      country_code: 'VN',
+      club_or_region: item.city || 'Việt Nam',
+      score_value: item.score,
+      profile_url: 'https://pvna.vn/players',
+      avatar_url: item.avatarUrl,
+      ...(resolved
+        ? { vn_province_code: resolved.provinceCode, vn_region_code: resolved.regionCode }
+        : {}),
+      extra_meta: {
+        matches_played: item.played,
+      },
+    };
+  });
 }
 
 /**
@@ -619,6 +626,7 @@ export async function recordExternalRankingSyncFailure(
 async function fetchPpaDivisionCategories(
   defaultCountry: string,
   maxRank: number,
+  rankFrom = 1,
 ): Promise<Map<ExternalRankingCategoryKey, NormalizedRankingEntry[]>> {
   const targets: Array<{ category: ExternalRankingCategoryKey; gender: 'M' | 'F'; division: string }> = [
     { category: 'singles_men', gender: 'M', division: 'singles' },
@@ -628,19 +636,39 @@ async function fetchPpaDivisionCategories(
     { category: 'mixed_doubles', gender: 'M', division: 'mixed' },
   ];
 
+  const pageSize = 50;
+  const startPage = Math.max(1, Math.floor((rankFrom - 1) / pageSize) + 1);
+  const endPage = Math.max(startPage, Math.ceil(maxRank / pageSize));
   const out = new Map<ExternalRankingCategoryKey, NormalizedRankingEntry[]>();
+
   const settled = await Promise.allSettled(
     targets.map(async (t) => {
-      const apiUrl = `https://www.ppatour-asia.com/wp-json/player-rankings/v1/list?gender=${t.gender}&division_type=${t.division}&ranking_type=rank&page=1&page_size=${maxRank}`;
-      const res = await fetch(apiUrl, {
-        headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
-        signal: AbortSignal.timeout(12_000),
-        cache: 'no-store',
-      });
-      if (!res.ok) return null;
-      const json = await res.json();
-      const entries = parsePpaWpJsonRankings(json, defaultCountry, maxRank);
-      return entries.length >= 3 ? { category: t.category, entries } : null;
+      const collected: NormalizedRankingEntry[] = [];
+      const seenNorms = new Set<string>();
+      for (let page = startPage; page <= endPage; page++) {
+        const apiUrl = `https://www.ppatour-asia.com/wp-json/player-rankings/v1/list?gender=${t.gender}&division_type=${t.division}&ranking_type=rank&page=${page}&page_size=${pageSize}`;
+        const res = await fetch(apiUrl, {
+          headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+          signal: AbortSignal.timeout(10_000),
+          cache: 'no-store',
+        });
+        if (!res.ok) break;
+        const json = await res.json();
+        const pageEntries = parsePpaWpJsonRankings(json, defaultCountry, pageSize);
+        if (pageEntries.length === 0) break;
+        const baseRank = (page - 1) * pageSize;
+        for (let i = 0; i < pageEntries.length; i++) {
+          const item = pageEntries[i]!;
+          if (seenNorms.has(item.player_name_normalized)) continue;
+          seenNorms.add(item.player_name_normalized);
+          collected.push({
+            ...item,
+            rank: baseRank + i + 1,
+          });
+        }
+        if (pageEntries.length < pageSize) break;
+      }
+      return collected.length >= 3 ? { category: t.category, entries: collected } : null;
     }),
   );
 
@@ -704,16 +732,30 @@ async function mirrorTopEntryAvatarsBestEffort(
   }
 }
 
+export interface SyncExternalRankingOptions {
+  rank_from?: number;
+  rank_to?: number;
+  merge_with_current?: boolean;
+}
+
 /**
- * Fetches and validates an external ranking source across all supported categories up to `target_top_n` (50),
- * publishing snapshots atomically while preserving existing locked pro player avatars.
+ * Fetches and validates an external ranking source across supported categories up to `target_top_n` (500),
+ * supporting chunked pagination (`rank_from`..`rank_to`) and merging cleanly with existing published rows.
  */
 export async function syncExternalRankingSource(
   adminClient: SupabaseClient,
   source: ExternalRankingSourceRow,
   syncTrigger: 'cron' | 'manual_sync' = 'cron',
+  options: SyncExternalRankingOptions = {},
 ): Promise<SyncSourceResult> {
-  const targetTopN = Math.max(10, Math.min(source.target_top_n ?? 50, 100));
+  const sourceMaxTop = Math.max(10, Math.min(source.target_top_n ?? 500, 1000));
+  const rankFrom = Math.max(1, Math.min(options.rank_from ?? 1, sourceMaxTop));
+  const rankTo = Math.max(
+    rankFrom,
+    Math.min(options.rank_to ?? Math.min(rankFrom + 99, sourceMaxTop), sourceMaxTop),
+  );
+  const shouldMerge = Boolean(options.merge_with_current) || rankFrom > 1;
+  const targetTopN = sourceMaxTop;
   const defaultCountry = source.region_scope === 'vietnam' ? 'VN' : 'US';
   const asOfDate = getTodayVietnamDateIso();
 
@@ -753,21 +795,23 @@ export async function syncExternalRankingSource(
     if (source.source_key === 'ppa_world') {
       parserUsed = 'json_api';
       const [worldHtmlRes, divisionMap] = await Promise.all([
-        fetchUrlTextForRankings('https://www.ppatour.com/rankings/'),
-        fetchPpaDivisionCategories('US', targetTopN),
+        rankFrom === 1
+          ? fetchUrlTextForRankings('https://www.ppatour.com/rankings/')
+          : Promise.resolve({ ok: false, status: 200, finalUrl: 'https://www.ppatour.com/rankings/', body: '' }),
+        fetchPpaDivisionCategories('US', rankTo, rankFrom),
       ]);
       httpStatus = worldHtmlRes.status;
       finalUrl = worldHtmlRes.finalUrl;
 
       if (worldHtmlRes.ok) {
-        const overallMap = parsePpaWorldRscDivisions(worldHtmlRes.body, targetTopN);
+        const overallMap = parsePpaWorldRscDivisions(worldHtmlRes.body, Math.min(rankTo, 100));
         for (const [k, v] of overallMap) categoriesMap.set(k, v);
       }
       for (const [k, v] of divisionMap) categoriesMap.set(k, v);
     } else if (source.source_key === 'ppa_asia') {
       parserUsed = 'json_api';
       finalUrl = 'https://www.ppatour-asia.com/wp-json/player-rankings/v1/list';
-      categoriesMap = await fetchPpaDivisionCategories('US', targetTopN);
+      categoriesMap = await fetchPpaDivisionCategories('US', rankTo, rankFrom);
       if (categoriesMap.size === 0) {
         parserUsed = 'jina_reader_ai';
         const jina = await fetchViaJinaReader(source.source_url);
@@ -800,18 +844,35 @@ export async function syncExternalRankingSource(
         { category: 'singles_women', gender: 'female', scoreField: 'singleScore' },
       ];
 
+      const pvnaPageSize = 50;
+      const pvnaStartPage = Math.max(1, Math.floor((rankFrom - 1) / pvnaPageSize) + 1);
+      const pvnaEndPage = Math.max(pvnaStartPage, Math.ceil(rankTo / pvnaPageSize));
+
       const settled = await Promise.allSettled(
         pvnaTargets.map(async (t) => {
-          const apiUrl = `https://pvna.vn/api/webPlayers?limit=${targetTopN}&page=1&gender=${t.gender}&sortBy=${t.scoreField}&sortOrder=desc`;
-          const res = await fetch(apiUrl, {
-            headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
-            signal: AbortSignal.timeout(12_000),
-            cache: 'no-store',
-          });
-          if (!res.ok) return null;
-          const json = await res.json();
-          const entries = parsePvnaWebPlayers(json, t.scoreField, targetTopN);
-          return entries.length >= 3 ? { category: t.category, entries } : null;
+          const collected: NormalizedRankingEntry[] = [];
+          const seenNorms = new Set<string>();
+          for (let page = pvnaStartPage; page <= pvnaEndPage; page++) {
+            const apiUrl = `https://pvna.vn/api/webPlayers?limit=${pvnaPageSize}&page=${page}&gender=${t.gender}&sortBy=${t.scoreField}&sortOrder=desc`;
+            const res = await fetch(apiUrl, {
+              headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
+              signal: AbortSignal.timeout(10_000),
+              cache: 'no-store',
+            });
+            if (!res.ok) break;
+            const json = await res.json();
+            const pageEntries = parsePvnaWebPlayers(json, t.scoreField, pvnaPageSize);
+            if (pageEntries.length === 0) break;
+            const baseRank = (page - 1) * pvnaPageSize;
+            for (let i = 0; i < pageEntries.length; i++) {
+              const entry = pageEntries[i]!;
+              if (seenNorms.has(entry.player_name_normalized)) continue;
+              seenNorms.add(entry.player_name_normalized);
+              collected.push({ ...entry, rank: baseRank + i + 1 });
+            }
+            if (pageEntries.length < pvnaPageSize) break;
+          }
+          return collected.length >= 1 ? { category: t.category, entries: collected } : null;
         }),
       );
 
@@ -950,10 +1011,10 @@ export async function syncExternalRankingSource(
     let syncedCount = 0;
     let mirroredForSource = false;
 
-    for (const [catKey, entries] of categoriesMap.entries()) {
+    for (const [catKey, incomingEntries] of categoriesMap.entries()) {
       const { data: prevSnap } = await adminClient
         .from('external_ranking_snapshots')
-        .select('entries_count')
+        .select('id, entries_count')
         .eq('source_key', source.source_key)
         .eq('category_key', catKey)
         .eq('status', 'published')
@@ -962,12 +1023,33 @@ export async function syncExternalRankingSource(
         .limit(1)
         .maybeSingle();
 
-      const prevCount = (prevSnap as { entries_count?: number } | null)?.entries_count ?? 0;
+      const prevSnapRow = prevSnap as { id?: string; entries_count?: number } | null;
+      const prevCount = prevSnapRow?.entries_count ?? 0;
+      let entries = incomingEntries;
+
+      if (shouldMerge && prevSnapRow?.id) {
+        const { data: prevRows } = await adminClient
+          .from('external_ranking_entries')
+          .select(
+            'rank, player_name, player_name_normalized, country_code, club_or_region, score_value, profile_url, avatar_url, vn_province_code, vn_region_code',
+          )
+          .eq('snapshot_id', prevSnapRow.id)
+          .order('rank', { ascending: true })
+          .limit(500);
+        if (Array.isArray(prevRows) && prevRows.length > 0) {
+          entries = mergeRankingEntryPages(
+            prevRows as NormalizedRankingEntry[],
+            incomingEntries,
+            targetTopN,
+          );
+        }
+      }
+
       const guardrail = validateRankingSnapshotGuardrail(
         entries,
         prevCount,
         source.metric_type,
-        { targetTopN },
+        { targetTopN, allowShrinkOverride: shouldMerge },
       );
 
       if (!guardrail.valid) {
