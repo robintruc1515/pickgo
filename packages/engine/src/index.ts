@@ -562,6 +562,7 @@ export {
   mergeRankingEntryPages,
   formatExternalRankingScore,
   formatTopRankingsForZalo,
+  shouldDisplayClubSubtitle,
   type ExternalRankingSystemCode,
   type ExternalRankingRegionScope,
   type ExternalRankingMetricType,

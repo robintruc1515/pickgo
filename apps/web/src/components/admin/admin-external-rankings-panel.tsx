@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
+  Copy,
   Crown,
   Download,
   ExternalLink,
@@ -60,6 +61,28 @@ interface QuickImportPreviewResponse {
   }>;
 }
 
+const DUPR_CONSOLE_SNIPPET = `(() => {
+  const rows = [];
+  const seen = new Set();
+  const cards = document.querySelectorAll('table tbody tr, [data-testid*="player"], [class*="PlayerRow"], [class*="player-row"], a[href*="/player/"]');
+  cards.forEach((el) => {
+    const text = (el.innerText || '').split('\\n').map((s) => s.trim()).filter(Boolean);
+    if (text.length < 2) return;
+    const scoreStr = text.find((t) => /^[2-8][.,]\\d{2,3}$/.test(t));
+    if (!scoreStr) return;
+    const score = Number(scoreStr.replace(',', '.'));
+    if (!Number.isFinite(score) || score < 2 || score > 8.5) return;
+    const name = text.find((t) => t !== scoreStr && !/^#?\\d+$/.test(t) && t.length >= 3 && t.length <= 60 && !/DUPR|Doubles|Singles|Rating|VN|Vietnam/i.test(t));
+    if (!name || seen.has(name.toLowerCase())) return;
+    seen.add(name.toLowerCase());
+    const loc = text.find((t) => t !== name && t !== scoreStr && !/^#?\\d+$/.test(t) && t.length >= 2 && t.length <= 50 && !/DUPR|Doubles|Singles|Rating|NR/i.test(t)) || '';
+    rows.push({ rank: rows.length + 1, player_name: name, country_code: 'VN', club_or_region: loc, score_value: score });
+  });
+  const json = JSON.stringify(rows, null, 2);
+  if (typeof copy === 'function') copy(json);
+  console.log('Đã trích xuất ' + rows.length + ' VĐV từ DUPR (đã copy vào clipboard)!', rows.slice(0, 5));
+})();`;
+
 function getTodayIso(): string {
   const now = new Date();
   const vnTime = new Date(now.getTime() + 7 * 60 * 60 * 1000);
@@ -105,9 +128,11 @@ export function AdminExternalRankingsPanel() {
   const [importAsOfDate, setImportAsOfDate] = useState(getTodayIso());
   const [importSourceUrl, setImportSourceUrl] = useState('');
   const [importNote, setImportNote] = useState('');
-  const [importInputMode, setImportInputMode] = useState<'raw' | 'url'>('raw');
+  const [importInputMode, setImportInputMode] = useState<'raw' | 'url' | 'dupr_extract'>('raw');
   const [importRawText, setImportRawText] = useState('');
   const [importFetchUrl, setImportFetchUrl] = useState('');
+  const [duprPasteText, setDuprPasteText] = useState('');
+  const [duprSnippetCopied, setDuprSnippetCopied] = useState(false);
   const [importDefaultProvince, setImportDefaultProvince] = useState('');
   const [previewLoading, setPreviewLoading] = useState(false);
   const [publishLoading, setPublishLoading] = useState(false);
@@ -439,6 +464,119 @@ export function AdminExternalRankingsPanel() {
     }
   };
 
+  const handleDuprPasteAndPublish = async () => {
+    const raw = duprPasteText.trim();
+    if (!raw) return;
+    setPreviewLoading(true);
+    setPublishLoading(true);
+    setPreviewData(null);
+
+    try {
+      let normalizedText = raw;
+      if (raw.startsWith('[') || raw.startsWith('{')) {
+        const parsed = JSON.parse(raw) as unknown;
+        const arr = Array.isArray(parsed)
+          ? parsed
+          : parsed && typeof parsed === 'object' && Array.isArray((parsed as { entries?: unknown[] }).entries)
+            ? (parsed as { entries: unknown[] }).entries
+            : [];
+        if (arr.length >= 3) {
+          const lines = arr.map((item, idx) => {
+            const obj = (item ?? {}) as Record<string, unknown>;
+            const rank = Number(obj.rank ?? idx + 1);
+            const name = String(obj.player_name ?? obj.name ?? '').replace(/,/g, ' ').trim();
+            const country = String(obj.country_code ?? 'VN').trim().toUpperCase();
+            const loc = String(obj.club_or_region ?? obj.location ?? '').replace(/,/g, ' ').trim();
+            const score = Number(obj.score_value ?? obj.rating ?? obj.score ?? 0);
+            return `${rank}, ${name}, ${country}, ${loc}, ${score}`;
+          });
+          normalizedText = lines.join('\n');
+        }
+      }
+
+      // Send directly to ingest API when JSON array is clean, or fall back to quick-import preview+publish
+      if (raw.startsWith('[')) {
+        const arr = JSON.parse(raw) as Array<Record<string, unknown>>;
+        const ingestRes = await fetch('/api/cron/sync-external-rankings/ingest', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            source_key: importSourceKey,
+            category_key: importCategoryKey,
+            as_of_date: importAsOfDate,
+            source_url: importSourceUrl || selectedImportSource?.source_url || 'https://dashboard.dupr.com/',
+            import_strategy: importStrategy,
+            allow_shrink_override: allowShrinkOverride,
+            note: importNote || `DUPR 1-Click Extractor (${arr.length} VĐV)`,
+            entries: arr,
+          }),
+        });
+        const ingestJson = (await ingestRes.json()) as {
+          ok?: boolean;
+          entries_count?: number;
+          error?: string;
+          errors?: string[];
+          warnings?: string[];
+        };
+        if (ingestRes.ok && ingestJson.ok) {
+          setSyncBanner({
+            ok: true,
+            message: `Đã công bố ${ingestJson.entries_count ?? arr.length} VĐV từ DUPR 1 chạm (${EXTERNAL_RANKING_CATEGORY_LABELS_VI[importCategoryKey]}).`,
+          });
+          setDuprPasteText('');
+          setImportOpen(false);
+          await loadSources();
+          return;
+        }
+        setPreviewData({
+          ok: false,
+          valid: false,
+          errors: ingestJson.errors || [ingestJson.error || 'Dữ liệu JSON DUPR chưa hợp lệ.'],
+          warnings: ingestJson.warnings,
+        });
+        return;
+      }
+
+      setImportRawText(normalizedText);
+      const res = await fetch('/api/admin/rankings/quick-import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source_key: importSourceKey,
+          category_key: importCategoryKey,
+          as_of_date: importAsOfDate,
+          source_url: importSourceUrl || selectedImportSource?.source_url || 'https://dashboard.dupr.com/',
+          raw_text: normalizedText,
+          mode: 'publish',
+          import_strategy: importStrategy,
+          allow_shrink_override: allowShrinkOverride,
+          default_vn_province_code: importDefaultProvince || null,
+          note: importNote || 'DUPR 1-Click Extractor (CSV)',
+        }),
+      });
+      const json = (await res.json()) as QuickImportPreviewResponse;
+      setPreviewData(json);
+      if (res.ok && json.published) {
+        setSyncBanner({
+          ok: true,
+          message: `Đã công bố ${json.entries_count ?? 0} VĐV từ DUPR 1 chạm (${EXTERNAL_RANKING_CATEGORY_LABELS_VI[importCategoryKey]}).`,
+        });
+        setDuprPasteText('');
+        setImportOpen(false);
+        await loadSources();
+      }
+    } catch {
+      setPreviewData({
+        ok: false,
+        valid: false,
+        errors: ['Định dạng JSON/CSV chưa hợp lệ. Vui lòng kiểm tra lại dữ liệu vừa copy từ DUPR.'],
+      });
+    } finally {
+      setPreviewLoading(false);
+      setPublishLoading(false);
+    }
+  };
+
   const handleCsvFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -500,7 +638,7 @@ export function AdminExternalRankingsPanel() {
               🏆 Điều phối BXH Việt Nam &amp; Thế giới
             </h2>
             <p className="text-xs text-emerald-100/90 leading-relaxed max-w-2xl">
-              Quản lý 5 nguồn tham chiếu (DUPR VN, PVNA, PPA Asia, PPA World, DUPR World). Có
+              Quản lý 6 nguồn tham chiếu (DUPR VN, PVNA, Sportix VN, PPA Asia, PPA World, DUPR World). Có
               lớp bảo vệ Snapshot: lỗi nguồn hoặc sụt bất thường sẽ tự động giữ nguyên kỳ BXH
               trước đó.
             </p>
@@ -1113,7 +1251,7 @@ export function AdminExternalRankingsPanel() {
               </div>
 
               {/* Input source mode switcher */}
-              <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-100 p-1">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 rounded-2xl bg-slate-100 p-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -1121,7 +1259,7 @@ export function AdminExternalRankingsPanel() {
                     setPreviewData(null);
                   }}
                   className={cn(
-                    'min-h-[40px] rounded-xl text-xs font-extrabold transition',
+                    'min-h-[40px] rounded-xl px-2 text-xs font-extrabold transition',
                     importInputMode === 'raw'
                       ? 'bg-[#0F3D2E] text-white'
                       : 'text-slate-600 hover:bg-white/70',
@@ -1136,7 +1274,7 @@ export function AdminExternalRankingsPanel() {
                     setPreviewData(null);
                   }}
                   className={cn(
-                    'min-h-[40px] rounded-xl text-xs font-extrabold transition',
+                    'min-h-[40px] rounded-xl px-2 text-xs font-extrabold transition',
                     importInputMode === 'url'
                       ? 'bg-[#0F3D2E] text-white'
                       : 'text-slate-600 hover:bg-white/70',
@@ -1144,9 +1282,86 @@ export function AdminExternalRankingsPanel() {
                 >
                   🔗 Lấy từ URL công khai
                 </button>
+                <button
+                  type="button"
+                  data-testid="import-mode-dupr-extract"
+                  onClick={() => {
+                    setImportInputMode('dupr_extract');
+                    setPreviewData(null);
+                  }}
+                  className={cn(
+                    'min-h-[40px] rounded-xl px-2 text-xs font-extrabold transition',
+                    importInputMode === 'dupr_extract'
+                      ? 'bg-[#C9A227] text-[#0F3D2E]'
+                      : 'text-slate-700 hover:bg-white/70',
+                  )}
+                >
+                  ⚡ Hút tự động từ DUPR (1 chạm)
+                </button>
               </div>
 
-              {importInputMode === 'raw' ? (
+              {importInputMode === 'dupr_extract' ? (
+                <div
+                  data-testid="dupr-extractor-panel"
+                  className="rounded-2xl border border-[#C9A227]/45 bg-amber-50/60 p-3.5 space-y-3 text-xs"
+                >
+                  <div className="space-y-1 text-slate-800 leading-relaxed">
+                    <p className="font-extrabold text-[#0F3D2E]">
+                      Trích xuất danh sách VĐV thật từ dashboard.dupr.com (không cần mật khẩu):
+                    </p>
+                    <p>1. Mở trang <strong>dashboard.dupr.com</strong> (đã đăng nhập) → lọc quốc gia <strong>Vietnam</strong>.</p>
+                    <p>2. Nhấn <strong>F12 → Console</strong>, dán đoạn mã bên dưới rồi nhấn <strong>Enter</strong> (kết quả tự động copy vào clipboard).</p>
+                    <p>3. Quay lại đây, dán JSON hoặc CSV vào ô dưới và nhấn <strong>Công bố</strong>.</p>
+                  </div>
+
+                  <div className="relative">
+                    <pre className="max-h-32 overflow-auto rounded-xl bg-[#0F3D2E] p-3 text-[11px] font-mono text-emerald-100 whitespace-pre-wrap break-all">
+                      {DUPR_CONSOLE_SNIPPET}
+                    </pre>
+                    <button
+                      type="button"
+                      data-testid="copy-dupr-snippet-btn"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(DUPR_CONSOLE_SNIPPET);
+                          setDuprSnippetCopied(true);
+                          window.setTimeout(() => setDuprSnippetCopied(false), 2500);
+                        } catch {
+                          setDuprSnippetCopied(false);
+                        }
+                      }}
+                      className="mt-2 inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-extrabold text-white hover:bg-[#165B43]"
+                    >
+                      <Copy className="h-3.5 w-3.5 text-[#FDE68A]" />
+                      <span>
+                        {duprSnippetCopied ? 'Đã copy mã trích xuất!' : 'Copy mã Console DUPR'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <textarea
+                    rows={5}
+                    value={duprPasteText}
+                    onChange={(e) => {
+                      setDuprPasteText(e.target.value);
+                      setPreviewData(null);
+                    }}
+                    placeholder='[{"rank":1,"player_name":"Lý Hoàng Nam","country_code":"VN","club_or_region":"TP. Hồ Chí Minh","score_value":6.24}]'
+                    className="w-full rounded-2xl border border-amber-300 bg-white p-3 text-base sm:text-xs font-mono text-slate-900 focus:border-[#0F3D2E] focus:outline-none"
+                  />
+
+                  <button
+                    type="button"
+                    data-testid="dupr-paste-publish-btn"
+                    disabled={publishLoading || !duprPasteText.trim()}
+                    onClick={() => void handleDuprPasteAndPublish()}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#0F3D2E] px-4 text-xs sm:text-sm font-extrabold text-white hover:bg-[#165B43] disabled:opacity-50"
+                  >
+                    {publishLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                    <span>📋 Dán kết quả JSON/CSV &amp; Công bố</span>
+                  </button>
+                </div>
+              ) : importInputMode === 'raw' ? (
                 <div className="space-y-2.5">
                   <input
                     ref={csvFileInputRef}
@@ -1303,31 +1518,33 @@ export function AdminExternalRankingsPanel() {
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={
-                    previewLoading ||
-                    publishLoading ||
-                    (importInputMode === 'raw' ? !importRawText.trim() : !importFetchUrl.trim())
-                  }
-                  onClick={() => void runQuickImport('preview')}
-                  className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-2 rounded-2xl border border-[#0F3D2E] bg-white px-4 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] disabled:opacity-50 transition"
-                >
-                  {previewLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>🔍 Kiểm tra &amp; Xem trước</span>
-                </button>
+              {importInputMode !== 'dupr_extract' && (
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={
+                      previewLoading ||
+                      publishLoading ||
+                      (importInputMode === 'raw' ? !importRawText.trim() : !importFetchUrl.trim())
+                    }
+                    onClick={() => void runQuickImport('preview')}
+                    className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-2 rounded-2xl border border-[#0F3D2E] bg-white px-4 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] disabled:opacity-50 transition"
+                  >
+                    {previewLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                    <span>🔍 Kiểm tra &amp; Xem trước</span>
+                  </button>
 
-                <button
-                  type="button"
-                  disabled={publishLoading || previewLoading || !previewData?.valid}
-                  onClick={() => void runQuickImport('publish')}
-                  className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-2 rounded-2xl bg-[#0F3D2E] px-5 text-xs font-extrabold text-white hover:bg-[#165B43] disabled:opacity-45 transition"
-                >
-                  {publishLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>✅ Công bố BXH mới</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    disabled={publishLoading || previewLoading || !previewData?.valid}
+                    onClick={() => void runQuickImport('publish')}
+                    className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-2 rounded-2xl bg-[#0F3D2E] px-5 text-xs font-extrabold text-white hover:bg-[#165B43] disabled:opacity-45 transition"
+                  >
+                    {publishLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                    <span>✅ Công bố BXH mới</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>

@@ -1,0 +1,65 @@
+name: PickGo Rankings Harvester (Playwright)
+
+on:
+  schedule:
+    # 05:00 sáng Thứ 3 & Thứ 6 giờ Việt Nam (UTC+7 -> 22:00 UTC Thứ 2 & Thứ 5)
+    - cron: '0 22 * * 1,4'
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'Nguồn BXH cần quét'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - pvna
+          - ppa
+          - world-dupr
+          - sportix
+      max_rank:
+        description: 'Số VĐV tối đa mỗi mục (50–500)'
+        required: false
+        default: '500'
+        type: string
+
+concurrency:
+  group: pickgo-rankings-harvester
+  cancel-in-progress: false
+
+jobs:
+  harvest-rankings:
+    name: Thu thập BXH Pickleball đa nguồn
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Verify required secrets
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::Missing GitHub Repository Secret: CRON_SECRET"
+            exit 1
+          fi
+
+      - name: Install Playwright & tsx (ephemeral runner cache)
+        run: |
+          npm install --no-save tsx playwright
+          npx playwright install chromium
+
+      - name: Run PickGo Ranking Harvesters
+        env:
+          PICKGO_BASE_URL: ${{ secrets.PICKGO_BASE_URL || 'https://www.pickgo.live' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          HARVEST_SOURCE: ${{ github.event.inputs.source || 'all' }}
+          HARVEST_MAX_RANK: ${{ github.event.inputs.max_rank || '500' }}
+        run: |
+          npx tsx scripts/harvesters/run-all.ts --source="${HARVEST_SOURCE}" --max="${HARVEST_MAX_RANK}"

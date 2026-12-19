@@ -89,10 +89,22 @@ export interface DiscoverAvatarResult {
 }
 
 export interface VisionCheckResult {
-  is_athlete_portrait: boolean;
-  has_clear_face: boolean;
-  is_logo_or_graphic_only: boolean;
+  is_real_human_photo: boolean;
+  is_illustration_or_cartoon: boolean;
+  is_text_banner_or_logo: boolean;
+  has_clear_human_face: boolean;
   confidence: number;
+}
+
+export function passesStrictPortraitVision(vision: VisionCheckResult | null): boolean {
+  if (!vision) return false;
+  return (
+    vision.is_real_human_photo === true &&
+    vision.is_illustration_or_cartoon === false &&
+    vision.is_text_banner_or_logo === false &&
+    vision.has_clear_human_face === true &&
+    Number(vision.confidence ?? 0) >= 0.75
+  );
 }
 
 export function normalizeAsciiTokenText(raw: string | null | undefined): string {
@@ -720,7 +732,7 @@ export async function verifyPortraitWithGeminiVision(
               {
                 parts: [
                   {
-                    text: 'Inspect this image strictly for use as a sports player profile avatar. Return pure JSON only: {"is_athlete_portrait": boolean, "has_clear_face": boolean, "is_logo_or_graphic_only": boolean, "confidence": number between 0 and 1}. Reject logos, banners, text-only graphics, memes, screenshots, or images without a real human athlete.',
+                    text: 'Inspect this image strictly for use as a real sports athlete profile avatar. Reject illustrations, cartoons, drawings of paddles/rackets, vector art, posters, event banners, images dominated by text overlays, logos, memes, screenshots, or images without a clear real human face. Return pure JSON only: {"is_real_human_photo": boolean, "is_illustration_or_cartoon": boolean, "is_text_banner_or_logo": boolean, "has_clear_human_face": boolean, "confidence": number between 0 and 1}.',
                   },
                   {
                     inline_data: {
@@ -750,11 +762,12 @@ export async function verifyPortraitWithGeminiVision(
         .replace(/```$/i, '')
         .trim();
       const parsed = JSON.parse(rawText) as Partial<VisionCheckResult>;
-      if (typeof parsed.is_athlete_portrait === 'boolean') {
+      if (typeof parsed.is_real_human_photo === 'boolean') {
         return {
-          is_athlete_portrait: parsed.is_athlete_portrait,
-          has_clear_face: Boolean(parsed.has_clear_face),
-          is_logo_or_graphic_only: Boolean(parsed.is_logo_or_graphic_only),
+          is_real_human_photo: parsed.is_real_human_photo,
+          is_illustration_or_cartoon: Boolean(parsed.is_illustration_or_cartoon),
+          is_text_banner_or_logo: Boolean(parsed.is_text_banner_or_logo),
+          has_clear_human_face: Boolean(parsed.has_clear_human_face),
           confidence: Math.max(0, Math.min(1, Number(parsed.confidence ?? 0))),
         };
       }
@@ -851,19 +864,17 @@ export async function discoverAndMirrorProPlayerAvatar(
     const dl = await downloadAndValidateAvatarBytes(cand.url);
     if (!dl.ok || !dl.bytes) continue;
 
-    // Vision check applies to Tier 3 web/news candidates when GEMINI_API_KEY is available
-    const needsVision =
-      (cand.source === 'web_ai_discovery' || cand.source === 'news_og') && Boolean(apiKey);
+    // Strict Vision check applies to ALL non-PPA-studio candidates when GEMINI_API_KEY is available
+    const isTrustedPpaStudio =
+      cand.source === 'ppa_official' || cand.source === 'ppa_directory';
+    const needsVision = !isTrustedPpaStudio && Boolean(apiKey);
     if (needsVision) {
       const vision = await verifyPortraitWithGeminiVision(
         dl.bytes,
         dl.contentType ?? 'image/jpeg',
         apiKey,
       );
-      if (
-        vision &&
-        (!vision.is_athlete_portrait || vision.is_logo_or_graphic_only || vision.confidence < 0.65)
-      ) {
+      if (vision && !passesStrictPortraitVision(vision)) {
         // Mark rejected inside merged candidates
         for (const mc of mergedCandidates) {
           if (mc.url === cand.url) mc.rejected = true;
@@ -1113,5 +1124,196 @@ export async function runAutoAvatarDiscoveryBatch(
       avatar_url: it.avatar_url ?? undefined,
       avatar_source: it.avatar_source ?? null,
     })),
+  };
+}
+
+export interface AuditCleanAvatarsOptions {
+  batch_size?: number;
+  offset?: number;
+  dry_run?: boolean;
+}
+
+export interface AuditCleanAvatarItem {
+  pro_player_id: string;
+  canonical_name: string;
+  avatar_source: string | null;
+  action: 'kept' | 'cleaned' | 'skipped';
+  reason: string;
+  vision?: VisionCheckResult | null;
+}
+
+export interface AuditCleanAvatarsResult {
+  checked: number;
+  cleaned: number;
+  kept: number;
+  skipped: number;
+  remaining: number;
+  has_more: boolean;
+  next_offset: number;
+  used_vision: boolean;
+  items: AuditCleanAvatarItem[];
+}
+
+/**
+ * Audits non-locked pro player avatars (excluding trusted PPA studio & manual admin uploads)
+ * with strict Gemini Flash Vision check and clears illustrations, cartoons, logos, or text banners.
+ */
+export async function auditAndCleanBadAvatars(
+  adminClient: SupabaseClient,
+  options: AuditCleanAvatarsOptions = {},
+): Promise<AuditCleanAvatarsResult> {
+  const batchSize = Math.max(1, Math.min(options.batch_size ?? 12, 24));
+  const offset = Math.max(0, options.offset ?? 0);
+  const dryRun = Boolean(options.dry_run);
+  const apiKey = (process.env.GEMINI_API_KEY ?? '').trim();
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: rows, error } = await (adminClient as any)
+    .from('external_pro_players')
+    .select('id, canonical_name, avatar_url, avatar_source, avatar_locked')
+    .eq('avatar_locked', false)
+    .not('avatar_url', 'is', null)
+    .not('avatar_source', 'in', '(ppa_official,ppa_directory,admin_upload,admin_url)')
+    .order('updated_at', { ascending: false })
+    .range(offset, offset + batchSize - 1);
+
+  if (error || !Array.isArray(rows) || rows.length === 0) {
+    return {
+      checked: 0,
+      cleaned: 0,
+      kept: 0,
+      skipped: 0,
+      remaining: 0,
+      has_more: false,
+      next_offset: offset,
+      used_vision: Boolean(apiKey),
+      items: [],
+    };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { count: totalEligible } = await (adminClient as any)
+    .from('external_pro_players')
+    .select('id', { count: 'exact', head: true })
+    .eq('avatar_locked', false)
+    .not('avatar_url', 'is', null)
+    .not('avatar_source', 'in', '(ppa_official,ppa_directory,admin_upload,admin_url)');
+
+  const items: AuditCleanAvatarItem[] = [];
+  let cleaned = 0;
+  let kept = 0;
+  let skipped = 0;
+
+  for (const row of rows as Array<{
+    id: string;
+    canonical_name: string;
+    avatar_url: string;
+    avatar_source: string | null;
+    avatar_locked: boolean;
+  }>) {
+    if (row.avatar_locked || !row.avatar_url) {
+      skipped += 1;
+      items.push({
+        pro_player_id: row.id,
+        canonical_name: row.canonical_name,
+        avatar_source: row.avatar_source,
+        action: 'skipped',
+        reason: 'Ảnh đã khóa hoặc rỗng.',
+      });
+      continue;
+    }
+
+    let shouldClean = false;
+    let reason = 'Ảnh chân dung hợp lệ.';
+    let vision: VisionCheckResult | null = null;
+
+    if (JUNK_AVATAR_URL_PATTERN.test(row.avatar_url) || EXTRA_JUNK_CONTEXT_RE.test(row.avatar_url)) {
+      shouldClean = true;
+      reason = 'URL chứa mẫu banner/logo/minh họa.';
+    } else if (apiKey) {
+      const dl = await downloadAndValidateAvatarBytes(row.avatar_url);
+      if (!dl.ok || !dl.bytes) {
+        shouldClean = true;
+        reason = 'Không tải được ảnh hoặc file lỗi/quá nhỏ.';
+      } else {
+        vision = await verifyPortraitWithGeminiVision(
+          dl.bytes,
+          dl.contentType ?? 'image/jpeg',
+          apiKey,
+        );
+        if (vision && !passesStrictPortraitVision(vision)) {
+          shouldClean = true;
+          if (vision.is_illustration_or_cartoon) {
+            reason = `Ảnh minh họa / hoạt hình (conf=${vision.confidence.toFixed(2)}).`;
+          } else if (vision.is_text_banner_or_logo) {
+            reason = `Ảnh banner chữ / logo / poster (conf=${vision.confidence.toFixed(2)}).`;
+          } else if (!vision.is_real_human_photo || !vision.has_clear_human_face) {
+            reason = `Không rõ khuôn mặt VĐV thật (conf=${vision.confidence.toFixed(2)}).`;
+          } else {
+            reason = `Độ tin cậy thấp (${vision.confidence.toFixed(2)} < 0.75).`;
+          }
+        }
+      }
+    }
+
+    if (shouldClean) {
+      if (!dryRun) {
+        const nowIso = new Date().toISOString();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await (adminClient as any)
+          .from('external_pro_players')
+          .update({
+            avatar_url: null,
+            avatar_storage_path: null,
+            avatar_source: null,
+            avatar_discovery_status: 'pending',
+            avatar_next_retry_at: null,
+            updated_at: nowIso,
+          })
+          .eq('id', row.id)
+          .eq('avatar_locked', false);
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        await (adminClient as any)
+          .from('external_ranking_entries')
+          .update({ avatar_url: null })
+          .eq('pro_player_id', row.id);
+      }
+      cleaned += 1;
+      items.push({
+        pro_player_id: row.id,
+        canonical_name: row.canonical_name,
+        avatar_source: row.avatar_source,
+        action: 'cleaned',
+        reason,
+        vision,
+      });
+    } else {
+      kept += 1;
+      items.push({
+        pro_player_id: row.id,
+        canonical_name: row.canonical_name,
+        avatar_source: row.avatar_source,
+        action: 'kept',
+        reason,
+        vision,
+      });
+    }
+  }
+
+  const totalNum = typeof totalEligible === 'number' ? totalEligible : offset + rows.length;
+  const nextOffset = dryRun ? offset + rows.length : offset + kept + skipped;
+  const remaining = Math.max(0, totalNum - (offset + rows.length));
+
+  return {
+    checked: rows.length,
+    cleaned,
+    kept,
+    skipped,
+    remaining,
+    has_more: remaining > 0,
+    next_offset: nextOffset,
+    used_vision: Boolean(apiKey),
+    items,
   };
 }

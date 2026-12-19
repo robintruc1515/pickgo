@@ -27,6 +27,7 @@ import {
   formatTopRankingsForZalo,
   getVietnamProvinceByCode,
   normalizeRankingPlayerName,
+  shouldDisplayClubSubtitle,
   type ExternalRankingCategoryKey,
   type ExternalRankingRegionScope,
   type VnRegionCode,
@@ -1012,12 +1013,35 @@ export function RankingsHubClient({
                           {row.vn_province_name}
                         </span>
                       )}
-                      <span className="truncate">
-                        {row.club_or_region || row.country_code}
-                        {row.country_code && row.club_or_region && activeRegion !== 'vietnam'
-                          ? ` • ${row.country_code}`
-                          : ''}
-                      </span>
+                      {(() => {
+                        const hasProvinceBadge = Boolean(row.vn_province_name && !vnProvinceCode);
+                        const showClub = shouldDisplayClubSubtitle(
+                          row.club_or_region,
+                          row.vn_province_name,
+                          row.vn_province_code,
+                        );
+                        if (hasProvinceBadge && !showClub) return null;
+                        if (vnProvinceCode && !showClub) {
+                          return (
+                            <span className="truncate text-slate-400">
+                              {row.vn_province_name}
+                            </span>
+                          );
+                        }
+                        const label = showClub
+                          ? row.club_or_region
+                          : activeRegion === 'vietnam'
+                            ? row.vn_province_name || 'Việt Nam'
+                            : row.country_code;
+                        return (
+                          <span className="truncate">
+                            {label}
+                            {row.country_code && showClub && activeRegion !== 'vietnam'
+                              ? ` • ${row.country_code}`
+                              : ''}
+                          </span>
+                        );
+                      })()}
                     </p>
                   </div>
                 </div>
@@ -1172,8 +1196,17 @@ export function RankingsHubClient({
                     {selectedEntry.player_name}
                   </h2>
                   <p className="text-xs text-emerald-100/85 truncate">
-                    {selectedEntry.club_or_region || selectedEntry.country_code} •{' '}
-                    {selectedEntry.country_code}
+                    {selectedEntry.vn_province_name ||
+                      selectedEntry.club_or_region ||
+                      selectedEntry.country_code}
+                    {shouldDisplayClubSubtitle(
+                      selectedEntry.club_or_region,
+                      selectedEntry.vn_province_name,
+                      selectedEntry.vn_province_code,
+                    ) && selectedEntry.vn_province_name
+                      ? ` • ${selectedEntry.club_or_region}`
+                      : ''}{' '}
+                    • {selectedEntry.country_code}
                   </p>
                 </div>
               </div>

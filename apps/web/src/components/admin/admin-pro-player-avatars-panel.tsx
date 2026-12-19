@@ -55,6 +55,8 @@ function getAvatarSourceLabel(source?: ExternalAvatarSource | null): string | nu
   switch (source) {
     case 'pvna_official':
       return 'PVNA';
+    case 'sportix_official':
+      return 'Sportix';
     case 'ppa_official':
     case 'ppa_directory':
       return 'PPA';
@@ -107,6 +109,7 @@ export function AdminProPlayerAvatarsPanel() {
 
   const [busyPlayerId, setBusyPlayerId] = useState<string | null>(null);
   const [cyclingPlayerId, setCyclingPlayerId] = useState<string | null>(null);
+  const [auditingClean, setAuditingClean] = useState(false);
   const [banner, setBanner] = useState<{ ok: boolean; message: string } | null>(null);
 
   // Paste URL modal state
@@ -285,6 +288,56 @@ export function AdminProPlayerAvatarsPanel() {
       }
     } finally {
       setBusyPlayerId(null);
+    }
+  };
+
+  const handleAuditCleanBadAvatars = async () => {
+    setAuditingClean(true);
+    setBanner(null);
+    let offset = 0;
+    let totalChecked = 0;
+    let totalCleaned = 0;
+    let usedVision = false;
+
+    try {
+      for (let loop = 0; loop < 15; loop++) {
+        const res = await fetch('/api/admin/rankings/avatars/audit-clean', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ batch_size: 12, offset }),
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          checked?: number;
+          cleaned?: number;
+          has_more?: boolean;
+          next_offset?: number;
+          used_vision?: boolean;
+        };
+        if (!res.ok || !json.ok) {
+          setBanner({
+            ok: false,
+            message: json.error || 'Không thể quét & gỡ ảnh minh họa lỗi.',
+          });
+          return;
+        }
+        totalChecked += Number(json.checked ?? 0);
+        totalCleaned += Number(json.cleaned ?? 0);
+        usedVision = Boolean(json.used_vision);
+        if (!json.has_more || (json.checked ?? 0) === 0) break;
+        offset = Number(json.next_offset ?? offset + 12);
+      }
+
+      setBanner({
+        ok: true,
+        message: `Đã kiểm tra ${totalChecked} ảnh chưa khóa${usedVision ? ' (Gemini Vision)' : ' (bộ lọc URL)'}: đã gỡ ${totalCleaned} ảnh minh họa/banner lỗi.`,
+      });
+      await loadPlayers();
+    } catch {
+      setBanner({ ok: false, message: 'Lỗi mạng khi kiểm duyệt ảnh minh họa.' });
+    } finally {
+      setAuditingClean(false);
     }
   };
 
@@ -590,6 +643,25 @@ export function AdminProPlayerAvatarsPanel() {
                 {syncingAuto
                   ? 'Đang tự săn ảnh theo lô...'
                   : `🤖 Tự động tìm & tải ảnh toàn bộ (còn ${missingCount} VĐV thiếu)`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={syncingAuto || auditingClean}
+              onClick={() => void handleAuditCleanBadAvatars()}
+              data-testid="admin-avatars-audit-clean-btn"
+              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 text-xs sm:text-sm font-extrabold text-amber-950 hover:bg-amber-100 disabled:opacity-60 transition"
+            >
+              {auditingClean ? (
+                <Loader2 className="h-4 w-4 animate-spin text-amber-700 shrink-0" />
+              ) : (
+                <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
+              )}
+              <span>
+                {auditingClean
+                  ? 'Đang kiểm duyệt ảnh...'
+                  : '🧹 Quét & gỡ ảnh minh họa/banner lỗi'}
               </span>
             </button>
 

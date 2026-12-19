@@ -1,6 +1,6 @@
 import { resolveVietnamProvince, type VnRegionCode } from './vietnam-geo.js';
 
-export type ExternalRankingSystemCode = 'dupr' | 'ppa' | 'pvna';
+export type ExternalRankingSystemCode = 'dupr' | 'ppa' | 'pvna' | 'sportix';
 export type ExternalRankingRegionScope = 'vietnam' | 'asia' | 'world';
 export type ExternalRankingMetricType = 'rating' | 'points';
 export type ExternalRankingCategoryKey =
@@ -688,4 +688,123 @@ export function formatTopRankingsForZalo(
   lines.push('');
   lines.push(`🔎 Tra cứu & xem chi tiết tại: ${meta.url || 'https://www.pickgo.live/rankings'}`);
   return lines.join('\n');
+}
+
+const VN_PROVINCE_ABBR_TO_CODE: Record<string, string> = {
+  hcm: 'ho-chi-minh',
+  hcmc: 'ho-chi-minh',
+  tphcm: 'ho-chi-minh',
+  'tp hcm': 'ho-chi-minh',
+  'tp ho chi minh': 'ho-chi-minh',
+  'ho chi minh': 'ho-chi-minh',
+  bd: 'ho-chi-minh',
+  vt: 'ho-chi-minh',
+  brvt: 'ho-chi-minh',
+  hn: 'ha-noi',
+  'ha noi': 'ha-noi',
+  hanoi: 'ha-noi',
+  dn: 'da-nang',
+  'da nang': 'da-nang',
+  danang: 'da-nang',
+  qnam: 'da-nang',
+  hue: 'hue',
+  hp: 'hai-phong',
+  hd: 'hai-phong',
+  ct: 'can-tho',
+  na: 'nghe-an',
+  th: 'thanh-hoa',
+  gl: 'gia-lai',
+  bdi: 'gia-lai',
+  dl: 'dak-lak',
+  py: 'dak-lak',
+  ld: 'lam-dong',
+  bth: 'lam-dong',
+  kh: 'khanh-hoa',
+  nt: 'khanh-hoa',
+  ag: 'an-giang',
+  qt: 'quang-tri',
+  qb: 'quang-tri',
+  bn: 'bac-ninh',
+  bg: 'bac-ninh',
+  dt: 'dong-thap',
+  ht: 'ha-tinh',
+  dnai: 'dong-nai',
+  tninh: 'tay-ninh',
+  tn: 'thai-nguyen',
+  tng: 'thai-nguyen',
+  qninh: 'quang-ninh',
+  qn: 'quang-ngai',
+  nb: 'ninh-binh',
+  pt: 'phu-tho',
+  vp: 'phu-tho',
+  hb: 'phu-tho',
+  hy: 'hung-yen',
+  tb: 'hung-yen',
+  vl: 'vinh-long',
+  bt: 'vinh-long',
+  tv: 'vinh-long',
+  cm: 'ca-mau',
+  bl: 'ca-mau',
+  tq: 'tuyen-quang',
+  lc: 'lao-cai',
+  cb: 'cao-bang',
+  ls: 'lang-son',
+  sl: 'son-la',
+  db: 'dien-bien',
+  lch: 'lai-chau',
+};
+
+const GENERIC_COUNTRY_TOKENS = new Set(['vn', 'vietnam', 'viet nam', 'việt nam']);
+
+/**
+ * Prevents duplicate province labels such as "Đà Nẵng Đà Nẵng", "Hà Nội Hà Nội",
+ * "TP. Hồ Chí Minh HCM", or "Cần Thơ CT" next to the green Vietnam province badge.
+ */
+export function shouldDisplayClubSubtitle(
+  clubOrRegion: string | null | undefined,
+  vnProvinceName: string | null | undefined,
+  vnProvinceCode?: string | null,
+): boolean {
+  const club = (clubOrRegion ?? '').trim();
+  if (!club) return false;
+  if (!vnProvinceName && !vnProvinceCode) return true;
+
+  const normClub = normalizeRankingPlayerName(club);
+  if (!normClub) return false;
+
+  const normProvName = normalizeRankingPlayerName(vnProvinceName ?? '');
+  const normProvCode = normalizeRankingPlayerName((vnProvinceCode ?? '').replace(/-/g, ' '));
+
+  if (normProvName && normClub === normProvName) return false;
+  if (normProvCode && normClub === normProvCode) return false;
+
+  // Strip common prefixes ("tp", "thanh pho", "tinh") for comparison
+  const stripAdminPrefix = (s: string) =>
+    s
+      .replace(/^(?:tp|thanh pho|tinh)\s+/, '')
+      .trim();
+
+  const clubStripped = stripAdminPrefix(normClub);
+  const provStripped = stripAdminPrefix(normProvName);
+  if (provStripped && clubStripped === provStripped) return false;
+
+  if (GENERIC_COUNTRY_TOKENS.has(normClub)) return false;
+
+  // Suppress 2-5 char PVNA province abbreviations matching the same province badge (e.g. CT, NA, HP, DNai, LD)
+  const mappedAbbr = VN_PROVINCE_ABBR_TO_CODE[normClub];
+  if (mappedAbbr && vnProvinceCode && mappedAbbr === vnProvinceCode) {
+    return false;
+  }
+
+  // If the club text is just the province name (possibly old merged province like "Quảng Nam")
+  if (provStripped) {
+    const resolved = resolveVietnamProvince(club);
+    if (resolved && vnProvinceCode && resolved.provinceCode === vnProvinceCode) {
+      if (!/(clb|club|team|academy|hoc vien|pick|pickleball|center|court|san|arena|group|dao|phuc|pro|vip)/i.test(normClub)) {
+        return false;
+      }
+    }
+  }
+
+  return true;
 }

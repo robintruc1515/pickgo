@@ -168,6 +168,7 @@ export type ExternalAvatarSource =
   | 'ppa_official'
   | 'dupr_official'
   | 'pvna_official'
+  | 'sportix_official'
   | 'profile_og'
   | 'admin_upload'
   | 'admin_url'

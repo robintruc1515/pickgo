@@ -853,7 +853,7 @@ export async function syncExternalRankingSource(
           const collected: NormalizedRankingEntry[] = [];
           const seenNorms = new Set<string>();
           for (let page = pvnaStartPage; page <= pvnaEndPage; page++) {
-            const apiUrl = `https://pvna.vn/api/webPlayers?limit=${pvnaPageSize}&page=${page}&gender=${t.gender}&sortBy=${t.scoreField}&sortOrder=desc`;
+            const apiUrl = `https://pvna.vn/api/webPlayers?limit=${pvnaPageSize}&page=${Math.max(0, page - 1)}&gender=${t.gender}&sortBy=${t.scoreField}&sortOrder=desc`;
             const res = await fetch(apiUrl, {
               headers: { ...BROWSER_HEADERS, Accept: 'application/json' },
               signal: AbortSignal.timeout(10_000),
