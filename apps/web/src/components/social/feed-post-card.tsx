@@ -792,6 +792,7 @@ export function FeedPostCard({
                     <SmartImage
                       thumbnailSrc={m.thumbnailSignedUrl}
                       fullSrc={resolvedFullUrls[m.id] || m.signedUrl}
+                      storageBucket="club-media"
                       priority={priority}
                       alt=""
                       onImageLoad={({ naturalWidth, naturalHeight }) => {

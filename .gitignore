@@ -16,3 +16,4 @@ apps/web/public/sw.js.map
 .vercel
 .env*
 !.env.example
+tmp/
