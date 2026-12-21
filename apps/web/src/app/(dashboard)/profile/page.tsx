@@ -174,8 +174,8 @@ export default async function MyProfilePage({
         sort_order: number;
       }>) ?? [];
     const firstMedia = media.sort((a, b) => a.sort_order - b.sort_order)[0];
-    if (firstMedia?.storage_path) profileMediaPathsToResolve.push(firstMedia.storage_path);
-    if (firstMedia?.thumbnail_path) profileMediaPathsToResolve.push(firstMedia.thumbnail_path);
+    const gridPath = firstMedia?.thumbnail_path || firstMedia?.storage_path;
+    if (gridPath) profileMediaPathsToResolve.push(gridPath);
   }
   for (const tp of mediaTagPaths) {
     if (tp.path) profileMediaPathsToResolve.push(tp.path);
@@ -269,12 +269,14 @@ export default async function MyProfilePage({
         sort_order: number;
       }>) ?? [];
     const firstMedia = media.sort((a, b) => a.sort_order - b.sort_order)[0];
-    const imageUrl = firstMedia?.storage_path
-      ? signedProfileMediaMap.get(firstMedia.storage_path.trim()) ?? null
-      : null;
     const thumbnailUrl = firstMedia?.thumbnail_path
       ? signedProfileMediaMap.get(firstMedia.thumbnail_path.trim()) ?? null
       : null;
+    const imageUrl =
+      thumbnailUrl ??
+      (firstMedia?.storage_path
+        ? signedProfileMediaMap.get(firstMedia.storage_path.trim()) ?? null
+        : null);
     return {
       postId: p.id,
       content: p.content,

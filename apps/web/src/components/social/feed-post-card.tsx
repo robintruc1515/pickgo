@@ -11,6 +11,7 @@ import {
   type MediaOrientation,
 } from '@/lib/media/feed-media-layout';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { getBatchedSignedUrl } from '@/lib/storage/signed-url-batcher';
 import { buildPublicAppUrl } from '@/lib/app-url';
 import {
   ThumbsUp,
@@ -74,6 +75,7 @@ const FEED_REACTIONS: Array<{ key: string; icon: string; label: string }> = [
 export interface FeedMediaItem {
   id: string;
   storage_path: string;
+  thumbnail_path?: string | null;
   media_type: string;
   signedUrl?: string;
   thumbnailSignedUrl?: string;
@@ -163,6 +165,7 @@ export function FeedPostCard({
   const supabase = createClient();
   const [activeSlide, setActiveSlide] = useState(0);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [resolvedFullUrls, setResolvedFullUrls] = useState<Record<string, string>>({});
   const [mediaOrientations, setMediaOrientations] = useState<
     Record<string, MediaOrientation>
   >({});
@@ -204,12 +207,43 @@ export function FeedPostCard({
   const imageMedia = useMemo(
     () =>
       post.media.filter(
-        (m) => m.media_type !== 'video' && Boolean(m.signedUrl),
+        (m) =>
+          m.media_type !== 'video' &&
+          Boolean(m.thumbnailSignedUrl || m.signedUrl || m.storage_path),
       ),
     [post.media],
   );
   const activeLightboxMedia =
     lightboxIndex !== null ? imageMedia[lightboxIndex] ?? null : null;
+
+  // Lazily sign full-resolution .webp ONLY when the user opens Lightbox or Post Detail Modal
+  useEffect(() => {
+    const targets: FeedMediaItem[] = [];
+    if (activeLightboxMedia) {
+      targets.push(activeLightboxMedia);
+    }
+    if (detailOpen) {
+      for (const m of post.media) {
+        if (m.media_type !== 'video') targets.push(m);
+      }
+    }
+    const missing = targets.filter(
+      (m) => m.storage_path && !m.signedUrl && !resolvedFullUrls[m.id],
+    );
+    if (missing.length === 0) return;
+
+    let cancelled = false;
+    for (const m of missing) {
+      void getBatchedSignedUrl('club-media', m.storage_path, { supabase }).then((url) => {
+        if (!cancelled && url) {
+          setResolvedFullUrls((prev) => (prev[m.id] === url ? prev : { ...prev, [m.id]: url }));
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [activeLightboxMedia, detailOpen, post.media, resolvedFullUrls, supabase]);
 
   useEffect(() => {
     if (lightboxIndex === null) return;
@@ -757,8 +791,7 @@ export function FeedPostCard({
                   ) : (
                     <SmartImage
                       thumbnailSrc={m.thumbnailSignedUrl}
-                      fullSrc={m.signedUrl}
-                      useFull
+                      fullSrc={resolvedFullUrls[m.id] || m.signedUrl}
                       priority={priority}
                       alt=""
                       onImageLoad={({ naturalWidth, naturalHeight }) => {
@@ -829,7 +862,11 @@ export function FeedPostCard({
         </div>
       )}
 
-      {activeLightboxMedia?.signedUrl && (
+      {activeLightboxMedia && (
+        activeLightboxMedia.signedUrl ||
+        resolvedFullUrls[activeLightboxMedia.id] ||
+        activeLightboxMedia.thumbnailSignedUrl
+      ) && (
         <div
           role="dialog"
           aria-modal="true"
@@ -897,8 +934,14 @@ export function FeedPostCard({
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={
-                resolveMediaUrl(activeLightboxMedia.signedUrl) ??
-                activeLightboxMedia.signedUrl
+                resolveMediaUrl(
+                  resolvedFullUrls[activeLightboxMedia.id] ||
+                    activeLightboxMedia.signedUrl ||
+                    activeLightboxMedia.thumbnailSignedUrl,
+                ) ??
+                (resolvedFullUrls[activeLightboxMedia.id] ||
+                  activeLightboxMedia.signedUrl ||
+                  activeLightboxMedia.thumbnailSignedUrl)
               }
               alt=""
               data-testid="feed-lightbox-img"
@@ -1183,7 +1226,7 @@ export function FeedPostCard({
                         />
                       ) : (
                         <img
-                          src={m.signedUrl}
+                          src={resolvedFullUrls[m.id] || m.signedUrl || m.thumbnailSignedUrl}
                           alt=""
                           loading="lazy"
                           decoding="async"

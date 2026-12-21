@@ -23,8 +23,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { compressImageToWebP } from '@/lib/image-compress';
 import {
-  isDirectMediaPath,
-  resolveMediaUrl,
+  resolveClubMediaDisplayUrlsBatch,
   uploadMediaToR2,
 } from '@/lib/media/storage-adapter';
 import { isSafeHttpUrl } from '@/lib/drive-photos/drive-url';
@@ -225,30 +224,11 @@ export function ClubMemoriesTab({
   const signPhotos = useCallback(
     async (rawPhotos: PhotoRow[]): Promise<PhotoRow[]> => {
       const paths = rawPhotos.map((p) => p.storage_path).filter(Boolean);
-      const signedMap = new Map<string, string>();
-      const legacyPaths: string[] = [];
-
-      for (const p of paths) {
-        if (isDirectMediaPath(p)) {
-          const directUrl = resolveMediaUrl(p, 'club-media');
-          if (directUrl) signedMap.set(p, directUrl);
-        } else {
-          legacyPaths.push(p);
-        }
-      }
-
-      if (legacyPaths.length > 0) {
-        const { data: signedList } = await supabase.storage
-          .from('club-media')
-          .createSignedUrls(legacyPaths, 3600);
-        for (const s of signedList ?? []) {
-          if (s.path && s.signedUrl) signedMap.set(s.path, s.signedUrl);
-        }
-      }
+      const signedMap = await resolveClubMediaDisplayUrlsBatch(supabase, paths, 3600);
 
       return rawPhotos.map((p) => ({
         ...p,
-        signedUrl: p.storage_path ? signedMap.get(p.storage_path) ?? null : null,
+        signedUrl: p.storage_path ? signedMap.get(p.storage_path.trim()) ?? null : null,
       }));
     },
     [supabase],

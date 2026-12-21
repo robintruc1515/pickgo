@@ -4,11 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import { ImageOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { getBatchedSignedUrl, isDirectStorageUrl } from '@/lib/storage/signed-url-batcher';
 
 export interface SmartImageProps {
   src?: string | null;
   thumbnailSrc?: string | null;
   fullSrc?: string | null;
+  /** When set to 'club-media', legacy relative paths are automatically signed via micro-batcher */
+  storageBucket?: 'club-media';
   alt?: string;
   /** Only set true for above-the-fold Hero/Cover or first Feed post */
   priority?: boolean;
@@ -27,6 +30,7 @@ export function SmartImage({
   src,
   thumbnailSrc,
   fullSrc,
+  storageBucket,
   alt = '',
   priority = false,
   useFull = false,
@@ -37,18 +41,38 @@ export function SmartImage({
   onClick,
   onImageLoad,
 }: SmartImageProps) {
-  const resolvedSrc = resolveMediaUrl(src);
-  const resolvedThumb = resolveMediaUrl(thumbnailSrc);
-  const resolvedFull = resolveMediaUrl(fullSrc);
+  const resolveInput = (value?: string | null): string | null => {
+    if (!value) return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (storageBucket === 'club-media' && !isDirectStorageUrl(trimmed)) {
+      return null;
+    }
+    return resolveMediaUrl(trimmed, storageBucket);
+  };
 
-  const primarySrc = useFull
-    ? resolvedFull || resolvedSrc || resolvedThumb || null
-    : resolvedThumb || resolvedSrc || resolvedFull || null;
-  const secondarySrc = useFull
-    ? resolvedThumb || resolvedSrc || null
-    : resolvedFull && resolvedFull !== primarySrc
-      ? resolvedFull
+  const rawPrimary = useFull
+    ? fullSrc?.trim() || src?.trim() || thumbnailSrc?.trim() || null
+    : thumbnailSrc?.trim() || src?.trim() || fullSrc?.trim() || null;
+  const rawSecondary = useFull
+    ? thumbnailSrc?.trim() || src?.trim() || null
+    : fullSrc?.trim() && fullSrc.trim() !== rawPrimary
+      ? fullSrc.trim()
       : null;
+
+  const directPrimary = resolveInput(rawPrimary);
+  const directSecondary = resolveInput(rawSecondary);
+
+  const [signedPrimary, setSignedPrimary] = useState<string | null>(null);
+  const [signedSecondary, setSignedSecondary] = useState<string | null>(null);
+
+  const needsSignPrimary =
+    storageBucket === 'club-media' && Boolean(rawPrimary) && !isDirectStorageUrl(rawPrimary);
+  const needsSignSecondary =
+    storageBucket === 'club-media' && Boolean(rawSecondary) && !isDirectStorageUrl(rawSecondary);
+
+  const primarySrc = needsSignPrimary ? signedPrimary : directPrimary;
+  const secondarySrc = needsSignSecondary ? signedSecondary : directSecondary;
 
   const imgRef = useRef<HTMLImageElement>(null);
   const onImageLoadRef = useRef(onImageLoad);
@@ -58,6 +82,34 @@ export function SmartImage({
   const [failedAll, setFailedAll] = useState(false);
 
   const activeSrc = !failedPrimary ? primarySrc : secondarySrc;
+
+  useEffect(() => {
+    if (!needsSignPrimary || !rawPrimary) {
+      setSignedPrimary(null);
+      return;
+    }
+    let cancelled = false;
+    void getBatchedSignedUrl('club-media', rawPrimary).then((url) => {
+      if (!cancelled) setSignedPrimary(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsSignPrimary, rawPrimary]);
+
+  useEffect(() => {
+    if (!failedPrimary || !needsSignSecondary || !rawSecondary) {
+      if (!needsSignSecondary) setSignedSecondary(null);
+      return;
+    }
+    let cancelled = false;
+    void getBatchedSignedUrl('club-media', rawSecondary).then((url) => {
+      if (!cancelled) setSignedSecondary(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [failedPrimary, needsSignSecondary, rawSecondary]);
 
   useEffect(() => {
     setFailedPrimary(false);

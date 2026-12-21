@@ -14,7 +14,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { resolveClubMediaDisplayUrlsBatch, resolveMediaUrl } from '@/lib/media/storage-adapter';
+import {
+  isDirectMediaPath,
+  resolveClubMediaDisplayUrlsBatch,
+  resolveMediaUrl,
+} from '@/lib/media/storage-adapter';
 import { getSwrCache, setSwrCache } from '@/lib/cache/swr-cache';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Button } from '@/components/ui/button';
@@ -375,12 +379,20 @@ export function ZaloFeedPanel({
       return extraProfileMap.get(uid) ?? { display_name: 'Thành viên CLB', avatar_url: null };
     };
 
-    // Batch-resolve signed URLs (full + thumbnail) for feed media in a single request
+    // Batch-resolve feed media:
+    // - For images with thumbnail_path, ONLY sign the thumbnail on the feed list.
+    //   Full storage_path is lazily signed only when the user opens Lightbox / Detail.
+    // - Direct `r2:` / HTTP(S) URLs resolve synchronously in 0ms without touching Supabase Storage.
     const mediaRowsList = mediaRows ?? [];
     const mediaPathsToResolve: string[] = [];
     for (const m of mediaRowsList) {
-      if (m.storage_path) mediaPathsToResolve.push(m.storage_path);
-      if (m.thumbnail_path) mediaPathsToResolve.push(m.thumbnail_path);
+      if (m.media_type === 'video') {
+        if (m.storage_path) mediaPathsToResolve.push(m.storage_path);
+        if (m.thumbnail_path) mediaPathsToResolve.push(m.thumbnail_path);
+      } else {
+        const listPath = m.thumbnail_path || m.storage_path;
+        if (listPath) mediaPathsToResolve.push(listPath);
+      }
     }
     const signedMediaMap = await resolveClubMediaDisplayUrlsBatch(
       supabase,
@@ -390,10 +402,16 @@ export function ZaloFeedPanel({
 
     const mediaByPost: Record<string, FeedMediaItem[]> = {};
     for (const m of mediaRowsList) {
-      const signedUrl = m.storage_path ? signedMediaMap.get(m.storage_path.trim()) : undefined;
-      const thumbnailSignedUrl = m.thumbnail_path
-        ? signedMediaMap.get(m.thumbnail_path.trim())
+      const thumbPath = m.thumbnail_path?.trim() || null;
+      const fullPath = m.storage_path?.trim() || '';
+      const thumbnailSignedUrl = thumbPath ? signedMediaMap.get(thumbPath) : undefined;
+      const directFullUrl = isDirectMediaPath(fullPath)
+        ? resolveMediaUrl(fullPath, 'club-media') ?? undefined
         : undefined;
+      const signedUrl =
+        m.media_type === 'video' || !thumbPath
+          ? (fullPath ? signedMediaMap.get(fullPath) : undefined) ?? directFullUrl
+          : directFullUrl;
       const rawTags =
         (m.club_post_media_tags as unknown as Array<{
           id: string;
@@ -404,6 +422,7 @@ export function ZaloFeedPanel({
       const item: FeedMediaItem = {
         id: m.id,
         storage_path: m.storage_path,
+        thumbnail_path: m.thumbnail_path ?? null,
         media_type: m.media_type,
         signedUrl: signedUrl ?? undefined,
         thumbnailSignedUrl: thumbnailSignedUrl ?? undefined,
