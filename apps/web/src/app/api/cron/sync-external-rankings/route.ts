@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ExternalRankingCategoryKey } from '@tournament-os/engine';
 import { syncExternalRankingSource } from '@/lib/external-rankings/fetcher';
+import { runVnInternationalIdentitySync } from '@/lib/external-rankings/identity-sync';
 import type {
   ExternalRankingSourceRow,
   SyncSourceResult,
@@ -238,6 +239,7 @@ async function handleSync(request: Request) {
     const successCount = results.filter((r) => r.ok && !r.manual_required).length;
     const failedCount = results.filter((r) => !r.ok).length;
     if (successCount > 0) {
+      await runVnInternationalIdentitySync(auth.client).catch(() => null);
       safeRevalidateTag(RANKINGS_CACHE_TAG);
     }
     return NextResponse.json({

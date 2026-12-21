@@ -33,6 +33,7 @@ import { cn } from '@/lib/utils';
 import type {
   ExternalRankingCoverageRow,
   ExternalRankingSourceRow,
+  IdentitySyncResponse,
   SyncSourceResult,
 } from '@/lib/external-rankings/types';
 
@@ -152,6 +153,10 @@ export function AdminExternalRankingsPanel() {
   const [geoTagging, setGeoTagging] = useState(false);
   const [geoProgressText, setGeoProgressText] = useState<string | null>(null);
   const stopGeoRef = useRef(false);
+  const [identitySyncing, setIdentitySyncing] = useState(false);
+  const [identityResult, setIdentityResult] = useState<IdentitySyncResponse | null>(null);
+  const [mergingPairKey, setMergingPairKey] = useState<string | null>(null);
+  const [dismissedAmbiguousIds, setDismissedAmbiguousIds] = useState<string[]>([]);
   const csvFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadSources = useCallback(async () => {
@@ -626,6 +631,62 @@ export function AdminExternalRankingsPanel() {
     }
   };
 
+  const handleSyncVnIdentity = async () => {
+    setIdentitySyncing(true);
+    setIdentityResult(null);
+    setDismissedAmbiguousIds([]);
+    try {
+      const res = await fetch('/api/admin/rankings/identity/sync', { method: 'POST' });
+      const json = (await res.json()) as IdentitySyncResponse;
+      if (!res.ok || !json.ok) {
+        setSyncBanner({
+          ok: false,
+          message: json.error || 'Đồng bộ định danh VĐV VN ↔ Quốc tế thất bại.',
+        });
+        return;
+      }
+      setIdentityResult(json);
+      setSyncBanner({
+        ok: true,
+        message: `Đã tự gộp ${json.merged_pairs.length} cặp VĐV VN ↔ Quốc tế • Làm sạch ${json.fixed_non_vn_geo_count} nhãn tỉnh nước ngoài • Bổ sung alias cho ${json.aliases_enriched_count} VĐV VN.`,
+      });
+      await loadSources();
+    } catch {
+      setSyncBanner({ ok: false, message: 'Lỗi mạng khi đồng bộ định danh VĐV.' });
+    } finally {
+      setIdentitySyncing(false);
+    }
+  };
+
+  const handleManualMergeIdentity = async (primaryId: string, duplicateId: string) => {
+    const key = `${primaryId}:${duplicateId}`;
+    setMergingPairKey(key);
+    try {
+      const res = await fetch('/api/admin/rankings/identity/merge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ primary_id: primaryId, duplicate_id: duplicateId }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        merged?: { canonical_name?: string; international_name?: string | null };
+      };
+      if (!res.ok || !json.ok) {
+        setSyncBanner({ ok: false, message: json.error || 'Gộp hồ sơ thất bại.' });
+        return;
+      }
+      setDismissedAmbiguousIds((prev) => [...prev, duplicateId]);
+      setSyncBanner({
+        ok: true,
+        message: `Đã gộp "${json.merged?.canonical_name ?? ''}" ↔ "${json.merged?.international_name ?? ''}" thành công.`,
+      });
+      await loadSources();
+    } finally {
+      setMergingPairKey(null);
+    }
+  };
+
   const handleAutoTagVnGeo = async () => {
     setGeoTagging(true);
     setGeoProgressText('Đang khởi động nhận diện Tỉnh/Miền VN...');
@@ -904,6 +965,23 @@ export function AdminExternalRankingsPanel() {
             <span>{geoProgressText || '📍 Tự động gắn Tỉnh/Miền VN'}</span>
           </button>
 
+          <button
+            type="button"
+            disabled={identitySyncing}
+            onClick={() => void handleSyncVnIdentity()}
+            data-testid="admin-rankings-identity-sync-btn"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-[#C9A227]/60 bg-[#0A2A1F] px-4 text-xs sm:text-sm font-extrabold text-[#FDE68A] hover:bg-[#134E3A] disabled:opacity-60 transition"
+          >
+            {identitySyncing ? (
+              <Loader2 className="h-4 w-4 animate-spin text-[#FDE68A]" />
+            ) : (
+              <Sparkles className="h-4 w-4 text-[#FDE68A]" />
+            )}
+            <span>
+              {identitySyncing ? 'Đang quét gộp...' : '🔗 Tự động gộp VĐV VN ↔ Quốc tế'}
+            </span>
+          </button>
+
           {geoTagging && (
             <button
               type="button"
@@ -1071,6 +1149,112 @@ export function AdminExternalRankingsPanel() {
             </div>
           )}
         </div>
+      )}
+
+      {/* VN <-> International Identity Sync Results */}
+      {identityResult && (
+        <section
+          data-testid="admin-rankings-identity-results"
+          className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3 text-xs"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-[#0F3D2E]">
+                🔗 Kết quả đồng bộ định danh VN ↔ Quốc tế
+              </h3>
+              <p className="text-[11.5px] text-emerald-900/80">
+                Đã tự gộp <strong>{identityResult.merged_pairs.length}</strong> cặp • Dọn{' '}
+                <strong>{identityResult.fixed_non_vn_geo_count}</strong> nhãn tỉnh gắn nhầm nước ngoài •
+                Cập nhật alias cho <strong>{identityResult.aliases_enriched_count}</strong> VĐV VN.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIdentityResult(null)}
+              className="p-1 text-slate-500 hover:text-slate-900"
+              aria-label="Đóng kết quả gộp"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {identityResult.merged_pairs.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {identityResult.merged_pairs.map((mp) => (
+                <div
+                  key={`${mp.primary_id}-${mp.duplicate_id}`}
+                  className="rounded-xl bg-white border border-emerald-200/80 px-3 py-2 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="font-extrabold text-slate-900 truncate">
+                      {mp.canonical_name}
+                      {mp.international_name ? ` ↔ ${mp.international_name}` : ''}
+                    </p>
+                    <p className="text-[10.5px] text-slate-500 truncate">
+                      {mp.confidence === 'exact' ? 'Khớp chính xác' : 'Khớp cao'} • {mp.reassigned_entries} dòng BXH
+                      {mp.avatar_source ? ` • Ảnh: ${mp.avatar_source}` : ''}
+                    </p>
+                  </div>
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {identityResult.ambiguous_suggestions.filter(
+            (s) => !dismissedAmbiguousIds.includes(s.candidate_id),
+          ).length > 0 && (
+            <div className="space-y-2 pt-1">
+              <p className="font-extrabold text-amber-900">
+                ⚠️ Gợi ý cần Super Admin duyệt tay (tránh gộp nhầm):
+              </p>
+              {identityResult.ambiguous_suggestions
+                .filter((s) => !dismissedAmbiguousIds.includes(s.candidate_id))
+                .map((sug) => (
+                  <div
+                    key={sug.candidate_id}
+                    className="rounded-xl bg-white border border-amber-200 p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-slate-900">
+                        {sug.candidate_name} ({sug.candidate_country})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDismissedAmbiguousIds((prev) => [...prev, sug.candidate_id])
+                        }
+                        className="text-[11px] font-bold text-slate-500 hover:text-slate-800"
+                      >
+                        Bỏ qua
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {sug.options.map((opt) => {
+                        const pairKey = `${opt.id}:${sug.candidate_id}`;
+                        const busy = mergingPairKey === pairKey;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleManualMergeIdentity(opt.id, sug.candidate_id)}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#0F3D2E] px-2.5 text-[11px] font-extrabold text-white hover:bg-[#165B43] disabled:opacity-60"
+                          >
+                            {busy ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <span>✓ Gộp với {opt.canonical_name}</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Top 500 Coverage Matrix */}

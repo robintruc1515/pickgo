@@ -196,6 +196,10 @@ export function RankingsHubClient({
   const [totalSnapshotEntries, setTotalSnapshotEntries] = useState<number>(
     initialPayload.total_entries_count ?? initialPayload.total_entries ?? 0,
   );
+  const [internationalCount, setInternationalCount] = useState<number>(
+    initialPayload.international_count ?? 0,
+  );
+  const [internationalOnly, setInternationalOnly] = useState(false);
   const [rankRange, setRankRange] = useState<
     'all' | 'top10' | '11_25' | '26_50' | '51_100' | '101_250' | '251_500'
   >('all');
@@ -215,6 +219,13 @@ export function RankingsHubClient({
   // Player Cross-Ranking Sheet state
   const [selectedEntry, setSelectedEntry] = useState<ExternalRankingEntryRow | null>(null);
   const [crossItems, setCrossItems] = useState<CrossRankingItem[]>([]);
+  const [crossMeta, setCrossMeta] = useState<{
+    canonical_name?: string | null;
+    international_name?: string | null;
+    avatar_url?: string | null;
+    country_code?: string | null;
+    vn_province_name?: string | null;
+  } | null>(null);
   const [crossLoading, setCrossLoading] = useState(false);
 
   const isFirstMount = useRef(true);
@@ -283,6 +294,7 @@ export function RankingsHubClient({
       append = false,
       regionFilter: VnRegionCode | null = null,
       provinceFilter: string | null = null,
+      intlOnly = false,
     ) => {
       const seq = ++requestSeq.current;
       const normalizedSearch = searchQuery ? normalizeRankingPlayerName(searchQuery) : '';
@@ -293,6 +305,7 @@ export function RankingsHubClient({
         rangeKey,
         regionFilter,
         provinceFilter,
+        internationalOnly: intlOnly,
         offset,
       });
 
@@ -303,6 +316,7 @@ export function RankingsHubClient({
           setSnapshot(hit.snapshot ?? null);
           setTotalEntries(Number(hit.filtered_total_count ?? hit.total_entries ?? 0));
           setTotalSnapshotEntries(Number(hit.total_entries_count ?? hit.total_entries ?? 0));
+          setInternationalCount(Number(hit.international_count ?? 0));
           setEntries(Array.isArray(hit.entries) ? hit.entries : []);
           setErrorMsg(null);
           setLoading(false);
@@ -316,7 +330,7 @@ export function RankingsHubClient({
       setErrorMsg(null);
 
       try {
-        const useRange = !normalizedSearch && !regionFilter && !provinceFilter && rangeKey !== 'all';
+        const useRange = !normalizedSearch && !regionFilter && !provinceFilter && !intlOnly && rangeKey !== 'all';
         const rankMin = useRange
           ? rangeKey === 'top10'
             ? 1
@@ -354,6 +368,7 @@ export function RankingsHubClient({
           p_rank_max: rankMax,
           p_vn_region: regionFilter,
           p_vn_province_code: provinceFilter,
+          p_international_only: intlOnly,
         });
 
         if (seq !== requestSeq.current) return;
@@ -371,6 +386,7 @@ export function RankingsHubClient({
         setTotalSnapshotEntries(
           Number(payload.total_entries_count ?? payload.total_entries ?? 0),
         );
+        setInternationalCount(Number(payload.international_count ?? 0));
         const nextEntries = Array.isArray(payload.entries) ? payload.entries : [];
         setEntries((prev) => (append ? [...prev, ...nextEntries] : nextEntries));
       } catch {
@@ -425,7 +441,8 @@ export function RankingsHubClient({
         debouncedSearch === '' &&
         rankRange === 'all' &&
         !vnRegionFilter &&
-        !vnProvinceCode;
+        !vnProvinceCode &&
+        !internationalOnly;
       if (matchesInitial) return;
     }
     void fetchRankings(
@@ -437,6 +454,7 @@ export function RankingsHubClient({
       false,
       activeRegion === 'vietnam' ? vnRegionFilter : null,
       activeRegion === 'vietnam' ? vnProvinceCode : null,
+      activeRegion === 'vietnam' ? internationalOnly : false,
     );
   }, [
     activeCategoryKey,
@@ -446,6 +464,7 @@ export function RankingsHubClient({
     fetchRankings,
     initialPayload.snapshot?.category_key,
     initialPayload.source?.source_key,
+    internationalOnly,
     rankRange,
     vnProvinceCode,
     vnRegionFilter,
@@ -454,6 +473,7 @@ export function RankingsHubClient({
   const handleSelectRegion = (region: ExternalRankingRegionScope) => {
     setActiveRegion(region);
     setRankRange('all');
+    setInternationalOnly(false);
     if (region !== 'vietnam') {
       setVnRegionFilter(null);
       setVnProvinceCode(null);
@@ -471,6 +491,7 @@ export function RankingsHubClient({
   const handleSelectSource = (source: ExternalRankingSourceRow) => {
     setActiveSourceKey(source.source_key);
     setRankRange('all');
+    setInternationalOnly(false);
     const cats = source.supported_categories ?? [];
     if (cats.length > 0 && !cats.includes(activeCategoryKey)) {
       setActiveCategoryKey(cats[0]);
@@ -479,14 +500,31 @@ export function RankingsHubClient({
 
   const openCrossRankingSheet = async (entry: ExternalRankingEntryRow) => {
     setSelectedEntry(entry);
+    setCrossMeta({
+      canonical_name: entry.canonical_name ?? entry.player_name,
+      international_name: entry.international_name ?? null,
+      avatar_url: entry.avatar_url,
+      country_code: entry.country_code,
+      vn_province_name: entry.country_code === 'VN' ? entry.vn_province_name : null,
+    });
     setCrossLoading(true);
     setCrossItems([]);
     try {
       const { data, error } = await db.rpc('get_external_player_cross_rankings', {
         p_player_name_normalized: entry.player_name_normalized,
+        p_pro_player_id: entry.pro_player_id ?? null,
       });
-      if (!error && data && Array.isArray(data.rankings)) {
-        setCrossItems(data.rankings as CrossRankingItem[]);
+      if (!error && data) {
+        setCrossMeta({
+          canonical_name: (data as { canonical_name?: string | null }).canonical_name ?? entry.canonical_name ?? entry.player_name,
+          international_name: (data as { international_name?: string | null }).international_name ?? entry.international_name ?? null,
+          avatar_url: (data as { avatar_url?: string | null }).avatar_url ?? entry.avatar_url,
+          country_code: (data as { country_code?: string | null }).country_code ?? entry.country_code,
+          vn_province_name: (data as { vn_province_name?: string | null }).vn_province_name ?? (entry.country_code === 'VN' ? entry.vn_province_name : null),
+        });
+        if (Array.isArray(data.rankings)) {
+          setCrossItems(data.rankings as CrossRankingItem[]);
+        }
       }
     } finally {
       setCrossLoading(false);
@@ -828,6 +866,28 @@ export function RankingsHubClient({
                   <span>Xóa tỉnh</span>
                 </button>
               )}
+
+              {(internationalCount > 0 || internationalOnly) && (
+                <button
+                  type="button"
+                  data-testid="rankings-vn-international-only-btn"
+                  onClick={() => {
+                    setInternationalOnly((prev) => !prev);
+                    setRankRange('all');
+                  }}
+                  className={cn(
+                    'inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3 text-xs font-extrabold border transition',
+                    internationalOnly
+                      ? 'bg-[#C9A227] border-[#C9A227] text-[#0F3D2E] shadow-xs'
+                      : 'bg-amber-50/90 border-[#C9A227]/50 text-[#0F3D2E] hover:bg-amber-100',
+                  )}
+                >
+                  <span>🌟 Có hạng Quốc tế</span>
+                  <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums text-[#0F3D2E]">
+                    {internationalCount}
+                  </span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -999,8 +1059,25 @@ export function RankingsHubClient({
                         isFirst ? 'text-emerald-100/80' : 'text-slate-500',
                       )}
                     >
-                      {player.vn_province_name || player.club_or_region || player.country_code}
+                      {player.country_code === 'VN'
+                        ? player.vn_province_name || player.club_or_region || 'VN'
+                        : player.club_or_region || player.country_code}
                     </p>
+                    {activeRegion === 'vietnam' && player.international_highlights && (
+                      <span
+                        data-testid={`podium-intl-badge-${displayRank}`}
+                        className={cn(
+                          'mt-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold tabular-nums',
+                          isFirst
+                            ? 'bg-[#C9A227] text-[#0F3D2E]'
+                            : 'bg-[#ECFDF5] border border-[#165B43]/25 text-[#0F3D2E]',
+                        )}
+                      >
+                        {player.international_highlights.best_world_rank
+                          ? `🌐 #${player.international_highlights.best_world_rank} Thế giới`
+                          : `🌏 #${player.international_highlights.best_asia_rank} Châu Á`}
+                      </span>
+                    )}
                   </div>
 
                   <div className="pt-1.5 border-t border-current/10 flex flex-col items-center justify-center gap-0.5">
@@ -1075,18 +1152,48 @@ export function RankingsHubClient({
                     <p className="text-[13.5px] sm:text-sm font-bold text-slate-900 truncate leading-snug">
                       {row.player_name}
                     </p>
-                    <p className="text-[11.5px] text-slate-500 truncate flex items-center gap-1.5">
-                      {row.vn_province_name && !vnProvinceCode && (
+                    <p className="text-[11.5px] text-slate-500 truncate flex items-center gap-1.5 flex-wrap">
+                      {/* VN tab: province badge + international badge */}
+                      {activeRegion === 'vietnam' && row.country_code === 'VN' && row.vn_province_name && !vnProvinceCode && (
                         <span className="inline-flex shrink-0 rounded bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] font-bold text-[#165B43]">
                           {row.vn_province_name}
                         </span>
                       )}
+                      {activeRegion === 'vietnam' && row.international_highlights && (
+                        <span
+                          data-testid={`row-intl-badge-${row.rank}`}
+                          className="inline-flex shrink-0 items-center rounded-full bg-amber-50 border border-[#C9A227]/45 px-1.5 py-0.5 text-[10px] font-extrabold text-[#0F3D2E] tabular-nums"
+                        >
+                          {row.international_highlights.best_world_rank
+                            ? `🌐 #${row.international_highlights.best_world_rank} Thế giới`
+                            : `🌏 #${row.international_highlights.best_asia_rank} Châu Á`}
+                        </span>
+                      )}
                       {(() => {
-                        const hasProvinceBadge = Boolean(row.vn_province_name && !vnProvinceCode);
+                        // World / Asia tab: show linked Vietnamese canonical name subtly for VN athletes
+                        if (activeRegion !== 'vietnam' && row.country_code === 'VN') {
+                          const linkedVnName =
+                            row.canonical_name &&
+                            normalizeRankingPlayerName(row.canonical_name) !==
+                              normalizeRankingPlayerName(row.player_name)
+                              ? row.canonical_name
+                              : null;
+                          return (
+                            <span className="truncate text-slate-600 font-medium">
+                              {linkedVnName ? `${linkedVnName} • ` : ''}🇻🇳 Việt Nam
+                            </span>
+                          );
+                        }
+                        const hasProvinceBadge = Boolean(
+                          activeRegion === 'vietnam' &&
+                            row.country_code === 'VN' &&
+                            row.vn_province_name &&
+                            !vnProvinceCode,
+                        );
                         const showClub = shouldDisplayClubSubtitle(
                           row.club_or_region,
-                          row.vn_province_name,
-                          row.vn_province_code,
+                          row.country_code === 'VN' ? row.vn_province_name : null,
+                          row.country_code === 'VN' ? row.vn_province_code : null,
                         );
                         if (hasProvinceBadge && !showClub) return null;
                         if (vnProvinceCode && !showClub) {
@@ -1154,6 +1261,7 @@ export function RankingsHubClient({
                     true,
                     activeRegion === 'vietnam' ? vnRegionFilter : null,
                     activeRegion === 'vietnam' ? vnProvinceCode : null,
+                    activeRegion === 'vietnam' ? internationalOnly : false,
                   )
                 }
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-5 text-xs font-extrabold text-[#0F3D2E] hover:bg-[#ECFDF5] disabled:opacity-60 transition"
@@ -1250,31 +1358,29 @@ export function RankingsHubClient({
             <div className="bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-5 py-4 text-white flex items-center justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
                 <ProPlayerAvatar
-                  name={selectedEntry.player_name}
-                  avatarUrl={crossItems[0]?.avatar_url || selectedEntry.avatar_url}
-                  countryCode={selectedEntry.country_code}
+                  name={crossMeta?.canonical_name || selectedEntry.player_name}
+                  avatarUrl={crossMeta?.avatar_url || crossItems[0]?.avatar_url || selectedEntry.avatar_url}
+                  countryCode={crossMeta?.country_code || selectedEntry.country_code}
                   size="sheet"
                 />
                 <div className="min-w-0">
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10.5px] font-bold text-[#FDE68A]">
                     <Award className="h-3 w-3" />
-                    Đối chiếu đa bảng xếp hạng
+                    Hồ sơ hợp nhất đa bảng xếp hạng
                   </span>
                   <h2 className="mt-1.5 text-lg font-extrabold truncate">
-                    {selectedEntry.player_name}
+                    {crossMeta?.canonical_name || selectedEntry.player_name}
                   </h2>
                   <p className="text-xs text-emerald-100/85 truncate">
-                    {selectedEntry.vn_province_name ||
-                      selectedEntry.club_or_region ||
-                      selectedEntry.country_code}
-                    {shouldDisplayClubSubtitle(
-                      selectedEntry.club_or_region,
-                      selectedEntry.vn_province_name,
-                      selectedEntry.vn_province_code,
-                    ) && selectedEntry.vn_province_name
-                      ? ` • ${selectedEntry.club_or_region}`
-                      : ''}{' '}
-                    • {selectedEntry.country_code}
+                    {crossMeta?.international_name &&
+                    normalizeRankingPlayerName(crossMeta.international_name) !==
+                      normalizeRankingPlayerName(crossMeta.canonical_name || selectedEntry.player_name)
+                      ? `${crossMeta.international_name} • `
+                      : ''}
+                    {(crossMeta?.country_code || selectedEntry.country_code) === 'VN'
+                      ? crossMeta?.vn_province_name || selectedEntry.club_or_region || 'Việt Nam'
+                      : selectedEntry.club_or_region || selectedEntry.country_code}{' '}
+                    • {crossMeta?.country_code || selectedEntry.country_code}
                   </p>
                 </div>
               </div>
@@ -1288,7 +1394,7 @@ export function RankingsHubClient({
               </button>
             </div>
 
-            <div className="p-4 sm:p-5 overflow-y-auto space-y-3">
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5">
               {crossLoading ? (
                 <div className="py-8 flex items-center justify-center gap-2 text-xs font-semibold text-slate-500">
                   <Loader2 className="h-4 w-4 animate-spin text-[#0F3D2E]" />
@@ -1299,42 +1405,61 @@ export function RankingsHubClient({
                   Chưa có thêm bản ghi khác cho VĐV này.
                 </p>
               ) : (
-                <div className="space-y-2.5">
-                  {crossItems.map((item, idx) => (
-                    <div
-                      key={`${item.source_key}-${item.category_key}-${idx}`}
-                      className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3.5 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-extrabold text-[#0F3D2E]">
-                            {item.source_name}
-                          </span>
-                          <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[10.5px] font-bold text-slate-600">
-                            {EXTERNAL_RANKING_CATEGORY_LABELS_VI[item.category_key] ??
-                              item.category_key}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[11px] text-slate-500">
-                          {EXTERNAL_RANKING_REGION_LABELS_VI[item.region_scope]} • Kỳ{' '}
-                          {formatDateVi(item.as_of_date)}
-                        </p>
-                      </div>
+                (() => {
+                  const intlGroup = crossItems.filter(
+                    (it) => it.region_scope === 'world' || it.region_scope === 'asia',
+                  );
+                  const vnGroup = crossItems.filter((it) => it.region_scope === 'vietnam');
+                  const renderGroup = (title: string, items: CrossRankingItem[]) => (
+                    <div key={title} className="space-y-2">
+                      <h3 className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 px-0.5">
+                        {title}
+                      </h3>
+                      <div className="space-y-2">
+                        {items.map((item, idx) => (
+                          <div
+                            key={`${item.source_key}-${item.category_key}-${idx}`}
+                            className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3.5 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-extrabold text-[#0F3D2E]">
+                                  {item.source_name}
+                                </span>
+                                <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[10.5px] font-bold text-slate-600">
+                                  {EXTERNAL_RANKING_CATEGORY_LABELS_VI[item.category_key] ??
+                                    item.category_key}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-[11px] text-slate-500">
+                                {EXTERNAL_RANKING_REGION_LABELS_VI[item.region_scope]} • Kỳ{' '}
+                                {formatDateVi(item.as_of_date)}
+                              </p>
+                            </div>
 
-                      <div className="text-right shrink-0">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <span className="text-xs font-extrabold text-slate-700 tabular-nums">
-                            #{item.rank}
-                          </span>
-                          <RankDeltaBadge rankDelta={item.rank_delta} isNew={item.is_new_entry} />
-                        </div>
-                        <p className="mt-0.5 text-sm font-extrabold text-[#0F3D2E] tabular-nums">
-                          {formatExternalRankingScore(Number(item.score_value), item.metric_type)}
-                        </p>
+                            <div className="text-right shrink-0">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <span className="text-xs font-extrabold text-slate-700 tabular-nums">
+                                  #{item.rank}
+                                </span>
+                                <RankDeltaBadge rankDelta={item.rank_delta} isNew={item.is_new_entry} />
+                              </div>
+                              <p className="mt-0.5 text-sm font-extrabold text-[#0F3D2E] tabular-nums">
+                                {formatExternalRankingScore(Number(item.score_value), item.metric_type)}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     </div>
-                  ))}
-                </div>
+                  );
+                  return (
+                    <div className="space-y-4">
+                      {intlGroup.length > 0 && renderGroup('🌐 Thành tích Quốc tế & Châu Á', intlGroup)}
+                      {vnGroup.length > 0 && renderGroup('🇻🇳 Thành tích Việt Nam', vnGroup)}
+                    </div>
+                  );
+                })()
               )}
 
               <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-[11.5px] text-amber-900 leading-relaxed">

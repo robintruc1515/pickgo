@@ -103,7 +103,7 @@ export const getCachedPublicRanking = unstable_cache(
     }
     return data as PublicExternalRankingPayload;
   },
-  ['public-external-ranking-v1'],
+  ['public-external-ranking-v2'],
   {
     revalidate: PUBLIC_CACHE_REVALIDATE_SECONDS,
     tags: [RANKINGS_CACHE_TAG],

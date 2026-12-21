@@ -96,7 +96,7 @@ export async function POST(request: Request) {
       use_ai?: boolean;
     };
 
-    // Single-player manual province override
+    // Single-player manual province override (strictly VN nationality only)
     if (body.pro_player_id) {
       const targetId = body.pro_player_id.trim();
       const rawProvCode = body.vn_province_code?.trim() || null;
@@ -109,12 +109,30 @@ export async function POST(request: Request) {
       }
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: proMeta } = await (client as any)
+        .from('external_pro_players')
+        .select('id, country_code')
+        .eq('id', targetId)
+        .maybeSingle();
+
+      if (!proMeta) {
+        return NextResponse.json({ ok: false, error: 'Không tìm thấy hồ sơ VĐV.' }, { status: 404 });
+      }
+      const isVn = String((proMeta as { country_code?: string }).country_code ?? '').toUpperCase() === 'VN';
+      if (prov && !isVn) {
+        return NextResponse.json(
+          { ok: false, error: 'Chỉ áp dụng gắn tỉnh/thành Việt Nam cho VĐV mang quốc tịch VN.' },
+          { status: 400 },
+        );
+      }
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { error: updErr } = await (client as any)
         .from('external_pro_players')
         .update({
-          vn_province_code: prov?.code ?? null,
-          vn_region_code: prov?.regionCode ?? null,
-          location_locked: body.lock !== false,
+          vn_province_code: isVn ? (prov?.code ?? null) : null,
+          vn_region_code: isVn ? (prov?.regionCode ?? null) : null,
+          location_locked: isVn ? body.lock !== false : false,
           updated_at: new Date().toISOString(),
         })
         .eq('id', targetId);
@@ -127,19 +145,20 @@ export async function POST(request: Request) {
       await (client as any)
         .from('external_ranking_entries')
         .update({
-          vn_province_code: prov?.code ?? null,
-          vn_region_code: prov?.regionCode ?? null,
+          vn_province_code: isVn ? (prov?.code ?? null) : null,
+          vn_region_code: isVn ? (prov?.regionCode ?? null) : null,
         })
-        .eq('pro_player_id', targetId);
+        .eq('pro_player_id', targetId)
+        .eq('country_code', 'VN');
 
       safeRevalidateTag(RANKINGS_CACHE_TAG);
       return NextResponse.json({
         ok: true,
         pro_player_id: targetId,
-        vn_province_code: prov?.code ?? null,
-        vn_region_code: prov?.regionCode ?? null,
-        vn_province_name: prov?.name ?? null,
-        location_locked: body.lock !== false,
+        vn_province_code: isVn ? (prov?.code ?? null) : null,
+        vn_region_code: isVn ? (prov?.regionCode ?? null) : null,
+        vn_province_name: isVn ? (prov?.name ?? null) : null,
+        location_locked: isVn ? body.lock !== false : false,
       });
     }
 

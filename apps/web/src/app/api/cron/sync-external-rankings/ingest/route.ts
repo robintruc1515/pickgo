@@ -16,6 +16,7 @@ import {
   slugifyProPlayerKey,
 } from '@/lib/external-rankings/avatar-sync';
 import type { ExternalRankingSourceRow } from '@/lib/external-rankings/types';
+import { runVnInternationalIdentitySync } from '@/lib/external-rankings/identity-sync';
 import { getSupabaseAdminClient } from '@/lib/server/web-push';
 import { createClient } from '@/lib/supabase/server';
 import { RANKINGS_CACHE_TAG, safeRevalidateTag } from '@/lib/cache/public-data-cache';
@@ -422,6 +423,7 @@ export async function POST(request: Request) {
       );
     }
 
+    await runVnInternationalIdentitySync(auth.client).catch(() => null);
     safeRevalidateTag(RANKINGS_CACHE_TAG);
     return NextResponse.json(
       {

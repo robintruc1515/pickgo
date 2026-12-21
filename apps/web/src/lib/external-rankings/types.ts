@@ -41,10 +41,55 @@ export interface ExternalRankingSnapshotMeta {
   note: string | null;
 }
 
+export interface InternationalHighlights {
+  best_world_rank: number | null;
+  best_world_source: string | null;
+  best_world_category?: string | null;
+  best_asia_rank: number | null;
+  best_asia_source: string | null;
+  international_name?: string | null;
+}
+
+export interface MergedIdentityPair {
+  primary_id: string;
+  duplicate_id: string;
+  canonical_name: string;
+  international_name: string | null;
+  confidence: 'exact' | 'high';
+  reason: string;
+  avatar_source: string | null;
+  reassigned_entries: number;
+}
+
+export interface AmbiguousIdentitySuggestion {
+  candidate_id: string;
+  candidate_name: string;
+  candidate_country: string;
+  reason: string;
+  options: Array<{
+    id: string;
+    canonical_name: string;
+    vn_province_code: string | null;
+    avatar_url: string | null;
+  }>;
+}
+
+export interface IdentitySyncResponse {
+  ok: boolean;
+  error?: string;
+  merged_pairs: MergedIdentityPair[];
+  ambiguous_suggestions: AmbiguousIdentitySuggestion[];
+  fixed_non_vn_geo_count: number;
+  aliases_enriched_count: number;
+}
+
 export interface ExternalRankingEntryRow {
   id: string;
   snapshot_id: string;
   pro_player_id?: string | null;
+  canonical_name?: string | null;
+  international_name?: string | null;
+  international_highlights?: InternationalHighlights | null;
   rank: number;
   prev_rank: number | null;
   rank_delta: number | null;
@@ -72,6 +117,7 @@ export interface PublicExternalRankingPayload {
   total_entries_count?: number;
   filtered_total_count?: number;
   total_entries: number;
+  international_count?: number;
   entries: ExternalRankingEntryRow[];
 }
 

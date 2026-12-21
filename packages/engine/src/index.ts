@@ -587,3 +587,14 @@ export {
   type ResolvedVnProvince,
   type VnProvinceSearchResult,
 } from './rankings/vietnam-geo.js';
+export {
+  KNOWN_VN_PRO_ALIASES,
+  hasVietnameseDiacritics,
+  pickPreferredVnCanonicalName,
+  generateVietnameseNameAliases,
+  matchVietnameseToInternationalPlayer,
+  type KnownVnProAliasEntry,
+  type VnIdentityPlayerRecord,
+  type VnIdentityMatchConfidence,
+  type VnIdentityMatchResult,
+} from './rankings/vn-identity-matcher.js';

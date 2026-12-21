@@ -111,12 +111,14 @@ export function buildRankingsCacheKey(params: {
   rangeKey?: string;
   regionFilter?: string | null;
   provinceFilter?: string | null;
+  internationalOnly?: boolean;
   offset?: number;
 }): string {
   const s = (params.search ?? '').trim().toLowerCase();
   const range = params.rangeKey ?? 'all';
   const region = params.regionFilter ?? '';
   const province = params.provinceFilter ?? '';
+  const intl = params.internationalOnly ? '1' : '0';
   const offset = params.offset ?? 0;
-  return `rankings:${params.sourceKey}|${params.categoryKey}|${s}|${range}|${region}|${province}|${offset}`;
+  return `rankings:${params.sourceKey}|${params.categoryKey}|${s}|${range}|${region}|${province}|${intl}|${offset}`;
 }
