@@ -3,12 +3,40 @@ import { createClient } from '@/lib/supabase/server';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import {
   DashboardClient,
+  type InitialGeoState,
   type MyClubItem,
   type RecruitingClubItem,
 } from '@/components/dashboard/dashboard-client';
 import type { PendingJoinRequestItem } from '@/components/dashboard/club-action-center';
 
 export const preferredRegion = 'sin1';
+
+interface NearbyClubsRpcPayload {
+  is_new_user?: boolean;
+  location_required?: boolean;
+  effective_mode?: 'gps' | 'region' | 'all' | 'none';
+  effective_scope?: 'nearby' | 'all';
+  effective_radius_km?: number;
+  effective_city?: string | null;
+  effective_district?: string | null;
+  clubs?: Array<{
+    id: string;
+    name: string;
+    slug: string;
+    logo_url: string | null;
+    description: string | null;
+    location_label: string | null;
+    region_city: string | null;
+    region_district: string | null;
+    recruiting_note: string | null;
+    require_member_approval: boolean;
+    member_count: number;
+    my_status: string | null;
+    my_role: string | null;
+    distance_km: number | null;
+    has_geo_pin: boolean;
+  }>;
+}
 
 export default async function ClubsHubPage() {
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
@@ -23,9 +51,21 @@ export default async function ClubsHubPage() {
     redirect('/onboarding/profile');
   }
 
-  // Collapse recruiting clubs, admin entitlements, and pending join requests into 1 parallel round-trip
-  const [recruitingRes, entRes, pendingRes] = await Promise.all([
-    supabase.rpc('list_recruiting_clubs', { p_search: null }),
+  const callNearbyRpc = (
+    supabase as unknown as {
+      rpc: (
+        fn: string,
+        params?: Record<string, unknown>,
+      ) => Promise<{ data: NearbyClubsRpcPayload | null; error: { message: string } | null }>;
+    }
+  ).rpc('list_nearby_recruiting_clubs', {
+    p_search: null,
+    p_scope: 'nearby',
+  });
+
+  // Collapse nearby clubs, admin entitlements, and pending join requests into 1 parallel round-trip
+  const [nearbyRes, entRes, pendingRes] = await Promise.all([
+    callNearbyRpc,
     ctx.isPlatformAdmin
       ? (
           supabase as unknown as {
@@ -88,49 +128,55 @@ export default async function ClubsHubPage() {
     planBadge: planBadgeMap.get(c.id) ?? null,
   }));
 
-  let recruitingClubs: RecruitingClubItem[] = [];
-  if (!recruitingRes.error && Array.isArray(recruitingRes.data)) {
-    recruitingClubs = recruitingRes.data
-      .map((r) => ({
-        id: r.id,
-        name: r.name,
-        slug: r.slug,
-        logo_url: r.logo_url ?? null,
-        description: r.description ?? null,
-        location_label: r.location_label ?? null,
-        recruiting_note: r.recruiting_note ?? null,
-        require_member_approval: Boolean(r.require_member_approval),
-        member_count: Number(r.member_count ?? 0),
-        my_status: r.my_status ?? null,
-        my_role: r.my_role ?? null,
-        planBadge: planBadgeMap.get(r.id) ?? null,
-      }))
-      .filter((c) => c.member_count > 0);
-  } else {
-    const { data: fallbackClubs } = await supabase
-      .from('clubs')
-      .select('id, name, slug, logo_url, description, require_member_approval')
-      .is('deleted_at', null)
-      .neq('status', 'archived')
-      .order('created_at', { ascending: false })
-      .limit(20);
+  const isFallbackNewUser = myClubs.length === 0 && !ctx.isPlatformAdmin;
+  let initialGeo: InitialGeoState = {
+    isNewUser: isFallbackNewUser,
+    locationRequired: isFallbackNewUser,
+    effectiveMode: 'none',
+    effectiveScope: 'nearby',
+    effectiveRadiusKm: 20,
+    effectiveCity: null,
+    effectiveDistrict: null,
+  };
 
-    const myClubRoleMap = new Map(myClubs.map((c) => [c.id, c.role]));
-    recruitingClubs = (fallbackClubs ?? [])
-      .map((c) => ({
-        id: c.id,
-        name: c.name,
-        slug: c.slug,
-        logo_url: c.logo_url ?? null,
-        description: c.description ?? null,
-        location_label: null,
-        recruiting_note: null,
-        require_member_approval: Boolean(c.require_member_approval),
-        member_count: myClubRoleMap.has(c.id) ? 1 : 0,
-        my_status: myClubRoleMap.has(c.id) ? 'active' : null,
-        my_role: myClubRoleMap.get(c.id) ?? null,
-      }))
-      .filter((c) => c.member_count > 0);
+  let recruitingClubs: RecruitingClubItem[] = [];
+  if (!nearbyRes.error && nearbyRes.data) {
+    const payload = nearbyRes.data;
+    initialGeo = {
+      isNewUser: Boolean(payload.is_new_user),
+      locationRequired: Boolean(payload.location_required),
+      effectiveMode: payload.effective_mode ?? 'none',
+      effectiveScope: payload.effective_scope === 'all' ? 'all' : 'nearby',
+      effectiveRadiusKm: Number(payload.effective_radius_km ?? 20),
+      effectiveCity: payload.effective_city ?? null,
+      effectiveDistrict: payload.effective_district ?? null,
+    };
+
+    if (Array.isArray(payload.clubs)) {
+      recruitingClubs = payload.clubs
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          slug: r.slug,
+          logo_url: r.logo_url ?? null,
+          description: r.description ?? null,
+          location_label: r.location_label ?? null,
+          region_city: r.region_city ?? null,
+          region_district: r.region_district ?? null,
+          recruiting_note: r.recruiting_note ?? null,
+          require_member_approval: Boolean(r.require_member_approval),
+          member_count: Number(r.member_count ?? 0),
+          my_status: r.my_status ?? null,
+          my_role: r.my_role ?? null,
+          distance_km:
+            typeof r.distance_km === 'number' && Number.isFinite(r.distance_km)
+              ? r.distance_km
+              : null,
+          has_geo_pin: Boolean(r.has_geo_pin),
+          planBadge: planBadgeMap.get(r.id) ?? null,
+        }))
+        .filter((c) => c.member_count > 0 || c.my_status === 'active');
+    }
   }
 
   const clubNameMap = new Map(myClubs.map((c) => [c.id, c.name]));
@@ -165,6 +211,7 @@ export default async function ClubsHubPage() {
       myClubs={myClubs}
       recruitingClubs={recruitingClubs}
       pendingJoinRequests={pendingJoinRequests}
+      initialGeo={initialGeo}
     />
   );
 }

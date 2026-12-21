@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Loader2, Users } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { findRegionCentroid, normalizeVnRegionName } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { slugify } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -13,14 +14,37 @@ import { Label } from '@/components/ui/label';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { StickyFormFooter } from '@/components/ui/sticky-form-footer';
+import {
+  ClubLocationPicker,
+  type ClubLocationValue,
+} from '@/components/clubs/club-location-picker';
 
-export default function NewClubPage() {
+function NewClubFormContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const supabase = createClient();
+
+  const initialCityParam = normalizeVnRegionName(searchParams.get('city')) ?? '';
+  const initialDistrictParam = searchParams.get('district')?.trim() ?? '';
+  const initialCentroid = initialCityParam
+    ? findRegionCentroid(initialCityParam, initialDistrictParam || null)
+    : null;
 
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
+  const [location, setLocation] = useState<ClubLocationValue>({
+    regionCity: initialCentroid?.city ?? initialCityParam,
+    regionDistrict: initialCentroid?.district ?? initialDistrictParam,
+    locationLabel: initialCentroid
+      ? [initialCentroid.district, initialCentroid.city].filter(Boolean).join(', ')
+      : '',
+    homeVenueId: null,
+    homeVenueName: null,
+    lat: initialCentroid?.lat ?? null,
+    lng: initialCentroid?.lng ?? null,
+    locationSource: initialCentroid ? 'region_centroid' : 'manual',
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -41,6 +65,11 @@ export default function NewClubPage() {
       return;
     }
 
+    if (!location.regionCity.trim() && (location.lat == null || location.lng == null)) {
+      setError('Vui lòng chọn Tỉnh/Thành phố, sân nhà hoặc lấy GPS để định vị CLB.');
+      return;
+    }
+
     setLoading(true);
     const {
       data: { user },
@@ -52,23 +81,45 @@ export default function NewClubPage() {
       return;
     }
 
-    const { data, error: insertError } = await supabase
+    const fallbackLabel =
+      location.locationLabel.trim() ||
+      [location.regionDistrict.trim(), location.regionCity.trim()].filter(Boolean).join(', ') ||
+      null;
+
+    const { data, error: insertError } = await (
+      supabase as unknown as {
+        from: (tbl: string) => {
+          insert: (payload: Record<string, unknown>) => {
+            select: (cols: string) => {
+              single: () => Promise<{ data: { id: string } | null; error: { code?: string; message: string } | null }>;
+            };
+          };
+        };
+      }
+    )
       .from('clubs')
       .insert({
         name: name.trim(),
         slug: cleanSlug,
         created_by: user.id,
+        region_city: normalizeVnRegionName(location.regionCity) ?? (location.regionCity.trim() || null),
+        region_district: location.regionDistrict.trim() || null,
+        location_label: fallbackLabel,
+        home_venue_id: location.homeVenueId,
+        lat: location.lat,
+        lng: location.lng,
+        location_source: location.locationSource,
       })
       .select('id')
       .single();
 
     setLoading(false);
 
-    if (insertError) {
-      if (insertError.code === '23505') {
+    if (insertError || !data) {
+      if (insertError?.code === '23505') {
         setError('Đường dẫn (slug) này đã được sử dụng, vui lòng chọn tên khác.');
       } else {
-        setError(insertError.message);
+        setError(insertError?.message ?? 'Không thể tạo CLB lúc này.');
       }
       return;
     }
@@ -97,8 +148,17 @@ export default function NewClubPage() {
                 placeholder="VD: CLB Pickleball Thủ Đức"
                 required
                 disabled={loading}
+                className="h-[46px] rounded-xl"
               />
             </div>
+
+            <ClubLocationPicker
+              value={location}
+              onChange={setLocation}
+              disabled={loading}
+              required
+              title="Định vị CLB (Bắt buộc để người chơi gần sân tìm thấy)"
+            />
 
             {error && (
               <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
@@ -148,5 +208,19 @@ export default function NewClubPage() {
         </StickyFormFooter>
       </form>
     </div>
+  );
+}
+
+export default function NewClubPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-xl mx-auto p-6 text-center text-sm text-slate-500">
+          Đang tải biểu mẫu tạo CLB...
+        </div>
+      }
+    >
+      <NewClubFormContent />
+    </Suspense>
   );
 }

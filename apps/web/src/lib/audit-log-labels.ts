@@ -62,6 +62,7 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   // Club management
   club_logo_updated: 'Cập nhật logo CLB',
   update_club_settings: 'Cập nhật cài đặt CLB',
+  update_club_location: 'Cập nhật định vị CLB',
   update_club_join_policy: 'Đổi chính sách duyệt thành viên CLB',
   request_join_club: 'Gửi yêu cầu gia nhập CLB',
   cancel_join_club_request: 'Hủy yêu cầu gia nhập CLB',

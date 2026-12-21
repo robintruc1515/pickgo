@@ -75,6 +75,11 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { cn, ROLE_LABELS, STATUS_LABELS } from '@/lib/utils';
 import type { ClubPermissions, PermValue } from './club-options-panel';
+import {
+  ClubLocationPicker,
+  type ClubLocationSource,
+  type ClubLocationValue,
+} from './club-location-picker';
 
 export interface ClubDetailInfo {
   id: string;
@@ -87,6 +92,12 @@ export interface ClubDetailInfo {
   require_member_approval: boolean;
   is_recruiting?: boolean;
   location_label?: string | null;
+  region_city?: string | null;
+  region_district?: string | null;
+  home_venue_id?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  location_source?: string | null;
   recruiting_note?: string | null;
   chat_wallpaper_url: string | null;
   permissions: ClubPermissions;
@@ -219,6 +230,21 @@ export function ClubDetailClient({
   const [clubDesc, setClubDesc] = useState(club.description ?? '');
   const [isRecruiting, setIsRecruiting] = useState(club.is_recruiting ?? true);
   const [locationLabel, setLocationLabel] = useState(club.location_label ?? '');
+  const [clubLocation, setClubLocation] = useState<ClubLocationValue>({
+    regionCity: club.region_city ?? '',
+    regionDistrict: club.region_district ?? '',
+    locationLabel: club.location_label ?? '',
+    homeVenueId: club.home_venue_id ?? null,
+    homeVenueName: club.home_venue_id ? (club.location_label ?? 'Sân nhà đã chọn') : null,
+    lat: typeof club.lat === 'number' ? club.lat : null,
+    lng: typeof club.lng === 'number' ? club.lng : null,
+    locationSource:
+      club.location_source === 'gps' ||
+      club.location_source === 'venue' ||
+      club.location_source === 'region_centroid'
+        ? (club.location_source as ClubLocationSource)
+        : 'manual',
+  });
   const [recruitingNote, setRecruitingNote] = useState(club.recruiting_note ?? '');
   const [clubPerms, setClubPerms] = useState<ClubPermissions>(perms);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -464,15 +490,42 @@ export function ClubDetailClient({
       p_require_member_approval: null,
       p_permissions: isStaff ? (clubPerms as unknown as Json) : null,
       p_is_recruiting: isStaff ? isRecruiting : null,
-      p_location_label: canEditInfo ? locationLabel.trim() : null,
+      p_location_label: canEditInfo
+        ? (clubLocation.locationLabel.trim() || locationLabel.trim())
+        : null,
       p_recruiting_note: canEditInfo ? recruitingNote.trim() : null,
     });
-    setSavingSettings(false);
     if (error) {
+      setSavingSettings(false);
       showToast(`Lỗi lưu cài đặt: ${error.message}`, 'err');
       return;
     }
-    showToast('Đã lưu cài đặt CLB.');
+    if (isStaff) {
+      const { error: locErr } = await (
+        supabase as unknown as {
+          rpc: (
+            fn: string,
+            args: Record<string, unknown>,
+          ) => Promise<{ error: { message: string } | null }>;
+        }
+      ).rpc('update_club_location', {
+        p_club_id: club.id,
+        p_region_city: clubLocation.regionCity.trim() || null,
+        p_region_district: clubLocation.regionDistrict.trim() || null,
+        p_location_label: clubLocation.locationLabel.trim() || locationLabel.trim() || null,
+        p_home_venue_id: clubLocation.homeVenueId,
+        p_lat: clubLocation.lat,
+        p_lng: clubLocation.lng,
+        p_location_source: clubLocation.locationSource,
+      });
+      if (locErr) {
+        setSavingSettings(false);
+        showToast(`Đã lưu cài đặt nhưng lỗi cập nhật định vị: ${locErr.message}`, 'err');
+        return;
+      }
+    }
+    setSavingSettings(false);
+    showToast('Đã lưu cài đặt & định vị CLB.');
     router.refresh();
   };
 
@@ -1231,20 +1284,18 @@ export function ClubDetailClient({
                     className="h-5 w-5 accent-[#0F3D2E]"
                   />
                 </label>
+                <ClubLocationPicker
+                  value={clubLocation}
+                  onChange={(next) => {
+                    setClubLocation(next);
+                    setLocationLabel(next.locationLabel);
+                  }}
+                  disabled={!isStaff}
+                  showMissingWarning={true}
+                  title="Định vị CLB & Sân nhà"
+                />
                 {isRecruiting && (
-                  <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-100 bg-[#F8F9FA] p-3 sm:grid-cols-2">
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-slate-600">
-                        Khu vực sân (công khai)
-                      </label>
-                      <Input
-                        value={locationLabel}
-                        onChange={(e) => setLocationLabel(e.target.value)}
-                        disabled={!canEditInfo}
-                        className="min-h-[44px] rounded-xl bg-white"
-                        placeholder="VD: Quận 7, TP.HCM"
-                      />
-                    </div>
+                  <div className="rounded-xl border border-slate-100 bg-[#F8F9FA] p-3">
                     <div className="space-y-1">
                       <label className="text-xs font-semibold text-slate-600">
                         Ghi chú tuyển thành viên

@@ -598,3 +598,20 @@ export {
   type VnIdentityMatchConfidence,
   type VnIdentityMatchResult,
 } from './rankings/vn-identity-matcher.js';
+export {
+  VIETNAM_REGIONS,
+  DEFAULT_DISCOVERY_RADIUS_KM,
+  MIN_DISCOVERY_RADIUS_KM,
+  MAX_NEW_USER_RADIUS_KM,
+  MAX_MEMBER_RADIUS_KM,
+  findVietnamRegion,
+  normalizeVnRegionName,
+  findRegionCentroid,
+  calculateHaversineKm,
+  clampDiscoveryRadiusKm,
+  formatDistanceVi,
+  matchesClubRegion,
+  type GeoCoords,
+  type VietnamDistrictCentroid,
+  type VietnamRegionOption,
+} from './geo/regional-clubs.js';

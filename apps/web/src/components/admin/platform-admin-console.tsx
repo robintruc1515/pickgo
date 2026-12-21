@@ -45,6 +45,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { VIETNAM_REGIONS } from '@tournament-os/engine';
 import { cn, STATUS_LABELS } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { formatAuditActionVN, formatEntityTypeVN } from '@/lib/audit-log-labels';
@@ -177,6 +178,10 @@ export interface AdminClubItem {
   deleted_at?: string | null;
   archived_at?: string | null;
   club_status?: string | null;
+  location_label?: string | null;
+  region_city?: string | null;
+  region_district?: string | null;
+  has_geo_pin?: boolean;
   owner_name: string;
   owner_email: string | null;
   plan: 'free' | 'club_pro';
@@ -402,6 +407,7 @@ export function PlatformAdminConsole({
   // Clubs filters
   const [clubSearch, setClubSearch] = useState('');
   const [clubPlan, setClubPlan] = useState<ClubPlanFilter>('all');
+  const [clubRegionCity, setClubRegionCity] = useState<string>('all');
   const [clubOffset, setClubOffset] = useState(0);
   const [clubsLoading, setClubsLoading] = useState(false);
   const [cleanupLoading, setCleanupLoading] = useState(false);
@@ -573,7 +579,7 @@ export function PlatformAdminConsole({
   }, [callRpc, showToast]);
 
   const fetchClubs = useCallback(
-    async (search: string, plan: ClubPlanFilter, offset: number) => {
+    async (search: string, plan: ClubPlanFilter, offset: number, regionCity = 'all') => {
       if (plan === 'archived') {
         await fetchArchivedClubs();
         return;
@@ -584,6 +590,7 @@ export function PlatformAdminConsole({
         p_plan: plan,
         p_limit: PAGE_SIZE,
         p_offset: offset,
+        p_region_city: regionCity === 'all' ? null : regionCity,
       });
       setClubsLoading(false);
       if (error) {
@@ -654,10 +661,10 @@ export function PlatformAdminConsole({
         : 'Không có CLB nào bị bỏ trống quá 10 phút cần lưu trữ thêm.',
     );
     await Promise.all([
-      fetchClubs(clubSearch, clubPlan, clubOffset),
+      fetchClubs(clubSearch, clubPlan, clubOffset, clubRegionCity),
       fetchOverview(),
     ]);
-  }, [callRpc, clubOffset, clubPlan, clubSearch, fetchClubs, fetchOverview, showToast]);
+  }, [callRpc, clubOffset, clubPlan, clubRegionCity, clubSearch, fetchClubs, fetchOverview, showToast]);
 
   // Debounced member search
   const memberMountRef = useRef(true);
@@ -680,10 +687,10 @@ export function PlatformAdminConsole({
       return;
     }
     const timer = setTimeout(() => {
-      void fetchClubs(clubSearch, clubPlan, clubOffset);
+      void fetchClubs(clubSearch, clubPlan, clubOffset, clubRegionCity);
     }, 250);
     return () => clearTimeout(timer);
-  }, [clubSearch, clubPlan, clubOffset, fetchClubs]);
+  }, [clubSearch, clubPlan, clubRegionCity, clubOffset, fetchClubs]);
 
   // Debounced ghost search
   const ghostMountRef = useRef(true);
@@ -914,7 +921,7 @@ export function PlatformAdminConsole({
       fetchOverview(),
       fetchMembers(memberSearch, memberStatus, memberOffset),
       fetchDuplicatePhones(),
-      fetchClubs(clubSearch, clubPlan, clubOffset),
+      fetchClubs(clubSearch, clubPlan, clubOffset, clubRegionCity),
       fetchGhosts(ghostSearch, ghostScope, ghostClubId, ghostOffset),
       fetchTournaments(tourScope, tourSearch, tourOffset),
     ]);
@@ -1933,9 +1940,27 @@ export function PlatformAdminConsole({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
-              <p className="text-[11px] text-slate-500">
-                CLB 0 thành viên (&gt;10 phút hoặc thành viên cuối rời CLB) sẽ tự động lưu trữ an toàn.
-              </p>
+              <div className="flex items-center gap-2 min-w-0">
+                <MapPin className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
+                <select
+                  value={clubRegionCity}
+                  onChange={(e) => {
+                    setClubRegionCity(e.target.value);
+                    setClubOffset(0);
+                  }}
+                  aria-label="Lọc CLB theo Tỉnh/Thành phố"
+                  data-testid="admin-clubs-region-filter"
+                  className="min-h-[36px] rounded-xl border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs font-bold text-slate-700 focus:border-[#0F3D2E] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20"
+                >
+                  <option value="all">Tất cả khu vực</option>
+                  <option value="__unlocated__">⚠️ Chưa định vị</option>
+                  {VIETNAM_REGIONS.map((r) => (
+                    <option key={r.code} value={r.name}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <button
                 type="button"
                 disabled={cleanupLoading}
@@ -1946,6 +1971,9 @@ export function PlatformAdminConsole({
                 <span>{cleanupLoading ? 'Đang quét...' : '🧹 Quét CLB 0 thành viên'}</span>
               </button>
             </div>
+            <p className="text-[11px] text-slate-500">
+              CLB 0 thành viên (&gt;10 phút hoặc thành viên cuối rời CLB) sẽ tự động lưu trữ an toàn.
+            </p>
           </div>
 
           {/* Clubs List */}
@@ -2079,6 +2107,23 @@ export function PlatformAdminConsole({
                       <p className="text-[11px] text-slate-400 tabular-nums">
                         /{c.slug} • Tạo ngày {formatDateVN(c.created_at)}
                       </p>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {c.has_geo_pin ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-bold text-[#0F3D2E] border border-emerald-200/80">
+                            <MapPin className="w-3 h-3 shrink-0" />
+                            <span>
+                              {[c.region_district, c.region_city].filter(Boolean).join(', ') ||
+                                c.location_label ||
+                                'Đã định vị'}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-200">
+                            <MapPin className="w-3 h-3 shrink-0" />
+                            <span>Chưa định vị</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -3198,7 +3243,7 @@ export function PlatformAdminConsole({
           onChanged={async () => {
             await Promise.all([
               fetchOverview(),
-              fetchClubs(clubSearch, clubPlan, clubOffset),
+              fetchClubs(clubSearch, clubPlan, clubOffset, clubRegionCity),
             ]);
           }}
         />
@@ -3234,7 +3279,7 @@ export function PlatformAdminConsole({
               memberStatus === 'guests' ? memberOffset : ghostOffset,
             ),
             fetchMembers(memberSearch, memberStatus, memberOffset),
-            fetchClubs(clubSearch, clubPlan, clubOffset),
+            fetchClubs(clubSearch, clubPlan, clubOffset, clubRegionCity),
           ]);
         }}
       />
@@ -3268,7 +3313,7 @@ export function PlatformAdminConsole({
         onSuggestionsMerged={() => {
           void Promise.all([
             fetchTournaments(tourScope, tourSearch, tourOffset),
-            fetchClubs(clubSearch, clubPlan, clubOffset),
+            fetchClubs(clubSearch, clubPlan, clubOffset, clubRegionCity),
             fetchGhosts(ghostSearch, ghostScope, ghostClubId, ghostOffset),
             fetchOverview(),
           ]);
@@ -3286,7 +3331,7 @@ export function PlatformAdminConsole({
           );
           void Promise.all([
             fetchTournaments(tourScope, tourSearch, tourOffset),
-            fetchClubs(clubSearch, clubPlan, clubOffset),
+            fetchClubs(clubSearch, clubPlan, clubOffset, clubRegionCity),
             fetchGhosts(ghostSearch, ghostScope, ghostClubId, ghostOffset),
             fetchOverview(),
           ]);
@@ -3581,7 +3626,7 @@ export function PlatformAdminConsole({
           setArchiveClubTarget(null);
           showToast('success', `Đã lưu trữ CLB ${res.club_name}.`);
           void Promise.all([
-            fetchClubs(clubSearch, clubPlan, clubOffset),
+            fetchClubs(clubSearch, clubPlan, clubOffset, clubRegionCity),
             fetchArchivedClubs(),
             fetchOverview(),
           ]);

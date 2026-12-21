@@ -9,16 +9,20 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock,
+  KeyRound,
   Loader2,
   MapPin,
   Plus,
   Shield,
+  SlidersHorizontal,
   Trash2,
   UserPlus,
   Users,
 } from 'lucide-react';
+import { formatDistanceVi, normalizeVnRegionName } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { cn, ROLE_LABELS } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import {
@@ -32,6 +36,12 @@ import {
 } from '@/components/layout/hub-template';
 import { ClubActionCenter, type PendingJoinRequestItem } from './club-action-center';
 import { SuperAdminClubBypassToggle } from '@/components/clubs/super-admin-club-bypass-toggle';
+import { LocationGateCard } from '@/components/clubs/location-gate-card';
+import {
+  LocationFilterSheet,
+  type GeoFilterValue,
+  type LocationMode,
+} from '@/components/clubs/location-filter-sheet';
 import type { ArchiveClubTarget } from '@/components/clubs/admin-archive-club-sheet';
 
 const AdminArchiveClubSheet = dynamic(
@@ -56,12 +66,26 @@ export interface RecruitingClubItem {
   logo_url: string | null;
   description: string | null;
   location_label: string | null;
+  region_city?: string | null;
+  region_district?: string | null;
   recruiting_note: string | null;
   require_member_approval: boolean;
   member_count: number;
   my_status: string | null;
   my_role: string | null;
+  distance_km?: number | null;
+  has_geo_pin?: boolean;
   planBadge?: 'free' | 'pro' | 'enterprise' | 'expired' | null;
+}
+
+export interface InitialGeoState {
+  isNewUser: boolean;
+  locationRequired: boolean;
+  effectiveMode: LocationMode;
+  effectiveScope: 'nearby' | 'all';
+  effectiveRadiusKm: number;
+  effectiveCity: string | null;
+  effectiveDistrict: string | null;
 }
 
 interface DashboardClientProps {
@@ -72,6 +96,7 @@ interface DashboardClientProps {
   myClubs: MyClubItem[];
   recruitingClubs: RecruitingClubItem[];
   pendingJoinRequests: PendingJoinRequestItem[];
+  initialGeo?: InitialGeoState;
 }
 
 type ClubFilterKey = 'all' | 'mine' | 'open' | 'approval';
@@ -95,6 +120,7 @@ export function DashboardClient({
   myClubs: initialMyClubs,
   recruitingClubs: initialRecruiting,
   pendingJoinRequests,
+  initialGeo,
 }: DashboardClientProps) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
@@ -107,6 +133,30 @@ export function DashboardClient({
   const [loadingMoreClubs, setLoadingMoreClubs] = useState(false);
   const [recruitingClubs, setRecruitingClubs] = useState<RecruitingClubItem[]>(initialRecruiting);
 
+  const defaultGeo: GeoFilterValue = useMemo(
+    () => ({
+      mode: initialGeo?.effectiveMode ?? 'all',
+      scope: initialGeo?.effectiveScope ?? 'nearby',
+      radiusKm: initialGeo?.effectiveRadiusKm ?? 20,
+      city: initialGeo?.effectiveCity ?? null,
+      district: initialGeo?.effectiveDistrict ?? null,
+      lat: null,
+      lng: null,
+    }),
+    [initialGeo],
+  );
+  const [geoIsNewUser, setGeoIsNewUser] = useState<boolean>(initialGeo?.isNewUser ?? false);
+  const [geoLocationRequired, setGeoLocationRequired] = useState<boolean>(
+    initialGeo?.locationRequired ?? false,
+  );
+  const [geoValue, setGeoValue] = useState<GeoFilterValue>(defaultGeo);
+  const [geoSheetOpen, setGeoSheetOpen] = useState(false);
+  const [geoLoading, setGeoLoading] = useState(false);
+  const [gateGpsBusy, setGateGpsBusy] = useState(false);
+  const [gateGpsError, setGateGpsError] = useState<string | null>(null);
+  const [showInviteBar, setShowInviteBar] = useState(false);
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
+
   useEffect(() => {
     setClubBypassEnabled(superAdminClubBypassEnabled);
   }, [superAdminClubBypassEnabled]);
@@ -114,6 +164,168 @@ export function DashboardClient({
   useEffect(() => {
     setRecruitingClubs(initialRecruiting);
   }, [initialRecruiting]);
+
+  useEffect(() => {
+    if (!initialGeo) return;
+    setGeoIsNewUser(initialGeo.isNewUser);
+    setGeoLocationRequired(initialGeo.locationRequired);
+    setGeoValue((prev) => ({
+      ...prev,
+      mode: initialGeo.effectiveMode,
+      scope: initialGeo.effectiveScope,
+      radiusKm: initialGeo.effectiveRadiusKm,
+      city: initialGeo.effectiveCity,
+      district: initialGeo.effectiveDistrict,
+    }));
+  }, [initialGeo]);
+
+  const callNearbyRpc = async (next: GeoFilterValue, persistPref = true) => {
+    setGeoLoading(true);
+    try {
+      const rpcClient = supabase as unknown as {
+        rpc: (
+          fn: string,
+          args?: Record<string, unknown>,
+        ) => Promise<{ data: unknown; error: { message: string } | null }>;
+      };
+
+      if (persistPref && (next.mode === 'gps' || next.mode === 'region')) {
+        await rpcClient.rpc('upsert_my_location_preference', {
+          p_mode: next.mode,
+          p_city: next.city,
+          p_district: next.district,
+          p_lat: next.mode === 'gps' ? next.lat : null,
+          p_lng: next.mode === 'gps' ? next.lng : null,
+          p_radius_km: next.radiusKm,
+        });
+      }
+
+      const { data, error } = await rpcClient.rpc('list_nearby_recruiting_clubs', {
+        p_search: null,
+        p_lat: next.mode === 'gps' ? next.lat : null,
+        p_lng: next.mode === 'gps' ? next.lng : null,
+        p_city: next.mode === 'region' ? next.city : null,
+        p_district: next.mode === 'region' ? next.district : null,
+        p_radius_km: next.radiusKm,
+        p_scope: next.scope,
+      });
+
+      if (error) {
+        showToast(`Không tải được danh sách CLB theo vùng: ${error.message}`, 'err');
+        return;
+      }
+
+      const payload = data as {
+        is_new_user?: boolean;
+        location_required?: boolean;
+        effective_mode?: LocationMode;
+        effective_scope?: 'nearby' | 'all';
+        effective_radius_km?: number;
+        effective_city?: string | null;
+        effective_district?: string | null;
+        clubs?: RecruitingClubItem[];
+      } | null;
+
+      if (payload) {
+        setGeoIsNewUser(Boolean(payload.is_new_user));
+        setGeoLocationRequired(Boolean(payload.location_required));
+        setGeoValue({
+          mode: payload.effective_mode ?? next.mode,
+          scope: payload.effective_scope === 'all' ? 'all' : 'nearby',
+          radiusKm: Number(payload.effective_radius_km ?? next.radiusKm),
+          city: payload.effective_city ?? next.city,
+          district: payload.effective_district ?? next.district,
+          lat: next.mode === 'gps' ? next.lat : null,
+          lng: next.mode === 'gps' ? next.lng : null,
+        });
+        const list = Array.isArray(payload.clubs) ? payload.clubs : [];
+        setRecruitingClubs(
+          list.filter((c) => Number(c.member_count ?? 0) > 0 || c.my_status === 'active'),
+        );
+      }
+    } finally {
+      setGeoLoading(false);
+    }
+  };
+
+  const handleGateRequestGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGateGpsError(
+        'Trình duyệt không hỗ trợ định vị GPS. Hãy bấm "Chọn khu vực thủ công" bên dưới.',
+      );
+      return;
+    }
+    setGateGpsBusy(true);
+    setGateGpsError(null);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          await callNearbyRpc({
+            mode: 'gps',
+            scope: 'nearby',
+            radiusKm: Math.min(geoValue.radiusKm || 20, 30),
+            city: null,
+            district: null,
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+          });
+        } finally {
+          setGateGpsBusy(false);
+        }
+      },
+      (err) => {
+        setGateGpsBusy(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setGateGpsError(
+            'Bạn đã từ chối quyền vị trí. Vui lòng bật quyền vị trí trong cài đặt trình duyệt hoặc bấm "Chọn khu vực thủ công".',
+          );
+        } else {
+          setGateGpsError(
+            'Không lấy được tọa độ GPS lúc này. Vui lòng chọn khu vực thủ công bên dưới.',
+          );
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  };
+
+  const handleInviteSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = inviteCodeInput.trim();
+    if (!raw) return;
+    const match = raw.match(/\/join\/([^/?#\s]+)/i);
+    const code = match ? match[1] : raw;
+    router.push(`/join/${encodeURIComponent(code)}`);
+  };
+
+  const handleExpandRadius = () => {
+    const nextRadius = geoIsNewUser ? 30 : 50;
+    void callNearbyRpc({
+      ...geoValue,
+      radiusKm: nextRadius,
+    });
+  };
+
+  const createClubHref = useMemo(() => {
+    const params = new URLSearchParams();
+    if (geoValue.city) params.set('city', normalizeVnRegionName(geoValue.city) ?? geoValue.city);
+    if (geoValue.district) params.set('district', geoValue.district);
+    const qs = params.toString();
+    return qs ? `/clubs/new?${qs}` : '/clubs/new';
+  }, [geoValue.city, geoValue.district]);
+
+  const locationSummaryLabel = useMemo(() => {
+    if (geoValue.mode === 'gps') {
+      return `Quanh bạn • Trong ${geoValue.radiusKm} km`;
+    }
+    if (geoValue.mode === 'region' && geoValue.city) {
+      return `Khu vực: ${[geoValue.district, geoValue.city].filter(Boolean).join(', ')}`;
+    }
+    if (geoValue.mode === 'all') {
+      return 'Tất cả khu vực';
+    }
+    return 'Chưa chọn khu vực';
+  }, [geoValue]);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ClubFilterKey>('all');
   const [busyClubId, setBusyClubId] = useState<string | null>(null);
@@ -321,15 +533,72 @@ export function DashboardClient({
         }
       />
 
+      {/* Regional Location Bar */}
+      <div
+        data-testid="regional-location-bar"
+        className="w-full border-b border-slate-200/80 bg-[#ECFDF5]/60 px-3 py-2.5 md:mt-3 md:rounded-2xl md:border md:border-[#0F3D2E]/15"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 text-[12.5px] font-bold text-[#0F3D2E]">
+            {geoLoading ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+            ) : (
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-[#C9A227]" />
+            )}
+            <span className="truncate">{locationSummaryLabel}</span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowInviteBar((v) => !v)}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-[11.5px] font-bold text-slate-700 hover:bg-slate-50"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-[#C9A227]" />
+              <span>Mã mời</span>
+            </button>
+            <button
+              type="button"
+              data-testid="open-location-filter-btn"
+              onClick={() => setGeoSheetOpen(true)}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#0F3D2E]/25 bg-white px-2.5 text-[11.5px] font-bold text-[#0F3D2E] hover:bg-[#ECFDF5]"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>Đổi vùng / Bán kính</span>
+            </button>
+          </div>
+        </div>
+
+        {showInviteBar && (
+          <form onSubmit={handleInviteSubmit} className="mt-2 flex items-center gap-2">
+            <Input
+              value={inviteCodeInput}
+              onChange={(e) => setInviteCodeInput(e.target.value)}
+              placeholder="Nhập mã mời hoặc dán link /join/..."
+              className="h-[40px] flex-1 rounded-xl border-slate-200 bg-white text-sm"
+            />
+            <Button
+              type="submit"
+              disabled={!inviteCodeInput.trim()}
+              className="h-[40px] shrink-0 rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-bold text-white hover:bg-[#165B43]"
+            >
+              Vào CLB
+            </Button>
+          </form>
+        )}
+      </div>
+
       {/* Unified Search + Horizontal Filter Pills */}
-      <HubSearchAndFilterBar<ClubFilterKey>
-        search={search}
-        onSearchChange={setSearch}
-        placeholder="Tìm tên CLB, khu vực..."
-        pills={CLUB_FILTER_PILLS}
-        activeFilter={filter}
-        onFilterChange={setFilter}
-      />
+      {!(geoLocationRequired && geoIsNewUser && filter !== 'mine') && (
+        <HubSearchAndFilterBar<ClubFilterKey>
+          search={search}
+          onSearchChange={setSearch}
+          placeholder="Tìm tên CLB, khu vực..."
+          pills={CLUB_FILTER_PILLS}
+          activeFilter={filter}
+          onFilterChange={setFilter}
+        />
+      )}
 
       {/* Club Cards List (+ Toast & Pending Action Center when present) */}
       <div className="mt-0 md:mt-3.5 px-0 space-y-0 md:space-y-3.5">
@@ -374,7 +643,16 @@ export function DashboardClient({
           />
         </div>
 
-        {filteredClubs.length === 0 ? (
+        {geoLocationRequired && geoIsNewUser && filter !== 'mine' ? (
+          <div className="px-0 pt-2 md:pt-0">
+            <LocationGateCard
+              onRequestGps={handleGateRequestGps}
+              onOpenManualSelect={() => setGeoSheetOpen(true)}
+              gpsBusy={gateGpsBusy || geoLoading}
+              gpsError={gateGpsError}
+            />
+          </div>
+        ) : filteredClubs.length === 0 ? (
           <div className="w-full rounded-none border-x-0 border-y border-slate-200/80 bg-white px-4 py-8 text-center md:rounded-2xl md:border md:p-8 md:shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#ECFDF5] text-[#0F3D2E]">
               <Users className="h-6 w-6" />
@@ -384,18 +662,46 @@ export function DashboardClient({
                 ? 'Không tìm thấy CLB nào khớp với từ khóa của bạn'
                 : filter === 'mine'
                   ? '🎄 Mùa Giáng sinh này bạn chưa tham gia câu lạc bộ nào'
-                  : '🎄 Chưa có câu lạc bộ nào phù hợp bộ lọc này'}
+                  : geoValue.mode === 'gps'
+                    ? `Chưa có CLB nào đang mở trong bán kính ${geoValue.radiusKm} km quanh bạn`
+                    : geoValue.mode === 'region' && geoValue.city
+                      ? `Chưa có CLB nào đang mở tại ${geoValue.city}`
+                      : '🎄 Chưa có câu lạc bộ nào phù hợp bộ lọc này'}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Hãy chuyển bộ lọc hoặc lập ngay CLB mới để rủ bạn bè lên sân đón mùa lễ hội sôi động!
+              {geoValue.mode === 'gps' && geoValue.radiusKm < (geoIsNewUser ? 30 : 50)
+                ? 'Bạn có thể mở rộng bán kính tìm kiếm hoặc lập ngay CLB mới tại khu vực của mình!'
+                : 'Hãy đổi khu vực hoặc lập ngay CLB mới để rủ bạn bè lên sân đón mùa lễ hội sôi động!'}
             </p>
-            <Link
-              href="/clubs/new"
-              className="mt-4 inline-flex h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-5 text-[14px] font-semibold text-white transition-colors hover:bg-[#165B43]"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Tạo CLB mới</span>
-            </Link>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+              {geoValue.mode === 'gps' && geoValue.radiusKm < (geoIsNewUser ? 30 : 50) && (
+                <button
+                  type="button"
+                  onClick={handleExpandRadius}
+                  className="inline-flex h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E] bg-white px-4 text-[13.5px] font-bold text-[#0F3D2E] transition-colors hover:bg-[#ECFDF5]"
+                >
+                  <MapPin className="h-4 w-4" />
+                  <span>Mở rộng lên {geoIsNewUser ? 30 : 50} km</span>
+                </button>
+              )}
+              {geoValue.mode !== 'gps' && filter !== 'mine' && (
+                <button
+                  type="button"
+                  onClick={() => setGeoSheetOpen(true)}
+                  className="inline-flex h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#0F3D2E] bg-white px-4 text-[13.5px] font-bold text-[#0F3D2E] transition-colors hover:bg-[#ECFDF5]"
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                  <span>Đổi khu vực</span>
+                </button>
+              )}
+              <Link
+                href={createClubHref}
+                className="inline-flex h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-5 text-[13.5px] font-semibold text-white transition-colors hover:bg-[#165B43]"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Tạo CLB mới tại khu vực này</span>
+              </Link>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-0 divide-y-[8px] divide-slate-100 md:divide-y-0 md:gap-3.5 md:grid-cols-2 lg:grid-cols-3">
@@ -468,7 +774,7 @@ export function DashboardClient({
                         </div>
                       </div>
 
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[13px] text-slate-600">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-slate-600">
                         {!club.isPrivateOnly ? (
                           <span className="inline-flex items-center gap-1 tabular-nums">
                             <Users className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
@@ -477,14 +783,20 @@ export function DashboardClient({
                         ) : (
                           <span className="truncate text-slate-500">/{club.slug}</span>
                         )}
-                        {club.location_label && (
-                          <span className="inline-flex items-center gap-1 min-w-0">
-                            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#C9A227]" />
-                            <span className="truncate max-w-[160px] sm:max-w-none">
-                              {club.location_label}
+                        {typeof club.distance_km === 'number' && Number.isFinite(club.distance_km) ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-bold text-[#0F3D2E] tabular-nums">
+                            <MapPin className="h-3 w-3 shrink-0" />
+                            <span>Cách {formatDistanceVi(club.distance_km)}</span>
+                          </span>
+                        ) : club.region_city || club.location_label ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5]/80 px-2 py-0.5 text-[11px] font-semibold text-[#0F3D2E] min-w-0">
+                            <MapPin className="h-3 w-3 shrink-0 text-[#C9A227]" />
+                            <span className="truncate max-w-[165px] sm:max-w-none">
+                              {[club.region_district, club.region_city].filter(Boolean).join(', ') ||
+                                club.location_label}
                             </span>
                           </span>
-                        )}
+                        ) : null}
                       </div>
 
                       {(club.recruiting_note || club.description) && (
@@ -595,6 +907,16 @@ export function DashboardClient({
           </div>
         )}
       </div>
+
+      <LocationFilterSheet
+        open={geoSheetOpen}
+        isNewUser={geoIsNewUser}
+        current={geoValue}
+        onClose={() => setGeoSheetOpen(false)}
+        onApply={async (next) => {
+          await callNearbyRpc(next, true);
+        }}
+      />
 
       {archiveTarget && (
         <AdminArchiveClubSheet

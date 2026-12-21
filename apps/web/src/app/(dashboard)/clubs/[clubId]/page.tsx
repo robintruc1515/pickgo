@@ -43,7 +43,7 @@ export default async function ClubDetailPage({
   const baseClubQuery = supabase
     .from('clubs')
     .select(
-      'id, name, slug, logo_url, description, invite_code, invite_link_enabled, require_member_approval, chat_wallpaper_url, permissions, is_recruiting, location_label, recruiting_note',
+      'id, name, slug, logo_url, description, invite_code, invite_link_enabled, require_member_approval, chat_wallpaper_url, permissions, is_recruiting, location_label, recruiting_note, region_city, region_district, home_venue_id, lat, lng, location_source',
     )
     .is('deleted_at', null)
     .neq('status', 'archived');
@@ -221,6 +221,12 @@ export default async function ClubDetailPage({
           require_member_approval: club.require_member_approval ?? true,
           is_recruiting: club.is_recruiting ?? true,
           location_label: club.location_label ?? null,
+          region_city: (club as { region_city?: string | null }).region_city ?? null,
+          region_district: (club as { region_district?: string | null }).region_district ?? null,
+          home_venue_id: (club as { home_venue_id?: string | null }).home_venue_id ?? null,
+          lat: (club as { lat?: number | null }).lat ?? null,
+          lng: (club as { lng?: number | null }).lng ?? null,
+          location_source: (club as { location_source?: string | null }).location_source ?? null,
           recruiting_note: club.recruiting_note ?? null,
           chat_wallpaper_url: club.chat_wallpaper_url ?? null,
           permissions: (club.permissions as ClubPermissions | null) ?? DEFAULT_PERMS,

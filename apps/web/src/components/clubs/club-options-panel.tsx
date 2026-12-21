@@ -24,6 +24,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { ClubJoinPolicySwitch } from '@/components/clubs/club-join-policy-switch';
+import {
+  ClubLocationPicker,
+  type ClubLocationSource,
+  type ClubLocationValue,
+} from '@/components/clubs/club-location-picker';
 
 export type PermValue = 'all_members' | 'staff_only';
 
@@ -70,6 +75,13 @@ export function ClubOptionsPanel({
     invite_link_enabled: boolean;
     require_member_approval: boolean;
     permissions: ClubPermissions;
+    location_label?: string | null;
+    region_city?: string | null;
+    region_district?: string | null;
+    home_venue_id?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+    location_source?: string | null;
   };
   myRole: 'owner' | 'admin' | 'member';
   pendingCount: number;
@@ -88,6 +100,21 @@ export function ClubOptionsPanel({
   const [inviteEnabled, setInviteEnabled] = useState(club.invite_link_enabled);
   const [requireApproval, setRequireApproval] = useState(club.require_member_approval);
   const [perms, setPerms] = useState<ClubPermissions>(club.permissions);
+  const [location, setLocation] = useState<ClubLocationValue>({
+    regionCity: club.region_city ?? '',
+    regionDistrict: club.region_district ?? '',
+    locationLabel: club.location_label ?? '',
+    homeVenueId: club.home_venue_id ?? null,
+    homeVenueName: club.home_venue_id ? (club.location_label ?? 'Sân nhà đã chọn') : null,
+    lat: typeof club.lat === 'number' ? club.lat : null,
+    lng: typeof club.lng === 'number' ? club.lng : null,
+    locationSource:
+      club.location_source === 'gps' ||
+      club.location_source === 'venue' ||
+      club.location_source === 'region_centroid'
+        ? (club.location_source as ClubLocationSource)
+        : 'manual',
+  });
 
   const [saving, setSaving] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
@@ -139,7 +166,31 @@ export function ClubOptionsPanel({
       if (error) {
         setNotice(`Lỗi lưu cài đặt: ${error.message}`);
       } else {
-        setNotice('Đã lưu Tuỳ chọn & Phân quyền CLB thành công!');
+        if (isStaff) {
+          const { error: locErr } = await (
+            supabase as unknown as {
+              rpc: (
+                fn: string,
+                args: Record<string, unknown>,
+              ) => Promise<{ error: { message: string } | null }>;
+            }
+          ).rpc('update_club_location', {
+            p_club_id: club.id,
+            p_region_city: location.regionCity.trim() || null,
+            p_region_district: location.regionDistrict.trim() || null,
+            p_location_label: location.locationLabel.trim() || null,
+            p_home_venue_id: location.homeVenueId,
+            p_lat: location.lat,
+            p_lng: location.lng,
+            p_location_source: location.locationSource,
+          });
+          if (locErr) {
+            setNotice(`Đã lưu cài đặt nhưng lỗi lưu định vị CLB: ${locErr.message}`);
+            return;
+          }
+        }
+        setNotice('Đã lưu Tuỳ chọn, Định vị & Phân quyền CLB thành công!');
+        router.refresh();
       }
     } finally {
       setSaving(false);
@@ -315,6 +366,15 @@ export function ClubOptionsPanel({
             </div>
           </CardContent>
         </Card>
+
+        {/* Định vị CLB */}
+        <ClubLocationPicker
+          value={location}
+          onChange={setLocation}
+          disabled={!isStaff}
+          showMissingWarning={true}
+          title="Định vị CLB & Sân nhà"
+        />
 
         {/* Cài đặt nhóm & Phân quyền chi tiết (Staff Only) */}
         {isStaff && (

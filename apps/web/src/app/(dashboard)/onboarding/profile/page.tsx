@@ -11,10 +11,17 @@ import {
   ImagePlus,
   Loader2,
   Lock,
+  MapPin,
+  Navigation,
   Phone,
   Sparkles,
   UserCheck,
 } from 'lucide-react';
+import {
+  VIETNAM_REGIONS,
+  findVietnamRegion,
+  normalizeVnRegionName,
+} from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { isRetryableSupabaseAuthError } from '@/lib/auth/login-helpers';
 import { cropAndCompressProfileImage } from '@/lib/image-compress';
@@ -73,6 +80,11 @@ export default function OnboardingProfilePage() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [showExtras, setShowExtras] = useState(false);
+  const [homeCity, setHomeCity] = useState('');
+  const [homeDistrict, setHomeDistrict] = useState('');
+  const [homeCoords, setHomeCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<'idle' | 'loading' | 'ok' | 'err'>('idle');
+  const [gpsMsg, setGpsMsg] = useState<string | null>(null);
 
   const [ghostCandidates, setGhostCandidates] = useState<GhostCandidate[]>([]);
   const [claimedIds, setClaimedIds] = useState<string[]>([]);
@@ -132,7 +144,7 @@ export default function OnboardingProfilePage() {
         setSkillTier('tier_4');
       }
 
-      const [{ data: prof }, { data: privateContact }] = await Promise.all([
+      const [{ data: prof }, { data: privateContact }, { data: locPref }] = await Promise.all([
         supabase
           .from('profiles')
           .select('name, display_name, full_name, bio, avatar_url, cover_url, dominant_hand, play_style, gender')
@@ -143,12 +155,44 @@ export default function OnboardingProfilePage() {
           .select('phone_number')
           .eq('user_id', resolvedUser.id)
           .maybeSingle(),
+        (
+          supabase as unknown as {
+            from: (tbl: string) => {
+              select: (cols: string) => {
+                eq: (k: string, v: string) => {
+                  maybeSingle: () => Promise<{
+                    data: {
+                      home_city: string | null;
+                      home_district: string | null;
+                      lat: number | null;
+                      lng: number | null;
+                      location_mode: string | null;
+                    } | null;
+                  }>;
+                };
+              };
+            };
+          }
+        )
+          .from('user_location_preferences')
+          .select('home_city, home_district, lat, lng, location_mode')
+          .eq('user_id', resolvedUser.id)
+          .maybeSingle(),
       ]);
 
       if (cancelled) return;
 
       if (privateContact?.phone_number) {
         setPhoneNumber(privateContact.phone_number);
+      }
+
+      if (locPref) {
+        if (locPref.home_city) setHomeCity(normalizeVnRegionName(locPref.home_city) ?? locPref.home_city);
+        if (locPref.home_district) setHomeDistrict(locPref.home_district);
+        if (locPref.location_mode === 'gps' && locPref.lat != null && locPref.lng != null) {
+          setHomeCoords({ lat: locPref.lat, lng: locPref.lng });
+          setGpsStatus('ok');
+        }
       }
 
       if (prof) {
@@ -377,6 +421,25 @@ export default function OnboardingProfilePage() {
         .from('players')
         .update({ skill_tier: skillTier, ...(gender ? { gender } : {}) })
         .eq('profile_id', userId),
+      homeCoords || homeCity.trim()
+        ? (
+            supabase as unknown as {
+              rpc: (
+                fn: string,
+                args: Record<string, unknown>,
+              ) => Promise<{ error: { message: string } | null }>;
+            }
+          )
+            .rpc('upsert_my_location_preference', {
+              p_mode: homeCoords ? 'gps' : 'region',
+              p_city: homeCity.trim() || null,
+              p_district: homeDistrict.trim() || null,
+              p_lat: homeCoords?.lat ?? null,
+              p_lng: homeCoords?.lng ?? null,
+              p_radius_km: 20,
+            })
+            .catch(() => ({ error: null }))
+        : Promise.resolve({ error: null }),
     ]);
 
     if (contactErr) {
@@ -676,6 +739,102 @@ export default function OnboardingProfilePage() {
           <p className="text-[11px] text-[#64748B]">
             Hệ thống tự động hiệu chỉnh khi bạn thi đấu các trận xác minh
           </p>
+        </div>
+
+        {/* Step 5: Khu vực sinh hoạt (Tìm CLB gần sân bạn) */}
+        <div className="space-y-2.5 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0F3D2E]">
+              <MapPin className="h-3.5 w-3.5 text-[#C9A227]" />
+              5. Khu vực sinh hoạt
+            </span>
+            <button
+              type="button"
+              disabled={gpsStatus === 'loading'}
+              onClick={() => {
+                if (typeof navigator === 'undefined' || !navigator.geolocation) {
+                  setGpsStatus('err');
+                  setGpsMsg('Trình duyệt không hỗ trợ GPS. Hãy chọn Tỉnh/Thành phố.');
+                  return;
+                }
+                setGpsStatus('loading');
+                setGpsMsg(null);
+                navigator.geolocation.getCurrentPosition(
+                  (pos) => {
+                    setHomeCoords({
+                      lat: Number(pos.coords.latitude.toFixed(6)),
+                      lng: Number(pos.coords.longitude.toFixed(6)),
+                    });
+                    setGpsStatus('ok');
+                    setGpsMsg('Đã lưu vị trí GPS để tìm CLB gần bạn.');
+                  },
+                  () => {
+                    setGpsStatus('err');
+                    setGpsMsg('Chưa cấp quyền vị trí. Bạn có thể chọn Tỉnh/Thành phố bên dưới.');
+                  },
+                  { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+                );
+              }}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#C9A227]/60 bg-[#FFFBEB] px-3 text-[11px] font-bold text-[#0F172A] hover:bg-[#FEF3C7]"
+            >
+              {gpsStatus === 'loading' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Navigation className="h-3.5 w-3.5 text-[#0F3D2E]" />
+              )}
+              <span>{homeCoords ? 'Đã lấy vị trí' : '📍 Lấy vị trí'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <select
+              value={homeCity}
+              onChange={(e) => {
+                setHomeCity(e.target.value);
+                setHomeDistrict('');
+              }}
+              aria-label="Tỉnh/Thành phố sinh hoạt"
+              className="h-[46px] w-full rounded-[12px] border border-slate-200 bg-white px-3 text-sm font-semibold text-[#0F172A] focus:border-[#0F3D2E] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20"
+            >
+              <option value="">-- Chọn Tỉnh / Thành phố --</option>
+              {VIETNAM_REGIONS.map((r) => (
+                <option key={r.code} value={r.name}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+
+            {(findVietnamRegion(homeCity)?.districts.length ?? 0) > 0 && (
+              <select
+                value={homeDistrict}
+                onChange={(e) => setHomeDistrict(e.target.value)}
+                aria-label="Quận/Huyện sinh hoạt"
+                className="h-[46px] w-full rounded-[12px] border border-slate-200 bg-white px-3 text-sm font-medium text-[#0F172A] focus:border-[#0F3D2E] focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/20"
+              >
+                <option value="">Tất cả quận / huyện</option>
+                {(findVietnamRegion(homeCity)?.districts ?? []).map((d) => (
+                  <option key={d.name} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          {gpsMsg ? (
+            <p
+              className={cn(
+                'text-[11px] font-medium',
+                gpsStatus === 'err' ? 'text-amber-800' : 'text-[#0F3D2E]',
+              )}
+            >
+              {gpsMsg}
+            </p>
+          ) : (
+            <p className="text-[11px] text-[#64748B]">
+              Tọa độ vị trí được lưu riêng tư để gợi ý các CLB Pickleball gần bạn nhất.
+            </p>
+          )}
         </div>
 
         {/* Collapsible Optional Section: Sở trường sân bóng */}

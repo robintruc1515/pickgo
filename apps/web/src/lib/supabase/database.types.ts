@@ -964,6 +964,12 @@ export type Database = {
           require_member_approval: boolean;
           is_recruiting: boolean;
           location_label: string | null;
+          region_city: string | null;
+          region_district: string | null;
+          home_venue_id: string | null;
+          lat: number | null;
+          lng: number | null;
+          location_source: string;
           recruiting_note: string | null;
           region: string | null;
           timezone: string;
@@ -996,6 +1002,12 @@ export type Database = {
           require_member_approval?: boolean;
           is_recruiting?: boolean;
           location_label?: string | null;
+          region_city?: string | null;
+          region_district?: string | null;
+          home_venue_id?: string | null;
+          lat?: number | null;
+          lng?: number | null;
+          location_source?: string;
           recruiting_note?: string | null;
           permissions?: Json;
           created_by: string;
@@ -1016,6 +1028,12 @@ export type Database = {
           require_member_approval?: boolean;
           is_recruiting?: boolean;
           location_label?: string | null;
+          region_city?: string | null;
+          region_district?: string | null;
+          home_venue_id?: string | null;
+          lat?: number | null;
+          lng?: number | null;
+          location_source?: string;
           recruiting_note?: string | null;
           permissions?: Json;
         };
