@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { getCached, setCached } from '@/lib/client-cache';
@@ -20,6 +19,11 @@ const StoryComposerModal = dynamic(
 );
 const StoryViewerModal = dynamic(
   () => import('@/components/social/story-viewer-modal').then((m) => m.StoryViewerModal),
+  { ssr: false },
+);
+const ClubMemoryFlipShowcase = dynamic(
+  () =>
+    import('@/components/clubs/ClubMemoryFlipShowcase').then((m) => m.ClubMemoryFlipShowcase),
   { ssr: false },
 );
 import { SmartImage } from '@/components/ui/smart-image';
@@ -43,7 +47,6 @@ export function StoriesBar({
   const [myAvatar, setMyAvatar] = useState<string | null>(null);
   const [stories, setStories] = useState<StoryItem[]>([]);
   const [authorFrames, setAuthorFrames] = useState<Map<string, AvatarFrameInfo>>(() => new Map());
-  const [highlightPhotoUrl, setHighlightPhotoUrl] = useState<string | null>(null);
   const [viewedIds, setViewedIds] = useState<Set<string>>(new Set());
   const [composerOpen, setComposerOpen] = useState(false);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -89,23 +92,15 @@ export function StoriesBar({
       .from('v_club_member_profiles')
       .select('user_id, display_name, avatar_url');
 
-    const memoryQuery = supabase
-      .from('memory_photos')
-      .select('storage_path')
-      .order('created_at', { ascending: false })
-      .limit(1);
-
     if (effectiveClubIds.length === 1) {
       storyQuery.eq('club_id', effectiveClubIds[0]);
       memberQuery.eq('club_id', effectiveClubIds[0]);
-      memoryQuery.eq('club_id', effectiveClubIds[0]);
     } else {
       storyQuery.in('club_id', effectiveClubIds);
       memberQuery.in('club_id', effectiveClubIds);
-      memoryQuery.in('club_id', effectiveClubIds);
     }
 
-    const [{ data: storyRows }, { data: memberRows }, { data: viewRows }, { data: memoryRows }] = await Promise.all([
+    const [{ data: storyRows }, { data: memberRows }, { data: viewRows }] = await Promise.all([
       storyQuery,
       memberQuery,
       user
@@ -114,15 +109,7 @@ export function StoriesBar({
             .select('story_id')
             .eq('viewer_user_id', user.id)
         : Promise.resolve({ data: [] }),
-      memoryQuery,
     ]);
-
-    if (memoryRows && memoryRows[0]?.storage_path) {
-      const memUrl = await resolveClubMediaDisplayUrl(supabase, memoryRows[0].storage_path, 3600);
-      setHighlightPhotoUrl(memUrl);
-    } else {
-      setHighlightPhotoUrl(null);
-    }
 
     const memberMap = new Map((memberRows ?? []).map((m) => [m.user_id, m]));
     if (user) {
@@ -215,10 +202,10 @@ export function StoriesBar({
   if (effectiveClubIds.length === 0) return null;
 
   const isCompactMode = stories.length <= 1;
-  const cardHeightClass = isCompactMode ? 'h-[156px]' : 'h-[164px]';
+  const cardHeightClass = isCompactMode ? 'h-[164px] md:h-[196px]' : 'h-[164px]';
   const highlightStoryIndex = stories.findIndex((s) => s.is_highlight);
   const highlightStory = highlightStoryIndex >= 0 ? stories[highlightStoryIndex] : null;
-  const previewUrl = highlightStory?.signedUrl ?? highlightPhotoUrl;
+  const previewUrl = highlightStory?.signedUrl ?? null;
 
   return (
     <>
@@ -316,44 +303,20 @@ export function StoriesBar({
             );
           })}
 
-          {/* Smart fill card khi CLB mới có 0-1 Story */}
-          {isCompactMode && (
-            previewUrl ? (
-              <div className="relative flex-1 min-w-[160px] h-[156px] rounded-2xl overflow-hidden bg-gradient-to-br from-[#ECFDF5] via-white to-[#FEF3C7]/50 border border-dashed border-[#0F3D2E]/25 p-3 flex items-center justify-between gap-2.5">
-                <div className="min-w-0 flex-1 flex flex-col justify-between h-full">
-                  <div>
-                    <span className="inline-flex items-center rounded-full bg-[#C9A227]/20 px-2 py-0.5 text-[10px] font-bold text-[#0F3D2E]">
-                      ★ Khoảnh khắc nổi bật của CLB
-                    </span>
-                    <p className="text-xs font-semibold text-slate-800 mt-1.5 line-clamp-2">
-                      Xem lại ảnh đẹp &amp; chia sẻ tin mới trong 24h
-                    </p>
-                  </div>
-                  {highlightStory ? (
-                    <button
-                      type="button"
-                      onClick={() => setViewerIndex(highlightStoryIndex)}
-                      className="self-start px-3 py-1.5 rounded-xl bg-[#0F3D2E] text-white text-[11px] font-semibold"
-                    >
-                      Xem ngay
-                    </button>
-                  ) : (
-                    <Link
-                      href={targetClubId ? `/clubs/${targetClubId}/memories` : '/clubs'}
-                      className="self-start px-3 py-1.5 rounded-xl bg-[#0F3D2E] text-white text-[11px] font-semibold"
-                    >
-                      Xem Bảo tàng
-                    </Link>
-                  )}
-                </div>
-                <img
-                  src={previewUrl}
-                  alt="Khoảnh khắc CLB"
-                  className="w-16 h-full rounded-xl object-cover shrink-0 border border-white shadow-xs"
-                />
-              </div>
+          {/* Polaroid Random Memory Flip Deck khi CLB mới có 0-1 Story */}
+          {isCompactMode &&
+            (targetClubId ? (
+              <ClubMemoryFlipShowcase
+                clubId={targetClubId}
+                onOpenCreateStory={() => setComposerOpen(true)}
+                onOpenHighlightStory={() => {
+                  if (highlightStoryIndex >= 0) setViewerIndex(highlightStoryIndex);
+                }}
+                hasHighlightStory={Boolean(highlightStory)}
+                fallbackStoryPreviewUrl={previewUrl}
+              />
             ) : (
-              <div className="flex-1 min-w-[170px] h-[156px] rounded-2xl bg-gradient-to-br from-[#ECFDF5] via-white to-[#FEF3C7]/50 border border-dashed border-[#0F3D2E]/25 p-3.5 flex flex-col justify-between">
+              <div className="flex-1 min-w-[170px] h-[164px] md:h-[196px] rounded-2xl bg-gradient-to-br from-[#ECFDF5] via-white to-[#FEF3C7]/50 border border-dashed border-[#0F3D2E]/25 p-3.5 flex flex-col justify-between">
                 <div>
                   <p className="text-xs font-bold text-[#0F3D2E]">
                     📸 Khoảnh khắc sân bóng 24h
@@ -370,8 +333,7 @@ export function StoriesBar({
                   + Đăng tin ngay
                 </button>
               </div>
-            )
-          )}
+            ))}
         </div>
       </div>
 

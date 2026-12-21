@@ -147,10 +147,14 @@ export function ClubMemoriesTab({
   clubId,
   isStaff,
   currentUserId,
+  initialAlbumId = null,
+  initialPhotoId = null,
 }: {
   clubId: string;
   isStaff: boolean;
   currentUserId: string;
+  initialAlbumId?: string | null;
+  initialPhotoId?: string | null;
 }) {
   const supabase = createClient();
   const [albums, setAlbums] = useState<AlbumRow[]>([]);
@@ -200,6 +204,7 @@ export function ClubMemoriesTab({
     index: number;
   } | null>(null);
   const [togglingTagId, setTogglingTagId] = useState<string | null>(null);
+  const [deepLinkHandled, setDeepLinkHandled] = useState(false);
 
   const currentUserPlayerIds = useMemo(
     () => clubPlayers.filter((p) => p.profile_id === currentUserId).map((p) => p.id),
@@ -527,6 +532,97 @@ export function ClubMemoriesTab({
   useEffect(() => {
     void loadMemories();
   }, [loadMemories]);
+
+  // Deep-link support from Polaroid Flip Showcase: `?album=<id>&photo=<id>`
+  useEffect(() => {
+    if (loading || deepLinkHandled || (!initialAlbumId && !initialPhotoId)) return;
+    setDeepLinkHandled(true);
+
+    const targetAlbum = initialAlbumId
+      ? albums.find((a) => a.id === initialAlbumId)
+      : undefined;
+
+    if (targetAlbum && typeof document !== 'undefined') {
+      const el = document.getElementById(`memory-album-${targetAlbum.id}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    if (!initialPhotoId || !targetAlbum) return;
+
+    if (targetAlbum.source_tournament_album_id && targetAlbum.source_tournament_album?.is_published) {
+      const list = tourPhotosByAlbum[targetAlbum.id] ?? [];
+      const foundIdx = list.findIndex((p) => p.id === initialPhotoId);
+      if (foundIdx >= 0) {
+        setTourLightboxState({ albumId: targetAlbum.id, index: foundIdx });
+        return;
+      }
+      // Fetch single photo if it wasn't on page 1
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (supabase as any)
+        .from('tournament_photos')
+        .select('*')
+        .eq('id', initialPhotoId)
+        .eq('album_id', targetAlbum.source_tournament_album.id)
+        .eq('is_hidden', false)
+        .eq('sync_status', 'synced')
+        .maybeSingle()
+        .then(({ data }: { data: TournamentPhotoItem | null }) => {
+          if (!data) return;
+          setTourPhotosByAlbum((prev) => ({
+            ...prev,
+            [targetAlbum.id]: [
+              data,
+              ...(prev[targetAlbum.id] ?? []).filter((p) => p.id !== data.id),
+            ],
+          }));
+          setTourLightboxState({ albumId: targetAlbum.id, index: 0 });
+        });
+      return;
+    }
+
+    const list = photosByAlbum[targetAlbum.id] ?? [];
+    const foundIdx = list.findIndex((p) => p.id === initialPhotoId);
+    if (foundIdx >= 0) {
+      setLightboxState({ albumId: targetAlbum.id, index: foundIdx });
+      return;
+    }
+    // Fetch single memory photo if it wasn't on page 1
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase as any)
+      .from('memory_photos')
+      .select(
+        'id, album_id, storage_path, caption, category, created_at, source_type, drive_subfolder_id, drive_subfolder_name, original_url, download_url, drive_sync_status',
+      )
+      .eq('id', initialPhotoId)
+      .eq('album_id', targetAlbum.id)
+      .eq('club_id', clubId)
+      .eq('drive_sync_status', 'synced')
+      .maybeSingle()
+      .then(async ({ data }: { data: PhotoRow | null }) => {
+        if (!data) return;
+        const [signed] = await signPhotos([data]);
+        if (!signed) return;
+        setPhotosByAlbum((prev) => ({
+          ...prev,
+          [targetAlbum.id]: [
+            signed,
+            ...(prev[targetAlbum.id] ?? []).filter((p) => p.id !== signed.id),
+          ],
+        }));
+        setLightboxState({ albumId: targetAlbum.id, index: 0 });
+      });
+  }, [
+    albums,
+    clubId,
+    deepLinkHandled,
+    initialAlbumId,
+    initialPhotoId,
+    loading,
+    photosByAlbum,
+    signPhotos,
+    supabase,
+    tourPhotosByAlbum,
+  ]);
 
   useEffect(() => {
     if (loading || albums.length === 0) return;
@@ -948,7 +1044,11 @@ export function ClubMemoriesTab({
             const hasMixedSources = hasMixedSourcesByAlbum[al.id] ?? false;
 
             return (
-              <Card key={al.id} className="overflow-hidden border-slate-200/90 bg-white">
+              <Card
+                key={al.id}
+                id={`memory-album-${al.id}`}
+                className="overflow-hidden border-slate-200/90 bg-white scroll-mt-4"
+              >
                 <CardContent className="p-3.5 sm:p-4 space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-2.5">
                     <div className="min-w-0 flex-1">

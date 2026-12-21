@@ -11,10 +11,15 @@ import { loadClubHeroData } from '@/components/social/load-club-hero-data';
 
 export default async function ClubMemoriesPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ clubId: string }>;
+  searchParams: Promise<{ album?: string; photo?: string }>;
 }) {
-  const { clubId } = await params;
+  const [{ clubId }, { album: initialAlbumId, photo: initialPhotoId }] = await Promise.all([
+    params,
+    searchParams,
+  ]);
   const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
   if (!ctx) redirect('/login');
   const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
@@ -77,6 +82,8 @@ export default async function ClubMemoriesPage({
             clubId={clubId}
             isStaff={isStaff || isPlatformAdmin}
             currentUserId={user.id}
+            initialAlbumId={initialAlbumId ?? null}
+            initialPhotoId={initialPhotoId ?? null}
           />
         </ClubFeatureGate>
       </div>
