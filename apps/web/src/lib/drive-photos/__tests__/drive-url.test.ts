@@ -3,6 +3,7 @@ import {
   classifySubfolderCategory,
   isSafeGoogleMediaUrl,
   isSafeHttpUrl,
+  mapDriveCategoryToMemoryCategory,
   normalizeDriveThumbnailUrl,
   parseGoogleDriveFolderId,
 } from '../drive-url';
@@ -112,5 +113,15 @@ describe('SSRF URL guards', () => {
     expect(isSafeHttpUrl('https://facebook.com/photographer')).toBe(true);
     expect(isSafeHttpUrl('javascript:alert(1)')).toBe(false);
     expect(isSafeHttpUrl('data:text/html,hi')).toBe(false);
+  });
+
+  it('maps Drive subfolder categories into memory_photos_category_check values', () => {
+    expect(mapDriveCategoryToMemoryCategory('awards', 'Lễ Trao Giải')).toBe('podium');
+    expect(mapDriveCategoryToMemoryCategory('matches', 'Vòng bảng')).toBe('match');
+    expect(mapDriveCategoryToMemoryCategory('finals', 'Chung kết')).toBe('match');
+    expect(mapDriveCategoryToMemoryCategory('opening', 'Khai mạc')).toBe('highlight');
+    expect(mapDriveCategoryToMemoryCategory('sideline', 'Hậu trường')).toBe('gala');
+    expect(mapDriveCategoryToMemoryCategory('general', 'Tiệc Gala cuối năm')).toBe('gala');
+    expect(mapDriveCategoryToMemoryCategory('general', 'Tổng hợp')).toBe('general');
   });
 });

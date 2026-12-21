@@ -140,6 +140,27 @@ export function normalizeDriveThumbnailUrl(
 }
 
 /**
+ * Maps a Drive subfolder category (plus optional folder name for gala keywords)
+ * onto the values permitted by `public.memory_photos_category_check`.
+ */
+export type MemoryPhotoCategory = 'general' | 'match' | 'podium' | 'gala' | 'highlight';
+
+export function mapDriveCategoryToMemoryCategory(
+  category: PhotoCategory,
+  folderName?: string | null,
+): MemoryPhotoCategory {
+  const folded = foldVietnamese(folderName ?? '');
+  if (folded && /\b(gala|tiec|party|lien hoan|dinner|yearend|year end|tat nien)\b/.test(folded)) {
+    return 'gala';
+  }
+  if (category === 'awards') return 'podium';
+  if (category === 'matches' || category === 'finals') return 'match';
+  if (category === 'opening') return 'highlight';
+  if (category === 'sideline') return 'gala';
+  return 'general';
+}
+
+/**
  * Safe URL check for external links rendered in `<a href>` (blocks javascript:, data:, etc.).
  */
 export function isSafeHttpUrl(rawUrl: string | null | undefined): boolean {

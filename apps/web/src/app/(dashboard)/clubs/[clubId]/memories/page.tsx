@@ -73,7 +73,11 @@ export default async function ClubMemoriesPage({
           allowReadOnlyHistory={true}
           historyButtonLabel="Xem lại ảnh kỷ niệm cũ"
         >
-          <ClubMemoriesTab clubId={clubId} isStaff={isStaff} currentUserId={user.id} />
+          <ClubMemoriesTab
+            clubId={clubId}
+            isStaff={isStaff || isPlatformAdmin}
+            currentUserId={user.id}
+          />
         </ClubFeatureGate>
       </div>
     </div>
