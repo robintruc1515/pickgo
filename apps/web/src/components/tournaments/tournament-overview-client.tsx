@@ -171,6 +171,13 @@ const TournamentBtcInlineSettings = dynamic(
     ),
   { ssr: false },
 );
+const EditTournamentNameModal = dynamic(
+  () =>
+    import('./edit-tournament-name-modal').then(
+      (m) => m.EditTournamentNameModal,
+    ),
+  { ssr: false },
+);
 const TournamentPlayerClaimsPanel = dynamic(
   () =>
     import('./tournament-player-claims-panel').then(
@@ -261,6 +268,7 @@ export function TournamentOverviewClient({
   tournament,
   isAdmin,
   canManageTeamFees = false,
+  canEditTournamentSettings = false,
   isPlatformAdmin = false,
   currentUserId = null,
   entitlement,
@@ -278,6 +286,7 @@ export function TournamentOverviewClient({
   tournament: TournamentData;
   isAdmin: boolean;
   canManageTeamFees?: boolean;
+  canEditTournamentSettings?: boolean;
   isPlatformAdmin?: boolean;
   currentUserId?: string | null;
   entitlement?: EntitlementStatus;
@@ -393,6 +402,22 @@ export function TournamentOverviewClient({
     },
   );
   const [logoUrl, setLogoUrl] = useState<string | null>(tournament.logoUrl);
+  const [tournamentNameState, setTournamentNameState] = useState(tournament.name);
+  const [editNameOpen, setEditNameOpen] = useState(false);
+  const [renameToast, setRenameToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTournamentNameState(tournament.name);
+  }, [tournament.name]);
+
+  const handleTournamentRenamed = (nextName: string) => {
+    setTournamentNameState(nextName);
+    setRenameToast(`Đã đổi tên giải → "${nextName}"`);
+    window.setTimeout(() => {
+      setRenameToast((prev) => (prev === `Đã đổi tên giải → "${nextName}"` ? null : prev));
+    }, 3500);
+    router.refresh();
+  };
   const [playerScoreMode, setPlayerScoreMode] = useState<'director_only' | 'player_submit_confirm'>(
     tournament.playerScoreMode,
   );
@@ -830,6 +855,17 @@ export function TournamentOverviewClient({
         </div>
       </div>
 
+      {renameToast && (
+        <div
+          role="status"
+          data-testid="tournament-renamed-toast"
+          className="mx-3 mt-2 flex items-center gap-2 rounded-xl border border-emerald-200 bg-[#ECFDF5] px-3.5 py-2.5 text-xs font-bold text-[#0F3D2E] shadow-xs md:mx-0"
+        >
+          <Check className="h-4 w-4 shrink-0 text-[#0F3D2E]" />
+          <span className="truncate">{renameToast}</span>
+        </div>
+      )}
+
       {/* 2. Unified Tournament Header Card */}
       <div className="w-full rounded-none border-x-0 border-b border-slate-200/80 bg-white px-3.5 py-3.5 md:rounded-2xl md:border md:shadow-xs">
         <div className="flex items-start gap-3">
@@ -839,7 +875,7 @@ export function TournamentOverviewClient({
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={resolveMediaUrl(logoUrl ?? tournament.clubLogoUrl) ?? ''}
-                  alt={tournament.name}
+                  alt={tournamentNameState}
                   className="w-full h-full object-cover"
                 />
               ) : (
@@ -863,9 +899,23 @@ export function TournamentOverviewClient({
           </div>
 
           <div className="min-w-0 flex-1">
-            <h1 className="text-[18px] font-bold text-slate-900 leading-tight line-clamp-2">
-              {tournament.name}
-            </h1>
+            <div className="flex items-start gap-1.5">
+              <h1 className="text-[18px] font-bold text-slate-900 leading-tight line-clamp-2 min-w-0">
+                {tournamentNameState}
+              </h1>
+              {canEditTournamentSettings && (
+                <button
+                  type="button"
+                  onClick={() => setEditNameOpen(true)}
+                  aria-label="Sửa tên giải đấu"
+                  title="Sửa tên giải đấu"
+                  data-testid="edit-tournament-name-btn"
+                  className="inline-flex h-9 w-9 min-w-[36px] min-h-[36px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-[#0F3D2E] hover:bg-[#ECFDF5] transition-colors"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
+              )}
+            </div>
             <p className="text-[12.5px] text-slate-600 tabular-nums mt-1 truncate">
               📅 {formatDateVN(startDateState)}
               {tournament.endDate && tournament.endDate !== startDateState
@@ -910,7 +960,7 @@ export function TournamentOverviewClient({
                   onClick={() =>
                     setTransferTarget({
                       id: tournament.id,
-                      name: tournament.name,
+                      name: tournamentNameState,
                       slug: tournament.slug,
                       status: tournamentStatus,
                       club_id: null,
@@ -1573,7 +1623,7 @@ export function TournamentOverviewClient({
                                             ? 'club'
                                             : 'standalone_tournament',
                                           club_name: tournament.clubName || null,
-                                          tournament_names: [tournament.name],
+                                          tournament_names: [tournamentNameState],
                                           tournaments_count: 1,
                                         });
                                       }}
@@ -1793,7 +1843,7 @@ export function TournamentOverviewClient({
           {tab === 'draw' && (
             <DrawAndStandingsPanel
               tournamentId={tournament.id}
-              tournamentName={tournament.name}
+              tournamentName={tournamentNameState}
               tournamentSlug={tournament.slug}
               tournamentClubId={tournament.clubId}
               tournamentStatus={tournamentStatus}
@@ -1840,7 +1890,7 @@ export function TournamentOverviewClient({
 
               <RandomPartner8Center
                 tournamentId={tournament.id}
-                tournamentName={tournament.name}
+                tournamentName={tournamentNameState}
                 clubId={tournament.clubId}
                 eventId={activeRandomPartner8Cat.id}
                 eventName={activeRandomPartner8Cat.name}
@@ -1886,7 +1936,7 @@ export function TournamentOverviewClient({
               {isClubVsClubBattleCategory(activeTeamBattleCat) ? (
                 <ClubBattleMatchCenter
                   tournamentId={tournament.id}
-                  tournamentName={tournament.name}
+                  tournamentName={tournamentNameState}
                   tournamentStartDate={tournament.startDate}
                   eventId={activeTeamBattleCat.id}
                   isAdmin={isAdmin}
@@ -2053,7 +2103,7 @@ export function TournamentOverviewClient({
               )}
               <SchedulerPanel
                 tournamentId={tournament.id}
-                tournamentName={tournament.name}
+                tournamentName={tournamentNameState}
                 tournamentSlug={tournament.slug}
                 tournamentClubId={tournament.clubId}
                 startDate={tournament.startDate}
@@ -2147,7 +2197,7 @@ export function TournamentOverviewClient({
           {tab === 'standings' && (
             <DrawAndStandingsPanel
               tournamentId={tournament.id}
-              tournamentName={tournament.name}
+              tournamentName={tournamentNameState}
               tournamentSlug={tournament.slug}
               tournamentClubId={tournament.clubId}
               tournamentLogoUrl={logoUrl}
@@ -2188,7 +2238,7 @@ export function TournamentOverviewClient({
           {tab === 'sponsors' && (
             <SponsorsAndSharePanel
               tournamentId={tournament.id}
-              tournamentName={tournament.name}
+              tournamentName={tournamentNameState}
               tournamentSlug={tournament.slug}
               clubName={tournament.clubName}
               isAdmin={isAdmin}
@@ -2207,7 +2257,7 @@ export function TournamentOverviewClient({
               />
               <TournamentBtcInlineSettings
                 tournamentId={tournament.id}
-                tournamentName={tournament.name}
+                tournamentName={tournamentNameState}
                 tournamentSlug={tournament.slug}
                 currentLogoUrl={logoUrl}
                 clubLogoUrl={tournament.clubLogoUrl}
@@ -2236,6 +2286,7 @@ export function TournamentOverviewClient({
                   setCharterUpdatedAtState(updatedAt);
                 }}
                 onPaymentUpdated={(next) => setPaymentConfigState(next)}
+                onNameUpdated={handleTournamentRenamed}
               />
             </div>
           )}
@@ -2303,7 +2354,7 @@ export function TournamentOverviewClient({
                   label="Copy tin Mời ĐK chuẩn Zalo"
                   generateText={() =>
                     formatZaloRegistrationPost({
-                      eventName: tournament.name,
+                      eventName: tournamentNameState,
                       clubName: tournament.clubName,
                       dateText: tournament.startDate,
                       location: tournament.location,
@@ -2362,7 +2413,7 @@ export function TournamentOverviewClient({
           open={btcSettingsOpen}
           initialSection={btcSettingsSection}
           tournamentId={tournament.id}
-          tournamentName={tournament.name}
+          tournamentName={tournamentNameState}
           tournamentSlug={tournament.slug}
           hasClub={Boolean(tournament.clubId)}
           clubName={tournament.clubName}
@@ -2391,6 +2442,18 @@ export function TournamentOverviewClient({
             setVenueAddressState(next.venueAddress);
           }}
           onPaymentUpdated={(next) => setPaymentConfigState(next)}
+          onNameUpdated={handleTournamentRenamed}
+        />
+      )}
+      {canEditTournamentSettings && (
+        <EditTournamentNameModal
+          open={editNameOpen}
+          tournamentId={tournament.id}
+          currentName={tournamentNameState}
+          tournamentSlug={tournament.slug}
+          tournamentStatus={tournamentStatus}
+          onClose={() => setEditNameOpen(false)}
+          onRenamed={handleTournamentRenamed}
         />
       )}
       {isAdmin && (
@@ -2398,7 +2461,7 @@ export function TournamentOverviewClient({
           open={changeVenueOpen}
           onClose={() => setChangeVenueOpen(false)}
           tournamentId={tournament.id}
-          tournamentName={tournament.name}
+          tournamentName={tournamentNameState}
           tournamentSlug={tournament.slug}
           currentVenueName={venueNameState ?? tournament.location ?? ''}
           currentMapsUrl={venueMapsUrlState}
@@ -2416,7 +2479,7 @@ export function TournamentOverviewClient({
         <TournamentPlayerClaimLinksSheet
           open={claimLinksSheetOpen}
           tournamentId={tournament.id}
-          tournamentName={tournament.name}
+          tournamentName={tournamentNameState}
           onClose={() => setClaimLinksSheetOpen(false)}
         />
       )}
@@ -2433,7 +2496,7 @@ export function TournamentOverviewClient({
             gender: tp.gender ?? null,
             source_scope: tournament.clubId ? 'club' : 'standalone_tournament',
             club_name: tournament.clubName || null,
-            tournament_names: [tournament.name],
+            tournament_names: [tournamentNameState],
             tournaments_count: 1,
           });
         }}

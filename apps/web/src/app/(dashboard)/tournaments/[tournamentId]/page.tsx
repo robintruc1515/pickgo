@@ -634,6 +634,9 @@ export default async function TournamentPage({
       }}
       isAdmin={isAdmin}
       canManageTeamFees={canManageTeamFees}
+      canEditTournamentSettings={
+        canManageTeamFees && (tournament.status as string) !== 'archived'
+      }
       isPlatformAdmin={isPlatformAdmin}
       currentUserId={user.id}
       entitlement={entitlement}

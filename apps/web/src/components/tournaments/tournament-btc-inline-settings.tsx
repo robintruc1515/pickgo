@@ -31,6 +31,11 @@ import { Button } from '@/components/ui/button';
 import { cn, formatDateVN } from '@/lib/utils';
 import { EventScoringRulesEditor } from '@/components/tournaments/event-scoring-rules-editor';
 import { TournamentPaymentSettingsCard } from '@/components/tournaments/tournament-payment-settings-card';
+import {
+  TOURNAMENT_NAME_MAX_LENGTH,
+  translateRenameTournamentError,
+  validateTournamentNameInput,
+} from '@/lib/tournaments/rename-tournament';
 import type { TournamentPaymentConfig } from '@/lib/tournaments/payment-qr';
 import type {
   BtcSettingsCategoryItem,
@@ -65,6 +70,7 @@ interface TournamentBtcInlineSettingsProps {
   }) => void;
   onCharterUpdated?: (nextText: string | null, updatedAt: string | null) => void;
   onPaymentUpdated?: (next: TournamentPaymentConfig) => void;
+  onNameUpdated?: (nextName: string) => void;
 }
 
 function extractTournamentLogoPath(url: string | null, tournamentId: string): string | null {
@@ -167,10 +173,66 @@ export function TournamentBtcInlineSettings({
   onVenueScheduleUpdated,
   onCharterUpdated,
   onPaymentUpdated,
+  onNameUpdated,
 }: TournamentBtcInlineSettingsProps) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Tournament Name state
+  const [nameDraft, setNameDraft] = useState(tournamentName);
+  const [nameBusy, setNameBusy] = useState(false);
+  const [nameFeedback, setNameFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    setNameDraft(tournamentName);
+  }, [tournamentName]);
+
+  const nameValidation = validateTournamentNameInput(nameDraft, tournamentName);
+
+  const handleSaveName = async () => {
+    if (!nameValidation.valid) {
+      setNameFeedback({ type: 'err', text: nameValidation.error ?? 'Tên giải không hợp lệ.' });
+      return;
+    }
+    if (nameValidation.unchanged) return;
+    setNameBusy(true);
+    setNameFeedback(null);
+    try {
+      const { data, error } = await (
+        supabase as unknown as {
+          rpc: (
+            fn: string,
+            args: Record<string, unknown>,
+          ) => Promise<{ data: { new_name?: string } | null; error: { message: string } | null }>;
+        }
+      ).rpc('update_tournament_name', {
+        p_tournament_id: tournamentId,
+        p_new_name: nameValidation.cleaned,
+        p_reason: null,
+      });
+      if (error) {
+        setNameFeedback({ type: 'err', text: translateRenameTournamentError(error.message) });
+        return;
+      }
+      const nextName = data?.new_name || nameValidation.cleaned;
+      setNameDraft(nextName);
+      setNameFeedback({ type: 'ok', text: `Đã đổi tên giải → "${nextName}"` });
+      onNameUpdated?.(nextName);
+      router.refresh();
+    } catch (err) {
+      setNameFeedback({
+        type: 'err',
+        text: translateRenameTournamentError(
+          err instanceof Error ? err.message : 'Lỗi không xác định',
+        ),
+      });
+    } finally {
+      setNameBusy(false);
+    }
+  };
 
   // Logo state
   const [pendingBlob, setPendingBlob] = useState<Blob | null>(null);
@@ -632,6 +694,68 @@ export function TournamentBtcInlineSettings({
 
         {/* Khối Thời gian & Sân */}
         <div className="space-y-3 pt-1">
+          {/* Tên giải đấu (giữ nguyên slug) */}
+          <div className="space-y-1.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="btc-inline-tournament-name"
+                className="text-xs font-bold text-slate-700"
+              >
+                Tên giải đấu <span className="text-[#C81E3A]">*</span>
+              </label>
+              <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                {nameValidation.cleaned.length}/{TOURNAMENT_NAME_MAX_LENGTH}
+              </span>
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                id="btc-inline-tournament-name"
+                data-testid="btc-inline-tournament-name"
+                type="text"
+                maxLength={TOURNAMENT_NAME_MAX_LENGTH}
+                value={nameDraft}
+                onChange={(e) => {
+                  setNameDraft(e.target.value);
+                  if (nameFeedback) setNameFeedback(null);
+                }}
+                placeholder="Nhập tên giải đấu..."
+                className="min-h-[44px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-base font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/25"
+              />
+              <Button
+                type="button"
+                disabled={nameBusy || !nameValidation.valid || nameValidation.unchanged}
+                onClick={() => void handleSaveName()}
+                data-testid="btc-inline-save-name-btn"
+                className="min-h-[44px] shrink-0 rounded-xl bg-[#0F3D2E] px-4 text-xs font-bold text-white hover:bg-[#165B43] disabled:opacity-50"
+              >
+                {nameBusy ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Check className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                ✓ Lưu tên giải
+              </Button>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              ℹ️ Đường dẫn chia sẻ và mã QR giữ nguyên khi đổi tên giải.
+            </p>
+            {!nameValidation.valid && nameDraft.trim().length > 0 && (
+              <p className="text-xs font-medium text-[#C81E3A]">{nameValidation.error}</p>
+            )}
+            {nameFeedback && (
+              <div
+                className={cn(
+                  'rounded-xl border px-3 py-2 text-xs font-medium',
+                  nameFeedback.type === 'ok'
+                    ? 'border-emerald-200 bg-[#ECFDF5] text-[#0F3D2E]'
+                    : 'border-rose-200 bg-rose-50 text-rose-700',
+                )}
+              >
+                {nameFeedback.text}
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <label className="space-y-1 block">
               <span className="text-xs font-semibold text-slate-700 flex items-center justify-between gap-1">

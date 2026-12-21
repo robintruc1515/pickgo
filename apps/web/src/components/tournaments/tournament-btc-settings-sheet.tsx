@@ -25,6 +25,11 @@ import { Button } from '@/components/ui/button';
 import { cn, formatDateVN } from '@/lib/utils';
 import { EventScoringRulesEditor } from '@/components/tournaments/event-scoring-rules-editor';
 import { TournamentPaymentSettingsCard } from '@/components/tournaments/tournament-payment-settings-card';
+import {
+  TOURNAMENT_NAME_MAX_LENGTH,
+  translateRenameTournamentError,
+  validateTournamentNameInput,
+} from '@/lib/tournaments/rename-tournament';
 import type { TournamentPaymentConfig } from '@/lib/tournaments/payment-qr';
 import { CourtManagementPanel } from '@/components/tournaments/court-management-panel';
 import type {
@@ -74,6 +79,7 @@ interface TournamentBtcSettingsSheetProps {
     venueAddress: string | null;
   }) => void;
   onPaymentUpdated?: (next: TournamentPaymentConfig) => void;
+  onNameUpdated?: (nextName: string) => void;
 }
 
 function extractTournamentLogoPath(url: string | null, tournamentId: string): string | null {
@@ -123,6 +129,7 @@ export function TournamentBtcSettingsSheet({
   onCategoryRulesUpdated,
   onVenueScheduleUpdated,
   onPaymentUpdated,
+  onNameUpdated,
 }: TournamentBtcSettingsSheetProps) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
@@ -141,6 +148,9 @@ export function TournamentBtcSettingsSheet({
   const [scoreMode, setScoreMode] = useState<PlayerScoreMode>(currentScoreMode);
   const [modeBusy, setModeBusy] = useState(false);
 
+  const [nameDraft, setNameDraft] = useState(tournamentName);
+  const [nameBusy, setNameBusy] = useState(false);
+
   const [startDate, setStartDate] = useState(currentStartDate);
   const [startTime, setStartTime] = useState(currentStartTime ?? '');
   const [venueName, setVenueName] = useState(currentVenueName ?? '');
@@ -152,6 +162,10 @@ export function TournamentBtcSettingsSheet({
   useEffect(() => {
     setScoreMode(currentScoreMode);
   }, [currentScoreMode]);
+
+  useEffect(() => {
+    setNameDraft(tournamentName);
+  }, [tournamentName, open]);
 
   useEffect(() => {
     setStartDate(currentStartDate);
@@ -557,12 +571,44 @@ export function TournamentBtcSettingsSheet({
             </div>
           </section>
 
-          {/* Khối 2: Thời gian & Sân thi đấu */}
-          {initialSection !== 'logo' && (
+          {/* Khối 2: Tên giải, Thời gian & Sân thi đấu */}
+          {initialSection !== 'logo' && (() => {
+            const nameVal = validateTournamentNameInput(nameDraft, tournamentName);
+            const handleSaveName = async () => {
+              if (!nameVal.valid || nameVal.unchanged) return;
+              setNameBusy(true);
+              setStatusMsg(null);
+              try {
+                const { data, error } = await (
+                  supabase as unknown as {
+                    rpc: (
+                      fn: string,
+                      args: Record<string, unknown>,
+                    ) => Promise<{ data: { new_name?: string } | null; error: { message: string } | null }>;
+                  }
+                ).rpc('update_tournament_name', {
+                  p_tournament_id: tournamentId,
+                  p_new_name: nameVal.cleaned,
+                  p_reason: null,
+                });
+                if (error) {
+                  setStatusMsg({ type: 'err', text: translateRenameTournamentError(error.message) });
+                  return;
+                }
+                const nextName = data?.new_name || nameVal.cleaned;
+                setNameDraft(nextName);
+                setStatusMsg({ type: 'ok', text: `Đã đổi tên giải → "${nextName}"` });
+                onNameUpdated?.(nextName);
+                router.refresh();
+              } finally {
+                setNameBusy(false);
+              }
+            };
+            return (
             <section className="space-y-3 border-t border-slate-100 pt-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wide">
-                  2. Thời gian &amp; Sân thi đấu
+                  2. Tên giải, Thời gian &amp; Sân thi đấu
                 </h3>
                 {startDate && (
                   <span className="text-[11px] font-semibold text-[#0F3D2E] tabular-nums">
@@ -570,6 +616,43 @@ export function TournamentBtcSettingsSheet({
                     {startTime ? ` • ${startTime}` : ''}
                   </span>
                 )}
+              </div>
+
+              <div className="space-y-1.5 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="btc-sheet-tournament-name" className="text-xs font-bold text-slate-700">
+                    Tên giải đấu <span className="text-[#C81E3A]">*</span>
+                  </label>
+                  <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                    {nameVal.cleaned.length}/{TOURNAMENT_NAME_MAX_LENGTH}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    id="btc-sheet-tournament-name"
+                    type="text"
+                    maxLength={TOURNAMENT_NAME_MAX_LENGTH}
+                    value={nameDraft}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    className="min-h-[44px] flex-1 rounded-xl border border-slate-200 bg-white px-3 text-base font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0F3D2E]/25"
+                  />
+                  <Button
+                    type="button"
+                    disabled={nameBusy || !nameVal.valid || nameVal.unchanged}
+                    onClick={() => void handleSaveName()}
+                    className="min-h-[44px] shrink-0 rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-bold text-white hover:bg-[#165B43] disabled:opacity-50"
+                  >
+                    {nameBusy ? (
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Check className="mr-1.5 h-3.5 w-3.5" />
+                    )}
+                    ✓ Lưu tên giải
+                  </Button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  ℹ️ Đường dẫn chia sẻ và mã QR giữ nguyên khi đổi tên giải.
+                </p>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
@@ -667,7 +750,8 @@ export function TournamentBtcSettingsSheet({
                 ✓ Lưu thời gian &amp; sân thi đấu
               </Button>
             </section>
-          )}
+            );
+          })()}
 
           {/* Khối 3: Quyền nhập điểm của VĐV */}
           {initialSection !== 'logo' && (
