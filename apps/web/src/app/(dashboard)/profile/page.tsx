@@ -71,7 +71,7 @@ export default async function MyProfilePage({
       .order('joined_at', { ascending: true }),
     supabase
       .from('club_stories')
-      .select('id, club_id, author_user_id, media_path, media_type, duration_sec, caption, stickers, is_highlight, created_at')
+      .select('id, club_id, author_user_id, media_path, media_type, duration_sec, caption, stickers, is_highlight, highlight_title, created_at, edited_at')
       .eq('author_user_id', user.id)
       .eq('is_highlight', true)
       .is('deleted_at', null)
@@ -79,7 +79,7 @@ export default async function MyProfilePage({
       .limit(12),
     supabase
       .from('club_posts')
-      .select('id, content, created_at, club_post_media(storage_path, thumbnail_path, sort_order)')
+      .select('id, club_id, content, feeling_tag, visibility, created_at, edited_at, club_post_media(id, storage_path, thumbnail_path, media_type, sort_order)')
       .eq('author_user_id', user.id)
       .is('deleted_at', null)
       .order('created_at', { ascending: false })
@@ -257,18 +257,23 @@ export default async function MyProfilePage({
     caption: h.caption,
     stickers: Array.isArray(h.stickers) ? (h.stickers as unknown as StorySticker[]) : [],
     is_highlight: h.is_highlight,
+    highlight_title: (h as { highlight_title?: string | null }).highlight_title ?? null,
     created_at: h.created_at,
+    edited_at: (h as { edited_at?: string | null }).edited_at ?? null,
     signedUrl: h.media_path ? signedProfileMediaMap.get(h.media_path.trim()) ?? undefined : undefined,
   }));
 
   const postGrid: ProfilePostGridItem[] = (myPosts ?? []).map((p) => {
-    const media =
+    const media = (
       (p.club_post_media as unknown as Array<{
+        id: string;
         storage_path: string;
         thumbnail_path?: string | null;
+        media_type?: string;
         sort_order: number;
-      }>) ?? [];
-    const firstMedia = media.sort((a, b) => a.sort_order - b.sort_order)[0];
+      }>) ?? []
+    ).sort((a, b) => a.sort_order - b.sort_order);
+    const firstMedia = media[0];
     const thumbnailUrl = firstMedia?.thumbnail_path
       ? signedProfileMediaMap.get(firstMedia.thumbnail_path.trim()) ?? null
       : null;
@@ -279,10 +284,26 @@ export default async function MyProfilePage({
         : null);
     return {
       postId: p.id,
+      clubId: (p as { club_id?: string }).club_id ?? '',
       content: p.content,
+      feelingTag: (p as { feeling_tag?: string | null }).feeling_tag ?? null,
+      visibility: (p as { visibility?: string }).visibility ?? 'club_only',
       createdAt: p.created_at,
+      editedAt: (p as { edited_at?: string | null }).edited_at ?? null,
       imageUrl,
       thumbnailUrl,
+      media: media.map((m) => ({
+        id: m.id,
+        storage_path: m.storage_path,
+        thumbnail_path: m.thumbnail_path ?? null,
+        media_type: m.media_type ?? 'image',
+        thumbnailSignedUrl: m.thumbnail_path
+          ? signedProfileMediaMap.get(m.thumbnail_path.trim()) ?? undefined
+          : undefined,
+        signedUrl: m.storage_path
+          ? signedProfileMediaMap.get(m.storage_path.trim()) ?? undefined
+          : undefined,
+      })),
     };
   });
 

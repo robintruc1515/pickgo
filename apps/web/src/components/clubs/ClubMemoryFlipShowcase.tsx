@@ -144,6 +144,35 @@ export function ClubMemoryFlipShowcase({
     void fetchBatch([], false);
   }, [clubId, fetchBatch]);
 
+  // Live-sync edited captions/albums from EditMemoryPhotoSheet
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPhotoUpdated = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{
+          clubId?: string;
+          photoId?: string;
+          caption?: string | null;
+          albumId?: string;
+        }>
+      ).detail;
+      if (!detail || detail.clubId !== clubId || !detail.photoId) return;
+      setPhotos((prev) =>
+        prev.map((p) =>
+          p.id === detail.photoId
+            ? {
+                ...p,
+                caption: detail.caption ?? p.caption,
+                memory_album_id: detail.albumId ?? p.memory_album_id,
+              }
+            : p,
+        ),
+      );
+    };
+    window.addEventListener('pickgo:memory-photo-updated', onPhotoUpdated);
+    return () => window.removeEventListener('pickgo:memory-photo-updated', onPhotoUpdated);
+  }, [clubId]);
+
   // Respect prefers-reduced-motion
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;

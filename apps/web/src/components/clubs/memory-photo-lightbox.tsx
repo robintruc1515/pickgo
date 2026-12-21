@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Pencil,
   Share2,
   Trash2,
   UserPlus,
@@ -18,10 +19,13 @@ import { isSafeHttpUrl } from '@/lib/drive-photos/drive-url';
 export interface LightboxMemoryPhoto {
   id: string;
   album_id: string;
+  uploaded_by?: string;
   storage_path: string;
   caption: string | null;
   category: string | null;
+  taken_at?: string | null;
   created_at: string;
+  edited_at?: string | null;
   source_type?: 'upload' | 'google_drive' | 'google_photos';
   drive_subfolder_name?: string | null;
   original_url?: string | null;
@@ -43,11 +47,14 @@ interface MemoryPhotoLightboxProps {
   playerNameById: Map<string, string>;
   categoryLabels: Record<string, string>;
   canDelete: boolean;
+  canEdit?: boolean;
   togglingTagId: string | null;
+  tagSectionRef?: React.RefObject<HTMLDivElement | null>;
   onClose: () => void;
   onIndexChange: (nextIndex: number) => void;
   onToggleTag: (photoId: string, playerId: string) => void | Promise<void>;
   onDeletePhoto: (photo: LightboxMemoryPhoto) => void | Promise<void>;
+  onOpenEdit?: (photo: LightboxMemoryPhoto) => void;
 }
 
 export function MemoryPhotoLightbox({
@@ -59,11 +66,14 @@ export function MemoryPhotoLightbox({
   playerNameById,
   categoryLabels,
   canDelete,
+  canEdit = false,
   togglingTagId,
+  tagSectionRef,
   onClose,
   onIndexChange,
   onToggleTag,
   onDeletePhoto,
+  onOpenEdit,
 }: MemoryPhotoLightboxProps) {
   const [tagSearch, setTagSearch] = useState('');
   const [shareHint, setShareHint] = useState('');
@@ -149,9 +159,22 @@ export function MemoryPhotoLightbox({
             <p className="text-[11px] text-slate-500 tabular-nums">
               {activeIndex + 1}/{photos.length} •{' '}
               {new Date(photo.created_at).toLocaleDateString('vi-VN')}
+              {photo.edited_at ? ' • Đã chỉnh sửa' : ''}
             </p>
           </div>
           <div className="flex items-center gap-1 shrink-0">
+            {canEdit && onOpenEdit && (
+              <button
+                type="button"
+                data-testid="memory-photo-edit-btn"
+                onClick={() => onOpenEdit(photo)}
+                aria-label="Sửa thông tin"
+                className="min-h-[44px] px-2.5 rounded-full hover:bg-[#ECFDF5] text-[#0F3D2E] text-xs font-bold inline-flex items-center gap-1"
+              >
+                <Pencil className="w-4 h-4" />
+                <span className="hidden sm:inline">Sửa thông tin</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void handleShare()}
@@ -254,7 +277,7 @@ export function MemoryPhotoLightbox({
           {photo.caption && <p className="text-sm text-slate-800">{photo.caption}</p>}
 
           {/* Tagged Players (memory_photo_tags) */}
-          <div className="space-y-2">
+          <div ref={tagSectionRef} className="space-y-2">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
               <UserPlus className="w-4 h-4 text-[#0F3D2E]" />
               <span>Gắn thẻ VĐV trong ảnh ({taggedIds.length})</span>

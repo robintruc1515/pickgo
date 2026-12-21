@@ -17,6 +17,7 @@ import {
   BarChart3,
   ChevronDown,
   ChevronUp,
+  Pencil,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { PersonalFormTab } from '@/components/profile/personal-form/PersonalFormTab';
@@ -46,13 +47,24 @@ import { ClubHistoryPanel } from '@/components/profile/club-history-panel';
 import { TrophyCabinetPanel } from '@/components/social/trophy-cabinet-panel';
 import { SmartImage } from '@/components/ui/smart-image';
 import { BADGE_RARITY_META, type BadgeRarity } from '@/lib/club-badges';
+import {
+  EditPostModal,
+  type EditablePostMediaItem,
+  type EditedPostSavedPatch,
+} from '@/components/social/edit-post-modal';
+import type { MentionMember } from '@/components/social/mention-textarea';
 
 export interface ProfilePostGridItem {
   postId: string;
+  clubId?: string;
   content: string;
+  feelingTag?: string | null;
+  visibility?: string;
   createdAt: string;
+  editedAt?: string | null;
   imageUrl: string | null;
   thumbnailUrl?: string | null;
+  media?: EditablePostMediaItem[];
 }
 
 export interface ProfileInviteItem {
@@ -129,9 +141,31 @@ export function ProfileInstagramTabs({
   const supabase = createClient();
   const [activeTab, setActiveTab] = useState<'posts' | 'tagged' | 'achievements' | 'form' | 'club_history'>('posts');
   const [highlightIndex, setHighlightIndex] = useState<number | null>(null);
+  const [posts, setPosts] = useState<ProfilePostGridItem[]>(postGrid);
   const [selectedPost, setSelectedPost] = useState<ProfilePostGridItem | null>(null);
+  const [editingPost, setEditingPost] = useState<ProfilePostGridItem | null>(null);
+  const [editMembers, setEditMembers] = useState<MentionMember[]>([]);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [inviteList, setInviteList] = useState(invitations);
   const [showH2H, setShowH2H] = useState(false);
+
+  const openEditProfilePost = async (item: ProfilePostGridItem) => {
+    setEditingPost(item);
+    if (item.clubId) {
+      const { data } = await supabase
+        .from('v_club_member_profiles')
+        .select('user_id, display_name, avatar_url, role')
+        .eq('club_id', item.clubId);
+      setEditMembers(
+        (data ?? []).map((m) => ({
+          user_id: m.user_id,
+          display_name: m.display_name || 'Thành viên',
+          avatar_url: m.avatar_url,
+          role: m.role,
+        })),
+      );
+    }
+  };
 
   const handleDeclineInvite = async (invId: string) => {
     await supabase
@@ -216,7 +250,7 @@ export function ProfileInstagramTabs({
       <div className="mt-0 md:mt-3 px-0 space-y-2 md:space-y-3">
         {/* Tab 1: Lưới ảnh 3 cột */}
         {activeTab === 'posts' && (
-          postGrid.length === 0 ? (
+          posts.length === 0 ? (
             <div className={cn(HUB_CARD_CLASS, 'py-6 flex flex-col items-center gap-3 text-center')}>
               <p className="text-[13.5px] text-slate-600">
                 🎄 Lưu giữ mùa Giáng sinh rực rỡ — Bạn chưa đăng khoảnh khắc nào lên Tường nhà CLB.
@@ -231,7 +265,7 @@ export function ProfileInstagramTabs({
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-0.5 md:gap-2">
-              {postGrid.map((item) => (
+              {posts.map((item) => (
                 <button
                   key={item.postId}
                   type="button"
@@ -473,21 +507,103 @@ export function ProfileInstagramTabs({
       )}
 
       {selectedPost && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl">
-            <div className="p-3 border-b flex items-center justify-between">
-              <span className="text-xs text-gray-500">
-                {new Date(selectedPost.createdAt).toLocaleString('vi-VN')}
-              </span>
-              <button type="button" onClick={() => setSelectedPost(null)}>
-                <X className="w-5 h-5 text-gray-500" />
-              </button>
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+          onClick={() => setSelectedPost(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-3 py-2 border-b flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-gray-500 min-w-0">
+                <span>{new Date(selectedPost.createdAt).toLocaleString('vi-VN')}</span>
+                {selectedPost.editedAt && (
+                  <>
+                    <span>•</span>
+                    <span className="italic">Đã chỉnh sửa</span>
+                  </>
+                )}
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                {selectedPost.clubId && (
+                  <button
+                    type="button"
+                    onClick={() => void openEditProfilePost(selectedPost)}
+                    className="min-h-[36px] px-2.5 rounded-lg bg-[#ECFDF5] text-[#0F3D2E] text-xs font-bold inline-flex items-center gap-1 hover:bg-[#D1FAE5]"
+                  >
+                    <Pencil className="w-3.5 h-3.5" /> Chỉnh sửa
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedPost(null)}
+                  aria-label="Đóng"
+                  className="min-w-[36px] min-h-[36px] rounded-full hover:bg-gray-100 flex items-center justify-center"
+                >
+                  <X className="w-5 h-5 text-gray-500" />
+                </button>
+              </div>
             </div>
-            {selectedPost.imageUrl && (
-              <img src={selectedPost.imageUrl} alt="" className="w-full max-h-[60vh] object-contain bg-black" />
+            {(selectedPost.imageUrl || selectedPost.thumbnailUrl) && (
+              <SmartImage
+                thumbnailSrc={selectedPost.thumbnailUrl}
+                fullSrc={selectedPost.imageUrl}
+                storageBucket="club-media"
+                alt=""
+                className="w-full max-h-[60vh] bg-black"
+                imgClassName="w-full max-h-[60vh] object-contain"
+              />
             )}
             <p className="p-4 text-sm text-gray-900 whitespace-pre-wrap">{selectedPost.content}</p>
           </div>
+        </div>
+      )}
+
+      {editingPost && editingPost.clubId && (
+        <EditPostModal
+          open={Boolean(editingPost)}
+          post={{
+            id: editingPost.postId,
+            club_id: editingPost.clubId,
+            content: editingPost.content,
+            feeling_tag: editingPost.feelingTag ?? null,
+            visibility: editingPost.visibility ?? 'club_only',
+            media: editingPost.media ?? [],
+          }}
+          members={editMembers}
+          isStaff={activeClubs.some(
+            (c) => c.id === editingPost.clubId && ['owner', 'admin'].includes(c.role),
+          )}
+          onClose={() => setEditingPost(null)}
+          onSaved={(patch: EditedPostSavedPatch) => {
+            const first = patch.media[0];
+            const nextItem: ProfilePostGridItem = {
+              ...editingPost,
+              content: patch.content,
+              feelingTag: patch.feeling_tag,
+              visibility: patch.visibility,
+              editedAt: patch.edited_at,
+              media: patch.media,
+              thumbnailUrl: first?.thumbnailSignedUrl ?? first?.signedUrl ?? null,
+              imageUrl: first?.signedUrl ?? first?.thumbnailSignedUrl ?? null,
+            };
+            setPosts((prev) =>
+              prev.map((p) => (p.postId === nextItem.postId ? nextItem : p)),
+            );
+            setSelectedPost(nextItem);
+            setToastMsg('✓ Đã cập nhật khoảnh khắc');
+            setTimeout(() => setToastMsg(null), 2600);
+          }}
+        />
+      )}
+
+      {toastMsg && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[110] rounded-full bg-[#0F3D2E] text-white px-4 py-2.5 text-xs font-bold shadow-xl border border-[#C9A227]/50 whitespace-nowrap"
+        >
+          {toastMsg}
         </div>
       )}
     </div>

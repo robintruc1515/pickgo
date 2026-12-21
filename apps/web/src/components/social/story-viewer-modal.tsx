@@ -10,10 +10,13 @@ import {
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
+  MoreHorizontal,
+  Pencil,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import type { StorySticker } from '@/components/social/story-composer-modal';
+import { EditStorySheet } from '@/components/social/EditStorySheet';
 import { UserProfileLink } from '@/components/UserProfileLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,7 +35,9 @@ export interface StoryItem {
   caption: string | null;
   stickers: StorySticker[];
   is_highlight: boolean;
+  highlight_title?: string | null;
   created_at: string;
+  edited_at?: string | null;
   signedUrl?: string;
 }
 
@@ -58,11 +63,16 @@ export function StoryViewerModal({
   const [replyText, setReplyText] = useState('');
   const [floatingEmoji, setFloatingEmoji] = useState<string | null>(null);
   const [viewersOpen, setViewersOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [storyOverrides, setStoryOverrides] = useState<Record<string, Partial<StoryItem>>>({});
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [viewCount, setViewCount] = useState(0);
   const [viewersList, setViewersList] = useState<Array<{ viewer_user_id: string; viewed_at: string }>>([]);
   const [rsvpDone, setRsvpDone] = useState(false);
 
-  const story = stories[index];
+  const rawStory = stories[index];
+  const story = rawStory ? { ...rawStory, ...(storyOverrides[rawStory.id] ?? {}) } : undefined;
 
   const markViewed = useCallback(
     async (storyId: string) => {
@@ -93,7 +103,7 @@ export function StoryViewerModal({
   }, [story, currentUserId, markViewed, supabase]);
 
   useEffect(() => {
-    if (!story || paused || viewersOpen) return;
+    if (!story || paused || viewersOpen || menuOpen || editOpen) return;
     const durationMs = Math.max(3, story.duration_sec || 5) * 1000;
     const stepMs = 50;
     const timer = setInterval(() => {
@@ -112,7 +122,7 @@ export function StoryViewerModal({
     }, stepMs);
 
     return () => clearInterval(timer);
-  }, [story, paused, viewersOpen, index, stories.length, onClose]);
+  }, [story, paused, viewersOpen, menuOpen, editOpen, index, stories.length, onClose]);
 
   if (!story) return null;
 
@@ -226,17 +236,59 @@ export function StoryViewerModal({
                   hour: '2-digit',
                   minute: '2-digit',
                 })}
+                {story.edited_at ? ' • Đã chỉnh sửa' : ''}
               </p>
             </div>
           </UserProfileLink>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-w-[44px] min-h-[44px] rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0 relative">
+            {isAuthor && (
+              <>
+                <button
+                  type="button"
+                  data-testid="story-menu-btn"
+                  onClick={() => setMenuOpen((v) => !v)}
+                  aria-label="Tùy chọn tin"
+                  className="min-w-[44px] min-h-[44px] rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center"
+                >
+                  <MoreHorizontal className="w-5 h-5" />
+                </button>
+                {menuOpen && (
+                  <div className="absolute right-12 top-12 z-40 w-44 rounded-xl bg-white text-slate-900 shadow-2xl border border-slate-100 py-1 text-xs font-bold">
+                    <button
+                      type="button"
+                      data-testid="story-edit-btn"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setEditOpen(true);
+                      }}
+                      className="w-full min-h-[44px] px-3.5 flex items-center gap-2 hover:bg-[#ECFDF5] text-[#0F3D2E]"
+                    >
+                      <Pencil className="w-4 h-4" /> Chỉnh sửa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void handleToggleHighlight();
+                      }}
+                      className="w-full min-h-[44px] px-3.5 flex items-center gap-2 hover:bg-slate-50 text-slate-700"
+                    >
+                      <Star className="w-4 h-4 text-[#C9A227]" />
+                      {story.is_highlight ? 'Bỏ Highlight' : 'Lưu Highlight'}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-w-[44px] min-h-[44px] rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -420,6 +472,38 @@ export function StoryViewerModal({
               </UserProfileLink>
             ))
           )}
+        </div>
+      )}
+
+      {editOpen && (
+        <EditStorySheet
+          open={editOpen}
+          story={story}
+          onClose={() => setEditOpen(false)}
+          onSaved={(patch) => {
+            setStoryOverrides((prev) => ({
+              ...prev,
+              [story.id]: {
+                caption: patch.caption,
+                is_highlight: patch.is_highlight,
+                highlight_title: patch.highlight_title,
+                stickers: patch.stickers,
+                edited_at: patch.edited_at,
+              },
+            }));
+            setToastMsg('✓ Đã cập nhật tin 24h');
+            setTimeout(() => setToastMsg(null), 2400);
+            if (onRefresh) void onRefresh();
+          }}
+        />
+      )}
+
+      {toastMsg && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[110] rounded-full bg-[#0F3D2E] text-white px-4 py-2 text-xs font-bold shadow-xl border border-[#C9A227]/50 whitespace-nowrap"
+        >
+          {toastMsg}
         </div>
       )}
     </div>

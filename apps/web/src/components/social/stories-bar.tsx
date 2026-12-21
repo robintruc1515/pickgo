@@ -82,7 +82,7 @@ export function StoriesBar({
 
     const storyQuery = supabase
       .from('club_stories')
-      .select('id, club_id, author_user_id, media_path, thumbnail_path, media_type, duration_sec, caption, stickers, is_highlight, created_at')
+      .select('id, club_id, author_user_id, media_path, thumbnail_path, media_type, duration_sec, caption, stickers, is_highlight, highlight_title, created_at, edited_at')
       .is('deleted_at', null)
       .gt('expires_at', new Date().toISOString())
       .order('created_at', { ascending: false })
@@ -152,7 +152,9 @@ export function StoriesBar({
         caption: s.caption,
         stickers: Array.isArray(s.stickers) ? (s.stickers as unknown as StorySticker[]) : [],
         is_highlight: s.is_highlight,
+        highlight_title: (s as { highlight_title?: string | null }).highlight_title ?? null,
         created_at: s.created_at,
+        edited_at: (s as { edited_at?: string | null }).edited_at ?? null,
         signedUrl: signedUrl ?? undefined,
         thumbnailSignedUrl: thumbnailSignedUrl ?? undefined,
       };

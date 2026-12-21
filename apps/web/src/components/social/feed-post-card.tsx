@@ -12,6 +12,10 @@ import {
 } from '@/lib/media/feed-media-layout';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { getBatchedSignedUrl } from '@/lib/storage/signed-url-batcher';
+import {
+  EditPostModal,
+  type EditedPostSavedPatch,
+} from '@/components/social/edit-post-modal';
 import { buildPublicAppUrl } from '@/lib/app-url';
 import {
   ThumbsUp,
@@ -20,6 +24,7 @@ import {
   Bookmark,
   MoreHorizontal,
   Pin,
+  Pencil,
   Trash2,
   Globe,
   Lock,
@@ -128,6 +133,7 @@ export interface FeedPostData {
   feeling_tag: string | null;
   share_count: number;
   created_at: string;
+  edited_at?: string | null;
   poll_id: string | null;
   metadata?: Record<string, unknown> | null;
   tournament?: {
@@ -153,6 +159,7 @@ export function FeedPostCard({
   members,
   onReload,
   onSelectClub,
+  onPostUpdated,
 }: {
   post: FeedPostData;
   priority?: boolean;
@@ -161,6 +168,7 @@ export function FeedPostCard({
   members: MentionMember[];
   onReload: () => void | Promise<void>;
   onSelectClub?: (clubId: string) => void;
+  onPostUpdated?: (postId: string, patch: Partial<FeedPostData>) => void;
 }) {
   const supabase = createClient();
   const [activeSlide, setActiveSlide] = useState(0);
@@ -175,6 +183,8 @@ export function FeedPostCard({
   const lastTapRef = useRef(0);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [reactPickerOpen, setReactPickerOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -545,6 +555,14 @@ export function FeedPostCard({
             </div>
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-slate-500 mt-0.5">
               <span>{new Date(post.created_at).toLocaleString('vi-VN')}</span>
+              {post.edited_at && (
+                <>
+                  <span>•</span>
+                  <span className="italic text-slate-500" data-testid="feed-post-edited-badge">
+                    Đã chỉnh sửa
+                  </span>
+                </>
+              )}
               {post.club_name && (
                 <>
                   <span>•</span>
@@ -590,14 +608,28 @@ export function FeedPostCard({
             <MoreHorizontal className="w-5 h-5" />
           </button>
           {menuOpen && (
-            <div className="absolute right-0 top-10 z-20 w-44 rounded-xl bg-white border shadow-xl py-1 text-xs font-semibold">
+            <div className="absolute right-0 top-10 z-20 w-48 rounded-xl bg-white border shadow-xl py-1 text-xs font-semibold">
+              {post.author_user_id === currentUserId && (
+                <button
+                  type="button"
+                  data-testid="feed-post-edit-btn"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setEditOpen(true);
+                  }}
+                  className="w-full px-3.5 min-h-[44px] flex items-center gap-2 hover:bg-[#ECFDF5] text-[#0F3D2E]"
+                >
+                  <Pencil className="w-4 h-4" />
+                  Chỉnh sửa bài viết
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
                   setDetailOpen(true);
                 }}
-                className="w-full px-3.5 min-h-[40px] flex items-center gap-2 hover:bg-gray-50"
+                className="w-full px-3.5 min-h-[44px] flex items-center gap-2 hover:bg-gray-50"
               >
                 <MessageCircle className="w-4 h-4 text-[#0F3D2E]" />
                 Xem chi tiết
@@ -1399,6 +1431,59 @@ export function FeedPostCard({
         }
         onClose={() => setVenueDetailOpen(false)}
       />
+
+      {/* Edit Post Modal (Author Only) */}
+      {editOpen && (
+        <EditPostModal
+          open={editOpen}
+          post={{
+            id: post.id,
+            club_id: post.club_id,
+            content: post.content,
+            feeling_tag: post.feeling_tag,
+            visibility: post.visibility,
+            media: post.media,
+          }}
+          members={members}
+          isStaff={isStaff}
+          onClose={() => setEditOpen(false)}
+          onSaved={(patch: EditedPostSavedPatch) => {
+            onPostUpdated?.(post.id, {
+              content: patch.content,
+              feeling_tag: patch.feeling_tag,
+              visibility: patch.visibility,
+              edited_at: patch.edited_at,
+              media: patch.media.map((m) => ({
+                id: m.id,
+                storage_path: m.storage_path,
+                thumbnail_path: m.thumbnail_path ?? null,
+                media_type: m.media_type,
+                signedUrl: m.signedUrl,
+                thumbnailSignedUrl: m.thumbnailSignedUrl,
+                tags: (m.tags ?? []).map((t) => ({
+                  id: t.id ?? `${m.id}-${t.tagged_user_id}-${t.pos_x}`,
+                  tagged_user_id: t.tagged_user_id,
+                  display_name: t.display_name,
+                  pos_x: t.pos_x,
+                  pos_y: t.pos_y,
+                })),
+              })),
+            });
+            setToastMsg('✓ Đã cập nhật khoảnh khắc');
+            setTimeout(() => setToastMsg(null), 2600);
+            void onReload();
+          }}
+        />
+      )}
+
+      {toastMsg && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[110] rounded-full bg-[#0F3D2E] text-white px-4 py-2.5 text-xs font-bold shadow-xl border border-[#C9A227]/50 whitespace-nowrap"
+        >
+          {toastMsg}
+        </div>
+      )}
     </article>
   );
 }

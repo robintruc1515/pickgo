@@ -986,6 +986,7 @@ export type Database = {
           created_by: string;
           created_at: string;
           updated_at: string;
+          edited_at: string | null;
           deleted_at: string | null;
           deleted_by: string | null;
         };
@@ -1504,6 +1505,7 @@ export type Database = {
           created_by: string;
           created_at: string;
           updated_at: string;
+          edited_at: string | null;
           deleted_at: string | null;
           deleted_by: string | null;
         };
@@ -2789,6 +2791,7 @@ export type Database = {
           share_count: number;
           created_at: string;
           updated_at: string;
+          edited_at: string | null;
           deleted_at: string | null;
         };
         Insert: {
@@ -2814,6 +2817,7 @@ export type Database = {
           title?: string | null;
           content?: string;
           is_pinned?: boolean;
+          is_public?: boolean;
           visibility?: string;
           location_label?: string | null;
           venue_id?: string | null;
@@ -2821,6 +2825,7 @@ export type Database = {
           checkin_area?: string | null;
           feeling_tag?: string | null;
           share_count?: number;
+          edited_at?: string | null;
           deleted_at?: string | null;
         };
         Relationships: [];
@@ -2985,6 +2990,8 @@ export type Database = {
           taken_at: string | null;
           is_pinned_hero: boolean;
           created_at: string;
+          updated_at: string;
+          edited_at: string | null;
         };
         Insert: {
           id?: string;
@@ -2996,10 +3003,16 @@ export type Database = {
           category?: string | null;
           taken_at?: string | null;
           is_pinned_hero?: boolean;
+          edited_at?: string | null;
         };
         Update: {
+          album_id?: string;
           caption?: string | null;
+          category?: string | null;
+          taken_at?: string | null;
           is_pinned_hero?: boolean;
+          edited_at?: string | null;
+          updated_at?: string;
         };
         Relationships: [];
       };
@@ -3461,6 +3474,8 @@ export type Database = {
           highlight_title: string | null;
           expires_at: string;
           created_at: string;
+          updated_at: string;
+          edited_at: string | null;
           deleted_at: string | null;
         };
         Insert: {
@@ -3479,8 +3494,12 @@ export type Database = {
           expires_at?: string;
         };
         Update: {
+          caption?: string | null;
+          stickers?: Json;
           is_highlight?: boolean;
           highlight_title?: string | null;
+          edited_at?: string | null;
+          updated_at?: string;
           deleted_at?: string | null;
         };
         Relationships: [];

@@ -108,7 +108,7 @@ export function ZaloFeedPanel({
 
   const loadFeed = useCallback(async () => {
     const postSelect =
-      'id, club_id, author_user_id, tournament_id, post_type, content, is_pinned, visibility, location_label, venue_id, checkin_venue_name, checkin_area, feeling_tag, share_count, created_at, metadata, tournaments(id, name, slug, status, start_date, location), pickleball_venues(id, name, address, district, city, lat, lng, is_verified, usage_count)';
+      'id, club_id, author_user_id, tournament_id, post_type, content, is_pinned, visibility, location_label, venue_id, checkin_venue_name, checkin_area, feeling_tag, share_count, created_at, edited_at, metadata, tournaments(id, name, slug, status, start_date, location), pickleball_venues(id, name, address, district, city, lat, lng, is_verified, usage_count)';
 
     const memberQuery = supabase
       .from('v_club_member_profiles')
@@ -508,6 +508,7 @@ export function ZaloFeedPanel({
         feeling_tag: p.feeling_tag,
         share_count: p.share_count,
         created_at: p.created_at,
+        edited_at: (p as { edited_at?: string | null }).edited_at ?? null,
         poll_id: pMap[p.id] || metaPollId,
         metadata: (p.metadata as Record<string, unknown> | null) ?? null,
         tournament: tour,
@@ -818,6 +819,11 @@ export function ZaloFeedPanel({
               members={members}
               onReload={loadFeed}
               onSelectClub={onSelectClub}
+              onPostUpdated={(postId, patch) => {
+                setPosts((prev) =>
+                  prev.map((item) => (item.id === postId ? { ...item, ...patch } : item)),
+                );
+              }}
             />
           ))}
           {hasMore && (

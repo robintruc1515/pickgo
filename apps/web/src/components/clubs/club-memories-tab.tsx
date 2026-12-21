@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
@@ -39,6 +39,7 @@ import { Badge } from '@/components/ui/badge';
 import { SmartImage } from '@/components/ui/smart-image';
 import { cn } from '@/lib/utils';
 import type { LightboxMemoryPhoto } from '@/components/clubs/memory-photo-lightbox';
+import { EditMemoryPhotoSheet } from '@/components/clubs/EditMemoryPhotoSheet';
 
 const ImportDriveToMemoryModal = dynamic(
   () =>
@@ -131,11 +132,12 @@ type AlbumInnerFilter =
 
 const PHOTO_CATEGORIES: Array<{ value: string; label: string }> = [
   { value: 'all', label: 'Tất cả' },
-  { value: 'podium', label: '🏆 Podium' },
+  { value: 'opening', label: '🎉 Khai mạc' },
+  { value: 'podium', label: '🏆 Trao giải' },
   { value: 'match', label: '🎾 Thi đấu' },
   { value: 'gala', label: '🥂 Gala' },
   { value: 'highlight', label: '✨ Khoảnh khắc' },
-  { value: 'general', label: '📷 Đời thường' },
+  { value: 'general', label: '📷 Giao lưu' },
 ];
 
 const CATEGORY_LABEL_MAP: Record<string, string> = Object.fromEntries(
@@ -203,6 +205,9 @@ export function ClubMemoriesTab({
     index: number;
   } | null>(null);
   const [togglingTagId, setTogglingTagId] = useState<string | null>(null);
+  const [editingPhoto, setEditingPhoto] = useState<LightboxMemoryPhoto | null>(null);
+  const [editToast, setEditToast] = useState<string | null>(null);
+  const tagSectionRef = useRef<HTMLDivElement | null>(null);
   const [deepLinkHandled, setDeepLinkHandled] = useState(false);
 
   const currentUserPlayerIds = useMemo(
@@ -343,7 +348,7 @@ export function ClubMemoriesTab({
       try {
         const activeFilter = filterOverride ?? albumInnerFilters[albumId] ?? { kind: 'all' };
         const selectCols =
-          'id, album_id, storage_path, caption, category, created_at, source_type, drive_subfolder_id, drive_subfolder_name, original_url, download_url, drive_sync_status';
+          'id, album_id, uploaded_by, storage_path, caption, category, taken_at, created_at, edited_at, source_type, drive_subfolder_id, drive_subfolder_name, original_url, download_url, drive_sync_status';
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const sb = supabase as any;
@@ -1541,15 +1546,85 @@ export function ClubMemoriesTab({
           clubPlayers={clubPlayers}
           playerNameById={playerNameById}
           categoryLabels={CATEGORY_LABEL_MAP}
-          canDelete={isStaff}
+          canDelete={
+            isStaff ||
+            activeLightboxPhotos[lightboxState.index]?.uploaded_by === currentUserId
+          }
+          canEdit={
+            isStaff ||
+            activeLightboxPhotos[lightboxState.index]?.uploaded_by === currentUserId
+          }
           togglingTagId={togglingTagId}
+          tagSectionRef={tagSectionRef}
           onClose={() => setLightboxState(null)}
           onIndexChange={(nextIndex) =>
             setLightboxState((prev) => (prev ? { ...prev, index: nextIndex } : null))
           }
           onToggleTag={handleToggleTag}
           onDeletePhoto={handleDeletePhoto}
+          onOpenEdit={(photo) => setEditingPhoto(photo)}
         />
+      )}
+
+      {editingPhoto && (
+        <EditMemoryPhotoSheet
+          open={Boolean(editingPhoto)}
+          clubId={clubId}
+          photo={editingPhoto}
+          writableAlbums={albums
+            .filter((al) => !al.source_tournament_album_id)
+            .map((al) => ({ id: al.id, title: al.title }))}
+          onClose={() => setEditingPhoto(null)}
+          onFocusTags={() => {
+            setTimeout(() => {
+              tagSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 120);
+          }}
+          onSaved={({ photoId, caption, category, album_id, edited_at }) => {
+            setPhotosByAlbum((prev) => {
+              const next: Record<string, PhotoRow[]> = {};
+              let movedPhoto: PhotoRow | null = null;
+              for (const [aid, list] of Object.entries(prev)) {
+                const updated: PhotoRow[] = [];
+                for (const item of list) {
+                  if (item.id === photoId) {
+                    const patched: PhotoRow = {
+                      ...item,
+                      caption,
+                      category,
+                      album_id,
+                      edited_at,
+                    };
+                    if (aid !== album_id) {
+                      movedPhoto = patched;
+                      continue;
+                    }
+                    updated.push(patched);
+                  } else {
+                    updated.push(item);
+                  }
+                }
+                next[aid] = updated;
+              }
+              if (movedPhoto) {
+                next[album_id] = [movedPhoto, ...(next[album_id] ?? [])];
+                setLightboxState({ albumId: album_id, index: 0 });
+              }
+              return next;
+            });
+            setEditToast('✓ Đã cập nhật ảnh kỷ niệm');
+            setTimeout(() => setEditToast(null), 2600);
+          }}
+        />
+      )}
+
+      {editToast && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[110] rounded-full bg-[#0F3D2E] text-white px-4 py-2.5 text-xs font-bold shadow-xl border border-[#C9A227]/50 whitespace-nowrap"
+        >
+          {editToast}
+        </div>
       )}
 
       {tourLightboxState && activeTourAlbum?.source_tournament_album && activeTourPhotos.length > 0 && (
