@@ -51,7 +51,9 @@ function extractClubIdFromFolder(scope: string, folder: string): string | null {
 function extractTournamentIdFromFolder(folder: string): string | null {
   const parts = folder.split('/').filter(Boolean);
   if (
-    (parts[0] === 'tournament-logos' || parts[0] === 'tournament-payment-qr') &&
+    (parts[0] === 'tournament-logos' ||
+      parts[0] === 'tournament-payment-qr' ||
+      parts[0] === 'tournament-photos') &&
     parts[1] &&
     UUID_REGEX.test(parts[1])
   ) {
@@ -173,7 +175,8 @@ export async function POST(request: Request) {
       }
     } else if (
       folder.startsWith('tournament-logos/') ||
-      folder.startsWith('tournament-payment-qr/')
+      folder.startsWith('tournament-payment-qr/') ||
+      folder.startsWith('tournament-photos/')
     ) {
       const tournamentId = extractTournamentIdFromFolder(folder);
       if (!tournamentId) {

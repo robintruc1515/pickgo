@@ -69,7 +69,9 @@ export async function POST(request: Request) {
       allowed = Boolean(membership && ['owner', 'admin'].includes(membership.role));
     } else if (
       scope === 'public-assets' &&
-      (subFolder === 'tournament-logos' || subFolder === 'tournament-payment-qr') &&
+      (subFolder === 'tournament-logos' ||
+        subFolder === 'tournament-payment-qr' ||
+        subFolder === 'tournament-photos') &&
       ownerOrEntityId &&
       UUID_REGEX.test(ownerOrEntityId)
     ) {

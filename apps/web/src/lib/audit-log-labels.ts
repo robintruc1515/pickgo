@@ -46,6 +46,9 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   // Tournament organizers, teams, draw & player claims
   manage_tournament_organizer: 'Cập nhật nhân sự Ban Tổ Chức',
   tournament_name_updated: 'Đổi tên giải đấu',
+  tournament_photo_album_created: 'Tạo album ảnh giải đấu',
+  tournament_photo_album_synced: 'Đồng bộ album ảnh giải đấu',
+  tournament_photo_album_deleted: 'Xóa album ảnh giải đấu',
   invite_tournament_organizer_by_phone: 'Mời thành viên BTC qua SĐT',
   bulk_add_club_members_to_event: 'Thêm thành viên CLB vào nội dung',
   bulk_add_ghost_players: 'Thêm nhanh VĐV chưa có tài khoản',
@@ -133,6 +136,7 @@ const ENTITY_TYPE_LABELS_VI: Record<string, string> = {
   event: 'Nội dung',
   category: 'Nội dung',
   tournament: 'Giải đấu',
+  tournament_photo_album: 'Album ảnh giải',
   club: 'CLB',
   clubs: 'CLB',
   club_members: 'Thành viên CLB',

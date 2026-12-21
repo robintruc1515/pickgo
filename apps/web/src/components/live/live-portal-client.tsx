@@ -17,6 +17,7 @@ import {
   Timer,
   UserCheck,
   ScrollText,
+  Camera,
 } from 'lucide-react';
 import {
   computeClubVsClubSummary,
@@ -126,6 +127,14 @@ const RandomPartner8Center = dynamic(
     ),
   { ssr: false, loading: DynamicPanelSkeleton },
 );
+const TournamentPhotoGalleryTab = dynamic(
+  () =>
+    import('@/components/tournaments/tournament-photo-gallery-tab').then(
+      (m) => m.TournamentPhotoGalleryTab,
+    ),
+  { ssr: false, loading: DynamicPanelSkeleton },
+);
+import type { TournamentPhotoAlbumSummary, RosterTagOption } from '@/lib/drive-photos/types';
 import { useLiveDrawRoom } from '@/hooks/use-live-draw-room';
 import { useLiveGroupDrawRoom } from '@/hooks/use-live-group-draw-room';
 import {
@@ -309,9 +318,11 @@ export function LivePortalClient({
   initialSubMatches = [],
   initialRegistrations = [],
   standingsSnapshots = [],
+  photoAlbums = [],
+  initialPhotoId = null,
 }: {
   tournament: LiveTournament;
-  initialTab?: 'live' | 'standings' | 'schedule' | 'charter';
+  initialTab?: 'live' | 'standings' | 'schedule' | 'charter' | 'photos';
   currentUserId?: string | null;
   isPlatformAdmin?: boolean;
   bottomNavUser?: {
@@ -332,6 +343,8 @@ export function LivePortalClient({
   initialSubMatches?: TeamBattleSubMatchRow[];
   initialRegistrations?: OpRegistration[];
   standingsSnapshots?: Array<{ category_id: string; version: number; finalized_at: string }>;
+  photoAlbums?: TournamentPhotoAlbumSummary[];
+  initialPhotoId?: string | null;
 }) {
   const router = useRouter();
   const supabase = createClient();
@@ -466,7 +479,7 @@ export function LivePortalClient({
 
   const [tvMode, setTvMode] = useState(Boolean(initialDrawTvMode && isInitialGroupOrKo));
   const [bracketTvMode, setBracketTvMode] = useState(false);
-  const [tab, setTab] = useState<'live' | 'standings' | 'bracket' | 'schedule' | 'charter'>(
+  const [tab, setTab] = useState<'live' | 'standings' | 'bracket' | 'schedule' | 'charter' | 'photos'>(
     initialTab,
   );
   const [onlyMyTeamInSchedule, setOnlyMyTeamInSchedule] = useState(false);
@@ -693,6 +706,7 @@ export function LivePortalClient({
     if (sp.get('tv') === '1' || sp.get('view') === 'tv') setTvMode(true);
     if (sp.get('tab') === 'bracket') setTab('bracket');
     if (sp.get('tab') === 'charter') setTab('charter');
+    if (sp.get('tab') === 'photos') setTab('photos');
     if (sp.get('mine') === '1') {
       setOnlyMyTeamInSchedule(true);
       setTab('schedule');
@@ -1889,6 +1903,9 @@ export function LivePortalClient({
               ? [{ id: 'bracket', label: 'Sơ đồ đấu', icon: Trophy }]
               : []),
             { id: 'schedule', label: 'Lịch & Kết quả', icon: CalendarClock },
+            ...(photoAlbums.some((a) => a.synced_count > 0) || tab === 'photos'
+              ? [{ id: 'photos', label: 'Ảnh', icon: Camera }]
+              : []),
             ...(charterTextState?.trim() || tab === 'charter'
               ? [{ id: 'charter', label: 'Thể lệ', icon: ScrollText }]
               : []),
@@ -1911,6 +1928,32 @@ export function LivePortalClient({
       </header>
 
       <main className="max-w-4xl mx-auto p-4 pb-6 space-y-6">
+        {tournamentStatusState === 'completed' &&
+          photoAlbums.some((a) => a.synced_count > 0) &&
+          tab !== 'photos' && (
+            <button
+              type="button"
+              onClick={() => setTab('photos')}
+              className="w-full rounded-2xl border border-[#C9A227]/60 bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-4 py-3 text-left text-white shadow-sm flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#C9A227]/20 text-[#FDE68A]">
+                  <Camera className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold text-[#FDE68A]">
+                    Album ảnh chính thức đã sẵn sàng!
+                  </p>
+                  <p className="text-[11px] text-white/85 truncate tabular-nums">
+                    {photoAlbums.reduce((sum, a) => sum + (a.synced_count || 0), 0)} khoảnh khắc đẹp · Bấm để xem &amp; tải ảnh gốc HD
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-full bg-[#C9A227] px-2.5 py-1 text-[11px] font-extrabold text-[#0F3D2E]">
+                Xem ngay
+              </span>
+            </button>
+          )}
         <VenueChangeBanner
           venueName={venueNameState}
           previousLocation={previousLocationState}
@@ -3100,6 +3143,30 @@ export function LivePortalClient({
               />
             )}
           </div>
+        )}
+
+        {tab === 'photos' && (
+          <TournamentPhotoGalleryTab
+            tournamentId={tournament.id}
+            tournamentSlug={tournament.slug}
+            albums={photoAlbums}
+            currentUserId={resolvedUserId}
+            isAdmin={isPlatformAdmin}
+            initialPhotoId={initialPhotoId}
+            rosterOptions={
+              rosterState.reduce<RosterTagOption[]>((acc, r) => {
+                if (!r.player_id || acc.some((x) => x.playerId === r.player_id)) return acc;
+                acc.push({
+                  playerId: r.player_id,
+                  profileId: r.profile_id ?? null,
+                  displayName: r.player_name,
+                  teamName: teams.find((t) => t.id === r.team_id)?.name ?? null,
+                  source: 'roster',
+                });
+                return acc;
+              }, [])
+            }
+          />
         )}
 
         {tab === 'charter' && (

@@ -35,6 +35,13 @@ const StoryViewerModal = dynamic(
   () => import('@/components/social/story-viewer-modal').then((m) => m.StoryViewerModal),
   { ssr: false },
 );
+const TaggedTournamentPhotosStrip = dynamic(
+  () =>
+    import('@/components/profile/tagged-tournament-photos-strip').then(
+      (m) => m.TaggedTournamentPhotosStrip,
+    ),
+  { ssr: false },
+);
 import { ClubHistoryPanel } from '@/components/profile/club-history-panel';
 import { TrophyCabinetPanel } from '@/components/social/trophy-cabinet-panel';
 import { SmartImage } from '@/components/ui/smart-image';
@@ -252,19 +259,22 @@ export function ProfileInstagramTabs({
 
         {/* Tab 2: Được gắn thẻ */}
         {activeTab === 'tagged' && (
-          taggedImages.length === 0 ? (
-            <div className={cn(HUB_CARD_CLASS, 'py-8 text-center text-[13.5px] text-slate-600')}>
-              🎄 Chưa có ảnh kỷ niệm mùa lễ hội nào gắn thẻ bạn.
-            </div>
-          ) : (
-            <div className="grid grid-cols-3 gap-0.5 md:gap-2">
-              {taggedImages.map((img) => (
-                <div key={img.id} className="aspect-square rounded-none md:rounded-2xl overflow-hidden bg-slate-100 md:border md:border-slate-200/80">
-                  <SmartImage src={img.url} aspectRatio="1/1" alt="" className="w-full h-full" />
-                </div>
-              ))}
-            </div>
-          )
+          <div>
+            <TaggedTournamentPhotosStrip targetUserId={currentUserId} title="Ảnh giải đấu có bạn" />
+            {taggedImages.length === 0 ? (
+              <div className={cn(HUB_CARD_CLASS, 'py-8 text-center text-[13.5px] text-slate-600')}>
+                🎄 Chưa có ảnh kỷ niệm mùa lễ hội nào gắn thẻ bạn.
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-0.5 md:gap-2">
+                {taggedImages.map((img) => (
+                  <div key={img.id} className="aspect-square rounded-none md:rounded-2xl overflow-hidden bg-slate-100 md:border md:border-slate-200/80">
+                    <SmartImage src={img.url} aspectRatio="1/1" alt="" className="w-full h-full" />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
 
         {/* Tab 3: Thành tích & Lời mời giải */}

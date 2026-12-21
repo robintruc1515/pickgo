@@ -10,6 +10,7 @@ import {
 import { createClient, getServerUser } from '@/lib/supabase/server';
 import { LivePortalClient } from '@/components/live/live-portal-client';
 import type { TeamBattleSubMatchRow } from '@/components/tournaments/team-battle-standings-grid';
+import type { TournamentPhotoAlbumSummary } from '@/lib/drive-photos/types';
 import { ChampionVoteWidget } from '@/components/live/champion-vote-widget';
 import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
 import { PwaInstallGuide } from '@/components/pwa/pwa-install-guide';
@@ -56,7 +57,8 @@ export async function generateMetadata({
 function resolveInitialTab(
   rawTab: string | undefined,
   tournamentStatus: string,
-): 'live' | 'standings' | 'schedule' | 'charter' {
+): 'live' | 'standings' | 'schedule' | 'charter' | 'photos' {
+  if (rawTab === 'photos') return 'photos';
   if (rawTab === 'charter') return 'charter';
   if (rawTab === 'standings') return 'standings';
   if (rawTab === 'matches' || rawTab === 'schedule') return 'schedule';
@@ -69,9 +71,9 @@ export default async function LivePortalPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ tab?: string; draw?: string; view?: string }>;
+  searchParams: Promise<{ tab?: string; draw?: string; view?: string; photo?: string }>;
 }) {
-  const [{ slug }, { tab: rawTab, draw: rawDraw, view: rawView }] = await Promise.all([
+  const [{ slug }, { tab: rawTab, draw: rawDraw, view: rawView, photo: rawPhoto }] = await Promise.all([
     params,
     searchParams,
   ]);
@@ -95,6 +97,7 @@ export default async function LivePortalPage({
     { data: rawSnapshots },
     { data: rawTeamSubMatches },
     { data: isPlatformAdminRes },
+    { data: rawPhotoAlbums },
   ] = await Promise.all([
     supabase
       .from('categories')
@@ -154,6 +157,16 @@ export default async function LivePortalPage({
           rpc: (fn: string) => Promise<{ data: boolean | null; error: { message: string } | null }>;
         }).rpc('is_platform_admin')
       : Promise.resolve({ data: false, error: null }),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase as any)
+      .from('tournament_photo_albums')
+      .select(
+        'id, tournament_id, title, description, photographer_name, photographer_url, drive_folder_id, drive_folder_url, cover_photo_id, cover_thumbnail_url, source_mode, sync_status, sync_error, last_scanned_at, last_synced_at, total_files_found, synced_count, failed_count, subfolders, is_published, sort_order, created_at',
+      )
+      .eq('tournament_id', tournament.id)
+      .eq('is_published', true)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: false }),
   ]);
   const isPlatformAdmin = Boolean(isPlatformAdminRes);
 
@@ -475,6 +488,8 @@ export default async function LivePortalPage({
           }))
         }
         standingsSnapshots={standingsSnapshots}
+        photoAlbums={(rawPhotoAlbums ?? []) as TournamentPhotoAlbumSummary[]}
+        initialPhotoId={rawPhoto ?? null}
       />
 
       <div className="max-w-6xl mx-auto px-4 space-y-6">

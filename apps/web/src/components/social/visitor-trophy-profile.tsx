@@ -1,7 +1,15 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
+const TaggedTournamentPhotosStrip = dynamic(
+  () =>
+    import('@/components/profile/tagged-tournament-photos-strip').then(
+      (m) => m.TaggedTournamentPhotosStrip,
+    ),
+  { ssr: false },
+);
 import {
   ArrowLeft,
   Award,
@@ -828,25 +836,28 @@ export function VisitorTrophyProfile({
 
         {/* TAB 2: Được gắn thẻ */}
         {activeTab === 'tagged' && (
-          taggedPhotos.length > 0 ? (
-            <div className="grid grid-cols-3 gap-0.5 md:gap-2">
-              {taggedPhotos.map((img) => (
-                <div
-                  key={img.id}
-                  className="aspect-square rounded-none md:rounded-2xl overflow-hidden bg-slate-100 md:border md:border-slate-200/80"
-                >
-                  <SmartImage src={img.url} aspectRatio="1/1" alt="" className="w-full h-full" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className={cn(HUB_CARD_CLASS, 'py-8 text-center text-[13.5px] text-slate-500')}>
-              <Tag className="w-7 h-7 mx-auto mb-2 text-slate-300" />
-              {taggedCount > 0
-                ? `VĐV này được gắn thẻ trong ${taggedCount} khoảnh khắc cùng CLB.`
-                : 'Chưa có ảnh gắn thẻ nào hiển thị với bạn.'}
-            </div>
-          )
+          <div>
+            <TaggedTournamentPhotosStrip targetUserId={targetUserId} title="Ảnh giải đấu được gắn thẻ" />
+            {taggedPhotos.length > 0 ? (
+              <div className="grid grid-cols-3 gap-0.5 md:gap-2">
+                {taggedPhotos.map((img) => (
+                  <div
+                    key={img.id}
+                    className="aspect-square rounded-none md:rounded-2xl overflow-hidden bg-slate-100 md:border md:border-slate-200/80"
+                  >
+                    <SmartImage src={img.url} aspectRatio="1/1" alt="" className="w-full h-full" />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className={cn(HUB_CARD_CLASS, 'py-8 text-center text-[13.5px] text-slate-500')}>
+                <Tag className="w-7 h-7 mx-auto mb-2 text-slate-300" />
+                {taggedCount > 0
+                  ? `VĐV này được gắn thẻ trong ${taggedCount} khoảnh khắc cùng CLB.`
+                  : 'Chưa có ảnh gắn thẻ nào hiển thị với bạn.'}
+              </div>
+            )}
+          </div>
         )}
 
         {/* TAB 3: Thành tích (H2H thu gọn + Tủ Cúp + Danh hiệu + Phong độ) */}

@@ -83,6 +83,11 @@ const RandomPartner8Center = dynamic(
   () => import('./random-partner-8-center').then((m) => m.RandomPartner8Center),
   { ssr: false },
 );
+const TournamentPhotoAlbumManager = dynamic(
+  () =>
+    import('./tournament-photo-album-manager').then((m) => m.TournamentPhotoAlbumManager),
+  { ssr: false },
+);
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -2287,6 +2292,10 @@ export function TournamentOverviewClient({
                 }}
                 onPaymentUpdated={(next) => setPaymentConfigState(next)}
                 onNameUpdated={handleTournamentRenamed}
+              />
+              <TournamentPhotoAlbumManager
+                tournamentId={tournament.id}
+                tournamentSlug={tournament.slug}
               />
             </div>
           )}
