@@ -22,7 +22,7 @@ export interface LightboxMemoryPhoto {
   caption: string | null;
   category: string | null;
   created_at: string;
-  source_type?: 'upload' | 'google_drive';
+  source_type?: 'upload' | 'google_drive' | 'google_photos';
   drive_subfolder_name?: string | null;
   original_url?: string | null;
   download_url?: string | null;
@@ -37,6 +37,7 @@ interface ClubPlayerOption {
 interface MemoryPhotoLightboxProps {
   photos: LightboxMemoryPhoto[];
   activeIndex: number;
+  sourceProvider?: 'google_drive' | 'google_photos' | 'manual' | null;
   tagsByPhoto: Record<string, string[]>;
   clubPlayers: ClubPlayerOption[];
   playerNameById: Map<string, string>;
@@ -52,6 +53,7 @@ interface MemoryPhotoLightboxProps {
 export function MemoryPhotoLightbox({
   photos,
   activeIndex,
+  sourceProvider,
   tagsByPhoto,
   clubPlayers,
   playerNameById,
@@ -92,11 +94,19 @@ export function MemoryPhotoLightbox({
   if (!photo) return null;
 
   const taggedIds = tagsByPhoto[photo.id] ?? [];
-  const safeDriveDownloadUrl = isSafeHttpUrl(photo.download_url)
-    ? photo.download_url!
-    : isSafeHttpUrl(photo.original_url)
+  const isGooglePhotos =
+    photo.source_type === 'google_photos' || sourceProvider === 'google_photos';
+  const safeDriveDownloadUrl = isGooglePhotos
+    ? isSafeHttpUrl(photo.original_url)
       ? photo.original_url!
-      : null;
+      : isSafeHttpUrl(photo.download_url)
+        ? photo.download_url!
+        : null
+    : isSafeHttpUrl(photo.download_url)
+      ? photo.download_url!
+      : isSafeHttpUrl(photo.original_url)
+        ? photo.original_url!
+        : null;
 
   const handleShare = async () => {
     const url = safeDriveDownloadUrl || window.location.href;
@@ -235,7 +245,9 @@ export function MemoryPhotoLightbox({
               className="w-full min-h-[48px] rounded-2xl bg-[#C9A227] hover:bg-[#D4AF37] text-[#0F3D2E] font-extrabold text-sm flex items-center justify-center gap-2 transition"
             >
               <Download className="w-4 h-4" />
-              Tải ảnh gốc HD (Drive)
+              {isGooglePhotos
+                ? 'Xem / Tải gốc trên Google Photos'
+                : 'Tải ảnh gốc HD (Drive)'}
             </a>
           )}
 

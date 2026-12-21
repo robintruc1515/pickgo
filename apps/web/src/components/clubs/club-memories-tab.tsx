@@ -99,6 +99,7 @@ interface AlbumRow {
   season_label: string | null;
   event_date: string | null;
   cover_photo_path: string | null;
+  source_provider?: 'google_drive' | 'google_photos' | 'manual' | null;
   drive_folder_url: string | null;
   drive_folder_id: string | null;
   photographer_name: string | null;
@@ -112,7 +113,7 @@ interface AlbumRow {
 }
 
 interface PhotoRow extends LightboxMemoryPhoto {
-  source_type: 'upload' | 'google_drive';
+  source_type: 'upload' | 'google_drive' | 'google_photos';
   drive_subfolder_id: string | null;
   drive_sync_status: 'pending_thumb' | 'synced' | 'failed';
 }
@@ -427,7 +428,7 @@ export function ClubMemoriesTab({
       sb
         .from('memory_albums')
         .select(
-          'id, tournament_id, source_tournament_album_id, title, season_label, event_date, cover_photo_path, drive_folder_url, drive_folder_id, photographer_name, photographer_contact_url, drive_subfolders_json, drive_sync_status, drive_total_discovered, drive_synced_thumbs, drive_last_synced_at, source_tournament_album:tournament_photo_albums(id, tournament_id, title, cover_thumbnail_url, photographer_name, photographer_url, drive_folder_url, synced_count, total_files_found, subfolders, is_published, tournaments(name, slug))',
+          'id, tournament_id, source_tournament_album_id, title, season_label, event_date, cover_photo_path, source_provider, drive_folder_url, drive_folder_id, photographer_name, photographer_contact_url, drive_subfolders_json, drive_sync_status, drive_total_discovered, drive_synced_thumbs, drive_last_synced_at, source_tournament_album:tournament_photo_albums(id, tournament_id, title, cover_thumbnail_url, photographer_name, photographer_url, drive_folder_url, synced_count, total_files_found, subfolders, is_published, tournaments(name, slug))',
         )
         .eq('club_id', clubId)
         .order('event_date', { ascending: false })
@@ -489,7 +490,7 @@ export function ClubMemoriesTab({
               .eq('drive_sync_status', 'synced')
               .order('created_at', { ascending: false })
               .range(0, PAGE_SIZE - 1),
-            al.drive_folder_id
+            al.drive_folder_id || al.drive_folder_url
               ? sb
                   .from('memory_photos')
                   .select('id', { count: 'exact', head: true })
@@ -497,13 +498,13 @@ export function ClubMemoriesTab({
                   .eq('album_id', al.id)
                   .eq('source_type', 'upload')
               : Promise.resolve({ count: 0 }),
-            isStaff && al.drive_folder_id
+            isStaff && (al.drive_folder_id || al.drive_folder_url)
               ? sb
                   .from('memory_photos')
                   .select('id', { count: 'exact', head: true })
                   .eq('club_id', clubId)
                   .eq('album_id', al.id)
-                  .eq('source_type', 'google_drive')
+                  .in('source_type', ['google_drive', 'google_photos'])
                   .eq('drive_sync_status', 'failed')
               : Promise.resolve({ count: 0 }),
           ]);
@@ -513,7 +514,7 @@ export function ClubMemoriesTab({
         setTotalByAlbum((prev) => ({ ...prev, [al.id]: Number(count ?? signed.length) }));
         setHasMixedSourcesByAlbum((prev) => ({
           ...prev,
-          [al.id]: Boolean(al.drive_folder_id) && Number(uploadCount ?? 0) > 0,
+          [al.id]: Boolean(al.drive_folder_id || al.drive_folder_url) && Number(uploadCount ?? 0) > 0,
         }));
         setFailedCountByAlbum((prev) => ({ ...prev, [al.id]: Number(failedCount ?? 0) }));
         await loadTagsForPhotoIds(signed.map((p) => p.id));
@@ -777,6 +778,9 @@ export function ClubMemoriesTab({
     [clubPlayers],
   );
 
+  const activeLightboxAlbum = lightboxState
+    ? albums.find((a) => a.id === lightboxState.albumId) ?? null
+    : null;
   const activeLightboxPhotos = lightboxState ? photosByAlbum[lightboxState.albumId] ?? [] : [];
   const activeTourAlbum = tourLightboxState
     ? albums.find((a) => a.id === tourLightboxState.albumId) ?? null
@@ -816,7 +820,7 @@ export function ClubMemoriesTab({
                   className="min-h-[44px] rounded-xl bg-[#C9A227] hover:bg-[#D4AF37] text-[#0F3D2E] font-extrabold text-xs px-3"
                 >
                   <FolderOpen className="w-4 h-4" />
-                  📁 Thêm từ Google Drive
+                  📁 Thêm từ Drive / Photos
                 </Button>
               </div>
             </div>
@@ -1036,7 +1040,9 @@ export function ClubMemoriesTab({
                           <span className="font-medium text-slate-600">
                             {isCurated
                               ? 'Liên kết trực tiếp từ Giải đấu'
-                              : 'Album đồng bộ từ Google Drive'}
+                              : al.source_provider === 'google_photos'
+                                ? 'Album đồng bộ từ Google Photos'
+                                : 'Album đồng bộ từ Google Drive'}
                           </span>
                         )}
                       </div>
@@ -1057,7 +1063,9 @@ export function ClubMemoriesTab({
                             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white px-3.5 text-xs font-bold shrink-0"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
-                            Mở toàn bộ trên Google Drive
+                            {!isCurated && al.source_provider === 'google_photos'
+                              ? 'Mở trọn bộ trên Google Photos'
+                              : 'Mở toàn bộ trên Google Drive'}
                           </a>
                         )}
                       </div>
@@ -1074,15 +1082,17 @@ export function ClubMemoriesTab({
                           onClick={() => setDriveModal({ open: true, mode: 'attach', album: al })}
                           className="min-h-[40px] rounded-xl text-xs font-bold border-[#0F3D2E]/25 text-[#0F3D2E]"
                         >
-                          {al.drive_folder_id ? (
+                          {al.drive_folder_id || al.drive_folder_url ? (
                             <>
                               <RefreshCw className="w-3.5 h-3.5" />
-                              Đồng bộ ảnh mới từ Drive
+                              {al.source_provider === 'google_photos'
+                                ? 'Đồng bộ ảnh mới từ Photos'
+                                : 'Đồng bộ ảnh mới từ Drive'}
                             </>
                           ) : (
                             <>
                               <FolderOpen className="w-3.5 h-3.5" />
-                              Nhập thêm từ Drive
+                              Nhập thêm từ Drive / Photos
                             </>
                           )}
                         </Button>
@@ -1446,6 +1456,7 @@ export function ClubMemoriesTab({
         <MemoryPhotoLightbox
           photos={activeLightboxPhotos}
           activeIndex={lightboxState.index}
+          sourceProvider={activeLightboxAlbum?.source_provider}
           tagsByPhoto={tagsByPhoto}
           clubPlayers={clubPlayers}
           playerNameById={playerNameById}

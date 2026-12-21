@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { isR2Configured } from '@/lib/r2/config';
 import { verifyClubStaffAccess } from '@/lib/drive-photos/auth';
 import { fetchDriveThumbnailBuffer } from '@/lib/drive-photos/drive-client';
-import { normalizeDriveThumbnailUrl } from '@/lib/drive-photos/drive-url';
+import { isSafeGoogleMediaUrl, normalizeDriveThumbnailUrl } from '@/lib/drive-photos/drive-url';
 import { optimizeAndUploadDriveThumb } from '@/lib/drive-photos/thumb-uploader';
 
 export const preferredRegion = 'sin1';
@@ -12,9 +12,11 @@ export const maxDuration = 60;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONCURRENCY = 5;
+const EXTERNAL_SOURCES = ['google_drive', 'google_photos'] as const;
 
 interface PendingMemoryPhoto {
   id: string;
+  source_type: 'google_drive' | 'google_photos';
   drive_file_id: string | null;
   drive_thumbnail_hint: string | null;
 }
@@ -80,10 +82,10 @@ export async function POST(
     const statuses = retryFailed ? ['pending_thumb', 'failed'] : ['pending_thumb'];
     const { data: batchRows, error: queryErr } = await sb
       .from('memory_photos')
-      .select('id, drive_file_id, drive_thumbnail_hint')
+      .select('id, source_type, drive_file_id, drive_thumbnail_hint')
       .eq('album_id', albumId)
       .eq('club_id', clubId)
-      .eq('source_type', 'google_drive')
+      .in('source_type', EXTERNAL_SOURCES)
       .in('drive_sync_status', statuses)
       .order('created_at', { ascending: true })
       .limit(batchSize);
@@ -103,21 +105,29 @@ export async function POST(
         slice.map(async (photo) => {
           const driveFileId = photo.drive_file_id;
           if (!driveFileId) {
-            throw new Error('MISSING_DRIVE_FILE_ID');
+            throw new Error('MISSING_EXTERNAL_FILE_ID');
           }
-          const sourceUrl =
-            normalizeDriveThumbnailUrl(photo.drive_thumbnail_hint, 800) ??
-            `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveFileId)}&sz=w800`;
 
           let fetched;
-          try {
-            fetched = await fetchDriveThumbnailBuffer(sourceUrl, 8_000);
-          } catch (primaryErr) {
-            const fallbackUrl = `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveFileId)}&sz=w800`;
-            if (fallbackUrl !== sourceUrl) {
-              fetched = await fetchDriveThumbnailBuffer(fallbackUrl, 8_000);
-            } else {
-              throw primaryErr;
+          if (photo.source_type === 'google_photos') {
+            const hintUrl = (photo.drive_thumbnail_hint ?? '').trim();
+            if (!isSafeGoogleMediaUrl(hintUrl)) {
+              throw new Error('INVALID_GOOGLE_PHOTOS_THUMB_URL');
+            }
+            fetched = await fetchDriveThumbnailBuffer(hintUrl, 8_000);
+          } else {
+            const sourceUrl =
+              normalizeDriveThumbnailUrl(photo.drive_thumbnail_hint, 800) ??
+              `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveFileId)}&sz=w800`;
+            try {
+              fetched = await fetchDriveThumbnailBuffer(sourceUrl, 8_000);
+            } catch (primaryErr) {
+              const fallbackUrl = `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveFileId)}&sz=w800`;
+              if (fallbackUrl !== sourceUrl) {
+                fetched = await fetchDriveThumbnailBuffer(fallbackUrl, 8_000);
+              } else {
+                throw primaryErr;
+              }
             }
           }
 
@@ -173,27 +183,27 @@ export async function POST(
         .select('id', { count: 'exact', head: true })
         .eq('album_id', albumId)
         .eq('club_id', clubId)
-        .eq('source_type', 'google_drive'),
+        .in('source_type', EXTERNAL_SOURCES),
       sb
         .from('memory_photos')
         .select('id', { count: 'exact', head: true })
         .eq('album_id', albumId)
         .eq('club_id', clubId)
-        .eq('source_type', 'google_drive')
+        .in('source_type', EXTERNAL_SOURCES)
         .eq('drive_sync_status', 'synced'),
       sb
         .from('memory_photos')
         .select('id', { count: 'exact', head: true })
         .eq('album_id', albumId)
         .eq('club_id', clubId)
-        .eq('source_type', 'google_drive')
+        .in('source_type', EXTERNAL_SOURCES)
         .eq('drive_sync_status', 'failed'),
       sb
         .from('memory_photos')
         .select('id', { count: 'exact', head: true })
         .eq('album_id', albumId)
         .eq('club_id', clubId)
-        .eq('source_type', 'google_drive')
+        .in('source_type', EXTERNAL_SOURCES)
         .eq('drive_sync_status', 'pending_thumb'),
     ]);
 

@@ -12,7 +12,8 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
-import { isSafeHttpUrl, parseGoogleDriveFolderId } from '@/lib/drive-photos/drive-url';
+import { isSafeHttpUrl } from '@/lib/drive-photos/drive-url';
+import { detectExternalAlbumSource } from '@/lib/drive-photos/google-photos';
 
 export interface ExistingMemoryAlbumTarget {
   id: string;
@@ -116,7 +117,7 @@ export function ImportDriveToMemoryModal({
 
   if (!open) return null;
 
-  const detectedFolderId = driveUrl.trim() ? parseGoogleDriveFolderId(driveUrl) : null;
+  const detectedSource = driveUrl.trim() ? detectExternalAlbumSource(driveUrl) : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,9 +131,10 @@ export function ImportDriveToMemoryModal({
     }
 
     const rawDrive = driveUrl.trim();
-    if (!parseGoogleDriveFolderId(rawDrive)) {
+    const detected = detectExternalAlbumSource(rawDrive);
+    if (!detected) {
       setErrorMsg(
-        'Link thư mục Google Drive không hợp lệ. Chỉ hỗ trợ link folder (không phải link file ảnh lẻ).',
+        'Link không hợp lệ. Hỗ trợ thư mục Google Drive hoặc album chia sẻ Google Photos (photos.app.goo.gl / photos.google.com/share/...).',
       );
       return;
     }
@@ -162,8 +164,9 @@ export function ImportDriveToMemoryModal({
               tournament_id: tournamentId || null,
               season_label: seasonLabel.trim() || null,
               title: title.trim(),
-              drive_folder_url: rawDrive,
-              drive_folder_id: parseGoogleDriveFolderId(rawDrive),
+              source_provider: detected.provider,
+              drive_folder_url: detected.normalizedUrl,
+              drive_folder_id: detected.provider === 'google_drive' ? detected.folderId : null,
               photographer_name: photographerName.trim() || null,
               photographer_contact_url: cleanContact || null,
             })
@@ -180,8 +183,9 @@ export function ImportDriveToMemoryModal({
               season_label: seasonLabel.trim() || null,
               title: title.trim(),
               event_date: selectedTournament?.start_date || new Date().toISOString().slice(0, 10),
-              drive_folder_url: rawDrive,
-              drive_folder_id: parseGoogleDriveFolderId(rawDrive),
+              source_provider: detected.provider,
+              drive_folder_url: detected.normalizedUrl,
+              drive_folder_id: detected.provider === 'google_drive' ? detected.folderId : null,
               photographer_name: photographerName.trim() || null,
               photographer_contact_url: cleanContact || null,
               created_by: currentUserId,
@@ -198,7 +202,11 @@ export function ImportDriveToMemoryModal({
       }
 
       // Phase 1: Scan Google Drive folder
-      setStageText('Bước 1/2: Đang quét thư mục Google Drive...');
+      setStageText(
+        detected.provider === 'google_photos'
+          ? 'Bước 1/2: Đang quét album Google Photos...'
+          : 'Bước 1/2: Đang quét thư mục Google Drive...',
+      );
       const scanRes = await fetch(
         `/api/clubs/${clubId}/memories/albums/${targetAlbumId}/drive-sync-scan`,
         {
@@ -342,11 +350,11 @@ export function ImportDriveToMemoryModal({
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-[#0F172A] truncate">
                 {mode === 'create'
-                  ? 'Tạo Album Bảo tàng từ Google Drive'
-                  : 'Nhập / Đồng bộ ảnh Google Drive'}
+                  ? 'Tạo Album Bảo tàng từ Drive / Google Photos'
+                  : 'Nhập / Đồng bộ từ Drive / Google Photos'}
               </h3>
               <p className="text-[11px] text-slate-500 truncate">
-                Ảnh gốc HD giữ trên Drive · Thumbnail WebP siêu nhẹ lưu R2
+                Ảnh gốc HD giữ ở nguồn · Thumbnail WebP siêu nhẹ lưu R2
               </p>
             </div>
           </div>
@@ -415,7 +423,7 @@ export function ImportDriveToMemoryModal({
 
           <div className="space-y-1">
             <label className="block text-xs font-bold text-slate-700">
-              Link thư mục Google Drive *
+              Link thư mục Google Drive hoặc Album Google Photos *
             </label>
             <input
               type="url"
@@ -423,8 +431,8 @@ export function ImportDriveToMemoryModal({
               disabled={syncing}
               value={driveUrl}
               onChange={(e) => setDriveUrl(e.target.value)}
-              placeholder="https://drive.google.com/drive/folders/..."
-              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-[16px] text-[#0F172A] focus:border-[#0F3D2E] focus:outline-none"
+              placeholder="https://drive.google.com/drive/folders/... hoặc https://photos.app.goo.gl/..."
+              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-[16px] text-[#0F3D2E] focus:border-[#0F3D2E] focus:outline-none"
             />
             <p className="text-[11px] text-slate-500">
               Bật chia sẻ: <strong>Bất kỳ ai có đường liên kết đều xem được</strong>.
@@ -432,12 +440,14 @@ export function ImportDriveToMemoryModal({
             {driveUrl.trim() && (
               <p
                 className={`text-[11px] font-semibold ${
-                  detectedFolderId ? 'text-emerald-700' : 'text-rose-600'
+                  detectedSource ? 'text-emerald-700' : 'text-rose-600'
                 }`}
               >
-                {detectedFolderId
-                  ? `✓ Đã nhận diện thư mục Drive: ${detectedFolderId.slice(0, 14)}…`
-                  : '✕ Chưa nhận diện được ID thư mục Google Drive hợp lệ'}
+                {detectedSource?.provider === 'google_drive'
+                  ? `✓ Đã nhận diện thư mục Google Drive: ${detectedSource.folderId.slice(0, 14)}…`
+                  : detectedSource?.provider === 'google_photos'
+                    ? '✓ Đã nhận diện Album Google Photos (sẽ kéo ảnh thu nhỏ WebP về R2)'
+                    : '✕ Chưa nhận diện được link Google Drive folder hoặc album Google Photos hợp lệ'}
               </p>
             )}
           </div>
