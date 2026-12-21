@@ -113,6 +113,7 @@ export async function updateSession(request: NextRequest) {
     '/api/cron/sync-external-avatars',
     '/api/cron/daily',
     '/api/referee/promote-match',
+    '/api/geo/resolve-maps-link',
   ];
   const isPublic =
     isPublicAutoStartEndpoint ||

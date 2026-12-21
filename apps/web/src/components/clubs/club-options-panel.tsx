@@ -25,10 +25,10 @@ import { Badge } from '@/components/ui/badge';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { ClubJoinPolicySwitch } from '@/components/clubs/club-join-policy-switch';
 import {
-  ClubLocationPicker,
-  type ClubLocationSource,
-  type ClubLocationValue,
-} from '@/components/clubs/club-location-picker';
+  ClubGoogleMapsLocationPicker,
+  type ClubGoogleMapsLocationSource,
+  type ClubGoogleMapsLocationValue,
+} from '@/components/clubs/club-google-maps-location-picker';
 
 export type PermValue = 'all_members' | 'staff_only';
 
@@ -79,6 +79,8 @@ export function ClubOptionsPanel({
     region_city?: string | null;
     region_district?: string | null;
     home_venue_id?: string | null;
+    home_venue_name?: string | null;
+    home_maps_url?: string | null;
     lat?: number | null;
     lng?: number | null;
     location_source?: string | null;
@@ -100,19 +102,21 @@ export function ClubOptionsPanel({
   const [inviteEnabled, setInviteEnabled] = useState(club.invite_link_enabled);
   const [requireApproval, setRequireApproval] = useState(club.require_member_approval);
   const [perms, setPerms] = useState<ClubPermissions>(club.permissions);
-  const [location, setLocation] = useState<ClubLocationValue>({
+  const [location, setLocation] = useState<ClubGoogleMapsLocationValue>({
     regionCity: club.region_city ?? '',
     regionDistrict: club.region_district ?? '',
     locationLabel: club.location_label ?? '',
     homeVenueId: club.home_venue_id ?? null,
-    homeVenueName: club.home_venue_id ? (club.location_label ?? 'Sân nhà đã chọn') : null,
+    homeVenueName: club.home_venue_name ?? '',
+    homeMapsUrl: club.home_maps_url ?? '',
     lat: typeof club.lat === 'number' ? club.lat : null,
     lng: typeof club.lng === 'number' ? club.lng : null,
     locationSource:
       club.location_source === 'gps' ||
+      club.location_source === 'google_maps' ||
       club.location_source === 'venue' ||
       club.location_source === 'region_centroid'
-        ? (club.location_source as ClubLocationSource)
+        ? (club.location_source as ClubGoogleMapsLocationSource)
         : 'manual',
   });
 
@@ -180,6 +184,8 @@ export function ClubOptionsPanel({
             p_region_district: location.regionDistrict.trim() || null,
             p_location_label: location.locationLabel.trim() || null,
             p_home_venue_id: location.homeVenueId,
+            p_home_venue_name: location.homeVenueName.trim() || null,
+            p_home_maps_url: location.homeMapsUrl.trim() || null,
             p_lat: location.lat,
             p_lng: location.lng,
             p_location_source: location.locationSource,
@@ -368,12 +374,12 @@ export function ClubOptionsPanel({
         </Card>
 
         {/* Định vị CLB */}
-        <ClubLocationPicker
+        <ClubGoogleMapsLocationPicker
           value={location}
           onChange={setLocation}
           disabled={!isStaff}
           showMissingWarning={true}
-          title="Định vị CLB & Sân nhà"
+          title="Định vị sân sinh hoạt CLB bằng Google Maps"
         />
 
         {/* Cài đặt nhóm & Phân quyền chi tiết (Staff Only) */}

@@ -615,3 +615,16 @@ export {
   type VietnamDistrictCentroid,
   type VietnamRegionOption,
 } from './geo/regional-clubs.js';
+export {
+  ALLOWED_GOOGLE_MAPS_HOSTS,
+  isInVietnamBounds,
+  isAllowedGoogleMapsUrl,
+  extractCoordinatesFromMapsInput,
+  extractCoordinatesFromMapsHtml,
+  matchVietnamRegionFromText,
+  findNearestVietnamRegion,
+  buildGoogleMapsDirectionsUrl,
+  buildGoogleMapsEmbedUrl,
+  type ExtractedMapsInput,
+  type ExtractedMapsHtmlCoords,
+} from './geo/google-maps-parser.js';

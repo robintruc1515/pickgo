@@ -38,7 +38,7 @@ export default async function ClubSettingsPage({
     supabase
       .from('clubs')
       .select(
-        'id, name, description, motto, logo_url, chat_wallpaper_url, invite_code, invite_link_enabled, require_member_approval, permissions, location_label, region_city, region_district, home_venue_id, lat, lng, location_source',
+        'id, name, description, motto, logo_url, chat_wallpaper_url, invite_code, invite_link_enabled, require_member_approval, permissions, location_label, region_city, region_district, home_venue_id, home_venue_name, home_maps_url, lat, lng, location_source',
       )
       .eq('id', clubId)
       .single(),

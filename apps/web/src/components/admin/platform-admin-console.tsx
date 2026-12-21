@@ -74,6 +74,11 @@ import {
   type ArchiveClubTarget,
 } from '@/components/clubs/admin-archive-club-sheet';
 import {
+  ClubGoogleMapsLocationPicker,
+  type ClubGoogleMapsLocationSource,
+  type ClubGoogleMapsLocationValue,
+} from '@/components/clubs/club-google-maps-location-picker';
+import {
   TransferTournamentToClubModal,
   type TransferTournamentResult,
   type TransferTournamentTarget,
@@ -181,6 +186,12 @@ export interface AdminClubItem {
   location_label?: string | null;
   region_city?: string | null;
   region_district?: string | null;
+  home_venue_id?: string | null;
+  home_venue_name?: string | null;
+  home_maps_url?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  location_source?: string | null;
   has_geo_pin?: boolean;
   owner_name: string;
   owner_email: string | null;
@@ -414,6 +425,18 @@ export function PlatformAdminConsole({
   const [archivedClubs, setArchivedClubs] = useState<ArchivedClubDetail[]>([]);
   const [archivedLoading, setArchivedLoading] = useState(false);
   const [archiveClubTarget, setArchiveClubTarget] = useState<ArchiveClubTarget | null>(null);
+  const [mapsClubTarget, setMapsClubTarget] = useState<AdminClubItem | null>(null);
+  const [mapsDraft, setMapsDraft] = useState<ClubGoogleMapsLocationValue>({
+    regionCity: '',
+    regionDistrict: '',
+    locationLabel: '',
+    homeVenueId: null,
+    homeVenueName: '',
+    homeMapsUrl: '',
+    lat: null,
+    lng: null,
+    locationSource: 'google_maps',
+  });
   const [restoreConfirmClub, setRestoreConfirmClub] = useState<ArchivedClubDetail | null>(null);
   const [restoringClubId, setRestoringClubId] = useState<string | null>(null);
 
@@ -2112,15 +2135,17 @@ export function PlatformAdminConsole({
                           <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-bold text-[#0F3D2E] border border-emerald-200/80">
                             <MapPin className="w-3 h-3 shrink-0" />
                             <span>
+                              Đã định vị •{' '}
                               {[c.region_district, c.region_city].filter(Boolean).join(', ') ||
+                                c.home_venue_name ||
                                 c.location_label ||
-                                'Đã định vị'}
+                                'GPS'}
                             </span>
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 border border-amber-200">
                             <MapPin className="w-3 h-3 shrink-0" />
-                            <span>Chưa định vị</span>
+                            <span>⚠️ Chưa định vị</span>
                           </span>
                         )}
                       </div>
@@ -2154,14 +2179,47 @@ export function PlatformAdminConsole({
                   </div>
 
                   {/* Club Actions */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/clubs/${c.id}`}
-                      className="flex-1 inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] text-white text-xs font-bold hover:bg-[#165B43] transition"
+                      className="flex-1 inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] text-white text-xs font-bold hover:bg-[#165B43] transition px-3"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>Vào CLB</span>
                     </Link>
+                    <button
+                      type="button"
+                      data-testid={`admin-pin-maps-${c.id}`}
+                      onClick={() => {
+                        setMapsDraft({
+                          regionCity: c.region_city ?? '',
+                          regionDistrict: c.region_district ?? '',
+                          locationLabel: c.location_label ?? '',
+                          homeVenueId: c.home_venue_id ?? null,
+                          homeVenueName: c.home_venue_name ?? '',
+                          homeMapsUrl: c.home_maps_url ?? '',
+                          lat: typeof c.lat === 'number' ? c.lat : null,
+                          lng: typeof c.lng === 'number' ? c.lng : null,
+                          locationSource:
+                            c.location_source === 'gps' ||
+                            c.location_source === 'google_maps' ||
+                            c.location_source === 'venue' ||
+                            c.location_source === 'region_centroid'
+                              ? (c.location_source as ClubGoogleMapsLocationSource)
+                              : 'google_maps',
+                        });
+                        setMapsClubTarget(c);
+                      }}
+                      className={cn(
+                        'inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border px-3 text-xs font-bold transition whitespace-nowrap',
+                        c.has_geo_pin
+                          ? 'border-emerald-200 bg-[#ECFDF5] text-[#0F3D2E] hover:bg-emerald-100'
+                          : 'border-[#C9A227] bg-[#FFFBEB] text-[#78350F] hover:bg-[#FEF3C7]',
+                      )}
+                    >
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span>{c.has_geo_pin ? 'Sửa Maps' : '📍 Gắn Maps'}</span>
+                    </button>
                     <Link
                       href="/admin/saas"
                       className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#F8FAFC] border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100 transition"
@@ -3614,6 +3672,69 @@ export function PlatformAdminConsole({
                 <span>Xác nhận chạy ngay</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {mapsClubTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 sm:items-center sm:p-4"
+          onClick={() => setMapsClubTarget(null)}
+        >
+          <div
+            data-testid="admin-club-maps-sheet"
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-3xl bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="truncate text-base font-extrabold text-[#0F172A]">
+                  Gắn Google Maps • {mapsClubTarget.name}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Dán link Google Maps để cập nhật định vị sân sinh hoạt ngay
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMapsClubTarget(null)}
+                aria-label="Đóng"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <ClubGoogleMapsLocationPicker
+              clubId={mapsClubTarget.id}
+              showSaveButton
+              value={mapsDraft}
+              onChange={setMapsDraft}
+              onSaved={(res) => {
+                setClubsPage((prev) => ({
+                  ...prev,
+                  items: prev.items.map((item) =>
+                    item.id === res.club_id
+                      ? {
+                          ...item,
+                          region_city: res.region_city,
+                          region_district: res.region_district,
+                          location_label: res.location_label,
+                          home_venue_id: res.home_venue_id,
+                          home_venue_name: res.home_venue_name,
+                          home_maps_url: res.home_maps_url,
+                          lat: res.lat,
+                          lng: res.lng,
+                          location_source: res.location_source,
+                          has_geo_pin: res.has_geo_pin,
+                        }
+                      : item,
+                  ),
+                }));
+                setMapsClubTarget(null);
+                showToast('success', `Đã gắn định vị Google Maps cho CLB ${mapsClubTarget.name}!`);
+              }}
+              onError={(msg) => showToast('error', msg)}
+            />
           </div>
         </div>
       )}

@@ -967,6 +967,8 @@ export type Database = {
           region_city: string | null;
           region_district: string | null;
           home_venue_id: string | null;
+          home_venue_name: string | null;
+          home_maps_url: string | null;
           lat: number | null;
           lng: number | null;
           location_source: string;
@@ -1005,6 +1007,8 @@ export type Database = {
           region_city?: string | null;
           region_district?: string | null;
           home_venue_id?: string | null;
+          home_venue_name?: string | null;
+          home_maps_url?: string | null;
           lat?: number | null;
           lng?: number | null;
           location_source?: string;
@@ -1031,6 +1035,8 @@ export type Database = {
           region_city?: string | null;
           region_district?: string | null;
           home_venue_id?: string | null;
+          home_venue_name?: string | null;
+          home_maps_url?: string | null;
           lat?: number | null;
           lng?: number | null;
           location_source?: string;

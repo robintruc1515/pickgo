@@ -68,6 +68,8 @@ export interface RecruitingClubItem {
   location_label: string | null;
   region_city?: string | null;
   region_district?: string | null;
+  home_venue_name?: string | null;
+  home_maps_url?: string | null;
   recruiting_note: string | null;
   require_member_approval: boolean;
   member_count: number;
@@ -788,15 +790,27 @@ export function DashboardClient({
                             <MapPin className="h-3 w-3 shrink-0" />
                             <span>Cách {formatDistanceVi(club.distance_km)}</span>
                           </span>
-                        ) : club.region_city || club.location_label ? (
+                        ) : club.home_venue_name || club.region_city || club.location_label ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5]/80 px-2 py-0.5 text-[11px] font-semibold text-[#0F3D2E] min-w-0">
                             <MapPin className="h-3 w-3 shrink-0 text-[#C9A227]" />
                             <span className="truncate max-w-[165px] sm:max-w-none">
-                              {[club.region_district, club.region_city].filter(Boolean).join(', ') ||
+                              {club.home_venue_name ||
+                                [club.region_district, club.region_city].filter(Boolean).join(', ') ||
                                 club.location_label}
                             </span>
                           </span>
                         ) : null}
+                        {club.home_maps_url && (
+                          <a
+                            href={club.home_maps_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#0F3D2E]/20 bg-white px-2 py-0.5 text-[11px] font-bold text-[#0F3D2E] hover:bg-[#ECFDF5]"
+                          >
+                            <span>🗺️ Chỉ đường</span>
+                          </a>
+                        )}
                       </div>
 
                       {(club.recruiting_note || club.description) && (

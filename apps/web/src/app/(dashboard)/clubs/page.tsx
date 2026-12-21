@@ -28,6 +28,8 @@ interface NearbyClubsRpcPayload {
     location_label: string | null;
     region_city: string | null;
     region_district: string | null;
+    home_venue_name: string | null;
+    home_maps_url: string | null;
     recruiting_note: string | null;
     require_member_approval: boolean;
     member_count: number;
@@ -163,6 +165,8 @@ export default async function ClubsHubPage() {
           location_label: r.location_label ?? null,
           region_city: r.region_city ?? null,
           region_district: r.region_district ?? null,
+          home_venue_name: r.home_venue_name ?? null,
+          home_maps_url: r.home_maps_url ?? null,
           recruiting_note: r.recruiting_note ?? null,
           require_member_approval: Boolean(r.require_member_approval),
           member_count: Number(r.member_count ?? 0),

@@ -15,9 +15,9 @@ import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
 import { StickyFormFooter } from '@/components/ui/sticky-form-footer';
 import {
-  ClubLocationPicker,
-  type ClubLocationValue,
-} from '@/components/clubs/club-location-picker';
+  ClubGoogleMapsLocationPicker,
+  type ClubGoogleMapsLocationValue,
+} from '@/components/clubs/club-google-maps-location-picker';
 
 function NewClubFormContent() {
   const router = useRouter();
@@ -33,14 +33,15 @@ function NewClubFormContent() {
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
-  const [location, setLocation] = useState<ClubLocationValue>({
+  const [location, setLocation] = useState<ClubGoogleMapsLocationValue>({
     regionCity: initialCentroid?.city ?? initialCityParam,
     regionDistrict: initialCentroid?.district ?? initialDistrictParam,
     locationLabel: initialCentroid
       ? [initialCentroid.district, initialCentroid.city].filter(Boolean).join(', ')
       : '',
     homeVenueId: null,
-    homeVenueName: null,
+    homeVenueName: '',
+    homeMapsUrl: '',
     lat: initialCentroid?.lat ?? null,
     lng: initialCentroid?.lng ?? null,
     locationSource: initialCentroid ? 'region_centroid' : 'manual',
@@ -106,6 +107,8 @@ function NewClubFormContent() {
         region_district: location.regionDistrict.trim() || null,
         location_label: fallbackLabel,
         home_venue_id: location.homeVenueId,
+        home_venue_name: location.homeVenueName.trim() || null,
+        home_maps_url: location.homeMapsUrl.trim() || null,
         lat: location.lat,
         lng: location.lng,
         location_source: location.locationSource,
@@ -152,12 +155,12 @@ function NewClubFormContent() {
               />
             </div>
 
-            <ClubLocationPicker
+            <ClubGoogleMapsLocationPicker
               value={location}
               onChange={setLocation}
               disabled={loading}
               required
-              title="Định vị CLB (Bắt buộc để người chơi gần sân tìm thấy)"
+              title="Định vị sân sinh hoạt CLB bằng Google Maps (Bắt buộc)"
             />
 
             {error && (

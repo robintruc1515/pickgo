@@ -76,10 +76,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn, ROLE_LABELS, STATUS_LABELS } from '@/lib/utils';
 import type { ClubPermissions, PermValue } from './club-options-panel';
 import {
-  ClubLocationPicker,
-  type ClubLocationSource,
-  type ClubLocationValue,
-} from './club-location-picker';
+  ClubGoogleMapsLocationPicker,
+  type ClubGoogleMapsLocationSource,
+  type ClubGoogleMapsLocationValue,
+} from './club-google-maps-location-picker';
+import { buildGoogleMapsDirectionsUrl } from '@tournament-os/engine';
 
 export interface ClubDetailInfo {
   id: string;
@@ -95,6 +96,8 @@ export interface ClubDetailInfo {
   region_city?: string | null;
   region_district?: string | null;
   home_venue_id?: string | null;
+  home_venue_name?: string | null;
+  home_maps_url?: string | null;
   lat?: number | null;
   lng?: number | null;
   location_source?: string | null;
@@ -230,21 +233,24 @@ export function ClubDetailClient({
   const [clubDesc, setClubDesc] = useState(club.description ?? '');
   const [isRecruiting, setIsRecruiting] = useState(club.is_recruiting ?? true);
   const [locationLabel, setLocationLabel] = useState(club.location_label ?? '');
-  const [clubLocation, setClubLocation] = useState<ClubLocationValue>({
+  const [clubLocation, setClubLocation] = useState<ClubGoogleMapsLocationValue>({
     regionCity: club.region_city ?? '',
     regionDistrict: club.region_district ?? '',
     locationLabel: club.location_label ?? '',
     homeVenueId: club.home_venue_id ?? null,
-    homeVenueName: club.home_venue_id ? (club.location_label ?? 'Sân nhà đã chọn') : null,
+    homeVenueName: club.home_venue_name ?? '',
+    homeMapsUrl: club.home_maps_url ?? '',
     lat: typeof club.lat === 'number' ? club.lat : null,
     lng: typeof club.lng === 'number' ? club.lng : null,
     locationSource:
       club.location_source === 'gps' ||
+      club.location_source === 'google_maps' ||
       club.location_source === 'venue' ||
       club.location_source === 'region_centroid'
-        ? (club.location_source as ClubLocationSource)
+        ? (club.location_source as ClubGoogleMapsLocationSource)
         : 'manual',
   });
+  const [mapsSheetOpen, setMapsSheetOpen] = useState(false);
   const [recruitingNote, setRecruitingNote] = useState(club.recruiting_note ?? '');
   const [clubPerms, setClubPerms] = useState<ClubPermissions>(perms);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -514,6 +520,8 @@ export function ClubDetailClient({
         p_region_district: clubLocation.regionDistrict.trim() || null,
         p_location_label: clubLocation.locationLabel.trim() || locationLabel.trim() || null,
         p_home_venue_id: clubLocation.homeVenueId,
+        p_home_venue_name: clubLocation.homeVenueName.trim() || null,
+        p_home_maps_url: clubLocation.homeMapsUrl.trim() || null,
         p_lat: clubLocation.lat,
         p_lng: clubLocation.lng,
         p_location_source: clubLocation.locationSource,
@@ -774,6 +782,29 @@ export function ClubDetailClient({
                 <p className="mt-1 text-xs font-medium text-emerald-100/85">
                   {activeMembers.length} thành viên • {tournaments.length} giải đấu
                 </p>
+                {clubLocation.lat != null && clubLocation.lng != null && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex max-w-[200px] items-center gap-1 truncate rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                      <MapPin className="h-3 w-3 shrink-0 text-[#C9A227]" />
+                      <span className="truncate">
+                        {clubLocation.homeVenueName ||
+                          [clubLocation.regionDistrict, clubLocation.regionCity].filter(Boolean).join(', ') ||
+                          clubLocation.locationLabel}
+                      </span>
+                    </span>
+                    <a
+                      href={
+                        clubLocation.homeMapsUrl ||
+                        buildGoogleMapsDirectionsUrl(clubLocation.lat, clubLocation.lng)
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full bg-[#C9A227] px-2.5 py-0.5 text-[11px] font-extrabold text-[#0F172A] hover:bg-[#D4AF37]"
+                    >
+                      <span>🗺️ Chỉ đường</span>
+                    </a>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -797,6 +828,24 @@ export function ClubDetailClient({
               )}
             </div>
           </div>
+
+          {isStaff && (clubLocation.lat == null || clubLocation.lng == null) && (
+            <div
+              data-testid="club-missing-location-banner"
+              className="flex flex-col gap-2.5 rounded-2xl border border-[#C9A227] bg-[#FFFBEB] p-3.5 text-[#0F3D2E] shadow-xs sm:flex-row sm:items-center sm:justify-between"
+            >
+              <p className="text-xs font-bold leading-relaxed text-[#78350F]">
+                📍 CLB chưa có định vị sân sinh hoạt — Gắn địa chỉ Google Maps để người chơi mới ở gần tìm thấy CLB của bạn.
+              </p>
+              <Button
+                type="button"
+                onClick={() => setMapsSheetOpen(true)}
+                className="min-h-[42px] shrink-0 rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-bold text-white hover:bg-[#165B43]"
+              >
+                Gắn Google Maps ngay
+              </Button>
+            </div>
+          )}
 
           {isPlatformAdmin && (
             <div
@@ -1284,7 +1333,7 @@ export function ClubDetailClient({
                     className="h-5 w-5 accent-[#0F3D2E]"
                   />
                 </label>
-                <ClubLocationPicker
+                <ClubGoogleMapsLocationPicker
                   value={clubLocation}
                   onChange={(next) => {
                     setClubLocation(next);
@@ -1292,7 +1341,7 @@ export function ClubDetailClient({
                   }}
                   disabled={!isStaff}
                   showMissingWarning={true}
-                  title="Định vị CLB & Sân nhà"
+                  title="Định vị sân sinh hoạt CLB bằng Google Maps"
                 />
                 {isRecruiting && (
                   <div className="rounded-xl border border-slate-100 bg-[#F8F9FA] p-3">
@@ -1747,6 +1796,67 @@ export function ClubDetailClient({
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* BOTTOM SHEET: GẮN ĐỊNH VỊ GOOGLE MAPS NHANH */}
+      {mapsSheetOpen && isStaff && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-0 sm:items-center sm:p-4"
+          onClick={() => setMapsSheetOpen(false)}
+        >
+          <div
+            data-testid="club-google-maps-sheet"
+            className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-3xl bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="text-base font-extrabold text-[#0F172A]">
+                Gắn sân sinh hoạt Google Maps
+              </h3>
+              <button
+                type="button"
+                onClick={() => setMapsSheetOpen(false)}
+                aria-label="Đóng"
+                className="flex h-10 w-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <ClubGoogleMapsLocationPicker
+              clubId={club.id}
+              showSaveButton
+              value={clubLocation}
+              onChange={(next) => {
+                setClubLocation(next);
+                setLocationLabel(next.locationLabel);
+              }}
+              onSaved={(res) => {
+                setClubLocation({
+                  regionCity: res.region_city ?? '',
+                  regionDistrict: res.region_district ?? '',
+                  locationLabel: res.location_label ?? '',
+                  homeVenueId: res.home_venue_id,
+                  homeVenueName: res.home_venue_name ?? '',
+                  homeMapsUrl: res.home_maps_url ?? '',
+                  lat: res.lat,
+                  lng: res.lng,
+                  locationSource:
+                    res.location_source === 'gps' ||
+                    res.location_source === 'google_maps' ||
+                    res.location_source === 'venue' ||
+                    res.location_source === 'region_centroid'
+                      ? (res.location_source as ClubGoogleMapsLocationSource)
+                      : 'manual',
+                });
+                setLocationLabel(res.location_label ?? '');
+                setMapsSheetOpen(false);
+                showToast('Đã lưu định vị sân sinh hoạt CLB.');
+                router.refresh();
+              }}
+              onError={(msg) => showToast(msg, 'err')}
+            />
           </div>
         </div>
       )}
