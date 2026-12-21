@@ -67,6 +67,7 @@ export function ImportDriveToMemoryModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [manualOnlyMsg, setManualOnlyMsg] = useState<string | null>(null);
   const [doneMsg, setDoneMsg] = useState<string | null>(null);
+  const [createdAlbumId, setCreatedAlbumId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -75,6 +76,7 @@ export function ImportDriveToMemoryModal({
     setDoneMsg(null);
     setProgress(null);
     setStageText('');
+    setCreatedAlbumId(null);
     pauseRef.current = false;
 
     if (mode === 'attach' && album) {
@@ -148,30 +150,51 @@ export function ImportDriveToMemoryModal({
       let targetAlbumId = mode === 'attach' && album ? album.id : '';
 
       if (mode === 'create') {
-        setStageText('Đang khởi tạo Album trong Bảo tàng...');
         const selectedTournament = tournaments.find((t) => t.id === tournamentId);
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const { data: created, error: createErr } = await (supabase as any)
-          .from('memory_albums')
-          .insert({
-            club_id: clubId,
-            tournament_id: tournamentId || null,
-            season_label: seasonLabel.trim() || null,
-            title: title.trim(),
-            event_date: selectedTournament?.start_date || new Date().toISOString().slice(0, 10),
-            drive_folder_url: rawDrive,
-            drive_folder_id: parseGoogleDriveFolderId(rawDrive),
-            photographer_name: photographerName.trim() || null,
-            photographer_contact_url: cleanContact || null,
-            created_by: currentUserId,
-          })
-          .select('id')
-          .single();
+        if (createdAlbumId) {
+          // Reuse already-created album when retrying after a failed scan
+          targetAlbumId = createdAlbumId;
+          setStageText('Đang cập nhật thông tin Album đã tạo...');
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          await (supabase as any)
+            .from('memory_albums')
+            .update({
+              tournament_id: tournamentId || null,
+              season_label: seasonLabel.trim() || null,
+              title: title.trim(),
+              drive_folder_url: rawDrive,
+              drive_folder_id: parseGoogleDriveFolderId(rawDrive),
+              photographer_name: photographerName.trim() || null,
+              photographer_contact_url: cleanContact || null,
+            })
+            .eq('id', createdAlbumId)
+            .eq('club_id', clubId);
+        } else {
+          setStageText('Đang khởi tạo Album trong Bảo tàng...');
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const { data: created, error: createErr } = await (supabase as any)
+            .from('memory_albums')
+            .insert({
+              club_id: clubId,
+              tournament_id: tournamentId || null,
+              season_label: seasonLabel.trim() || null,
+              title: title.trim(),
+              event_date: selectedTournament?.start_date || new Date().toISOString().slice(0, 10),
+              drive_folder_url: rawDrive,
+              drive_folder_id: parseGoogleDriveFolderId(rawDrive),
+              photographer_name: photographerName.trim() || null,
+              photographer_contact_url: cleanContact || null,
+              created_by: currentUserId,
+            })
+            .select('id')
+            .single();
 
-        if (createErr || !created?.id) {
-          throw new Error(createErr?.message || 'Không thể tạo Album Bảo tàng mới.');
+          if (createErr || !created?.id) {
+            throw new Error(createErr?.message || 'Không thể tạo Album Bảo tàng mới.');
+          }
+          targetAlbumId = created.id as string;
+          setCreatedAlbumId(targetAlbumId);
         }
-        targetAlbumId = created.id as string;
       }
 
       // Phase 1: Scan Google Drive folder
