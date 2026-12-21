@@ -51,6 +51,8 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   tournament_photo_album_deleted: 'Xóa album ảnh giải đấu',
   memory_album_drive_scan: 'Quét & đồng bộ ảnh Google Drive vào Bảo tàng CLB',
   memory_album_deleted: 'Xóa album Bảo tàng CLB',
+  memory_album_curated_from_tournament: 'Đưa album ảnh giải đấu vào Bảo tàng CLB',
+  memory_album_removed_from_vault: 'Gỡ album giải đấu khỏi Bảo tàng CLB',
   invite_tournament_organizer_by_phone: 'Mời thành viên BTC qua SĐT',
   bulk_add_club_members_to_event: 'Thêm thành viên CLB vào nội dung',
   bulk_add_ghost_players: 'Thêm nhanh VĐV chưa có tài khoản',

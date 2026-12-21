@@ -2,17 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import {
   Award,
   Calendar,
   Camera,
   ExternalLink,
+  FolderInput,
   FolderOpen,
+  Heart,
   Image as ImageIcon,
   Loader2,
   RefreshCw,
   Tag,
   Trash2,
+  Trophy,
   Upload,
   User,
 } from 'lucide-react';
@@ -24,7 +28,11 @@ import {
   uploadMediaToR2,
 } from '@/lib/media/storage-adapter';
 import { isSafeHttpUrl } from '@/lib/drive-photos/drive-url';
-import type { DriveSubfolderMeta } from '@/lib/drive-photos/types';
+import type {
+  DriveSubfolderMeta,
+  RosterTagOption,
+  TournamentPhotoItem,
+} from '@/lib/drive-photos/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -41,16 +49,52 @@ const ImportDriveToMemoryModal = dynamic(
   { ssr: false },
 );
 
+const PickTournamentAlbumForVaultModal = dynamic(
+  () =>
+    import('@/components/clubs/pick-tournament-album-for-vault-modal').then(
+      (m) => m.PickTournamentAlbumForVaultModal,
+    ),
+  { ssr: false },
+);
+
 const MemoryPhotoLightbox = dynamic(
   () =>
     import('@/components/clubs/memory-photo-lightbox').then((m) => m.MemoryPhotoLightbox),
   { ssr: false },
 );
 
+const TournamentPhotoLightbox = dynamic(
+  () =>
+    import('@/components/tournaments/tournament-photo-lightbox').then(
+      (m) => m.TournamentPhotoLightbox,
+    ),
+  { ssr: false },
+);
+
 const PAGE_SIZE = 36;
+
+interface LinkedSourceTournamentAlbum {
+  id: string;
+  tournament_id: string;
+  title: string;
+  cover_thumbnail_url: string | null;
+  photographer_name: string | null;
+  photographer_url: string | null;
+  drive_folder_url: string | null;
+  synced_count: number;
+  total_files_found: number;
+  subfolders: DriveSubfolderMeta[] | null;
+  is_published: boolean;
+  tournaments: {
+    name: string;
+    slug: string;
+  } | null;
+}
 
 interface AlbumRow {
   id: string;
+  tournament_id: string | null;
+  source_tournament_album_id: string | null;
   title: string;
   season_label: string | null;
   event_date: string | null;
@@ -64,6 +108,7 @@ interface AlbumRow {
   drive_total_discovered: number;
   drive_synced_thumbs: number;
   drive_last_synced_at: string | null;
+  source_tournament_album?: LinkedSourceTournamentAlbum | null;
 }
 
 interface PhotoRow extends LightboxMemoryPhoto {
@@ -109,7 +154,10 @@ export function ClubMemoriesTab({
   const supabase = createClient();
   const [albums, setAlbums] = useState<AlbumRow[]>([]);
   const [photosByAlbum, setPhotosByAlbum] = useState<Record<string, PhotoRow[]>>({});
+  const [tourPhotosByAlbum, setTourPhotosByAlbum] = useState<Record<string, TournamentPhotoItem[]>>({});
+  const [likedTourPhotoIds, setLikedTourPhotoIds] = useState<Set<string>>(new Set());
   const [totalByAlbum, setTotalByAlbum] = useState<Record<string, number>>({});
+  const [communityCountByAlbum, setCommunityCountByAlbum] = useState<Record<string, number>>({});
   const [hasMixedSourcesByAlbum, setHasMixedSourcesByAlbum] = useState<Record<string, boolean>>({});
   const [failedCountByAlbum, setFailedCountByAlbum] = useState<Record<string, number>>({});
   const [loadingMoreAlbumId, setLoadingMoreAlbumId] = useState<string | null>(null);
@@ -128,18 +176,25 @@ export function ClubMemoriesTab({
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [albumInnerFilters, setAlbumInnerFilters] = useState<Record<string, AlbumInnerFilter>>({});
 
-  // Drive modal & resync states
+  // Modals & management states
   const [driveModal, setDriveModal] = useState<{
     open: boolean;
     mode: 'create' | 'attach';
     album?: AlbumRow | null;
   }>({ open: false, mode: 'create' });
+  const [pickTourModalOpen, setPickTourModalOpen] = useState(false);
   const [retryingAlbumId, setRetryingAlbumId] = useState<string | null>(null);
   const [confirmDeleteAlbumId, setConfirmDeleteAlbumId] = useState<string | null>(null);
+  const [confirmUnlinkAlbumId, setConfirmUnlinkAlbumId] = useState<string | null>(null);
+  const [keepCommunityOnUnlink, setKeepCommunityOnUnlink] = useState(true);
   const [deletingAlbumId, setDeletingAlbumId] = useState<string | null>(null);
 
-  // Lightbox state
+  // Lightbox states (MemoryPhotoLightbox for club uploads/Drive; TournamentPhotoLightbox for curated source photos)
   const [lightboxState, setLightboxState] = useState<{
+    albumId: string;
+    index: number;
+  } | null>(null);
+  const [tourLightboxState, setTourLightboxState] = useState<{
     albumId: string;
     index: number;
   } | null>(null);
@@ -148,6 +203,17 @@ export function ClubMemoriesTab({
   const currentUserPlayerIds = useMemo(
     () => clubPlayers.filter((p) => p.profile_id === currentUserId).map((p) => p.id),
     [clubPlayers, currentUserId],
+  );
+
+  const rosterOptions = useMemo<RosterTagOption[]>(
+    () =>
+      clubPlayers.map((p) => ({
+        playerId: p.id,
+        profileId: p.profile_id ?? null,
+        displayName: p.name,
+        source: 'club',
+      })),
+    [clubPlayers],
   );
 
   const signPhotos = useCallback(
@@ -183,11 +249,8 @@ export function ClubMemoriesTab({
   );
 
   const loadTagsForPhotoIds = useCallback(
-    async (photoIds: string[], merge = true) => {
-      if (photoIds.length === 0) {
-        if (!merge) setTagsByPhoto({});
-        return;
-      }
+    async (photoIds: string[]) => {
+      if (photoIds.length === 0) return;
       const { data: tagData } = await supabase
         .from('memory_photo_tags')
         .select('photo_id, player_id')
@@ -197,9 +260,95 @@ export function ClubMemoriesTab({
         if (!tagMap[t.photo_id]) tagMap[t.photo_id] = [];
         tagMap[t.photo_id].push(t.player_id);
       }
-      setTagsByPhoto((prev) => (merge ? { ...prev, ...tagMap } : tagMap));
+      setTagsByPhoto((prev) => ({ ...prev, ...tagMap }));
     },
     [supabase],
+  );
+
+  const loadCuratedTourPhotosPage = useCallback(
+    async (
+      album: AlbumRow,
+      offset: number,
+      append: boolean,
+      filterOverride?: AlbumInnerFilter,
+    ) => {
+      const source = album.source_tournament_album;
+      if (!source || !source.is_published) {
+        setTourPhotosByAlbum((prev) => ({ ...prev, [album.id]: [] }));
+        setTotalByAlbum((prev) => ({ ...prev, [album.id]: 0 }));
+        return;
+      }
+
+      if (append) setLoadingMoreAlbumId(album.id);
+      try {
+        const activeFilter = filterOverride ?? albumInnerFilters[album.id] ?? { kind: 'all' };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const sb = supabase as any;
+        let minePhotoIds: string[] | null = null;
+
+        if (activeFilter.kind === 'mine') {
+          const { data: mineTags } = await sb
+            .from('tournament_photo_tags')
+            .select('photo_id')
+            .eq('tournament_id', source.tournament_id)
+            .eq('tagged_user_id', currentUserId)
+            .limit(300);
+          minePhotoIds = Array.from(
+            new Set((mineTags ?? []).map((r: { photo_id: string }) => r.photo_id)),
+          );
+          if (minePhotoIds.length === 0) {
+            setTourPhotosByAlbum((prev) => ({ ...prev, [album.id]: [] }));
+            setTotalByAlbum((prev) => ({ ...prev, [album.id]: 0 }));
+            return;
+          }
+        }
+
+        let query = sb
+          .from('tournament_photos')
+          .select('*', { count: 'exact' })
+          .eq('album_id', source.id)
+          .eq('is_hidden', false)
+          .eq('sync_status', 'synced')
+          .order('taken_at', { ascending: false, nullsFirst: false })
+          .order('created_at', { ascending: false })
+          .range(offset, offset + PAGE_SIZE - 1);
+
+        if (activeFilter.kind === 'subfolder') {
+          query = query.eq('drive_subfolder_id', activeFilter.subfolderId);
+        } else if (minePhotoIds) {
+          query = query.in('id', minePhotoIds);
+        }
+
+        const { data, count } = await query;
+        const rows = (data ?? []) as TournamentPhotoItem[];
+
+        setTourPhotosByAlbum((prev) => ({
+          ...prev,
+          [album.id]: append ? [...(prev[album.id] ?? []), ...rows] : rows,
+        }));
+        setTotalByAlbum((prev) => ({ ...prev, [album.id]: Number(count ?? rows.length) }));
+
+        if (rows.length > 0) {
+          const { data: likeRows } = await sb
+            .from('tournament_photo_likes')
+            .select('photo_id')
+            .eq('user_id', currentUserId)
+            .in('photo_id', rows.map((r) => r.id));
+          if (likeRows) {
+            setLikedTourPhotoIds((prev) => {
+              const next = new Set(prev);
+              for (const lr of likeRows as Array<{ photo_id: string }>) {
+                next.add(lr.photo_id);
+              }
+              return next;
+            });
+          }
+        }
+      } finally {
+        if (append) setLoadingMoreAlbumId(null);
+      }
+    },
+    [albumInnerFilters, currentUserId, supabase],
   );
 
   const loadAlbumPhotosPage = useCallback(
@@ -207,7 +356,6 @@ export function ClubMemoriesTab({
       if (append) setLoadingMoreAlbumId(albumId);
       try {
         const activeFilter = filterOverride ?? albumInnerFilters[albumId] ?? { kind: 'all' };
-        // Non-staff queries omit internal sync columns (`drive_thumbnail_hint`, `drive_sync_error`)
         const selectCols =
           'id, album_id, storage_path, caption, category, created_at, source_type, drive_subfolder_id, drive_subfolder_name, original_url, download_url, drive_sync_status';
 
@@ -264,10 +412,7 @@ export function ClubMemoriesTab({
           [albumId]: append ? [...(prev[albumId] ?? []), ...signed] : signed,
         }));
         setTotalByAlbum((prev) => ({ ...prev, [albumId]: Number(count ?? signed.length) }));
-        await loadTagsForPhotoIds(
-          signed.map((p) => p.id),
-          true,
-        );
+        await loadTagsForPhotoIds(signed.map((p) => p.id));
       } finally {
         if (append) setLoadingMoreAlbumId(null);
       }
@@ -282,7 +427,7 @@ export function ClubMemoriesTab({
       sb
         .from('memory_albums')
         .select(
-          'id, title, season_label, event_date, cover_photo_path, drive_folder_url, drive_folder_id, photographer_name, photographer_contact_url, drive_subfolders_json, drive_sync_status, drive_total_discovered, drive_synced_thumbs, drive_last_synced_at',
+          'id, tournament_id, source_tournament_album_id, title, season_label, event_date, cover_photo_path, drive_folder_url, drive_folder_id, photographer_name, photographer_contact_url, drive_subfolders_json, drive_sync_status, drive_total_discovered, drive_synced_thumbs, drive_last_synced_at, source_tournament_album:tournament_photo_albums(id, tournament_id, title, cover_thumbnail_url, photographer_name, photographer_url, drive_folder_url, synced_count, total_files_found, subfolders, is_published, tournaments(name, slug))',
         )
         .eq('club_id', clubId)
         .order('event_date', { ascending: false })
@@ -298,9 +443,39 @@ export function ClubMemoriesTab({
     setAlbums(loadedAlbums);
     setClubPlayers((plData ?? []) as ClubPlayerOption[]);
 
-    // Load first page (36 photos) per album plus lightweight source/failed counts
     await Promise.all(
       loadedAlbums.map(async (al) => {
+        if (al.source_tournament_album_id) {
+          const [{ count: uploadCount }] = await Promise.all([
+            sb
+              .from('memory_photos')
+              .select('id', { count: 'exact', head: true })
+              .eq('club_id', clubId)
+              .eq('album_id', al.id)
+              .eq('source_type', 'upload'),
+            loadCuratedTourPhotosPage(al, 0, false, { kind: 'all' }),
+          ]);
+          const commCount = Number(uploadCount ?? 0);
+          setCommunityCountByAlbum((prev) => ({ ...prev, [al.id]: commCount }));
+          setHasMixedSourcesByAlbum((prev) => ({ ...prev, [al.id]: commCount > 0 }));
+          if (commCount > 0) {
+            const { data: phData } = await sb
+              .from('memory_photos')
+              .select(
+                'id, album_id, storage_path, caption, category, created_at, source_type, drive_subfolder_id, drive_subfolder_name, original_url, download_url, drive_sync_status',
+              )
+              .eq('club_id', clubId)
+              .eq('album_id', al.id)
+              .eq('source_type', 'upload')
+              .order('created_at', { ascending: false })
+              .limit(PAGE_SIZE);
+            const signed = await signPhotos((phData ?? []) as PhotoRow[]);
+            setPhotosByAlbum((prev) => ({ ...prev, [al.id]: signed }));
+            await loadTagsForPhotoIds(signed.map((p) => p.id));
+          }
+          return;
+        }
+
         const [{ data: phData, count }, { count: uploadCount }, { count: failedCount }] =
           await Promise.all([
             sb
@@ -341,24 +516,24 @@ export function ClubMemoriesTab({
           [al.id]: Boolean(al.drive_folder_id) && Number(uploadCount ?? 0) > 0,
         }));
         setFailedCountByAlbum((prev) => ({ ...prev, [al.id]: Number(failedCount ?? 0) }));
-        await loadTagsForPhotoIds(
-          signed.map((p) => p.id),
-          true,
-        );
+        await loadTagsForPhotoIds(signed.map((p) => p.id));
       }),
     );
 
     setLoading(false);
-  }, [clubId, isStaff, loadTagsForPhotoIds, signPhotos, supabase]);
+  }, [clubId, isStaff, loadCuratedTourPhotosPage, loadTagsForPhotoIds, signPhotos, supabase]);
 
   useEffect(() => {
     void loadMemories();
   }, [loadMemories]);
 
-  // Reload per-album grids when global category filter changes
   useEffect(() => {
     if (loading || albums.length === 0) return;
-    void Promise.all(albums.map((al) => loadAlbumPhotosPage(al.id, 0, false)));
+    void Promise.all(
+      albums
+        .filter((al) => !al.source_tournament_album_id)
+        .map((al) => loadAlbumPhotosPage(al.id, 0, false)),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categoryFilter]);
 
@@ -395,30 +570,26 @@ export function ClubMemoriesTab({
     }
   };
 
-  const handleUploadPhoto = async (albumId: string, file: File) => {
-    setUploadingAlbumId(albumId);
+  const handleUploadPhoto = async (album: AlbumRow, file: File) => {
+    setUploadingAlbumId(album.id);
     setNotice('');
     try {
       const webpBlob = await compressImageToWebP(file);
       const uploaded = await uploadMediaToR2(webpBlob, {
         scope: 'club-media',
-        folder: `${clubId}/memories/${albumId}`,
+        folder: `${clubId}/memories/${album.id}`,
         clubId,
-        fallbackPath: `${clubId}/memories/${albumId}/${Date.now()}.webp`,
+        fallbackPath: `${clubId}/memories/${album.id}/${Date.now()}.webp`,
       });
       await supabase.from('memory_photos').insert({
-        album_id: albumId,
+        album_id: album.id,
         club_id: clubId,
         uploaded_by: currentUserId,
         storage_path: uploaded.path,
         category: uploadCategory,
       });
       setNotice('Đã nén ảnh và thêm vào album!');
-      await loadAlbumPhotosPage(albumId, 0, false);
-      setHasMixedSourcesByAlbum((prev) => ({
-        ...prev,
-        [albumId]: Boolean(albums.find((a) => a.id === albumId)?.drive_folder_id),
-      }));
+      await loadMemories();
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Không thể tải ảnh lên album.');
     } finally {
@@ -473,6 +644,33 @@ export function ClubMemoriesTab({
     }
   };
 
+  const handleUnlinkCuratedAlbum = async (album: AlbumRow) => {
+    setDeletingAlbumId(album.id);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data, error } = await (supabase as any).rpc(
+        'remove_curated_tournament_album_from_vault',
+        {
+          p_memory_album_id: album.id,
+          p_keep_community_photos: keepCommunityOnUnlink,
+        },
+      );
+      if (error) throw error;
+      const mode = (data as { mode?: string } | null)?.mode;
+      setConfirmUnlinkAlbumId(null);
+      setNotice(
+        mode === 'unlinked_kept_community_photos'
+          ? 'Đã gỡ liên kết giải đấu và giữ lại các ảnh thành viên tự đăng. Ảnh gốc giải đấu còn nguyên vẹn!'
+          : 'Đã gỡ album khỏi Bảo tàng CLB. Ảnh gốc trên giải đấu vẫn giữ nguyên!',
+      );
+      await loadMemories();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Không thể gỡ album khỏi Bảo tàng.');
+    } finally {
+      setDeletingAlbumId(null);
+    }
+  };
+
   const handleToggleTag = async (photoId: string, playerId: string) => {
     setTogglingTagId(playerId);
     try {
@@ -506,7 +704,7 @@ export function ClubMemoriesTab({
 
   const handleDeletePhoto = async (photo: LightboxMemoryPhoto) => {
     await supabase.from('memory_photos').delete().eq('id', photo.id);
-    if (photo.storage_path?.startsWith('r2:')) {
+    if (photo.storage_path?.startsWith('r2:club-media/memories/')) {
       void fetch('/api/media/delete', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -514,12 +712,64 @@ export function ClubMemoriesTab({
       }).catch(() => undefined);
     }
     setLightboxState(null);
-    await loadAlbumPhotosPage(photo.album_id, 0, false);
+    await loadMemories();
   };
 
-  const handleSetAlbumInnerFilter = (albumId: string, nextFilter: AlbumInnerFilter) => {
-    setAlbumInnerFilters((prev) => ({ ...prev, [albumId]: nextFilter }));
-    void loadAlbumPhotosPage(albumId, 0, false, nextFilter);
+  const handleToggleTourPhotoLike = useCallback(
+    async (albumId: string, photo: TournamentPhotoItem) => {
+      const alreadyLiked = likedTourPhotoIds.has(photo.id);
+      const delta = alreadyLiked ? -1 : 1;
+
+      setLikedTourPhotoIds((prev) => {
+        const next = new Set(prev);
+        if (alreadyLiked) next.delete(photo.id);
+        else next.add(photo.id);
+        return next;
+      });
+      setTourPhotosByAlbum((prev) => ({
+        ...prev,
+        [albumId]: (prev[albumId] ?? []).map((p) =>
+          p.id === photo.id ? { ...p, like_count: Math.max(0, p.like_count + delta) } : p,
+        ),
+      }));
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const sb = supabase as any;
+      const { error } = alreadyLiked
+        ? await sb
+            .from('tournament_photo_likes')
+            .delete()
+            .eq('photo_id', photo.id)
+            .eq('user_id', currentUserId)
+        : await sb
+            .from('tournament_photo_likes')
+            .insert({ photo_id: photo.id, user_id: currentUserId });
+
+      if (error) {
+        setLikedTourPhotoIds((prev) => {
+          const next = new Set(prev);
+          if (alreadyLiked) next.add(photo.id);
+          else next.delete(photo.id);
+          return next;
+        });
+        setTourPhotosByAlbum((prev) => ({
+          ...prev,
+          [albumId]: (prev[albumId] ?? []).map((p) =>
+            p.id === photo.id ? { ...p, like_count: Math.max(0, p.like_count - delta) } : p,
+          ),
+        }));
+      }
+    },
+    [currentUserId, likedTourPhotoIds, supabase],
+  );
+
+  const handleSetAlbumInnerFilter = (album: AlbumRow, nextFilter: AlbumInnerFilter) => {
+    setAlbumInnerFilters((prev) => ({ ...prev, [album.id]: nextFilter }));
+    if (album.source_tournament_album_id && nextFilter.kind !== 'member_upload') {
+      void loadCuratedTourPhotosPage(album, 0, false, nextFilter);
+    } else {
+      void loadAlbumPhotosPage(album.id, 0, false, nextFilter);
+    }
   };
 
   const playerNameById = useMemo(
@@ -528,6 +778,12 @@ export function ClubMemoriesTab({
   );
 
   const activeLightboxPhotos = lightboxState ? photosByAlbum[lightboxState.albumId] ?? [] : [];
+  const activeTourAlbum = tourLightboxState
+    ? albums.find((a) => a.id === tourLightboxState.albumId) ?? null
+    : null;
+  const activeTourPhotos = tourLightboxState
+    ? tourPhotosByAlbum[tourLightboxState.albumId] ?? []
+    : [];
 
   return (
     <div className="space-y-4">
@@ -545,14 +801,24 @@ export function ClubMemoriesTab({
                 <Award className="w-4 h-4 text-[#0F3D2E]" />
                 Tạo Album Kỷ niệm mới
               </CardTitle>
-              <Button
-                type="button"
-                onClick={() => setDriveModal({ open: true, mode: 'create', album: null })}
-                className="min-h-[44px] rounded-xl bg-[#C9A227] hover:bg-[#D4AF37] text-[#0F3D2E] font-extrabold text-xs px-3.5"
-              >
-                <FolderOpen className="w-4 h-4" />
-                📁 Thêm từ Google Drive
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  onClick={() => setPickTourModalOpen(true)}
+                  className="min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white font-bold text-xs px-3"
+                >
+                  <FolderInput className="w-4 h-4 text-[#C9A227]" />
+                  📥 Chọn từ Giải đấu
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => setDriveModal({ open: true, mode: 'create', album: null })}
+                  className="min-h-[44px] rounded-xl bg-[#C9A227] hover:bg-[#D4AF37] text-[#0F3D2E] font-extrabold text-xs px-3"
+                >
+                  <FolderOpen className="w-4 h-4" />
+                  📁 Thêm từ Google Drive
+                </Button>
+              </div>
             </div>
           </CardHeader>
           <CardContent>
@@ -641,15 +907,40 @@ export function ClubMemoriesTab({
       ) : (
         <div className="space-y-4">
           {visibleAlbums.map((al) => {
-            const photos = photosByAlbum[al.id] ?? [];
-            const totalCount = totalByAlbum[al.id] ?? photos.length;
-            const remainingCount = Math.max(0, totalCount - photos.length);
-            const subfolders = Array.isArray(al.drive_subfolders_json)
-              ? al.drive_subfolders_json
-              : [];
+            const isCurated = Boolean(al.source_tournament_album_id);
+            const source = al.source_tournament_album;
             const activeInner = albumInnerFilters[al.id] ?? { kind: 'all' };
+            const showingTourPhotos = isCurated && activeInner.kind !== 'member_upload';
+            const tourPhotos = tourPhotosByAlbum[al.id] ?? [];
+            const photos = photosByAlbum[al.id] ?? [];
+            const commCount = communityCountByAlbum[al.id] ?? 0;
+
+            const displayCount = showingTourPhotos
+              ? totalByAlbum[al.id] ?? source?.synced_count ?? tourPhotos.length
+              : totalByAlbum[al.id] ?? photos.length;
+            const remainingCount = showingTourPhotos
+              ? Math.max(0, displayCount - tourPhotos.length)
+              : Math.max(0, displayCount - photos.length);
+
+            const subfolders = isCurated
+              ? Array.isArray(source?.subfolders)
+                ? source!.subfolders!
+                : []
+              : Array.isArray(al.drive_subfolders_json)
+                ? al.drive_subfolders_json
+                : [];
+
             const failedCount = failedCountByAlbum[al.id] ?? 0;
-            const hasSafeDriveUrl = isSafeHttpUrl(al.drive_folder_url);
+            const driveHref = isCurated
+              ? source?.drive_folder_url || al.drive_folder_url
+              : al.drive_folder_url;
+            const hasSafeDriveUrl = isSafeHttpUrl(driveHref);
+            const photographerName = isCurated
+              ? source?.photographer_name || al.photographer_name
+              : al.photographer_name;
+            const photographerUrl = isCurated
+              ? source?.photographer_url || al.photographer_contact_url
+              : al.photographer_contact_url;
             const hasMixedSources = hasMixedSourcesByAlbum[al.id] ?? false;
 
             return (
@@ -657,9 +948,17 @@ export function ClubMemoriesTab({
                 <CardContent className="p-3.5 sm:p-4 space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-2.5">
                     <div className="min-w-0 flex-1">
-                      <h3 className="font-extrabold text-[#0F172A] text-base leading-snug">
-                        {al.title}
-                      </h3>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="font-extrabold text-[#0F172A] text-base leading-snug">
+                          {al.title}
+                        </h3>
+                        {isCurated && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#C9A227]/20 border border-[#C9A227]/50 px-2 py-0.5 text-[10px] font-extrabold text-[#0F3D2E]">
+                            <Trophy className="w-3 h-3 text-[#C9A227]" />
+                            Từ giải đấu
+                          </span>
+                        )}
+                      </div>
                       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
                         {al.season_label && <Badge variant="info">{al.season_label}</Badge>}
                         {al.event_date && (
@@ -668,7 +967,11 @@ export function ClubMemoriesTab({
                             {new Date(al.event_date).toLocaleDateString('vi-VN')}
                           </span>
                         )}
-                        <span className="tabular-nums font-medium">{totalCount} ảnh</span>
+                        <span className="tabular-nums font-medium">
+                          {isCurated && source
+                            ? `${source.synced_count}${commCount > 0 ? ` + ${commCount}` : ''} ảnh`
+                            : `${displayCount} ảnh`}
+                        </span>
                       </div>
                     </div>
 
@@ -700,7 +1003,7 @@ export function ClubMemoriesTab({
                           disabled={uploadingAlbumId === al.id}
                           onChange={(e) => {
                             const f = e.target.files?.[0];
-                            if (f) void handleUploadPhoto(al.id, f);
+                            if (f) void handleUploadPhoto(al, f);
                             e.currentTarget.value = '';
                           }}
                         />
@@ -708,91 +1011,162 @@ export function ClubMemoriesTab({
                     </div>
                   </div>
 
-                  {/* Drive Credit Header + Open Original Button */}
-                  {hasSafeDriveUrl && (
+                  {/* Drive / Tournament Credit Header */}
+                  {(hasSafeDriveUrl || (isCurated && source?.tournaments?.slug)) && (
                     <div className="rounded-2xl border border-[#C9A227]/35 bg-[#F8FAFC] p-3 flex flex-wrap items-center justify-between gap-2.5">
                       <div className="flex items-center gap-2 text-xs text-slate-700 min-w-0">
                         <Camera className="w-4 h-4 text-[#C9A227] shrink-0" />
-                        {al.photographer_name ? (
+                        {photographerName ? (
                           <span className="truncate">
                             Chụp bởi{' '}
-                            {isSafeHttpUrl(al.photographer_contact_url) ? (
+                            {isSafeHttpUrl(photographerUrl) ? (
                               <a
-                                href={al.photographer_contact_url!}
+                                href={photographerUrl!}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="font-bold text-[#0F3D2E] hover:underline"
                               >
-                                {al.photographer_name} ↗
+                                {photographerName} ↗
                               </a>
                             ) : (
-                              <strong className="text-[#0F3D2E]">{al.photographer_name}</strong>
+                              <strong className="text-[#0F3D2E]">{photographerName}</strong>
                             )}
                           </span>
                         ) : (
                           <span className="font-medium text-slate-600">
-                            Album đồng bộ từ Google Drive
+                            {isCurated
+                              ? 'Liên kết trực tiếp từ Giải đấu'
+                              : 'Album đồng bộ từ Google Drive'}
                           </span>
                         )}
                       </div>
-                      <a
-                        href={al.drive_folder_url!}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white px-3.5 text-xs font-bold shrink-0"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        Mở trọn bộ gốc trên Google Drive
-                      </a>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isCurated && source?.tournaments?.slug && (
+                          <Link
+                            href={`/live/${source.tournaments.slug}`}
+                            className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[#0F3D2E]/25 bg-white px-3 text-xs font-bold text-[#0F3D2E] hover:bg-emerald-50"
+                          >
+                            Xem kết quả giải →
+                          </Link>
+                        )}
+                        {hasSafeDriveUrl && (
+                          <a
+                            href={driveHref!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white px-3.5 text-xs font-bold shrink-0"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Mở toàn bộ trên Google Drive
+                          </a>
+                        )}
+                      </div>
                     </div>
                   )}
 
-                  {/* Staff Drive & Album Management Actions */}
+                  {/* Staff Actions */}
                   {isStaff && (
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setDriveModal({ open: true, mode: 'attach', album: al })}
-                        className="min-h-[40px] rounded-xl text-xs font-bold border-[#0F3D2E]/25 text-[#0F3D2E]"
-                      >
-                        {al.drive_folder_id ? (
-                          <>
-                            <RefreshCw className="w-3.5 h-3.5" />
-                            Đồng bộ ảnh mới từ Drive
-                          </>
-                        ) : (
-                          <>
-                            <FolderOpen className="w-3.5 h-3.5" />
-                            Nhập thêm từ Drive
-                          </>
-                        )}
-                      </Button>
-
-                      {(al.drive_sync_status === 'partial_error' || failedCount > 0) && (
+                      {!isCurated && (
                         <Button
                           type="button"
                           variant="outline"
-                          disabled={retryingAlbumId === al.id}
-                          onClick={() => void handleRetryFailedThumbs(al.id)}
-                          className="min-h-[40px] rounded-xl text-xs font-bold border-rose-300 text-rose-700"
+                          onClick={() => setDriveModal({ open: true, mode: 'attach', album: al })}
+                          className="min-h-[40px] rounded-xl text-xs font-bold border-[#0F3D2E]/25 text-[#0F3D2E]"
                         >
-                          {retryingAlbumId === al.id && (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          {al.drive_folder_id ? (
+                            <>
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              Đồng bộ ảnh mới từ Drive
+                            </>
+                          ) : (
+                            <>
+                              <FolderOpen className="w-3.5 h-3.5" />
+                              Nhập thêm từ Drive
+                            </>
                           )}
-                          ↻ Thử lại {failedCount > 0 ? failedCount : ''} ảnh lỗi
                         </Button>
                       )}
 
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => setConfirmDeleteAlbumId(al.id)}
-                        className="min-h-[40px] rounded-xl text-xs font-bold border-rose-200 text-rose-600 hover:bg-rose-50 ml-auto"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Xóa album
-                      </Button>
+                      {!isCurated &&
+                        (al.drive_sync_status === 'partial_error' || failedCount > 0) && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={retryingAlbumId === al.id}
+                            onClick={() => void handleRetryFailedThumbs(al.id)}
+                            className="min-h-[40px] rounded-xl text-xs font-bold border-rose-300 text-rose-700"
+                          >
+                            {retryingAlbumId === al.id && (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            )}
+                            ↻ Thử lại {failedCount > 0 ? failedCount : ''} ảnh lỗi
+                          </Button>
+                        )}
+
+                      {isCurated ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            setKeepCommunityOnUnlink(true);
+                            setConfirmUnlinkAlbumId(al.id);
+                          }}
+                          className="min-h-[40px] rounded-xl text-xs font-bold border-amber-300 text-amber-800 hover:bg-amber-50 ml-auto"
+                        >
+                          Gỡ khỏi Bảo tàng
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => setConfirmDeleteAlbumId(al.id)}
+                          className="min-h-[40px] rounded-xl text-xs font-bold border-rose-200 text-rose-600 hover:bg-rose-50 ml-auto"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Xóa album
+                        </Button>
+                      )}
+                    </div>
+                  )}
+
+                  {confirmUnlinkAlbumId === al.id && (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2.5">
+                      <p className="text-xs font-semibold text-amber-900">
+                        Chỉ gỡ khỏi Bảo tàng CLB, ảnh gốc trên giải đấu vẫn giữ nguyên.
+                      </p>
+                      {commCount > 0 && (
+                        <label className="flex items-center gap-2 text-xs text-amber-900 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={keepCommunityOnUnlink}
+                            onChange={(e) => setKeepCommunityOnUnlink(e.target.checked)}
+                            className="h-4 w-4 accent-[#0F3D2E]"
+                          />
+                          Giữ lại {commCount} ảnh thành viên đã tự đăng trong album này
+                        </label>
+                      )}
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => setConfirmUnlinkAlbumId(null)}
+                          className="min-h-[38px] rounded-lg text-xs font-bold"
+                        >
+                          Hủy
+                        </Button>
+                        <Button
+                          type="button"
+                          disabled={deletingAlbumId === al.id}
+                          onClick={() => void handleUnlinkCuratedAlbum(al)}
+                          className="min-h-[38px] rounded-lg bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold"
+                        >
+                          {deletingAlbumId === al.id && (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          )}
+                          Xác nhận gỡ
+                        </Button>
+                      </div>
                     </div>
                   )}
 
@@ -826,12 +1200,22 @@ export function ClubMemoriesTab({
                     </div>
                   )}
 
-                  {/* Inner Album Filter Pills (Subfolders + Member Upload + Tagged Me) */}
-                  {(subfolders.length > 0 || hasMixedSources || currentUserPlayerIds.length > 0) && (
+                  {/* Source hidden/removed warning (never crashes) */}
+                  {isCurated && (!source || !source.is_published) && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                      Album gốc của giải đấu hiện đang tạm ẩn hoặc đã gỡ.
+                    </div>
+                  )}
+
+                  {/* Inner Album Filter Pills */}
+                  {(subfolders.length > 0 ||
+                    hasMixedSources ||
+                    currentUserPlayerIds.length > 0 ||
+                    isCurated) && (
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                       <button
                         type="button"
-                        onClick={() => handleSetAlbumInnerFilter(al.id, { kind: 'all' })}
+                        onClick={() => handleSetAlbumInnerFilter(al, { kind: 'all' })}
                         className={cn(
                           'shrink-0 min-h-[36px] rounded-full px-3 text-xs font-bold border transition',
                           activeInner.kind === 'all'
@@ -850,7 +1234,7 @@ export function ClubMemoriesTab({
                             key={sf.id}
                             type="button"
                             onClick={() =>
-                              handleSetAlbumInnerFilter(al.id, {
+                              handleSetAlbumInnerFilter(al, {
                                 kind: 'subfolder',
                                 subfolderId: sf.id,
                               })
@@ -871,7 +1255,7 @@ export function ClubMemoriesTab({
                         <button
                           type="button"
                           onClick={() =>
-                            handleSetAlbumInnerFilter(al.id, { kind: 'member_upload' })
+                            handleSetAlbumInnerFilter(al, { kind: 'member_upload' })
                           }
                           className={cn(
                             'shrink-0 min-h-[36px] rounded-full px-3 text-xs font-bold border transition',
@@ -884,25 +1268,88 @@ export function ClubMemoriesTab({
                         </button>
                       )}
 
-                      {currentUserPlayerIds.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => handleSetAlbumInnerFilter(al.id, { kind: 'mine' })}
-                          className={cn(
-                            'shrink-0 min-h-[36px] rounded-full px-3 text-xs font-bold border flex items-center gap-1 transition',
-                            activeInner.kind === 'mine'
-                              ? 'bg-[#C9A227] border-[#C9A227] text-[#0F3D2E]'
-                              : 'bg-white border-slate-200 text-slate-700',
-                          )}
-                        >
-                          <User className="w-3.5 h-3.5" />
-                          Ảnh có tôi
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleSetAlbumInnerFilter(al, { kind: 'mine' })}
+                        className={cn(
+                          'shrink-0 min-h-[36px] rounded-full px-3 text-xs font-bold border flex items-center gap-1 transition',
+                          activeInner.kind === 'mine'
+                            ? 'bg-[#C9A227] border-[#C9A227] text-[#0F3D2E]'
+                            : 'bg-white border-slate-200 text-slate-700',
+                        )}
+                      >
+                        <User className="w-3.5 h-3.5" />
+                        Ảnh có tôi
+                      </button>
                     </div>
                   )}
 
-                  {photos.length === 0 ? (
+                  {/* Photo Grid */}
+                  {showingTourPhotos ? (
+                    tourPhotos.length === 0 ? (
+                      <p className="text-xs text-slate-400 py-2">
+                        {activeInner.kind === 'mine'
+                          ? 'Chưa có ảnh nào gắn thẻ bạn trong album giải đấu này.'
+                          : 'Chưa có ảnh nào hiển thị từ giải đấu.'}
+                      </p>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-3 gap-1 sm:gap-2 md:grid-cols-4">
+                          {tourPhotos.map((ph, idx) => (
+                            <button
+                              key={ph.id}
+                              type="button"
+                              onClick={() => setTourLightboxState({ albumId: al.id, index: idx })}
+                              className="relative aspect-square rounded-lg overflow-hidden bg-slate-100 border border-slate-200/70 group text-left"
+                            >
+                              <SmartImage
+                                src={ph.r2_thumbnail_path || ph.r2_thumbnail_url}
+                                alt={ph.caption || ph.file_name || al.title}
+                                aspectRatio="1/1"
+                                className="w-full h-full"
+                                imgClassName="group-hover:scale-105 transition-transform"
+                              />
+                              {(ph.like_count > 0 || ph.tag_count > 0) && (
+                                <span className="absolute bottom-1 right-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-bold tabular-nums">
+                                  {ph.like_count > 0 && (
+                                    <span className="inline-flex items-center gap-0.5">
+                                      <Heart className="w-2.5 h-2.5 text-rose-400" fill="currentColor" />
+                                      {ph.like_count}
+                                    </span>
+                                  )}
+                                  {ph.tag_count > 0 && (
+                                    <span className="inline-flex items-center gap-0.5">
+                                      <Tag className="w-2.5 h-2.5 text-[#C9A227]" />
+                                      {ph.tag_count}
+                                    </span>
+                                  )}
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+
+                        {remainingCount > 0 && (
+                          <div className="flex justify-center pt-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={loadingMoreAlbumId === al.id}
+                              onClick={() =>
+                                void loadCuratedTourPhotosPage(al, tourPhotos.length, true)
+                              }
+                              className="min-h-[44px] rounded-xl px-5 text-xs font-bold border-[#0F3D2E]/25 text-[#0F3D2E]"
+                            >
+                              {loadingMoreAlbumId === al.id && (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              )}
+                              Xem thêm {remainingCount} ảnh nữa...
+                            </Button>
+                          </div>
+                        )}
+                      </>
+                    )
+                  ) : photos.length === 0 ? (
                     <p className="text-xs text-slate-400 py-2">
                       {activeInner.kind === 'mine'
                         ? 'Chưa có ảnh nào gắn thẻ bạn trong album này.'
@@ -969,6 +1416,18 @@ export function ClubMemoriesTab({
         </div>
       )}
 
+      {pickTourModalOpen && (
+        <PickTournamentAlbumForVaultModal
+          open={pickTourModalOpen}
+          clubId={clubId}
+          onClose={() => setPickTourModalOpen(false)}
+          onAdded={async () => {
+            setNotice('Đã đưa album giải đấu vào Bảo tàng CLB (không nhân bản ảnh trên R2)!');
+            await loadMemories();
+          }}
+        />
+      )}
+
       {driveModal.open && (
         <ImportDriveToMemoryModal
           open={driveModal.open}
@@ -999,6 +1458,32 @@ export function ClubMemoriesTab({
           }
           onToggleTag={handleToggleTag}
           onDeletePhoto={handleDeletePhoto}
+        />
+      )}
+
+      {tourLightboxState && activeTourAlbum?.source_tournament_album && activeTourPhotos.length > 0 && (
+        <TournamentPhotoLightbox
+          tournamentId={activeTourAlbum.source_tournament_album.tournament_id}
+          tournamentSlug={activeTourAlbum.source_tournament_album.tournaments?.slug ?? ''}
+          photos={activeTourPhotos}
+          activeIndex={tourLightboxState.index}
+          likedPhotoIds={likedTourPhotoIds}
+          currentUserId={currentUserId}
+          isAdmin={isStaff}
+          rosterOptions={rosterOptions}
+          onClose={() => setTourLightboxState(null)}
+          onIndexChange={(nextIndex) =>
+            setTourLightboxState((prev) => (prev ? { ...prev, index: nextIndex } : null))
+          }
+          onToggleLike={(photo) => void handleToggleTourPhotoLike(activeTourAlbum.id, photo)}
+          onTagCountDelta={(photoId, delta) => {
+            setTourPhotosByAlbum((prev) => ({
+              ...prev,
+              [activeTourAlbum.id]: (prev[activeTourAlbum.id] ?? []).map((p) =>
+                p.id === photoId ? { ...p, tag_count: Math.max(0, p.tag_count + delta) } : p,
+              ),
+            }));
+          }}
         />
       )}
     </div>

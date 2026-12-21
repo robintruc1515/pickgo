@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Camera,
   CheckCircle2,
@@ -9,6 +10,7 @@ import {
   EyeOff,
   FolderPlus,
   Image as ImageIcon,
+  Landmark,
   Loader2,
   Pause,
   RefreshCw,
@@ -28,6 +30,14 @@ import type {
   TournamentPhotoAlbumSummary,
   TournamentPhotoItem,
 } from '@/lib/drive-photos/types';
+
+const CurateAlbumToClubVaultModal = dynamic(
+  () =>
+    import('./curate-album-to-club-vault-modal').then(
+      (m) => m.CurateAlbumToClubVaultModal,
+    ),
+  { ssr: false },
+);
 
 interface TournamentPhotoAlbumManagerProps {
   tournamentId: string;
@@ -80,6 +90,10 @@ export function TournamentPhotoAlbumManager({
   const [uploadingManualId, setUploadingManualId] = useState<string | null>(null);
   const [confirmDeleteAlbumId, setConfirmDeleteAlbumId] = useState<string | null>(null);
   const [deletingAlbumId, setDeletingAlbumId] = useState<string | null>(null);
+  const [curateTargetAlbum, setCurateTargetAlbum] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
 
   const detectedFolderId = driveUrl.trim() ? parseGoogleDriveFolderId(driveUrl) : null;
 
@@ -770,6 +784,20 @@ export function TournamentPhotoAlbumManager({
                     {isExpanded ? 'Thu gọn ảnh' : 'Quản lý ảnh'}
                   </Button>
 
+                  {(album.synced_count > 0 || album.is_published) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() =>
+                        setCurateTargetAlbum({ id: album.id, title: album.title })
+                      }
+                      className="min-h-[40px] rounded-xl text-xs font-bold border-[#C9A227]/60 bg-amber-50/60 text-[#0F3D2E] hover:bg-amber-100"
+                    >
+                      <Landmark className="h-3.5 w-3.5 text-[#C9A227]" />
+                      Đưa vào Bảo tàng CLB
+                    </Button>
+                  )}
+
                   <Button
                     type="button"
                     variant="outline"
@@ -893,6 +921,18 @@ export function TournamentPhotoAlbumManager({
             );
           })}
         </div>
+      )}
+
+      {curateTargetAlbum && (
+        <CurateAlbumToClubVaultModal
+          open={Boolean(curateTargetAlbum)}
+          sourceAlbumId={curateTargetAlbum.id}
+          sourceAlbumTitle={curateTargetAlbum.title}
+          onClose={() => setCurateTargetAlbum(null)}
+          onCurated={() => {
+            toast('Đã đưa album vào Bảo tàng CLB (không nhân bản ảnh trên R2)!', 'success');
+          }}
+        />
       )}
     </section>
   );

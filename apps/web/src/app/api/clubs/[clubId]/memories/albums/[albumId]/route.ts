@@ -37,13 +37,24 @@ export async function DELETE(
     const sb = supabase as any;
     const { data: album } = await sb
       .from('memory_albums')
-      .select('id, title, club_id')
+      .select('id, title, club_id, source_tournament_album_id')
       .eq('id', albumId)
       .eq('club_id', clubId)
       .maybeSingle();
 
     if (!album) {
       return NextResponse.json({ error: 'ALBUM_NOT_FOUND' }, { status: 404 });
+    }
+
+    if (album.source_tournament_album_id) {
+      return NextResponse.json(
+        {
+          error: 'USE_REMOVE_CURATED_RPC',
+          message:
+            'Album liên kết từ giải đấu cần gỡ qua chức năng "Gỡ khỏi Bảo tàng" để bảo vệ ảnh gốc giải đấu.',
+        },
+        { status: 409 },
+      );
     }
 
     const { data: photoRows } = await sb
@@ -65,9 +76,15 @@ export async function DELETE(
     let r2Deleted = 0;
     if (isR2Configured() && Array.isArray(photoRows) && photoRows.length > 0) {
       try {
-        r2Deleted = await deleteR2AlbumObjects(
-          photoRows.map((p: { storage_path?: string | null }) => p.storage_path),
-        );
+        const memoryOnlyPaths = photoRows
+          .map((p: { storage_path?: string | null }) => p.storage_path)
+          .filter(
+            (p: string | null | undefined): p is string =>
+              typeof p === 'string' && p.startsWith('r2:club-media/memories/'),
+          );
+        if (memoryOnlyPaths.length > 0) {
+          r2Deleted = await deleteR2AlbumObjects(memoryOnlyPaths);
+        }
       } catch (r2Err) {
         console.error(
           '[memories/album-delete] R2 cleanup warning:',
