@@ -22,7 +22,7 @@ import {
   formatWaterScoringRuleBadge,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
-import { resolveClubMediaDisplayUrl } from '@/lib/media/storage-adapter';
+import { resolveClubMediaDisplayUrlsBatch } from '@/lib/media/storage-adapter';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
 import { Button } from '@/components/ui/button';
@@ -176,19 +176,14 @@ export function WaterMatchesHub({
     const pLookup = new Map(hydratedPlayers.map((p) => [p.id, p]));
     const actLookup = new Map(initialActivities.map((a) => [a.id, a.title]));
 
-    // Sign proof images if present
+    // Batch-sign proof images if present
     const proofPaths = matchRows
       .map((m) => m.treat_proof_path)
       .filter((p): p is string => typeof p === 'string' && p.length > 0);
-    const signedProofMap = new Map<string, string>();
-    if (proofPaths.length > 0) {
-      await Promise.all(
-        proofPaths.slice(0, 20).map(async (path) => {
-          const url = await resolveClubMediaDisplayUrl(supabase, path, 3600);
-          if (url) signedProofMap.set(path, url);
-        }),
-      );
-    }
+    const signedProofMap =
+      proofPaths.length > 0
+        ? await resolveClubMediaDisplayUrlsBatch(supabase, proofPaths.slice(0, 20), 3600)
+        : new Map<string, string>();
 
     const hydrated: WaterMatchView[] = matchRows.map((row) => ({
       ...row,

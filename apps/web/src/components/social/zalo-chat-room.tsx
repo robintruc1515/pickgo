@@ -29,7 +29,7 @@ import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { useVisualViewportHeight } from '@/hooks/use-visual-viewport-height';
 import { compressImageToWebP } from '@/lib/image-compress';
 import {
-  resolveClubMediaDisplayUrl,
+  resolveClubMediaDisplayUrlsBatch,
   resolveMediaUrl,
   uploadMediaToR2,
 } from '@/lib/media/storage-adapter';
@@ -314,12 +314,17 @@ export function ZaloChatRoom({
       setReadStates((readData as ReadStateRow[]) ?? []);
 
       const rawMedia = (medData as MediaItem[]) ?? [];
-      const withUrls = await Promise.all(
-        rawMedia.map(async (item) => {
-          const url = await resolveClubMediaDisplayUrl(supabase, item.storage_path, 3600);
-          return { ...item, signedUrl: url ?? undefined };
-        }),
+      const signedChatMediaMap = await resolveClubMediaDisplayUrlsBatch(
+        supabase,
+        rawMedia.map((item) => item.storage_path),
+        3600,
       );
+      const withUrls = rawMedia.map((item) => ({
+        ...item,
+        signedUrl: item.storage_path
+          ? signedChatMediaMap.get(item.storage_path.trim()) ?? undefined
+          : undefined,
+      }));
       setAllChannelMedia(withUrls);
       const medMap: Record<string, MediaItem[]> = {};
       for (const m of withUrls) {

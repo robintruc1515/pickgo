@@ -41,7 +41,7 @@ import {
 } from '@/components/skill/skill-badges';
 import { PersonalFormTab } from '@/components/profile/personal-form/PersonalFormTab';
 import { pickAuthoritativeSkillBadge } from '@/lib/skill-tier';
-import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { resolveClubMediaDisplayUrlsBatch, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { MemberH2HCard } from '@/components/social/member-h2h-card';
 import { PickleballTitleIcon } from '@/components/prestige/PickleballTitleIcon';
 import {
@@ -333,14 +333,19 @@ export function VisitorTrophyProfile({
         })
         .filter((x): x is { id: string; path: string } => x !== null);
 
-      const resolvedTags = await Promise.all(
-        tagPaths.map(async (tp) => {
-          const url = await resolveClubMediaDisplayUrl(supabase, tp.path, 3600);
-          return url ? { id: tp.id, url } : null;
-        }),
+      const signedTagMap = await resolveClubMediaDisplayUrlsBatch(
+        supabase,
+        tagPaths.map((tp) => tp.path),
+        3600,
       );
+      const resolvedTags = tagPaths
+        .map((tp) => {
+          const url = signedTagMap.get(tp.path.trim());
+          return url ? { id: tp.id, url } : null;
+        })
+        .filter((x): x is TaggedPhotoPreview => x !== null);
       if (mounted) {
-        setTaggedPhotos(resolvedTags.filter((x): x is TaggedPhotoPreview => x !== null));
+        setTaggedPhotos(resolvedTags);
       }
 
       const playerIds = (playerRows ?? []).map((p) => p.id);

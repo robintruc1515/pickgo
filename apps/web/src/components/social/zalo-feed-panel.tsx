@@ -14,7 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { resolveClubMediaDisplayUrlsBatch, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { getSwrCache, setSwrCache } from '@/lib/cache/swr-cache';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { Button } from '@/components/ui/button';
@@ -375,43 +375,51 @@ export function ZaloFeedPanel({
       return extraProfileMap.get(uid) ?? { display_name: 'Thành viên CLB', avatar_url: null };
     };
 
-    // Resolve signed URLs (full + thumbnail) for feed media
-    const mediaByPost: Record<string, FeedMediaItem[]> = {};
-    await Promise.all(
-      (mediaRows ?? []).map(async (m) => {
-        const [signedUrl, thumbnailSignedUrl] = await Promise.all([
-          resolveClubMediaDisplayUrl(supabase, m.storage_path, 3600),
-          m.thumbnail_path
-            ? resolveClubMediaDisplayUrl(supabase, m.thumbnail_path, 3600)
-            : Promise.resolve(null),
-        ]);
-        const rawTags =
-          (m.club_post_media_tags as unknown as Array<{
-            id: string;
-            tagged_user_id: string | null;
-            pos_x: number;
-            pos_y: number;
-          }>) ?? [];
-        const item: FeedMediaItem = {
-          id: m.id,
-          storage_path: m.storage_path,
-          media_type: m.media_type,
-          signedUrl: signedUrl ?? undefined,
-          thumbnailSignedUrl: thumbnailSignedUrl ?? undefined,
-          tags: rawTags.map((tg) => ({
-            id: tg.id,
-            tagged_user_id: tg.tagged_user_id,
-            display_name: tg.tagged_user_id
-              ? resolvePerson(tg.tagged_user_id).display_name
-              : 'Thành viên',
-            pos_x: Number(tg.pos_x),
-            pos_y: Number(tg.pos_y),
-          })),
-        };
-        if (!mediaByPost[m.post_id]) mediaByPost[m.post_id] = [];
-        mediaByPost[m.post_id].push(item);
-      }),
+    // Batch-resolve signed URLs (full + thumbnail) for feed media in a single request
+    const mediaRowsList = mediaRows ?? [];
+    const mediaPathsToResolve: string[] = [];
+    for (const m of mediaRowsList) {
+      if (m.storage_path) mediaPathsToResolve.push(m.storage_path);
+      if (m.thumbnail_path) mediaPathsToResolve.push(m.thumbnail_path);
+    }
+    const signedMediaMap = await resolveClubMediaDisplayUrlsBatch(
+      supabase,
+      mediaPathsToResolve,
+      3600,
     );
+
+    const mediaByPost: Record<string, FeedMediaItem[]> = {};
+    for (const m of mediaRowsList) {
+      const signedUrl = m.storage_path ? signedMediaMap.get(m.storage_path.trim()) : undefined;
+      const thumbnailSignedUrl = m.thumbnail_path
+        ? signedMediaMap.get(m.thumbnail_path.trim())
+        : undefined;
+      const rawTags =
+        (m.club_post_media_tags as unknown as Array<{
+          id: string;
+          tagged_user_id: string | null;
+          pos_x: number;
+          pos_y: number;
+        }>) ?? [];
+      const item: FeedMediaItem = {
+        id: m.id,
+        storage_path: m.storage_path,
+        media_type: m.media_type,
+        signedUrl: signedUrl ?? undefined,
+        thumbnailSignedUrl: thumbnailSignedUrl ?? undefined,
+        tags: rawTags.map((tg) => ({
+          id: tg.id,
+          tagged_user_id: tg.tagged_user_id,
+          display_name: tg.tagged_user_id
+            ? resolvePerson(tg.tagged_user_id).display_name
+            : 'Thành viên',
+          pos_x: Number(tg.pos_x),
+          pos_y: Number(tg.pos_y),
+        })),
+      };
+      if (!mediaByPost[m.post_id]) mediaByPost[m.post_id] = [];
+      mediaByPost[m.post_id].push(item);
+    }
 
     const reactsByPost: Record<string, Array<{ user_id: string; emoji: string }>> = {};
     for (const r of reactRows ?? []) {

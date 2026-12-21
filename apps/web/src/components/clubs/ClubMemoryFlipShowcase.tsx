@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Dices, Image as ImageIcon, Plus, Shuffle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { isDirectMediaPath, resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { resolveClubMediaDisplayUrlsBatch, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { SmartImage } from '@/components/ui/smart-image';
 
 interface HighlightMemoryPhoto {
@@ -43,6 +43,15 @@ export function ClubMemoryFlipShowcase({
   const containerRef = useRef<HTMLDivElement>(null);
   const touchStartX = useRef<number | null>(null);
   const seenIdsRef = useRef<string[]>([]);
+  const inFlightRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [photos, setPhotos] = useState<HighlightMemoryPhoto[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -58,29 +67,13 @@ export function ClubMemoryFlipShowcase({
 
   const resolveBatchUrls = useCallback(
     async (raw: HighlightMemoryPhoto[]): Promise<HighlightMemoryPhoto[]> => {
-      const legacyPaths: string[] = [];
-      const map = new Map<string, string>();
-      for (const p of raw) {
-        if (!p.thumb_path) continue;
-        if (isDirectMediaPath(p.thumb_path)) {
-          const u = resolveMediaUrl(p.thumb_path, 'club-media');
-          if (u) map.set(p.thumb_path, u);
-        } else {
-          legacyPaths.push(p.thumb_path);
-        }
-      }
-      if (legacyPaths.length > 0) {
-        const { data: signed } = await supabase.storage
-          .from('club-media')
-          .createSignedUrls(legacyPaths, 3600);
-        for (const s of signed ?? []) {
-          if (s.path && s.signedUrl) map.set(s.path, s.signedUrl);
-        }
-      }
+      const paths = raw.map((p) => p.thumb_path).filter(Boolean);
+      const map = await resolveClubMediaDisplayUrlsBatch(supabase, paths, 3600);
       return raw
         .map((p) => ({
           ...p,
-          resolvedUrl: map.get(p.thumb_path) ?? resolveMediaUrl(p.thumb_path, 'club-media') ?? null,
+          resolvedUrl:
+            map.get(p.thumb_path.trim()) ?? resolveMediaUrl(p.thumb_path, 'club-media') ?? null,
         }))
         .filter((p) => Boolean(p.resolvedUrl));
     },
@@ -89,6 +82,8 @@ export function ClubMemoryFlipShowcase({
 
   const fetchBatch = useCallback(
     async (excludeIds: string[], append: boolean) => {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
       if (append) setFetchingMore(true);
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -100,12 +95,13 @@ export function ClubMemoryFlipShowcase({
             p_exclude_ids: excludeIds.slice(-120),
           },
         );
-        if (error || !data) return;
+        if (error || !data || !mountedRef.current) return;
 
         const payload = data as { total_count?: number; photos?: HighlightMemoryPhoto[] };
         const total = Number(payload.total_count ?? 0);
         const rawList = Array.isArray(payload.photos) ? payload.photos : [];
         const resolved = await resolveBatchUrls(rawList);
+        if (!mountedRef.current) return;
 
         setTotalCount(total);
         if (resolved.length === 0) {
@@ -131,8 +127,11 @@ export function ClubMemoryFlipShowcase({
       } catch {
         // Silent fail: keeps empty state cleanly without crashing feed
       } finally {
-        setLoading(false);
-        setFetchingMore(false);
+        inFlightRef.current = false;
+        if (mountedRef.current) {
+          setLoading(false);
+          setFetchingMore(false);
+        }
       }
     },
     [clubId, resolveBatchUrls, supabase],

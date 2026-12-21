@@ -15,7 +15,7 @@ import type { StoryItem } from '@/components/social/story-viewer-modal';
 import type { StorySticker } from '@/components/social/story-composer-modal';
 import { getClubRoleLabel } from '@/lib/prestige-labels';
 import { pickAuthoritativeSkillBadge } from '@/lib/skill-tier';
-import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { resolveClubMediaDisplayUrlsBatch, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { HubPageFrame } from '@/components/layout/hub-template';
 
 export const dynamic = 'force-dynamic';
@@ -161,7 +161,26 @@ export default async function MyProfilePage({
     })
     .filter((x): x is { id: string; path: string } => Boolean(x.path));
 
-  // Stage 2: run all dependent DB queries + media URL resolutions in 1 parallel batch
+  // Stage 2: run all dependent DB queries + 1 batched media URL resolution in parallel
+  const profileMediaPathsToResolve: string[] = [];
+  for (const h of highlightRows ?? []) {
+    if (h.media_path) profileMediaPathsToResolve.push(h.media_path);
+  }
+  for (const p of myPosts ?? []) {
+    const media =
+      (p.club_post_media as unknown as Array<{
+        storage_path: string;
+        thumbnail_path?: string | null;
+        sort_order: number;
+      }>) ?? [];
+    const firstMedia = media.sort((a, b) => a.sort_order - b.sort_order)[0];
+    if (firstMedia?.storage_path) profileMediaPathsToResolve.push(firstMedia.storage_path);
+    if (firstMedia?.thumbnail_path) profileMediaPathsToResolve.push(firstMedia.thumbnail_path);
+  }
+  for (const tp of mediaTagPaths) {
+    if (tp.path) profileMediaPathsToResolve.push(tp.path);
+  }
+
   const [
     { data: careerRows },
     { data: badgeRows },
@@ -172,9 +191,7 @@ export default async function MyProfilePage({
     { data: equippedFrameRow },
     { data: featuredTitleRow },
     { data: skillBadgeRows },
-    highlights,
-    postGrid,
-    resolvedMediaTags,
+    signedProfileMediaMap,
   ] = await Promise.all([
     playerIds.length > 0
       ? supabase.from('v_player_career_stats').select('*').in('player_id', playerIds)
@@ -225,63 +242,54 @@ export default async function MyProfilePage({
           .from('player_skill_badges')
           .select('player_id, tier_code, tier_name, tier_order, updated_at')
           .eq('profile_id', user.id),
-    Promise.all(
-      (highlightRows ?? []).map(async (h): Promise<StoryItem> => {
-        const signedUrl = await resolveClubMediaDisplayUrl(supabase, h.media_path, 3600);
-        return {
-          id: h.id,
-          club_id: h.club_id,
-          author_user_id: h.author_user_id,
-          author_name: displayName,
-          author_avatar: resolveMediaUrl(profile?.avatar_url) ?? null,
-          media_path: h.media_path,
-          media_type: (h.media_type === 'video' ? 'video' : 'image') as 'image' | 'video',
-          duration_sec: h.duration_sec,
-          caption: h.caption,
-          stickers: Array.isArray(h.stickers) ? (h.stickers as unknown as StorySticker[]) : [],
-          is_highlight: h.is_highlight,
-          created_at: h.created_at,
-          signedUrl: signedUrl ?? undefined,
-        };
-      }),
-    ),
-    Promise.all(
-      (myPosts ?? []).map(async (p): Promise<ProfilePostGridItem> => {
-        const media =
-          (p.club_post_media as unknown as Array<{
-            storage_path: string;
-            thumbnail_path?: string | null;
-            sort_order: number;
-          }>) ?? [];
-        const firstMedia = media.sort((a, b) => a.sort_order - b.sort_order)[0];
-        let imageUrl: string | null = null;
-        let thumbnailUrl: string | null = null;
-        if (firstMedia?.storage_path) {
-          const [imgUrl, thumbUrl] = await Promise.all([
-            resolveClubMediaDisplayUrl(supabase, firstMedia.storage_path, 3600),
-            firstMedia.thumbnail_path
-              ? resolveClubMediaDisplayUrl(supabase, firstMedia.thumbnail_path, 3600)
-              : Promise.resolve(null),
-          ]);
-          imageUrl = imgUrl;
-          thumbnailUrl = thumbUrl;
-        }
-        return {
-          postId: p.id,
-          content: p.content,
-          createdAt: p.created_at,
-          imageUrl,
-          thumbnailUrl,
-        };
-      }),
-    ),
-    Promise.all(
-      mediaTagPaths.map(async (tp) => {
-        const url = await resolveClubMediaDisplayUrl(supabase, tp.path, 3600);
-        return url ? { id: tp.id, url } : null;
-      }),
-    ),
+    resolveClubMediaDisplayUrlsBatch(supabase, profileMediaPathsToResolve, 3600),
   ]);
+
+  const highlights: StoryItem[] = (highlightRows ?? []).map((h) => ({
+    id: h.id,
+    club_id: h.club_id,
+    author_user_id: h.author_user_id,
+    author_name: displayName,
+    author_avatar: resolveMediaUrl(profile?.avatar_url) ?? null,
+    media_path: h.media_path,
+    media_type: (h.media_type === 'video' ? 'video' : 'image') as 'image' | 'video',
+    duration_sec: h.duration_sec,
+    caption: h.caption,
+    stickers: Array.isArray(h.stickers) ? (h.stickers as unknown as StorySticker[]) : [],
+    is_highlight: h.is_highlight,
+    created_at: h.created_at,
+    signedUrl: h.media_path ? signedProfileMediaMap.get(h.media_path.trim()) ?? undefined : undefined,
+  }));
+
+  const postGrid: ProfilePostGridItem[] = (myPosts ?? []).map((p) => {
+    const media =
+      (p.club_post_media as unknown as Array<{
+        storage_path: string;
+        thumbnail_path?: string | null;
+        sort_order: number;
+      }>) ?? [];
+    const firstMedia = media.sort((a, b) => a.sort_order - b.sort_order)[0];
+    const imageUrl = firstMedia?.storage_path
+      ? signedProfileMediaMap.get(firstMedia.storage_path.trim()) ?? null
+      : null;
+    const thumbnailUrl = firstMedia?.thumbnail_path
+      ? signedProfileMediaMap.get(firstMedia.thumbnail_path.trim()) ?? null
+      : null;
+    return {
+      postId: p.id,
+      content: p.content,
+      createdAt: p.created_at,
+      imageUrl,
+      thumbnailUrl,
+    };
+  });
+
+  const resolvedMediaTags = mediaTagPaths
+    .map((tp) => {
+      const url = signedProfileMediaMap.get(tp.path.trim());
+      return url ? { id: tp.id, url } : null;
+    })
+    .filter((x): x is { id: string; url: string } => x !== null);
 
   const memoryTagPaths = (memoryTags ?? [])
     .map((t) => ({
@@ -290,15 +298,21 @@ export default async function MyProfilePage({
     }))
     .filter((x): x is { id: string; path: string } => Boolean(x.path));
 
-  const resolvedMemoryTags =
+  const signedMemoryTagMap =
     memoryTagPaths.length > 0
-      ? await Promise.all(
-          memoryTagPaths.map(async (tp) => {
-            const url = await resolveClubMediaDisplayUrl(supabase, tp.path, 3600);
-            return url ? { id: tp.id, url } : null;
-          }),
+      ? await resolveClubMediaDisplayUrlsBatch(
+          supabase,
+          memoryTagPaths.map((tp) => tp.path),
+          3600,
         )
-      : [];
+      : new Map<string, string>();
+
+  const resolvedMemoryTags = memoryTagPaths
+    .map((tp) => {
+      const url = signedMemoryTagMap.get(tp.path.trim());
+      return url ? { id: tp.id, url } : null;
+    })
+    .filter((x): x is { id: string; url: string } => x !== null);
 
   const taggedImages = [...resolvedMediaTags, ...resolvedMemoryTags].filter(
     (x): x is { id: string; url: string } => x !== null,

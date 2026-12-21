@@ -102,31 +102,180 @@ export function isDirectMediaPath(pathOrUrl: string | null | undefined): boolean
   return t.startsWith('r2:') || /^https?:\/\//i.test(t) || t.startsWith('blob:') || t.startsWith('data:');
 }
 
+export interface ClubMediaStorageClient {
+  storage: {
+    from: (bucket: string) => {
+      createSignedUrl: (
+        path: string,
+        expiresIn: number,
+      ) => Promise<{ data: { signedUrl: string } | null }>;
+      createSignedUrls?: (
+        paths: string[],
+        expiresIn: number,
+      ) => Promise<{ data: Array<{ path?: string | null; signedUrl?: string | null }> | null }>;
+    };
+  };
+}
+
+const MAX_SIGNED_URL_CACHE_ENTRIES = 1000;
+const MAX_SIGNED_URL_CACHE_TTL_MS = 45 * 60 * 1000;
+const SIGNED_URL_BATCH_SIZE = 100;
+
+// Browser-only TTL cache and in-flight deduplication to avoid signing storms.
+// NEVER shared on the server (typeof window === 'undefined') to prevent cross-user leaks.
+const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+const inFlightSingleSign = new Map<string, Promise<string | null>>();
+
+function isBrowserRuntime(): boolean {
+  return typeof window !== 'undefined';
+}
+
+function getEffectiveCacheTtlMs(expiresInSeconds: number): number {
+  const bufferedMs = Math.max(30_000, (expiresInSeconds - 300) * 1000);
+  return Math.min(MAX_SIGNED_URL_CACHE_TTL_MS, bufferedMs);
+}
+
+function getCachedSignedUrl(path: string): string | null {
+  if (!isBrowserRuntime()) return null;
+  const entry = signedUrlCache.get(path);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    signedUrlCache.delete(path);
+    return null;
+  }
+  return entry.url;
+}
+
+function setCachedSignedUrl(path: string, url: string, expiresInSeconds: number): void {
+  if (!isBrowserRuntime() || !path || !url) return;
+  if (signedUrlCache.size >= MAX_SIGNED_URL_CACHE_ENTRIES) {
+    const oldestKey = signedUrlCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      signedUrlCache.delete(oldestKey);
+    }
+  }
+  signedUrlCache.set(path, {
+    url,
+    expiresAt: Date.now() + getEffectiveCacheTtlMs(expiresInSeconds),
+  });
+}
+
+/** Clears the browser-side signed URL cache (primarily for unit tests). */
+export function clearClubMediaSignedUrlCache(): void {
+  signedUrlCache.clear();
+  inFlightSingleSign.clear();
+}
+
 /**
  * Hybrid resolver for `club-media` paths:
  * - `r2:` or full HTTP(S) URLs resolve synchronously in 0ms without calling Supabase Storage.
- * - Legacy Supabase `club-media` paths continue using `createSignedUrl`.
+ * - Legacy Supabase `club-media` paths use a browser-only TTL cache + in-flight deduplication.
  */
 export async function resolveClubMediaDisplayUrl(
-  supabase: {
-    storage: {
-      from: (bucket: string) => {
-        createSignedUrl: (
-          path: string,
-          expiresIn: number,
-        ) => Promise<{ data: { signedUrl: string } | null }>;
-      };
-    };
-  },
+  supabase: ClubMediaStorageClient,
   pathOrUrl: string | null | undefined,
   expiresIn = 3600,
 ): Promise<string | null> {
   if (!pathOrUrl) return null;
-  if (isDirectMediaPath(pathOrUrl)) {
-    return resolveMediaUrl(pathOrUrl, 'club-media');
+  const trimmed = pathOrUrl.trim();
+  if (!trimmed) return null;
+  if (isDirectMediaPath(trimmed)) {
+    return resolveMediaUrl(trimmed, 'club-media');
   }
-  const { data } = await supabase.storage.from('club-media').createSignedUrl(pathOrUrl, expiresIn);
-  return data?.signedUrl ?? null;
+
+  const cached = getCachedSignedUrl(trimmed);
+  if (cached) return cached;
+
+  if (isBrowserRuntime()) {
+    const existing = inFlightSingleSign.get(trimmed);
+    if (existing) return existing;
+  }
+
+  const request = (async () => {
+    try {
+      const { data } = await supabase.storage.from('club-media').createSignedUrl(trimmed, expiresIn);
+      const signedUrl = data?.signedUrl ?? null;
+      if (signedUrl) {
+        setCachedSignedUrl(trimmed, signedUrl, expiresIn);
+      }
+      return signedUrl;
+    } finally {
+      if (isBrowserRuntime()) {
+        inFlightSingleSign.delete(trimmed);
+      }
+    }
+  })();
+
+  if (isBrowserRuntime()) {
+    inFlightSingleSign.set(trimmed, request);
+  }
+  return request;
+}
+
+/**
+ * Batch hybrid resolver for `club-media` paths:
+ * - Deduplicates paths.
+ * - Resolves `r2:` / HTTP(S) / blob / data synchronously.
+ * - Reuses browser-only TTL cache when available.
+ * - Signs remaining legacy Supabase paths in chunked `createSignedUrls` calls (100/batch).
+ */
+export async function resolveClubMediaDisplayUrlsBatch(
+  supabase: ClubMediaStorageClient,
+  paths: Array<string | null | undefined>,
+  expiresIn = 3600,
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const uniquePaths = new Set<string>();
+  for (const raw of paths) {
+    if (typeof raw !== 'string') continue;
+    const trimmed = raw.trim();
+    if (trimmed) uniquePaths.add(trimmed);
+  }
+
+  const legacyToSign: string[] = [];
+  for (const path of uniquePaths) {
+    if (isDirectMediaPath(path)) {
+      const resolved = resolveMediaUrl(path, 'club-media');
+      if (resolved) result.set(path, resolved);
+      continue;
+    }
+    const cached = getCachedSignedUrl(path);
+    if (cached) {
+      result.set(path, cached);
+      continue;
+    }
+    legacyToSign.push(path);
+  }
+
+  if (legacyToSign.length === 0) {
+    return result;
+  }
+
+  const bucket = supabase.storage.from('club-media');
+  if (typeof bucket.createSignedUrls === 'function') {
+    for (let i = 0; i < legacyToSign.length; i += SIGNED_URL_BATCH_SIZE) {
+      const chunk = legacyToSign.slice(i, i + SIGNED_URL_BATCH_SIZE);
+      const { data } = await bucket.createSignedUrls(chunk, expiresIn);
+      for (const entry of data ?? []) {
+        const entryPath = entry?.path?.trim();
+        const signedUrl = entry?.signedUrl ?? null;
+        if (entryPath && signedUrl) {
+          result.set(entryPath, signedUrl);
+          setCachedSignedUrl(entryPath, signedUrl, expiresIn);
+        }
+      }
+    }
+    return result;
+  }
+
+  // Fallback for minimal mock clients without `createSignedUrls`
+  await Promise.all(
+    legacyToSign.map(async (path) => {
+      const signedUrl = await resolveClubMediaDisplayUrl(supabase, path, expiresIn);
+      if (signedUrl) result.set(path, signedUrl);
+    }),
+  );
+  return result;
 }
 
 /**

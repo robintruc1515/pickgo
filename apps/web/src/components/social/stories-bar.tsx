@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { Plus } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { getCached, setCached } from '@/lib/client-cache';
-import { resolveClubMediaDisplayUrl, resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { resolveClubMediaDisplayUrlsBatch, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
 import { fetchActiveFramesByUserIds } from '@/lib/prestige-frame-loader';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
@@ -121,34 +121,42 @@ export function StoriesBar({
     const nextViewed = new Set((viewRows ?? []).map((v) => v.story_id));
     setViewedIds(nextViewed);
 
-    const hydrated = await Promise.all(
-      (storyRows ?? []).map(async (s) => {
-        const author = memberMap.get(s.author_user_id);
-        const [signedUrl, thumbnailSignedUrl] = await Promise.all([
-          resolveClubMediaDisplayUrl(supabase, s.media_path, 3600),
-          s.thumbnail_path
-            ? resolveClubMediaDisplayUrl(supabase, s.thumbnail_path, 3600)
-            : Promise.resolve(null),
-        ]);
-        return {
-          id: s.id,
-          club_id: s.club_id,
-          club_name: clubNameMap.get(s.club_id) ?? null,
-          author_user_id: s.author_user_id,
-          author_name: author?.display_name || 'Thành viên',
-          author_avatar: resolveMediaUrl(author?.avatar_url) ?? null,
-          media_path: s.media_path,
-          media_type: (s.media_type === 'video' ? 'video' : 'image') as 'image' | 'video',
-          duration_sec: s.duration_sec,
-          caption: s.caption,
-          stickers: Array.isArray(s.stickers) ? (s.stickers as unknown as StorySticker[]) : [],
-          is_highlight: s.is_highlight,
-          created_at: s.created_at,
-          signedUrl: signedUrl ?? undefined,
-          thumbnailSignedUrl: thumbnailSignedUrl ?? undefined,
-        };
-      }),
+    const storyList = storyRows ?? [];
+    const storyPathsToResolve: string[] = [];
+    for (const s of storyList) {
+      if (s.media_path) storyPathsToResolve.push(s.media_path);
+      if (s.thumbnail_path) storyPathsToResolve.push(s.thumbnail_path);
+    }
+    const signedStoryMap = await resolveClubMediaDisplayUrlsBatch(
+      supabase,
+      storyPathsToResolve,
+      3600,
     );
+
+    const hydrated = storyList.map((s) => {
+      const author = memberMap.get(s.author_user_id);
+      const signedUrl = s.media_path ? signedStoryMap.get(s.media_path.trim()) : undefined;
+      const thumbnailSignedUrl = s.thumbnail_path
+        ? signedStoryMap.get(s.thumbnail_path.trim())
+        : undefined;
+      return {
+        id: s.id,
+        club_id: s.club_id,
+        club_name: clubNameMap.get(s.club_id) ?? null,
+        author_user_id: s.author_user_id,
+        author_name: author?.display_name || 'Thành viên',
+        author_avatar: resolveMediaUrl(author?.avatar_url) ?? null,
+        media_path: s.media_path,
+        media_type: (s.media_type === 'video' ? 'video' : 'image') as 'image' | 'video',
+        duration_sec: s.duration_sec,
+        caption: s.caption,
+        stickers: Array.isArray(s.stickers) ? (s.stickers as unknown as StorySticker[]) : [],
+        is_highlight: s.is_highlight,
+        created_at: s.created_at,
+        signedUrl: signedUrl ?? undefined,
+        thumbnailSignedUrl: thumbnailSignedUrl ?? undefined,
+      };
+    });
 
     // Sort unviewed stories first, then newest first
     hydrated.sort((a, b) => {
