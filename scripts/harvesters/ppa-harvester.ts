@@ -156,7 +156,7 @@ function parsePpaWpRows(rows: Array<Record<string, unknown>>): HarvestedEntry[] 
       row.points ?? row.score ?? row.ranking_points ?? row.total_points ?? '',
     ).replace(/[^\d.]/g, '');
     const points = Number(rawPoints);
-    if (!playerName || !Number.isFinite(points) || points < 0) continue;
+    if (!playerName || !Number.isFinite(points) || points <= 0) continue;
 
     const countryCode = inferCountryCode(row, 'US');
     const clubOrRegion =
@@ -256,7 +256,7 @@ async function harvestPpaWorldOverall(maxRank = 200): Promise<HarvestBatch[]> {
           const name = String(item.name ?? '').trim();
           const norm = normalizeNameAscii(name);
           const pts = Number(item.points ?? 0);
-          if (!name || !norm || seen.has(norm) || !Number.isFinite(pts)) continue;
+          if (!name || !norm || seen.has(norm) || !Number.isFinite(pts) || pts <= 0) continue;
           seen.add(norm);
           const rawProfile = typeof item.profileUrl === 'string' ? item.profileUrl : '';
           const profileUrl = rawProfile
@@ -272,6 +272,7 @@ async function harvestPpaWorldOverall(maxRank = 200): Promise<HarvestBatch[]> {
             score_value: Math.round(pts),
             profile_url: profileUrl,
             avatar_url: isOfficialSafeHttps(item.image),
+            extra_meta: { gender: cat === 'overall_men' ? 'male' : 'female' },
           });
         }
         if (entries.length >= 3) {
@@ -334,7 +335,14 @@ export async function harvestPpa(maxRank = 300): Promise<HarvestBatch[]> {
           const norm = normalizeNameAscii(item.player_name);
           if (!norm || seen.has(norm)) continue;
           seen.add(norm);
-          collected.push({ ...item, rank: collected.length + 1 });
+          collected.push({
+            ...item,
+            rank: collected.length + 1,
+            extra_meta: {
+              ...(item.extra_meta ?? {}),
+              gender: target.division === 'mixed' ? 'unknown' : target.gender === 'M' ? 'male' : 'female',
+            },
+          });
         }
         if (rows.length < pageSize) break;
       } catch (err) {

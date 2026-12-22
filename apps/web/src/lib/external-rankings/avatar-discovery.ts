@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ExternalRankingRegionScope } from '@tournament-os/engine';
 import {
@@ -71,6 +72,8 @@ export interface ProPlayerForDiscovery {
 
 export interface DiscoverAvatarOptions {
   excludeUrls?: string[];
+  /** Shared SHA-256 content hashes seen earlier in the same discovery batch (blocks duplicate image bytes). */
+  seenContentHashes?: Set<string>;
   /** When true, skips DB write (useful for dry-run / live verification scripts). */
   dryRun?: boolean;
   /** When true, skips Storage upload and only validates bytes (useful when service role key is absent). */
@@ -861,8 +864,34 @@ export async function discoverAndMirrorProPlayerAvatar(
   let verifiedByteLength = 0;
 
   for (const cand of sortedCandidates.slice(0, MAX_TIER4_PROBES)) {
+    // Block any candidate URL already saved on another pro player (anti shared default/clipart avatar)
+    if (adminClient) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: dupUrlRows } = await (adminClient as any)
+        .from('external_pro_players')
+        .select('id')
+        .neq('id', player.id)
+        .eq('avatar_url', cand.url)
+        .limit(1);
+      if (Array.isArray(dupUrlRows) && dupUrlRows.length > 0) {
+        for (const mc of mergedCandidates) {
+          if (mc.url === cand.url) mc.rejected = true;
+        }
+        continue;
+      }
+    }
+
     const dl = await downloadAndValidateAvatarBytes(cand.url);
     if (!dl.ok || !dl.bytes) continue;
+
+    // Block identical image byte payloads across players within the same discovery batch
+    const contentHash = createHash('sha256').update(dl.bytes).digest('hex');
+    if (options.seenContentHashes?.has(contentHash)) {
+      for (const mc of mergedCandidates) {
+        if (mc.url === cand.url) mc.rejected = true;
+      }
+      continue;
+    }
 
     // Strict Vision check applies to ALL non-PPA-studio candidates when GEMINI_API_KEY is available
     const isTrustedPpaStudio =
@@ -884,6 +913,7 @@ export async function discoverAndMirrorProPlayerAvatar(
     }
 
     if (options.skipStorageUpload || !adminClient) {
+      options.seenContentHashes?.add(contentHash);
       selectedCandidate = cand;
       mirroredPublicUrl = cand.url;
       verifiedByteLength = dl.bytes.byteLength;
@@ -897,6 +927,7 @@ export async function discoverAndMirrorProPlayerAvatar(
       { bytes: dl.bytes, contentType: dl.contentType },
     );
     if (mirrored.ok && mirrored.publicUrl) {
+      options.seenContentHashes?.add(contentHash);
       selectedCandidate = cand;
       mirroredPublicUrl = mirrored.publicUrl;
       mirroredStoragePath = mirrored.storagePath ?? null;
@@ -1047,6 +1078,7 @@ export async function runAutoAvatarDiscoveryBatch(
   );
 
   const batch = eligible.slice(0, batchSize);
+  const seenContentHashes = new Set<string>();
   const items: AvatarSyncBatchItem[] = [];
   let updated = 0;
   let notFound = 0;
@@ -1056,7 +1088,9 @@ export async function runAutoAvatarDiscoveryBatch(
   for (let i = 0; i < batch.length; i += BATCH_CONCURRENCY) {
     const slice = batch.slice(i, i + BATCH_CONCURRENCY);
     const settled = await Promise.allSettled(
-      slice.map((player) => discoverAndMirrorProPlayerAvatar(adminClient, player)),
+      slice.map((player) =>
+        discoverAndMirrorProPlayerAvatar(adminClient, player, { seenContentHashes }),
+      ),
     );
 
     for (let j = 0; j < settled.length; j++) {

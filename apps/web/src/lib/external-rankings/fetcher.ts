@@ -284,7 +284,8 @@ export function parsePpaWorldRscDivisions(
         for (let i = 0; i < div.entries.length && entries.length < maxRank; i++) {
           const item = div.entries[i]!;
           const name = (item.name ?? '').trim();
-          if (!name || !Number.isFinite(Number(item.points))) continue;
+          const pts = Number(item.points);
+          if (!name || !Number.isFinite(pts) || pts <= 0) continue;
           const profileUrl = item.profileUrl
             ? item.profileUrl.startsWith('http')
               ? item.profileUrl
@@ -301,12 +302,13 @@ export function parsePpaWorldRscDivisions(
             player_name_normalized: normalizeRankingPlayerName(name),
             country_code: (item.countryCode || 'US').toUpperCase().slice(0, 2),
             club_or_region: item.country?.trim() || null,
-            score_value: Math.round(Number(item.points)),
+            score_value: Math.round(pts),
             profile_url: profileUrl,
             avatar_url: avatarUrl,
             extra_meta: {
               tied_rank: item.rank ?? entries.length + 1,
               events_played: item.eventsPlayed ?? null,
+              gender: categoryKey === 'overall_men' ? 'male' : 'female',
             },
           });
         }
@@ -352,7 +354,7 @@ export function parsePpaWpJsonRankings(
     const name = (row.full_name ?? '').trim();
     const norm = normalizeRankingPlayerName(name);
     const points = Number(row.points);
-    if (!name || !norm || seenNames.has(norm) || !Number.isFinite(points)) continue;
+    if (!name || !norm || seenNames.has(norm) || !Number.isFinite(points) || points <= 0) continue;
     seenNames.add(norm);
 
     const countryCode = inferIsoFromFlagUrl(row.flag_img, defaultCountry);
@@ -586,11 +588,21 @@ export function parseSportixPlayers(
       } | null;
     };
 
-    const g = (row.gender ?? '').trim().toLowerCase();
-    if (genderFilter === 'female' && g !== 'female') continue;
-    if (genderFilter === 'male' && g === 'female') continue;
+    const rawG = (row.gender ?? '').trim().toLowerCase();
+    const itemGender: 'male' | 'female' | 'unknown' =
+      rawG === 'male' || rawG === 'nam' || rawG === 'm'
+        ? 'male'
+        : rawG === 'female' || rawG === 'nu' || rawG === 'nữ' || rawG === 'f'
+          ? 'female'
+          : 'unknown';
 
     const rawName = (row.profile?.full_name || row.username || '').trim();
+    if (genderFilter === 'female' && itemGender !== 'female') continue;
+    if (genderFilter === 'male') {
+      if (itemGender === 'female') continue;
+      if (itemGender === 'unknown' && /(^|\s)thị(\s|$)/i.test(rawName)) continue;
+    }
+
     const norm = normalizeRankingPlayerName(rawName);
     if (!rawName || !norm || seenNames.has(norm)) continue;
 
@@ -858,6 +870,10 @@ async function fetchPpaDivisionCategories(
           collected.push({
             ...item,
             rank: baseRank + i + 1,
+            extra_meta: {
+              ...(item.extra_meta ?? {}),
+              gender: t.division === 'mixed' ? 'unknown' : t.gender === 'M' ? 'male' : 'female',
+            },
           });
         }
         // Check RAW API page count (not filtered count) so skipped rows never stop pagination early

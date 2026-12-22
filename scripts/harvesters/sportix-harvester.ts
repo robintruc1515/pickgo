@@ -34,13 +34,23 @@ function parseSportixApiRows(rawList: unknown[], cap = 500, genderFilter: 'male'
   for (const item of rawList) {
     if (!item || typeof item !== 'object') continue;
     const row = item as Record<string, unknown>;
-    const g = String(row.gender ?? '').trim().toLowerCase();
-    if (genderFilter === 'female' && g !== 'female') continue;
-    if (genderFilter === 'male' && g === 'female') continue;
+    const rawG = String(row.gender ?? '').trim().toLowerCase();
+    const itemGender =
+      rawG === 'male' || rawG === 'nam' || rawG === 'm'
+        ? 'male'
+        : rawG === 'female' || rawG === 'nu' || rawG === 'nữ' || rawG === 'f'
+          ? 'female'
+          : 'unknown';
 
     const profile = (row.profile ?? {}) as Record<string, unknown>;
     const username = String(row.username ?? '').trim();
     const name = String(profile.full_name ?? row.name ?? row.fullName ?? username ?? '').trim();
+    if (genderFilter === 'female' && itemGender !== 'female') continue;
+    if (genderFilter === 'male') {
+      if (itemGender === 'female') continue;
+      if (itemGender === 'unknown' && /(^|\s)thị(\s|$)/i.test(name)) continue;
+    }
+
     const norm = normalizeNameAscii(name);
     const skillPb = ((row.skill_profile as Record<string, unknown> | undefined)?.pickleball ?? {}) as Record<string, unknown>;
     const rawNum = Number(row.pickleball_elo_rating ?? skillPb.rating ?? row.rating ?? row.score);
@@ -65,6 +75,7 @@ function parseSportixApiRows(rawList: unknown[], cap = 500, genderFilter: 'male'
         ? `https://www.sportix.vn/players/${encodeURIComponent(username)}`
         : 'https://www.sportix.vn/bang-xep-hang',
       avatar_url: isOfficialSafeHttps(profile.avatar_url),
+      extra_meta: { gender: itemGender },
     });
   }
   out.sort((a, b) => b.score_value - a.score_value);

@@ -29,6 +29,7 @@ import {
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { AdminProPlayerAvatarsPanel } from '@/components/admin/admin-pro-player-avatars-panel';
+import { AdminRankingHealthPanel } from '@/components/admin/admin-ranking-health-panel';
 import { cn } from '@/lib/utils';
 import type {
   ExternalRankingCoverageRow,
@@ -106,7 +107,7 @@ export function AdminExternalRankingsPanel() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any;
 
-  const [subTab, setSubTab] = useState<'sources' | 'avatars'>('sources');
+  const [subTab, setSubTab] = useState<'sources' | 'avatars' | 'health'>('sources');
   const [sources, setSources] = useState<ExternalRankingSourceRow[]>([]);
   const [coverageItems, setCoverageItems] = useState<ExternalRankingCoverageRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -862,27 +863,27 @@ export function AdminExternalRankingsPanel() {
 
   return (
     <div data-testid="admin-external-rankings-panel" className="space-y-4 pt-2 sm:pt-1">
-      {/* Sub-tab switcher: Sources & Sync vs Pro Player Avatars */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-white border border-slate-200/80 p-1.5 shadow-xs">
+      {/* Sub-tab switcher: Sources & Sync vs Pro Player Avatars vs Health Scanner */}
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-white border border-slate-200/80 p-1.5 shadow-xs">
         <button
           type="button"
           data-testid="admin-rankings-subtab-sources"
           onClick={() => setSubTab('sources')}
           className={cn(
-            'min-h-[42px] rounded-xl px-3 text-xs sm:text-sm font-extrabold transition',
+            'min-h-[42px] rounded-xl px-2 text-[11px] sm:text-sm font-extrabold transition leading-tight',
             subTab === 'sources'
               ? 'bg-[#0F3D2E] text-white shadow-xs'
               : 'text-slate-600 hover:bg-slate-50',
           )}
         >
-          📊 Nguồn &amp; Đồng bộ BXH
+          📊 Nguồn &amp; Đồng bộ
         </button>
         <button
           type="button"
           data-testid="admin-rankings-subtab-avatars"
           onClick={() => setSubTab('avatars')}
           className={cn(
-            'min-h-[42px] rounded-xl px-3 text-xs sm:text-sm font-extrabold transition',
+            'min-h-[42px] rounded-xl px-2 text-[11px] sm:text-sm font-extrabold transition leading-tight',
             subTab === 'avatars'
               ? 'bg-[#0F3D2E] text-white shadow-xs'
               : 'text-slate-600 hover:bg-slate-50',
@@ -890,10 +891,25 @@ export function AdminExternalRankingsPanel() {
         >
           🖼️ Ảnh VĐV
         </button>
+        <button
+          type="button"
+          data-testid="admin-rankings-subtab-health"
+          onClick={() => setSubTab('health')}
+          className={cn(
+            'min-h-[42px] rounded-xl px-2 text-[11px] sm:text-sm font-extrabold transition leading-tight',
+            subTab === 'health'
+              ? 'bg-[#0F3D2E] text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-50',
+          )}
+        >
+          🩺 Kiểm tra lỗi
+        </button>
       </div>
 
       {subTab === 'avatars' ? (
         <AdminProPlayerAvatarsPanel />
+      ) : subTab === 'health' ? (
+        <AdminRankingHealthPanel />
       ) : (
         <>
           {/* Top Hero & Controls */}
