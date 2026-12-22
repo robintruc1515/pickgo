@@ -3,22 +3,36 @@ import {
   buildGoogleMapsDirectionsUrl,
   extractCoordinatesFromMapsHtml,
   extractCoordinatesFromMapsInput,
+  extractPlaceNameFromMapsHtml,
   findNearestVietnamRegion,
   isAllowedGoogleMapsUrl,
   isInVietnamBounds,
+  isSingaporeDatacenterFallback,
   matchVietnamRegionFromText,
+  splitMapsUrlAndHint,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const MAX_REDIRECT_HOPS = 5;
-const REDIRECT_TIMEOUT_MS = 6000;
-const HTML_READ_LIMIT_BYTES = 128 * 1024;
+const MAX_REDIRECT_HOPS = 6;
+const REDIRECT_TIMEOUT_MS = 9000;
+const HTML_READ_LIMIT_BYTES = 1024 * 1024; // 1 MB so APP_INITIALIZATION_STATE & !3d/!4d are never truncated
 const NOMINATIM_SEARCH_TIMEOUT_MS = 5000;
 const NOMINATIM_REVERSE_TIMEOUT_MS = 4000;
+const PHOTON_SEARCH_TIMEOUT_MS = 5000;
 const NOMINATIM_USER_AGENT = 'PickGo-RegionalClubs/1.0';
+
+const GOOGLE_MAPS_FETCH_HEADERS: Record<string, string> = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8',
+  Cookie: 'SOCS=CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiAo_CmBg',
+};
+
+const SHORTLINK_MISSING_COORDS_MSG =
+  'Link rút gọn này không chứa tọa độ trực tiếp. Hãy mở lại link → chạm giữ vào ghim sân → sao chép dòng tọa độ (vd: 16.0678, 108.2208) rồi dán vào đây.';
 
 function isPrivateOrLoopbackHost(hostname: string): boolean {
   const lower = hostname.toLowerCase();
@@ -49,6 +63,41 @@ function assertSafeGoogleUrl(rawUrl: string): boolean {
   } catch {
     return false;
   }
+}
+
+function appendVietnamLocaleParams(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    const isFullMapsHost =
+      host === 'maps.google.com' ||
+      host === 'www.google.com' ||
+      host === 'google.com' ||
+      host === 'maps.google.com.vn' ||
+      host === 'www.google.com.vn';
+    if (!isFullMapsHost) return rawUrl;
+    if (!parsed.searchParams.has('hl')) {
+      parsed.searchParams.set('hl', 'vi');
+    }
+    if (!parsed.searchParams.has('gl')) {
+      parsed.searchParams.set('gl', 'vn');
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
+function extractSafeConsentContinueUrl(locationUrl: string): string | null {
+  try {
+    const parsed = new URL(locationUrl);
+    if (parsed.hostname.toLowerCase() !== 'consent.google.com') return null;
+    const cont = parsed.searchParams.get('continue');
+    if (cont && assertSafeGoogleUrl(cont)) return cont;
+  } catch {
+    // ignore malformed consent URL
+  }
+  return null;
 }
 
 async function readHtmlPrefix(response: Response, maxBytes: number): Promise<string> {
@@ -87,6 +136,17 @@ interface NominatimAddress {
   city?: string;
   state?: string;
   municipality?: string;
+}
+
+export interface GeoSuggestionItem {
+  lat: number;
+  lng: number;
+  placeName: string;
+  displayName: string;
+  regionCity: string | null;
+  regionDistrict: string | null;
+  canonicalMapsUrl: string;
+  isInVietnamBounds: boolean;
 }
 
 async function reverseGeocodeBestEffort(
@@ -132,7 +192,11 @@ async function reverseGeocodeBestEffort(
       shortParts.length > 0
         ? Array.from(new Set(shortParts)).join(', ')
         : json.display_name
-          ? json.display_name.split(',').slice(0, 3).map((s) => s.trim()).join(', ')
+          ? json.display_name
+              .split(',')
+              .slice(0, 3)
+              .map((s) => s.trim())
+              .join(', ')
           : null;
 
     return {
@@ -143,6 +207,142 @@ async function reverseGeocodeBestEffort(
     };
   } catch {
     return { addressLabel: null, regionCity: null, regionDistrict: null, placeName: null };
+  }
+}
+
+async function searchVietnamPlaces(query: string): Promise<GeoSuggestionItem[]> {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return [];
+
+  // 1. Primary: OpenStreetMap Nominatim (Vietnam only)
+  try {
+    const searchUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=vn&limit=5&accept-language=vi&addressdetails=1&q=${encodeURIComponent(
+      cleanQuery,
+    )}`;
+    const res = await fetch(searchUrl, {
+      headers: { 'User-Agent': NOMINATIM_USER_AGENT },
+      signal: AbortSignal.timeout(NOMINATIM_SEARCH_TIMEOUT_MS),
+      cache: 'no-store',
+    });
+    if (res.ok) {
+      const rows = (await res.json()) as Array<{
+        lat: string;
+        lon: string;
+        name?: string;
+        display_name: string;
+        address?: NominatimAddress;
+      }>;
+      if (Array.isArray(rows) && rows.length > 0) {
+        const mapped = rows
+          .map((row): GeoSuggestionItem | null => {
+            const lat = Number.parseFloat(row.lat);
+            const lng = Number.parseFloat(row.lon);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            if (isSingaporeDatacenterFallback(lat, lng, cleanQuery)) return null;
+            const addr = row.address ?? {};
+            const distCandidate =
+              addr.city_district ?? addr.district ?? addr.county ?? addr.town ?? null;
+            const cityCandidate = addr.city ?? addr.state ?? addr.municipality ?? null;
+            const matched = matchVietnamRegionFromText(
+              [distCandidate, cityCandidate, row.display_name].filter(Boolean).join(', '),
+            );
+            const nearest =
+              !matched?.city || !matched?.district ? findNearestVietnamRegion(lat, lng) : null;
+            const regionCity = matched?.city ?? nearest?.city ?? cityCandidate ?? null;
+            const regionDistrict = matched?.district ?? nearest?.district ?? distCandidate ?? null;
+            const shortName =
+              row.name?.trim() || row.display_name.split(',')[0]?.trim() || cleanQuery;
+
+            return {
+              lat: Number(lat.toFixed(6)),
+              lng: Number(lng.toFixed(6)),
+              placeName: shortName,
+              displayName: row.display_name,
+              regionCity,
+              regionDistrict,
+              canonicalMapsUrl: buildGoogleMapsDirectionsUrl(lat, lng, shortName),
+              isInVietnamBounds: isInVietnamBounds(lat, lng),
+            };
+          })
+          .filter((x): x is GeoSuggestionItem => x !== null && x.isInVietnamBounds);
+        if (mapped.length > 0) return mapped.slice(0, 5);
+      }
+    }
+  } catch {
+    // Fallback to Photon
+  }
+
+  // 2. Fallback: Komoot Photon API (filtered strictly to Vietnam bounds)
+  try {
+    const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(cleanQuery)}&limit=5`;
+    const res = await fetch(photonUrl, {
+      headers: { 'User-Agent': NOMINATIM_USER_AGENT },
+      signal: AbortSignal.timeout(PHOTON_SEARCH_TIMEOUT_MS),
+      cache: 'no-store',
+    });
+    if (!res.ok) return [];
+
+    const json = (await res.json()) as {
+      features?: Array<{
+        geometry?: { coordinates?: [number, number] };
+        properties?: {
+          name?: string;
+          street?: string;
+          district?: string;
+          city?: string;
+          county?: string;
+          state?: string;
+          countrycode?: string;
+        };
+      }>;
+    };
+
+    const features = json.features ?? [];
+    return features
+      .map((f): GeoSuggestionItem | null => {
+        const coords = f.geometry?.coordinates;
+        if (!coords || coords.length < 2) return null;
+        const lng = Number(coords[0]);
+        const lat = Number(coords[1]);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+        if (!isInVietnamBounds(lat, lng)) return null;
+        if (isSingaporeDatacenterFallback(lat, lng, cleanQuery)) return null;
+
+        const props = f.properties ?? {};
+        const displayName = [
+          props.name,
+          props.street,
+          props.district,
+          props.city,
+          props.county,
+          props.state,
+          'Việt Nam',
+        ]
+          .filter(Boolean)
+          .join(', ');
+        const matched = matchVietnamRegionFromText(displayName);
+        const nearest =
+          !matched?.city || !matched?.district ? findNearestVietnamRegion(lat, lng) : null;
+        const regionCity = matched?.city ?? nearest?.city ?? props.city ?? props.state ?? null;
+        const regionDistrict =
+          matched?.district ?? nearest?.district ?? props.district ?? props.county ?? null;
+        const shortName = props.name?.trim() || displayName.split(',')[0]?.trim() || cleanQuery;
+
+        return {
+          lat: Number(lat.toFixed(6)),
+          lng: Number(lng.toFixed(6)),
+          placeName: shortName,
+          displayName,
+          regionCity,
+          regionDistrict,
+          canonicalMapsUrl: buildGoogleMapsDirectionsUrl(lat, lng, shortName),
+          isInVietnamBounds: true,
+        };
+      })
+      .filter((x): x is GeoSuggestionItem => x !== null)
+      .slice(0, 5);
+  } catch {
+    return [];
   }
 }
 
@@ -218,9 +418,10 @@ export async function POST(req: Request) {
     });
   }
 
-  // Case B: Any URL (strict SSRF whitelist)
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawInput)) {
-    if (!assertSafeGoogleUrl(rawInput)) {
+  // Case B: Any URL (single-line OR multi-line text containing a URL)
+  const { url: extractedUrl, hintPlaceName } = splitMapsUrlAndHint(rawInput);
+  if (extractedUrl) {
+    if (!assertSafeGoogleUrl(extractedUrl)) {
       return NextResponse.json(
         {
           error:
@@ -230,17 +431,26 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!initialParsed.needsRedirectResolve && initialParsed.lat != null && initialParsed.lng != null) {
+    if (
+      !initialParsed.needsRedirectResolve &&
+      initialParsed.lat != null &&
+      initialParsed.lng != null &&
+      !isSingaporeDatacenterFallback(
+        initialParsed.lat,
+        initialParsed.lng,
+        [initialParsed.placeName, hintPlaceName].filter(Boolean).join(' '),
+      )
+    ) {
       return buildResolvedResponse({
         lat: initialParsed.lat,
         lng: initialParsed.lng,
-        placeName: initialParsed.placeName,
-        originalUrl: rawInput,
+        placeName: initialParsed.placeName ?? hintPlaceName,
+        originalUrl: extractedUrl,
       });
     }
 
     // Follow redirects manually with strict whitelist verification at each hop
-    let currentUrl = rawInput;
+    let currentUrl = appendVietnamLocaleParams(extractedUrl);
     let lastHtmlSnippet = '';
     const deadline = Date.now() + REDIRECT_TIMEOUT_MS;
 
@@ -251,11 +461,7 @@ export async function POST(req: Request) {
         res = await fetch(currentUrl, {
           method: 'GET',
           redirect: 'manual',
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (compatible; PickGo-RegionalClubs/1.0; +https://pickgo.live)',
-            'Accept-Language': 'vi,en;q=0.8',
-          },
+          headers: GOOGLE_MAPS_FETCH_HEADERS,
           signal: AbortSignal.timeout(remainingMs),
           cache: 'no-store',
         });
@@ -282,7 +488,11 @@ export async function POST(req: Request) {
           );
         }
 
-        if (!assertSafeGoogleUrl(resolvedNext)) {
+        // Handle Google consent gate cleanly if it wraps a safe Google Maps URL
+        const consentContinue = extractSafeConsentContinueUrl(resolvedNext);
+        if (consentContinue) {
+          resolvedNext = consentContinue;
+        } else if (!assertSafeGoogleUrl(resolvedNext)) {
           return NextResponse.json(
             {
               error:
@@ -292,14 +502,19 @@ export async function POST(req: Request) {
           );
         }
 
-        currentUrl = resolvedNext;
+        currentUrl = appendVietnamLocaleParams(resolvedNext);
         const hopParsed = extractCoordinatesFromMapsInput(currentUrl);
-        if (hopParsed.lat != null && hopParsed.lng != null) {
+        const hopContext = [hopParsed.placeName, hintPlaceName].filter(Boolean).join(' ');
+        if (
+          hopParsed.lat != null &&
+          hopParsed.lng != null &&
+          !isSingaporeDatacenterFallback(hopParsed.lat, hopParsed.lng, hopContext)
+        ) {
           return buildResolvedResponse({
             lat: hopParsed.lat,
             lng: hopParsed.lng,
-            placeName: hopParsed.placeName,
-            originalUrl: rawInput,
+            placeName: hopParsed.placeName ?? hintPlaceName,
+            originalUrl: extractedUrl,
           });
         }
         continue;
@@ -312,98 +527,72 @@ export async function POST(req: Request) {
       break;
     }
 
-    // Re-check final URL and HTML prefix
+    // Priority 1: Re-check final URL after redirect
     const finalParsed = extractCoordinatesFromMapsInput(currentUrl);
-    if (finalParsed.lat != null && finalParsed.lng != null) {
+    const urlContext = [finalParsed.placeName, hintPlaceName].filter(Boolean).join(' ');
+    if (
+      finalParsed.lat != null &&
+      finalParsed.lng != null &&
+      !isSingaporeDatacenterFallback(finalParsed.lat, finalParsed.lng, urlContext)
+    ) {
       return buildResolvedResponse({
         lat: finalParsed.lat,
         lng: finalParsed.lng,
-        placeName: finalParsed.placeName,
-        originalUrl: rawInput,
+        placeName: finalParsed.placeName ?? hintPlaceName,
+        originalUrl: extractedUrl,
       });
     }
 
+    // Priority 2: Extract pinned coordinates from up to 1 MB HTML (blocks Singapore default center)
+    const htmlPlaceName = lastHtmlSnippet ? extractPlaceNameFromMapsHtml(lastHtmlSnippet) : null;
+    const placeHint = finalParsed.placeName ?? htmlPlaceName ?? hintPlaceName;
+
     if (lastHtmlSnippet) {
-      const htmlCoords = extractCoordinatesFromMapsHtml(lastHtmlSnippet);
+      const htmlCoords = extractCoordinatesFromMapsHtml(lastHtmlSnippet, placeHint);
       if (htmlCoords) {
         return buildResolvedResponse({
           lat: htmlCoords.lat,
           lng: htmlCoords.lng,
-          placeName: htmlCoords.placeName ?? finalParsed.placeName,
-          originalUrl: rawInput,
+          placeName: htmlCoords.placeName ?? placeHint,
+          originalUrl: extractedUrl,
+        });
+      }
+    }
+
+    // Priority 3: Fallback Vietnam geocoding using extracted place name (Nominatim -> Photon)
+    const extractedQuery = (placeHint ?? '').trim() || null;
+    if (extractedQuery) {
+      const suggestions = await searchVietnamPlaces(extractedQuery);
+      if (suggestions.length === 1) {
+        const sole = suggestions[0]!;
+        return buildResolvedResponse({
+          lat: sole.lat,
+          lng: sole.lng,
+          placeName: extractedQuery,
+          originalUrl: extractedUrl,
+        });
+      }
+      if (suggestions.length > 1) {
+        return NextResponse.json({
+          mode: 'suggestions',
+          extractedQuery,
+          suggestions,
         });
       }
     }
 
     return NextResponse.json(
       {
-        error:
-          'Không tìm thấy tọa độ trong link Google Maps này. Vui lòng chọn đúng ghim sân trên Google Maps → Chia sẻ → Sao chép đường liên kết, hoặc gõ trực tiếp địa chỉ sân.',
+        error: SHORTLINK_MISSING_COORDS_MSG,
+        extractedQuery,
       },
       { status: 422 },
     );
   }
 
-  // Case C: Plain text address search via OpenStreetMap Nominatim (Vietnam only)
+  // Case C: Plain text address search (Nominatim Vietnam -> Photon fallback)
   try {
-    const searchUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=vn&limit=5&accept-language=vi&addressdetails=1&q=${encodeURIComponent(
-      rawInput,
-    )}`;
-    const res = await fetch(searchUrl, {
-      headers: { 'User-Agent': NOMINATIM_USER_AGENT },
-      signal: AbortSignal.timeout(NOMINATIM_SEARCH_TIMEOUT_MS),
-      cache: 'no-store',
-    });
-
-    if (!res.ok) {
-      return NextResponse.json(
-        { error: 'Dịch vụ tìm địa chỉ tạm thời bận. Vui lòng dán link Google Maps trực tiếp.' },
-        { status: 502 },
-      );
-    }
-
-    const rows = (await res.json()) as Array<{
-      lat: string;
-      lon: string;
-      name?: string;
-      display_name: string;
-      address?: NominatimAddress;
-    }>;
-
-    const suggestions = rows
-      .map((row) => {
-        const lat = Number.parseFloat(row.lat);
-        const lng = Number.parseFloat(row.lon);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-        const addr = row.address ?? {};
-        const distCandidate =
-          addr.city_district ?? addr.district ?? addr.county ?? addr.town ?? null;
-        const cityCandidate = addr.city ?? addr.state ?? addr.municipality ?? null;
-        const matched = matchVietnamRegionFromText(
-          [distCandidate, cityCandidate, row.display_name].filter(Boolean).join(', '),
-        );
-        const nearest =
-          !matched?.city || !matched?.district ? findNearestVietnamRegion(lat, lng) : null;
-        const regionCity = matched?.city ?? nearest?.city ?? cityCandidate ?? null;
-        const regionDistrict = matched?.district ?? nearest?.district ?? distCandidate ?? null;
-        const shortName =
-          row.name?.trim() ||
-          row.display_name.split(',')[0]?.trim() ||
-          rawInput;
-
-        return {
-          lat: Number(lat.toFixed(6)),
-          lng: Number(lng.toFixed(6)),
-          placeName: shortName,
-          displayName: row.display_name,
-          regionCity,
-          regionDistrict,
-          canonicalMapsUrl: buildGoogleMapsDirectionsUrl(lat, lng, shortName),
-          isInVietnamBounds: isInVietnamBounds(lat, lng),
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
-
+    const suggestions = await searchVietnamPlaces(rawInput);
     return NextResponse.json({
       mode: 'suggestions',
       suggestions,

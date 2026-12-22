@@ -6,7 +6,9 @@ import {
   extractCoordinatesFromMapsInput,
   findNearestVietnamRegion,
   isAllowedGoogleMapsUrl,
+  isSingaporeDatacenterFallback,
   matchVietnamRegionFromText,
+  splitMapsUrlAndHint,
 } from '../google-maps-parser';
 
 describe('google-maps-parser', () => {
@@ -124,5 +126,75 @@ describe('google-maps-parser', () => {
     expect(buildGoogleMapsEmbedUrl(16.067812, 108.220834)).toBe(
       'https://maps.google.com/maps?q=16.067812,108.220834&z=16&output=embed',
     );
+  });
+
+  it('ignores Singapore datacenter center=1.3140,103.8254 and finds real Vietnam pin past 128 KB', () => {
+    const padding = 'x'.repeat(140 * 1024);
+    const html = `
+      <html>
+        <head>
+          <meta property="og:title" content="Sân Pickleball 91 Club - Google Maps" />
+          <meta itemprop="image" content="https://maps.google.com/maps/api/staticmap?center=1.3140%2C103.8254&amp;zoom=12" />
+        </head>
+        <body>
+          ${padding}
+          <script>window.APP_INITIALIZATION_STATE=[[[null,null,16.067812,108.220834]]];</script>
+        </body>
+      </html>
+    `;
+    expect(isSingaporeDatacenterFallback(1.314, 103.8254, 'Sân Pickleball 91 Club')).toBe(true);
+    expect(isSingaporeDatacenterFallback(1.314, 103.8254, 'Marina Bay Singapore')).toBe(false);
+    expect(extractCoordinatesFromMapsHtml(html)).toEqual({
+      lat: 16.067812,
+      lng: 108.220834,
+      placeName: 'Sân Pickleball 91 Club',
+    });
+
+    const htmlWithPin = `
+      <html>
+        <head>
+          <meta content="https://maps.google.com/maps/api/staticmap?center=1.3140%2C103.8254" property="og:image" />
+        </head>
+        <body>${padding}<script>var d="!3d16.0678!4d108.2208";</script></body>
+      </html>
+    `;
+    expect(extractCoordinatesFromMapsHtml(htmlWithPin)).toEqual({
+      lat: 16.0678,
+      lng: 108.2208,
+      placeName: null,
+    });
+
+    const onlySingapore = `
+      <html>
+        <head>
+          <meta property="og:title" content="Sân Pickleball 91 Club - Google Maps" />
+          <meta itemprop="image" content="https://maps.google.com/maps/api/staticmap?center=1.3140%2C103.8254&amp;zoom=12" />
+        </head>
+      </html>
+    `;
+    expect(extractCoordinatesFromMapsHtml(onlySingapore)).toBeNull();
+  });
+
+  it('extracts Vietnamese place name from ?q= redirect URLs without coordinates', () => {
+    const redirectUrl =
+      'https://maps.google.com/?q=S%C3%A2n+Pickleball+91+Club+%C4%90%C3%A0+N%E1%BA%B5ng&ftid=0x314219&g_st=ic';
+    const parsed = extractCoordinatesFromMapsInput(redirectUrl);
+    expect(parsed.lat).toBeNull();
+    expect(parsed.lng).toBeNull();
+    expect(parsed.placeName).toBe('Sân Pickleball 91 Club Đà Nẵng');
+    expect(parsed.needsRedirectResolve).toBe(true);
+  });
+
+  it('splits multi-line paste containing place name and maps.app.goo.gl shortlink', () => {
+    const input = 'Sân 91 Club\nhttps://maps.app.goo.gl/abc123XYZ';
+    expect(splitMapsUrlAndHint(input)).toEqual({
+      url: 'https://maps.app.goo.gl/abc123XYZ',
+      hintPlaceName: 'Sân 91 Club',
+    });
+    const parsed = extractCoordinatesFromMapsInput(input);
+    expect(parsed.isMapsUrl).toBe(true);
+    expect(parsed.needsRedirectResolve).toBe(true);
+    expect(parsed.extractedUrl).toBe('https://maps.app.goo.gl/abc123XYZ');
+    expect(parsed.placeName).toBe('Sân 91 Club');
   });
 });

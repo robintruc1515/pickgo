@@ -20,6 +20,7 @@ import {
   buildGoogleMapsEmbedUrl,
   findRegionCentroid,
   findVietnamRegion,
+  isInVietnamBounds,
   normalizeVnRegionName,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
@@ -125,6 +126,8 @@ export function ClubGoogleMapsLocationPicker({
   const [resolving, setResolving] = useState(false);
   const [resolveMsg, setResolveMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [suggestions, setSuggestions] = useState<SuggestionItem[]>([]);
+  const [outOfVietnamPending, setOutOfVietnamPending] = useState<ResolvedApiPayload | null>(null);
+  const [confirmOutOfVietnam, setConfirmOutOfVietnam] = useState(false);
 
   // Shortcut 1: existing pickleball_venues picker
   const [showVenuePicker, setShowVenuePicker] = useState(false);
@@ -141,6 +144,9 @@ export function ClubGoogleMapsLocationPicker({
   const selectedRegion = useMemo(() => findVietnamRegion(value.regionCity), [value.regionCity]);
   const districts = selectedRegion?.districts ?? [];
   const hasGeoPin = value.lat != null && value.lng != null;
+  const isValidVietnamPin = hasGeoPin && isInVietnamBounds(value.lat!, value.lng!);
+  const hasOutOfVietnamPin = hasGeoPin && !isValidVietnamPin;
+  const showVerifiedGreenBadge = isValidVietnamPin || (hasOutOfVietnamPin && confirmOutOfVietnam);
 
   useEffect(() => {
     if (!showVenuePicker || disabled) return;
@@ -197,6 +203,7 @@ export function ClubGoogleMapsLocationPicker({
     setResolving(true);
     setResolveMsg(null);
     setSuggestions([]);
+    setOutOfVietnamPending(null);
 
     try {
       const res = await fetch('/api/geo/resolve-maps-link', {
@@ -206,19 +213,34 @@ export function ClubGoogleMapsLocationPicker({
       });
       const json = (await res.json()) as
         | ResolvedApiPayload
-        | { mode: 'suggestions'; suggestions: SuggestionItem[] }
-        | { error?: string };
+        | { mode: 'suggestions'; suggestions: SuggestionItem[]; extractedQuery?: string | null }
+        | { error?: string; extractedQuery?: string | null };
 
       if (!res.ok) {
         const errText =
           'error' in json && json.error
             ? json.error
             : 'Không lấy được tọa độ từ nội dung vừa nhập.';
-        setResolveMsg({ type: 'err', text: errText });
+        const hintSuffix =
+          'extractedQuery' in json && json.extractedQuery
+            ? ` (Tên sân trích được: "${json.extractedQuery}")`
+            : '';
+        setResolveMsg({ type: 'err', text: `${errText}${hintSuffix}` });
         return;
       }
 
       if ('mode' in json && json.mode === 'resolved') {
+        if (!json.isInVietnamBounds) {
+          // Do NOT overwrite the existing map preview or show green ✓ when outside Vietnam
+          setOutOfVietnamPending(json);
+          setConfirmOutOfVietnam(false);
+          setResolveMsg({
+            type: 'err',
+            text: `Tọa độ (${json.lat.toFixed(4)}, ${json.lng.toFixed(4)}) nằm ngoài lãnh thổ Việt Nam — hệ thống đã chặn lưu nhầm. Hãy kiểm tra lại link Google Maps hoặc xác nhận thủ công bên dưới.`,
+          });
+          return;
+        }
+
         const normCity = normalizeVnRegionName(json.regionCity) ?? (json.regionCity || value.regionCity);
         const district = json.regionDistrict || value.regionDistrict;
         const venueName = json.placeName || value.homeVenueName;
@@ -226,6 +248,8 @@ export function ClubGoogleMapsLocationPicker({
           json.addressLabel ||
           [venueName, [district, normCity].filter(Boolean).join(', ')].filter(Boolean).join(' • ');
 
+        setOutOfVietnamPending(null);
+        setConfirmOutOfVietnam(false);
         onChange({
           regionCity: normCity,
           regionDistrict: district,
@@ -239,10 +263,8 @@ export function ClubGoogleMapsLocationPicker({
         });
 
         setResolveMsg({
-          type: json.isInVietnamBounds ? 'ok' : 'err',
-          text: json.isInVietnamBounds
-            ? `Đã lấy tọa độ thành công (${json.lat.toFixed(4)}, ${json.lng.toFixed(4)}). Kiểm tra bản đồ xem trước bên dưới rồi bấm Lưu.`
-            : `Tọa độ (${json.lat.toFixed(4)}, ${json.lng.toFixed(4)}) có vẻ nằm ngoài lãnh thổ Việt Nam — vui lòng kiểm tra lại link Google Maps.`,
+          type: 'ok',
+          text: `Đã lấy tọa độ thành công (${json.lat.toFixed(4)}, ${json.lng.toFixed(4)}). Kiểm tra bản đồ xem trước bên dưới rồi bấm Lưu.`,
         });
       } else if ('mode' in json && json.mode === 'suggestions') {
         if (!json.suggestions || json.suggestions.length === 0) {
@@ -400,10 +422,46 @@ export function ClubGoogleMapsLocationPicker({
     });
   };
 
+  const handleConfirmOutOfVietnam = () => {
+    if (!outOfVietnamPending) return;
+    const payload = outOfVietnamPending;
+    const normCity = normalizeVnRegionName(payload.regionCity) ?? (payload.regionCity || value.regionCity);
+    const district = payload.regionDistrict || value.regionDistrict;
+    const venueName = payload.placeName || value.homeVenueName;
+    const autoLabel =
+      payload.addressLabel ||
+      [venueName, [district, normCity].filter(Boolean).join(', ')].filter(Boolean).join(' • ');
+
+    onChange({
+      regionCity: normCity,
+      regionDistrict: district,
+      locationLabel: autoLabel,
+      homeVenueId: null,
+      homeVenueName: venueName,
+      homeMapsUrl: payload.canonicalMapsUrl || payload.originalUrl || '',
+      lat: payload.lat,
+      lng: payload.lng,
+      locationSource: 'google_maps',
+    });
+    setConfirmOutOfVietnam(true);
+    setOutOfVietnamPending(null);
+    setResolveMsg({
+      type: 'err',
+      text: `Đã xác nhận dùng tọa độ ngoài Việt Nam (${payload.lat.toFixed(4)}, ${payload.lng.toFixed(4)}).`,
+    });
+  };
+
   const handleStandaloneSave = async () => {
     if (!clubId) return;
     if (!value.regionCity.trim() && (value.lat == null || value.lng == null)) {
       const msg = 'Vui lòng dán link Google Maps, chọn sân hoặc chọn Tỉnh/Thành phố trước khi lưu.';
+      setResolveMsg({ type: 'err', text: msg });
+      onError?.(msg);
+      return;
+    }
+    if (hasOutOfVietnamPin && !confirmOutOfVietnam) {
+      const msg =
+        'Tọa độ hiện tại nằm ngoài lãnh thổ Việt Nam. Vui lòng lấy lại tọa độ sân tại Việt Nam trước khi lưu.';
       setResolveMsg({ type: 'err', text: msg });
       onError?.(msg);
       return;
@@ -469,15 +527,22 @@ export function ClubGoogleMapsLocationPicker({
         <span
           className={cn(
             'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold whitespace-nowrap',
-            hasGeoPin
+            showVerifiedGreenBadge
               ? 'bg-[#ECFDF5] text-[#0F3D2E] border border-emerald-200'
-              : 'bg-amber-50 text-amber-800 border border-amber-200',
+              : hasOutOfVietnamPin
+                ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                : 'bg-amber-50 text-amber-800 border border-amber-200',
           )}
         >
-          {hasGeoPin ? (
+          {showVerifiedGreenBadge ? (
             <>
               <CheckCircle2 className="h-3 w-3" />
               Đã định vị ({value.lat!.toFixed(4)}, {value.lng!.toFixed(4)})
+            </>
+          ) : hasOutOfVietnamPin ? (
+            <>
+              <AlertTriangle className="h-3 w-3" />
+              Ngoài lãnh thổ VN ({value.lat!.toFixed(4)}, {value.lng!.toFixed(4)})
             </>
           ) : (
             <>
@@ -554,7 +619,7 @@ export function ClubGoogleMapsLocationPicker({
             rel="noopener noreferrer"
             className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#0F3D2E] hover:bg-[#ECFDF5]"
           >
-            <span>🗺️ Mở Google Maps để tìm sân</span>
+            <span>Mở Google Maps để tìm sân</span>
             <ExternalLink className="h-3 w-3" />
           </a>
         </div>
@@ -564,13 +629,22 @@ export function ClubGoogleMapsLocationPicker({
       {resolveMsg && (
         <div
           className={cn(
-            'rounded-xl border px-3 py-2 text-xs font-medium leading-relaxed',
+            'rounded-xl border px-3 py-2 text-xs font-medium leading-relaxed space-y-2',
             resolveMsg.type === 'ok'
               ? 'border-emerald-200 bg-[#ECFDF5] text-[#0F3D2E]'
-              : 'border-amber-200 bg-amber-50 text-amber-900',
+              : 'border-rose-200 bg-rose-50 text-rose-900',
           )}
         >
-          {resolveMsg.text}
+          <p>{resolveMsg.text}</p>
+          {outOfVietnamPending && (
+            <button
+              type="button"
+              onClick={handleConfirmOutOfVietnam}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-rose-300 bg-white px-3 text-xs font-bold text-rose-800 hover:bg-rose-100"
+            >
+              Vẫn dùng tọa độ ngoài Việt Nam này
+            </button>
+          )}
         </div>
       )}
 
@@ -610,7 +684,7 @@ export function ClubGoogleMapsLocationPicker({
           )}
         >
           <Building2 className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
-          <span className="truncate">🏟️ Chọn sân có sẵn</span>
+          <span className="truncate">Chọn sân có sẵn</span>
         </button>
 
         <button
@@ -624,7 +698,7 @@ export function ClubGoogleMapsLocationPicker({
           ) : (
             <Navigation className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />
           )}
-          <span className="truncate">📡 Dùng GPS tại sân</span>
+          <span className="truncate">Dùng GPS tại sân</span>
         </button>
       </div>
 
@@ -694,9 +768,21 @@ export function ClubGoogleMapsLocationPicker({
             referrerPolicy="no-referrer-when-downgrade"
             className="block h-[180px] w-full border-0"
           />
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-[#ECFDF5]/60 px-3 py-2 text-[11px]">
-            <span className="font-bold text-[#0F3D2E] tabular-nums">
-              ✓ Đã định vị ({value.lat!.toFixed(4)}, {value.lng!.toFixed(4)})
+          <div
+            className={cn(
+              'flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-2 text-[11px]',
+              showVerifiedGreenBadge ? 'bg-[#ECFDF5]/60' : 'bg-rose-50',
+            )}
+          >
+            <span
+              className={cn(
+                'font-bold tabular-nums',
+                showVerifiedGreenBadge ? 'text-[#0F3D2E]' : 'text-rose-700',
+              )}
+            >
+              {showVerifiedGreenBadge
+                ? `Đã định vị (${value.lat!.toFixed(4)}, ${value.lng!.toFixed(4)})`
+                : `Cảnh báo: ngoài lãnh thổ VN (${value.lat!.toFixed(4)}, ${value.lng!.toFixed(4)})`}
             </span>
             <a
               href={value.homeMapsUrl || buildGoogleMapsDirectionsUrl(value.lat!, value.lng!)}
@@ -788,7 +874,7 @@ export function ClubGoogleMapsLocationPicker({
           ) : (
             <Check className="mr-1.5 h-4 w-4" />
           )}
-          {saving ? 'Đang lưu định vị...' : '✓ Lưu định vị CLB'}
+          {saving ? 'Đang lưu định vị...' : 'Lưu định vị CLB'}
         </Button>
       )}
     </div>
