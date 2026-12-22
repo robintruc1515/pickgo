@@ -54,7 +54,7 @@ const SKIP_SOCIAL_HOSTS = [
 ];
 
 const EXTRA_JUNK_CONTEXT_RE =
-  /logo|icon|favicon|banner|sponsor|advert|ads\b|sprite|placeholder|default-avatar|badge|flag|watermark|emoji/i;
+  /logo|icon|favicon|banner|sponsor|advert|ads\b|sprite|placeholder|default-avatar|badge|flag|watermark|emoji|illustration|cartoon|clipart|vector|mascot|paddle[-_]?icon|racket[-_]?icon|silhouette|stock[-_]?vector|freepik|vecteezy|shutterstock|istockphoto|dreamstime|123rf|pngtree|clipartmax|cleanpng|flaticon|icons8/i;
 
 export interface ProPlayerForDiscovery {
   id: string;

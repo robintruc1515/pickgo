@@ -375,14 +375,22 @@ export function parsePpaWpJsonRankings(
   return entries;
 }
 
+export function normalizePvnaGender(raw: unknown): 'male' | 'female' | 'unknown' {
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (val === 'male' || val === 'nam' || val === 'm') return 'male';
+  if (val === 'female' || val === 'nu' || val === 'nữ' || val === 'f') return 'female';
+  return 'unknown';
+}
+
 /**
  * Parses PVNA `/api/webPlayers` JSON response strictly stripping ALL PII
- * (never reading/storing email, phone, cccd1, or cccd2).
+ * (never reading/storing email, phone, cccd1, or cccd2) and strictly enforcing gender filtering.
  */
 export function parsePvnaWebPlayers(
   payload: unknown,
   scoreField: 'doubleScore' | 'singleScore',
   maxRank = 50,
+  expectedGender?: 'male' | 'female',
 ): NormalizedRankingEntry[] {
   const players = (payload as { data?: { players?: unknown } } | null)?.data?.players;
   if (!Array.isArray(players)) return [];
@@ -391,6 +399,7 @@ export function parsePvnaWebPlayers(
     name: string;
     norm: string;
     city: string | null;
+    gender: 'male' | 'female' | 'unknown';
     score: number;
     avatarUrl: string | null;
     played: number | null;
@@ -402,12 +411,16 @@ export function parsePvnaWebPlayers(
       name?: string | null;
       nickName?: string | null;
       city?: string | null;
+      gender?: string | null;
       avatarUrl?: string | null;
       doubleScore?: number | string | null;
       singleScore?: number | string | null;
       matchesPlayedDoubles?: number | null;
       matchesPlayedSingles?: number | null;
     };
+    const itemGender = normalizePvnaGender(p.gender);
+    if (expectedGender && itemGender !== expectedGender) continue;
+
     const rawName = (p.name || p.nickName || '').trim();
     const norm = normalizeRankingPlayerName(rawName);
     const rawScore = Number(p[scoreField]);
@@ -424,6 +437,7 @@ export function parsePvnaWebPlayers(
       name: rawName,
       norm,
       city: p.city?.trim() || null,
+      gender: itemGender,
       score: Math.round(rawScore * 1000) / 1000,
       avatarUrl: safeAvatar,
       played:
@@ -451,6 +465,7 @@ export function parsePvnaWebPlayers(
         : {}),
       extra_meta: {
         matches_played: item.played,
+        gender: item.gender,
       },
     };
   });
@@ -1093,7 +1108,7 @@ export async function syncExternalRankingSource(
             const json = (await res.json()) as { data?: { players?: unknown[] } };
             const rawList = Array.isArray(json?.data?.players) ? json.data.players : [];
             if (rawList.length === 0) break;
-            const pageEntries = parsePvnaWebPlayers(json, t.scoreField, pvnaPageSize);
+            const pageEntries = parsePvnaWebPlayers(json, t.scoreField, pvnaPageSize, t.gender);
             for (const entry of pageEntries) {
               if (seenNorms.has(entry.player_name_normalized)) continue;
               seenNorms.add(entry.player_name_normalized);

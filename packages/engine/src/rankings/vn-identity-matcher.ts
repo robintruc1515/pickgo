@@ -53,16 +53,42 @@ export const KNOWN_VN_PRO_ALIASES: readonly KnownVnProAliasEntry[] = [
     aliases: ['vu ha minh duc', 'duc vu', 'minh duc vu', 'ha minh duc vu', 'vu duc'],
   },
   {
-    canonicalName: 'Trần Phương Anh',
-    internationalName: 'Sophia Phuong Anh',
-    aliases: ['tran phuong anh', 'sophia phuong anh', 'phuong anh tran', 'sophia tran', 'phuong anh'],
+    canonicalName: 'Sophia Phương Anh',
+    internationalName: 'Sophia Phuong Anh Tran',
+    aliases: ['sophia phuong anh', 'sophia phuong anh tran', 'tran phuong anh', 'phuong anh tran'],
   },
   {
     canonicalName: 'Sophia Huỳnh Trần Ngọc Nhi',
-    internationalName: 'Sophia Huynh',
-    aliases: ['sophia huynh tran ngoc nhi', 'sophia huynh', 'ngoc nhi huynh', 'sophia ngoc nhi', 'huynh tran ngoc nhi'],
+    internationalName: 'Sophia Nhi Huynh',
+    aliases: [
+      'sophia huynh tran ngoc nhi',
+      'sophia huynh tran',
+      'huynh tran ngoc nhi',
+      'ngoc nhi huynh',
+      'sophia nhi huynh',
+      'sophia ngoc nhi',
+      'sophia huynh',
+    ],
   },
 ];
+
+const WESTERN_GIVEN_NAMES = new Set([
+  'sophia', 'sophie', 'anna', 'emily', 'chloe', 'grace', 'claire', 'alice', 'julia',
+  'olivia', 'emma', 'mia', 'lily', 'zoe', 'ruby', 'ivy', 'eva', 'nina', 'hana',
+  'luna', 'stella', 'victoria', 'helen', 'sarah', 'jessica', 'jennifer', 'michelle',
+  'nicole', 'hannah', 'jack', 'ben', 'alex', 'david', 'kevin', 'ken', 'eric', 'john',
+  'michael', 'lucas', 'daniel', 'peter', 'chris', 'tony', 'henry', 'leo', 'max', 'sam',
+  'ryan', 'jason', 'justin', 'steven', 'brian', 'andrew', 'thomas', 'james', 'robert',
+  'william', 'mark', 'paul', 'george', 'joey', 'nick', 'talia', 'nicola', 'connie',
+  'diane', 'jolie', 'joile', 'bee', 'carlos',
+]);
+
+const VN_SURNAMES = new Set([
+  'nguyen', 'tran', 'le', 'pham', 'hoang', 'huynh', 'phan', 'vu', 'vo', 'dang',
+  'bui', 'do', 'ho', 'ngo', 'duong', 'ly', 'truong', 'trinh', 'dinh', 'lam', 'dao',
+  'mai', 'doan', 'ta', 'luong', 'thai', 'cao', 'chu', 'phung', 'vuong', 'quach',
+  'chau', 'ton', 'luu', 'trieu', 'ha', 'tang', 'kieu', 'la', 'diep', 'thach', 'to',
+]);
 
 const KNOWN_ALIAS_TO_ENTRY = new Map<string, KnownVnProAliasEntry>();
 for (const entry of KNOWN_VN_PRO_ALIASES) {
@@ -152,25 +178,31 @@ export function generateVietnameseNameAliases(fullName: string): string[] {
     out.add(`${b} ${a}`);
   } else if (tokens.length === 3) {
     const [a, b, c] = tokens as [string, string, string];
-    // Assume VN order [Họ, Đệm, Tên] = [a, b, c]
-    out.add(`${c} ${a}`);       // [Tên] [Họ] -> Hien Truong
-    out.add(`${a} ${c}`);       // [Họ] [Tên] -> Truong Hien
+    // Always preserve full 3-word orderings (never collide via dropped middle names)
     out.add(`${b} ${c} ${a}`);  // [Đệm] [Tên] [Họ] -> Vinh Hien Truong / Hoang Nam Ly
     out.add(`${c} ${b} ${a}`);  // [Tên] [Đệm] [Họ] -> Hien Vinh Truong
-    // Also assume Western order [Đệm, Tên, Họ] = [a, b, c] (e.g. Hoang Nam Ly)
     out.add(`${c} ${a} ${b}`);  // [Họ] [Đệm] [Tên] -> Ly Hoang Nam
-    out.add(`${b} ${c}`);       // [Tên] [Họ] -> Nam Ly
-    out.add(`${c} ${b}`);       // [Họ] [Tên] -> Ly Nam
+    // ONLY emit dropped-middle international form [Tên] [Họ] when first token is a VN surname
+    // (never a Western given name like "Sophia" -> prevents "Sophia Huỳnh Trần" => "sophia tran")
+    if (!WESTERN_GIVEN_NAMES.has(a) && VN_SURNAMES.has(a)) {
+      out.add(`${c} ${a}`);     // [Tên] [Họ] -> Hien Truong
+      out.add(`${a} ${c}`);     // [Họ] [Tên] -> Truong Hien
+    } else if (!WESTERN_GIVEN_NAMES.has(c) && VN_SURNAMES.has(c)) {
+      // Western-ordered VN pro (e.g. "Hoang Nam Ly" -> "nam ly" / "ly nam")
+      out.add(`${b} ${c}`);
+      out.add(`${c} ${b}`);
+    }
   } else if (tokens.length >= 4) {
     const first = tokens[0]!;
     const last = tokens[tokens.length - 1]!;
     const middle = tokens.slice(1, -1).join(' ');
-    // VN order [Họ, ...Đệm, Tên]
-    out.add(`${last} ${first}`);
-    out.add(`${first} ${last}`);
+    // Full-token orderings only when first token is a Western given name
+    if (!WESTERN_GIVEN_NAMES.has(first) && VN_SURNAMES.has(first)) {
+      out.add(`${last} ${first}`);
+      out.add(`${first} ${last}`);
+    }
     out.add(`${middle} ${last} ${first}`);
     out.add(`${last} ${middle} ${first}`);
-    // Western order [...First+Middle, Họ]
     out.add(`${last} ${first} ${middle}`);
   }
 
@@ -188,13 +220,25 @@ export function generateVietnameseNameAliases(fullName: string): string[] {
   return Array.from(out).filter((v) => v.split(' ').filter(Boolean).length >= 2);
 }
 
+export type ProPlayerGender = 'male' | 'female' | 'unknown';
+
 export interface VnIdentityPlayerRecord {
   id: string;
   canonical_name: string;
   name_normalized?: string | null;
   aliases?: readonly string[] | null;
   country_code?: string | null;
+  gender?: ProPlayerGender | null;
   is_vn_source?: boolean;
+}
+
+function hasConflictingGender(
+  a?: ProPlayerGender | null,
+  b?: ProPlayerGender | null,
+): boolean {
+  const ga = a === 'male' || a === 'female' ? a : 'unknown';
+  const gb = b === 'male' || b === 'female' ? b : 'unknown';
+  return ga !== 'unknown' && gb !== 'unknown' && ga !== gb;
 }
 
 export type VnIdentityMatchConfidence = 'exact' | 'high' | 'ambiguous' | 'none';
@@ -231,6 +275,7 @@ export function matchVietnameseToInternationalPlayer(
     name_normalized?: string | null;
     aliases?: readonly string[] | null;
     country_code?: string | null;
+    gender?: ProPlayerGender | null;
     is_vn_source?: boolean;
   },
   existingPlayers: readonly VnIdentityPlayerRecord[],
@@ -272,6 +317,7 @@ export function matchVietnameseToInternationalPlayer(
   for (const existing of existingPlayers) {
     if (candidate.id && existing.id === candidate.id) continue;
     if (isExplicitlyForeign(existing) || !isVietnameseEligible(existing)) continue;
+    if (hasConflictingGender(candidate.gender, existing.gender)) continue;
 
     const exNorm = normalizeRankingPlayerName(existing.name_normalized || existing.canonical_name);
     if (!exNorm || exNorm.split(' ').length < 2) continue;
@@ -283,10 +329,26 @@ export function matchVietnameseToInternationalPlayer(
     }
 
     // 1. Direct normalized/alias intersection or shared curated VN pro entry
+    // Guard: when BOTH sides have >= 3 words and are NOT in the same curated entry,
+    // reject matches that only share a reduced 2-word alias (e.g. "Bùi Vân Anh" vs "Bùi Hoàng Anh").
     const exKnown = KNOWN_ALIAS_TO_ENTRY.get(exNorm);
+    const sameCuratedEntry = Boolean(
+      candKnown && exKnown && candKnown.canonicalName === exKnown.canonicalName,
+    );
+    const candTokenList = candNorm.split(' ').filter(Boolean);
+    const exTokenList = exNorm.split(' ').filter(Boolean);
+    const bothThreePlusDifferentTokens =
+      !sameCuratedEntry &&
+      candTokenList.length >= 3 &&
+      exTokenList.length >= 3 &&
+      [...candTokenList].sort().join(' ') !== [...exTokenList].sort().join(' ');
     const hasDirectHit =
-      Array.from(candExactSet).some((k) => exExactSet.has(k)) ||
-      (candKnown && exKnown && candKnown.canonicalName === exKnown.canonicalName);
+      sameCuratedEntry ||
+      (Array.from(candExactSet).some((k) => {
+        if (!exExactSet.has(k)) return false;
+        if (bothThreePlusDifferentTokens && k.split(' ').length < 3) return false;
+        return true;
+      }));
 
     if (hasDirectHit) {
       exactMatches.push(existing);
@@ -296,8 +358,7 @@ export function matchVietnameseToInternationalPlayer(
     // 2. Algorithmic VN <-> International reorder match (strict zero false merge):
     //    - If BOTH have >= 3 words: require exact multiset/token equality (never merge Trần Đức Minh with Trần Tuấn Minh!)
     //    - If one has 2 words and the other has >= 2 words: allow [Tên] [Họ] <-> [Họ] ... [Tên]
-    const candTokenList = candNorm.split(' ').filter(Boolean);
-    const exTokenList = exNorm.split(' ').filter(Boolean);
+    //      ONLY when the longer name does NOT start with a Western given name (like "Sophia")
     let hasAlgorithmicMatch = false;
 
     if (candTokenList.length >= 3 && exTokenList.length >= 3) {
@@ -313,11 +374,11 @@ export function matchVietnameseToInternationalPlayer(
       } else {
         const longFirst = longTokens[0]!;
         const longLast = longTokens[longTokens.length - 1]!;
-        // Match Western short form [Tên] [Họ] <-> VN full form [Họ] ... [Tên]
-        // OR reversed [Họ] [Tên] when one record explicitly has no diacritics
-        const westernPairMatch = shortTokens[0] === longLast && shortTokens[1] === longFirst;
-        const vnShortPairMatch = shortTokens[0] === longFirst && shortTokens[1] === longLast;
-        hasAlgorithmicMatch = westernPairMatch || vnShortPairMatch;
+        if (!WESTERN_GIVEN_NAMES.has(longFirst)) {
+          const westernPairMatch = shortTokens[0] === longLast && shortTokens[1] === longFirst;
+          const vnShortPairMatch = shortTokens[0] === longFirst && shortTokens[1] === longLast;
+          hasAlgorithmicMatch = westernPairMatch || vnShortPairMatch;
+        }
       }
     }
 

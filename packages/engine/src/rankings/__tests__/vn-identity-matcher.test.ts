@@ -169,4 +169,91 @@ describe('VN <-> International Pro Player Identity Matcher', () => {
       ).matchedPlayerId,
     ).toBeNull();
   });
+
+  it('NEVER merges Sophia Huỳnh Trần Ngọc Nhi with Sophia Phương Anh / Trần Phương Anh', () => {
+    const nhiAliases = generateVietnameseNameAliases('Sophia Huỳnh Trần');
+    expect(nhiAliases).not.toContain('sophia tran');
+    expect(nhiAliases).not.toContain('tran sophia');
+    expect(nhiAliases).not.toContain('phuong anh');
+
+    const existingPa: VnIdentityPlayerRecord[] = [
+      { id: 'vn-pa', canonical_name: 'Sophia Phương Anh', country_code: 'VN', gender: 'female' },
+      { id: 'vn-tpa', canonical_name: 'Trần Phương Anh', country_code: 'VN', gender: 'female' },
+    ];
+    expect(
+      matchVietnameseToInternationalPlayer(
+        { canonical_name: 'Sophia Huỳnh Trần', country_code: 'VN', gender: 'female' },
+        existingPa,
+      ).confidence,
+    ).toBe('none');
+    expect(
+      matchVietnameseToInternationalPlayer(
+        { canonical_name: 'Sophia Huỳnh Trần Ngọc Nhi', country_code: 'VN', gender: 'female' },
+        existingPa,
+      ).confidence,
+    ).toBe('none');
+  });
+
+  it('matches Sophia Huỳnh Trần <-> Sophia Nhi Huynh and Sophia Phương Anh <-> Sophia Phuong Anh Tran', () => {
+    const existing: VnIdentityPlayerRecord[] = [
+      { id: 'vn-nhi', canonical_name: 'Sophia Huỳnh Trần Ngọc Nhi', country_code: 'VN', gender: 'female' },
+      { id: 'vn-pa', canonical_name: 'Sophia Phương Anh', country_code: 'VN', gender: 'female' },
+    ];
+    expect(
+      matchVietnameseToInternationalPlayer(
+        { canonical_name: 'Sophia Huỳnh Trần', country_code: 'VN', gender: 'female' },
+        existing,
+      ).matchedPlayerId,
+    ).toBe('vn-nhi');
+    expect(
+      matchVietnameseToInternationalPlayer(
+        { canonical_name: 'Sophia Nhi Huynh', country_code: 'VN', gender: 'female' },
+        existing,
+      ).matchedPlayerId,
+    ).toBe('vn-nhi');
+    expect(
+      matchVietnameseToInternationalPlayer(
+        { canonical_name: 'Sophia Phuong Anh Tran', country_code: 'VN', gender: 'female' },
+        existing,
+      ).matchedPlayerId,
+    ).toBe('vn-pa');
+    expect(
+      matchVietnameseToInternationalPlayer(
+        { canonical_name: 'Trần Phương Anh', country_code: 'VN', gender: 'female' },
+        existing,
+      ).matchedPlayerId,
+    ).toBe('vn-pa');
+  });
+
+  it('NEVER merges opposite-gender players even with identical names', () => {
+    const existing: VnIdentityPlayerRecord[] = [
+      { id: 'vn-pa-f', canonical_name: 'Sophia Phương Anh', country_code: 'VN', gender: 'female' },
+      { id: 'vn-pa-f2', canonical_name: 'Phương Anh', country_code: 'VN', gender: 'female' },
+    ];
+    const res = matchVietnameseToInternationalPlayer(
+      { canonical_name: 'Phương Anh', country_code: 'VN', gender: 'male' },
+      existing,
+    );
+    expect(res.matchedPlayerId).toBeNull();
+    expect(res.confidence).toBe('none');
+  });
+
+  it('NEVER merges Bùi Vân Anh with Bùi Hoàng Anh or Lê Huỳnh Phương with Lê Thanh Phương via 2-word aliases', () => {
+    const existing: VnIdentityPlayerRecord[] = [
+      { id: 'vn-bva', canonical_name: 'Bùi Vân Anh', aliases: ['bui van anh', 'anh bui'], country_code: 'VN' },
+      { id: 'vn-lhp', canonical_name: 'Lê Huỳnh Phương', aliases: ['le huynh phuong', 'phuong le'], country_code: 'VN' },
+    ];
+    expect(
+      matchVietnameseToInternationalPlayer(
+        { canonical_name: 'Bùi Hoàng Anh', aliases: ['bui hoang anh', 'anh bui'], country_code: 'VN' },
+        existing,
+      ).confidence,
+    ).toBe('none');
+    expect(
+      matchVietnameseToInternationalPlayer(
+        { canonical_name: 'Lê Thanh Phương', aliases: ['le thanh phuong', 'phuong le'], country_code: 'VN' },
+        existing,
+      ).confidence,
+    ).toBe('none');
+  });
 });

@@ -19,6 +19,7 @@ interface RawProRow {
   international_name: string | null;
   aliases: string[] | null;
   country_code: string;
+  gender: 'male' | 'female' | 'unknown' | null;
   avatar_url: string | null;
   avatar_source: string | null;
   avatar_locked: boolean;
@@ -87,7 +88,7 @@ export async function runVnInternationalIdentitySync(
   const { data: rawVnRows, error: loadErr } = await db
     .from('external_pro_players')
     .select(
-      'id, canonical_name, name_normalized, international_name, aliases, country_code, avatar_url, avatar_source, avatar_locked, vn_province_code, vn_region_code',
+      'id, canonical_name, name_normalized, international_name, aliases, country_code, gender, avatar_url, avatar_source, avatar_locked, vn_province_code, vn_region_code',
     )
     .eq('country_code', 'VN')
     .order('canonical_name', { ascending: true });
@@ -151,6 +152,7 @@ export async function runVnInternationalIdentitySync(
         name_normalized: r.name_normalized,
         aliases: r.aliases ?? [],
         country_code: 'VN',
+        gender: r.gender ?? 'unknown',
       }));
 
     const match = matchVietnameseToInternationalPlayer(
@@ -160,6 +162,7 @@ export async function runVnInternationalIdentitySync(
         name_normalized: cand.name_normalized,
         aliases: cand.aliases ?? [],
         country_code: 'VN',
+        gender: cand.gender ?? 'unknown',
       },
       activePool,
     );

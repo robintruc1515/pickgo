@@ -11,7 +11,7 @@ export const PRO_PLAYER_AVATARS_BUCKET = 'public-assets';
 export const PRO_PLAYER_AVATARS_PREFIX = 'external-rankings/avatars';
 
 export const JUNK_AVATAR_URL_PATTERN =
-  /logo|favicon|sprite|placeholder|default-avatar|opengraph-image|ppa-asia-photo|upa-ball-icon|ppa-horizontal-blue|share-image|og-default|site-icon|cropped-ppa|flag_of_|circle-flags|\.svg(?:\?|$)|\.gif(?:\?|$)/i;
+  /logo|favicon|sprite|placeholder|default-avatar|opengraph-image|ppa-asia-photo|upa-ball-icon|ppa-horizontal-blue|share-image|og-default|site-icon|cropped-ppa|flag_of_|circle-flags|illustration|cartoon|clipart|vector|mascot|paddle[-_]?icon|racket[-_]?icon|silhouette|stock[-_]?vector|freepik|vecteezy|shutterstock|istockphoto|dreamstime|123rf|pngtree|clipartmax|cleanpng|flaticon|icons8|\.svg(?:\?|$)|\.gif(?:\?|$)/i;
 
 export function slugifyProPlayerKey(nameNormalized: string, fallbackId?: string): string {
   const base = (nameNormalized || '')

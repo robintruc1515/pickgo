@@ -22,6 +22,13 @@ const PVNA_TARGETS: Array<{
   { category: 'singles_women', gender: 'female', scoreField: 'singleScore' },
 ];
 
+function normalizePvnaGender(raw: unknown): 'male' | 'female' | 'unknown' {
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (val === 'male' || val === 'nam' || val === 'm') return 'male';
+  if (val === 'female' || val === 'nu' || val === 'nữ' || val === 'f') return 'female';
+  return 'unknown';
+}
+
 /**
  * Harvests PVNA Vietnam public rankings strictly reading NON-PII fields only:
  * name, city, gender, doubleScore, singleScore, matchesPlayed*.
@@ -60,6 +67,9 @@ export async function harvestPvna(maxRank = 500): Promise<HarvestBatch[]> {
         if (rows.length === 0) break;
 
         for (const row of rows) {
+          const itemGender = normalizePvnaGender(row.gender);
+          if (itemGender !== target.gender) continue;
+
           const name = typeof row.name === 'string' ? row.name.trim() : '';
           const norm = normalizeNameAscii(name);
           const rawScore = Number(row[target.scoreField]);
@@ -90,6 +100,7 @@ export async function harvestPvna(maxRank = 500): Promise<HarvestBatch[]> {
             avatar_url: null, // PVNA raw avatars include cartoons/banners — use strict Vision discovery instead
             extra_meta: {
               matches_played: Number.isFinite(played) ? played : null,
+              gender: target.gender,
             },
           });
         }
