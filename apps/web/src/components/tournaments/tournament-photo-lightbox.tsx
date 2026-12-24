@@ -35,6 +35,7 @@ interface TournamentPhotoLightboxProps {
   onIndexChange: (nextIndex: number) => void;
   onToggleLike: (photo: TournamentPhotoItem) => void;
   onTagCountDelta: (photoId: string, delta: number) => void;
+  onOpenZaloShare?: (photo: TournamentPhotoItem) => void;
 }
 
 export function TournamentPhotoLightbox({
@@ -50,6 +51,7 @@ export function TournamentPhotoLightbox({
   onIndexChange,
   onToggleLike,
   onTagCountDelta,
+  onOpenZaloShare,
 }: TournamentPhotoLightboxProps) {
   const supabase = createClient();
   const photo = photos[activeIndex];
@@ -250,11 +252,12 @@ export function TournamentPhotoLightbox({
         </div>
         <button
           type="button"
-          onClick={() => void handleShare()}
-          className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 hover:bg-white/20 transition"
-          aria-label="Chia sẻ link ảnh"
+          onClick={() => (onOpenZaloShare ? onOpenZaloShare(photo) : void handleShare())}
+          className="flex min-h-[44px] px-3 items-center justify-center gap-1 rounded-full bg-white/15 hover:bg-white/25 text-xs font-extrabold transition"
+          aria-label="Gửi Zalo"
         >
-          <Share2 className="h-5 w-5" />
+          <Share2 className="h-4 w-4" />
+          <span>Gửi Zalo</span>
         </button>
       </div>
 

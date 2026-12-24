@@ -80,6 +80,7 @@ export default async function ClubMemoriesPage({
         >
           <ClubMemoriesTab
             clubId={clubId}
+            clubName={hero.club.name}
             isStaff={isStaff || isPlatformAdmin}
             currentUserId={user.id}
             initialAlbumId={initialAlbumId ?? null}

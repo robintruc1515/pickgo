@@ -402,14 +402,17 @@ export {
 
 // Zalo Post Formatters
 export {
+  normalizeShareUrl,
   formatZaloRegistrationPost,
   formatZaloDrawResultPost,
   formatZaloLiveCallPost,
   formatZaloRecapAndFeePost,
+  formatZaloMemoryAlbumPost,
   type ZaloRegistrationPostInput,
   type ZaloDrawResultPostInput,
   type ZaloLiveCallPostInput,
   type ZaloRecapAndFeePostInput,
+  type ZaloMemoryAlbumPostInput,
 } from './export/zalo-formatter.js';
 export {
   extractCategoryPodium,

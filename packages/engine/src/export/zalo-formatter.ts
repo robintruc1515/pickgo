@@ -49,6 +49,17 @@ export interface ZaloRecapAndFeePostInput {
   paymentUrl?: string | null;
 }
 
+export interface ZaloMemoryAlbumPostInput {
+  clubName: string;
+  albumTitle: string;
+  seasonLabel?: string | null;
+  totalPhotos: number;
+  photographerName?: string | null;
+  taggedNames?: string[] | null;
+  shareUrl: string;
+  photoId?: string | null;
+}
+
 function safe(val: string | null | undefined, fallback = ''): string {
   return typeof val === 'string' && val.trim() ? val.trim() : fallback;
 }
@@ -206,5 +217,64 @@ export function formatZaloRecapAndFeePost(data: ZaloRecapAndFeePostInput): strin
 
   lines.push('', `— ${BRAND_NAME}`);
 
+  return lines.join('\n');
+}
+
+/**
+ * 5. Bản tin chia sẻ Album / Ảnh Bảo tàng Kỷ niệm qua Zalo (Zero PII).
+ */
+export function formatZaloMemoryAlbumPost(data: ZaloMemoryAlbumPostInput): string {
+  const clubName = safe(data.clubName, 'CLB Pickleball');
+  const albumTitle = safe(data.albumTitle, 'Album Kỷ Niệm');
+  const season = safe(data.seasonLabel);
+  const titleLine = season ? `${albumTitle} (${season})` : albumTitle;
+
+  const lines: string[] = [
+    `📸 BẢO TÀNG KỶ NIỆM — ${clubName.toUpperCase()}`,
+    `🖼️ Album: ${titleLine}`,
+    `✨ Tổng cộng: ${Math.max(0, Math.floor(Number(data.totalPhotos) || 0))} khoảnh khắc đẹp`,
+  ];
+
+  const photographer = safe(data.photographerName);
+  if (photographer) {
+    lines.push(`📷 Nhiếp ảnh: ${photographer}`);
+  }
+
+  const cleanTags = Array.from(
+    new Set(
+      (data.taggedNames ?? [])
+        .map((n) => safe(n))
+        .filter((n) => n.length > 0 && !/@|\b0\d{8,10}\b/.test(n)),
+    ),
+  );
+  if (cleanTags.length > 0) {
+    const head = cleanTags.slice(0, 5).join(', ');
+    const extra = cleanTags.length > 5 ? ` +${cleanTags.length - 5} người khác` : '';
+    lines.push(`🏷️ Góp mặt: ${head}${extra}`);
+  }
+
+  let finalUrl = normalizeShareUrl(data.shareUrl);
+  const photoId = safe(data.photoId);
+  if (finalUrl && photoId) {
+    try {
+      const parsed = new URL(finalUrl);
+      parsed.searchParams.set('photo', photoId);
+      finalUrl = parsed.toString();
+    } catch {
+      const sep = finalUrl.includes('?') ? '&' : '?';
+      finalUrl = `${finalUrl}${sep}photo=${encodeURIComponent(photoId)}`;
+    }
+  }
+
+  lines.push(
+    '',
+    '💾 Ảnh được lưu vĩnh viễn trên Bảo tàng PickGo, không lo Zalo xóa hạn.',
+  );
+
+  if (finalUrl) {
+    lines.push(`👉 Xem & tải ảnh nét tại đây:`, finalUrl);
+  }
+
+  lines.push('', `— ${BRAND_NAME}`);
   return lines.join('\n');
 }

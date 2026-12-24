@@ -55,6 +55,7 @@ interface MemoryPhotoLightboxProps {
   onToggleTag: (photoId: string, playerId: string) => void | Promise<void>;
   onDeletePhoto: (photo: LightboxMemoryPhoto) => void | Promise<void>;
   onOpenEdit?: (photo: LightboxMemoryPhoto) => void;
+  onOpenZaloShare?: (photo: LightboxMemoryPhoto) => void;
 }
 
 export function MemoryPhotoLightbox({
@@ -74,6 +75,7 @@ export function MemoryPhotoLightbox({
   onToggleTag,
   onDeletePhoto,
   onOpenEdit,
+  onOpenZaloShare,
 }: MemoryPhotoLightboxProps) {
   const [tagSearch, setTagSearch] = useState('');
   const [shareHint, setShareHint] = useState('');
@@ -177,11 +179,12 @@ export function MemoryPhotoLightbox({
             )}
             <button
               type="button"
-              onClick={() => void handleShare()}
-              aria-label="Chia sẻ"
-              className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 text-slate-600 flex items-center justify-center"
+              onClick={() => (onOpenZaloShare ? onOpenZaloShare(photo) : void handleShare())}
+              aria-label="Gửi Zalo"
+              className="min-h-[44px] px-2.5 rounded-full hover:bg-emerald-50 text-[#0F3D2E] text-xs font-extrabold inline-flex items-center gap-1"
             >
               <Share2 className="w-4 h-4" />
+              <span>Gửi Zalo</span>
             </button>
             {canDelete && (
               <button

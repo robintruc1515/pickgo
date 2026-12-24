@@ -20,6 +20,7 @@
     "dexie": "^4.4.7",
     "lucide-react": "^0.460.0",
     "next": "^15.1.0",
+    "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "serwist": "^9.6.0",
@@ -31,6 +32,7 @@
   "devDependencies": {
     "@tailwindcss/typography": "^0.5.0",
     "@types/node": "^22.0.0",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/web-push": "^3.6.4",

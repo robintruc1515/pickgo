@@ -4,6 +4,7 @@ import {
   formatZaloDrawResultPost,
   formatZaloLiveCallPost,
   formatZaloRecapAndFeePost,
+  formatZaloMemoryAlbumPost,
 } from '../src/export/zalo-formatter.js';
 
 describe('Zalo Post Formatters (Zero PII)', () => {
@@ -109,5 +110,40 @@ describe('Zalo Post Formatters (Zero PII)', () => {
       liveUrl: '/live/pick-thach-dau',
     });
     expect(liveText).toContain('https://pickgo.live/live/pick-thach-dau');
+  });
+
+  it('formats memory album post cleanly with/without photographer, tags (>5 truncation), and zero PII', () => {
+    const full = formatZaloMemoryAlbumPost({
+      clubName: 'Gáy Sớm Team',
+      albumTitle: 'Christmas Cup 2026',
+      seasonLabel: 'Mùa 2',
+      totalPhotos: 128,
+      photographerName: 'Minh Photo',
+      taggedNames: ['An', 'Bình', 'Chi', 'Dũng', 'Hà', 'Khang', 'Linh', 'test@example.com', '0905123456'],
+      shareUrl: 'https://pickgo.live/memories/share/abc123token',
+    });
+
+    expect(full).toContain('GÁY SỚM TEAM');
+    expect(full).toContain('Christmas Cup 2026 (Mùa 2)');
+    expect(full).toContain('128 khoảnh khắc đẹp');
+    expect(full).toContain('Nhiếp ảnh: Minh Photo');
+    expect(full).toContain('Góp mặt: An, Bình, Chi, Dũng, Hà +2 người khác');
+    expect(full).not.toContain('test@example.com');
+    expect(full).not.toContain('0905123456');
+    expect(full).toContain('không lo Zalo xóa hạn');
+    expect(full).toContain('https://pickgo.live/memories/share/abc123token');
+    expect(full).not.toContain('undefined');
+    expect(full).not.toContain('null');
+
+    const minimal = formatZaloMemoryAlbumPost({
+      clubName: 'ToLo Club',
+      albumTitle: 'Đời thường',
+      totalPhotos: 12,
+      shareUrl: '/memories/share/xyz789',
+      photoId: 'photo-uuid-1',
+    });
+    expect(minimal).not.toContain('Nhiếp ảnh:');
+    expect(minimal).not.toContain('Góp mặt:');
+    expect(minimal).toContain('https://pickgo.live/memories/share/xyz789?photo=photo-uuid-1');
   });
 });

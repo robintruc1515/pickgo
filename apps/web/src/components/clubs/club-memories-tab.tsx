@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
   Loader2,
   RefreshCw,
+  Share2,
   Tag,
   Trash2,
   Trophy,
@@ -71,6 +72,14 @@ const TournamentPhotoLightbox = dynamic(
   { ssr: false },
 );
 
+const SmartZaloMemoryShareSheet = dynamic(
+  () =>
+    import('@/components/memories/SmartZaloMemoryShareSheet').then(
+      (m) => m.SmartZaloMemoryShareSheet,
+    ),
+  { ssr: false },
+);
+
 const PAGE_SIZE = 36;
 
 interface LinkedSourceTournamentAlbum {
@@ -109,6 +118,9 @@ interface AlbumRow {
   drive_total_discovered: number;
   drive_synced_thumbs: number;
   drive_last_synced_at: string | null;
+  public_share_token?: string | null;
+  is_public_share_enabled?: boolean;
+  created_by?: string;
   source_tournament_album?: LinkedSourceTournamentAlbum | null;
 }
 
@@ -146,12 +158,14 @@ const CATEGORY_LABEL_MAP: Record<string, string> = Object.fromEntries(
 
 export function ClubMemoriesTab({
   clubId,
+  clubName = 'CLB Pickleball',
   isStaff,
   currentUserId,
   initialAlbumId = null,
   initialPhotoId = null,
 }: {
   clubId: string;
+  clubName?: string;
   isStaff: boolean;
   currentUserId: string;
   initialAlbumId?: string | null;
@@ -194,6 +208,10 @@ export function ClubMemoriesTab({
   const [confirmUnlinkAlbumId, setConfirmUnlinkAlbumId] = useState<string | null>(null);
   const [keepCommunityOnUnlink, setKeepCommunityOnUnlink] = useState(true);
   const [deletingAlbumId, setDeletingAlbumId] = useState<string | null>(null);
+  const [zaloShareState, setZaloShareState] = useState<{
+    album: AlbumRow;
+    singlePhoto?: { id: string; url: string; caption?: string | null; created_at?: string | null } | null;
+  } | null>(null);
 
   // Lightbox states (MemoryPhotoLightbox for club uploads/Drive; TournamentPhotoLightbox for curated source photos)
   const [lightboxState, setLightboxState] = useState<{
@@ -418,7 +436,7 @@ export function ClubMemoriesTab({
       sb
         .from('memory_albums')
         .select(
-          'id, tournament_id, source_tournament_album_id, title, season_label, event_date, cover_photo_path, source_provider, drive_folder_url, drive_folder_id, photographer_name, photographer_contact_url, drive_subfolders_json, drive_sync_status, drive_total_discovered, drive_synced_thumbs, drive_last_synced_at, source_tournament_album:tournament_photo_albums(id, tournament_id, title, cover_thumbnail_url, photographer_name, photographer_url, drive_folder_url, synced_count, total_files_found, subfolders, is_published, tournaments(name, slug))',
+          'id, tournament_id, source_tournament_album_id, title, season_label, event_date, cover_photo_path, source_provider, drive_folder_url, drive_folder_id, photographer_name, photographer_contact_url, drive_subfolders_json, drive_sync_status, drive_total_discovered, drive_synced_thumbs, drive_last_synced_at, public_share_token, is_public_share_enabled, created_by, source_tournament_album:tournament_photo_albums(id, tournament_id, title, cover_thumbnail_url, photographer_name, photographer_url, drive_folder_url, synced_count, total_files_found, subfolders, is_published, tournaments(name, slug))',
         )
         .eq('club_id', clubId)
         .order('event_date', { ascending: false })
@@ -1065,6 +1083,16 @@ export function ClubMemoriesTab({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        data-testid={`memory-album-zalo-share-${al.id}`}
+                        onClick={() => setZaloShareState({ album: al, singlePhoto: null })}
+                        className="inline-flex items-center gap-1.5 px-3.5 min-h-[44px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-extrabold shadow-xs transition"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        ↗ Chia sẻ Zalo
+                      </button>
+
                       <select
                         value={uploadCategory}
                         onChange={(e) => setUploadCategory(e.target.value)}
@@ -1563,6 +1591,19 @@ export function ClubMemoriesTab({
           onToggleTag={handleToggleTag}
           onDeletePhoto={handleDeletePhoto}
           onOpenEdit={(photo) => setEditingPhoto(photo)}
+          onOpenZaloShare={(photo) => {
+            if (activeLightboxAlbum && photo.signedUrl) {
+              setZaloShareState({
+                album: activeLightboxAlbum,
+                singlePhoto: {
+                  id: photo.id,
+                  url: photo.signedUrl,
+                  caption: photo.caption,
+                  created_at: photo.created_at,
+                },
+              });
+            }
+          }}
         />
       )}
 
@@ -1649,6 +1690,85 @@ export function ClubMemoriesTab({
                 p.id === photoId ? { ...p, tag_count: Math.max(0, p.tag_count + delta) } : p,
               ),
             }));
+          }}
+          onOpenZaloShare={(photo) => {
+            const url = photo.r2_thumbnail_url || photo.drive_view_url || photo.drive_download_url;
+            if (activeTourAlbum && url) {
+              setZaloShareState({
+                album: activeTourAlbum,
+                singlePhoto: {
+                  id: photo.id,
+                  url,
+                  caption: photo.caption,
+                  created_at: photo.created_at,
+                },
+              });
+            }
+          }}
+        />
+      )}
+
+      {zaloShareState && (
+        <SmartZaloMemoryShareSheet
+          open={Boolean(zaloShareState)}
+          clubName={clubName}
+          album={{
+            id: zaloShareState.album.id,
+            title: zaloShareState.album.title,
+            season_label: zaloShareState.album.season_label,
+            event_date: zaloShareState.album.event_date,
+            photographer_name:
+              zaloShareState.album.source_tournament_album?.photographer_name ||
+              zaloShareState.album.photographer_name,
+            total_photos:
+              (zaloShareState.album.source_tournament_album?.synced_count ?? 0) +
+              (totalByAlbum[zaloShareState.album.id] ??
+                (photosByAlbum[zaloShareState.album.id]?.length ?? 0)),
+            public_share_token: zaloShareState.album.public_share_token,
+            is_public_share_enabled: zaloShareState.album.is_public_share_enabled,
+            can_manage_share:
+              isStaff || zaloShareState.album.created_by === currentUserId,
+          }}
+          photos={[
+            ...(photosByAlbum[zaloShareState.album.id] ?? [])
+              .filter((p) => Boolean(p.signedUrl))
+              .map((p) => ({
+                id: p.id,
+                url: p.signedUrl!,
+                caption: p.caption,
+                created_at: p.created_at,
+              })),
+            ...(tourPhotosByAlbum[zaloShareState.album.id] ?? [])
+              .filter((tp) => Boolean(tp.r2_thumbnail_url || tp.drive_view_url || tp.drive_download_url))
+              .map((tp) => ({
+                id: tp.id,
+                url: (tp.r2_thumbnail_url || tp.drive_view_url || tp.drive_download_url)!,
+                caption: tp.caption,
+                created_at: tp.created_at,
+              })),
+          ]}
+          taggedNames={Array.from(
+            new Set(
+              (photosByAlbum[zaloShareState.album.id] ?? [])
+                .flatMap((p) => tagsByPhoto[p.id] ?? [])
+                .map((pid) => playerNameById.get(pid) || '')
+                .filter(Boolean),
+            ),
+          )}
+          singlePhoto={zaloShareState.singlePhoto ?? null}
+          onClose={() => setZaloShareState(null)}
+          onShareStateUpdated={({ albumId, isPublicShareEnabled, publicShareToken }) => {
+            setAlbums((prev) =>
+              prev.map((a) =>
+                a.id === albumId
+                  ? {
+                      ...a,
+                      is_public_share_enabled: isPublicShareEnabled,
+                      public_share_token: publicShareToken,
+                    }
+                  : a,
+              ),
+            );
           }}
         />
       )}
