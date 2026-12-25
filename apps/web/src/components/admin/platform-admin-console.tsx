@@ -332,6 +332,7 @@ interface PlatformAdminConsoleProps {
   initialDuplicatePhones?: DuplicatePhoneGroupsPayload;
   initialTab?: AdminTab;
   initialNewFeedbackCount?: number;
+  initialFeedbackId?: string | null;
   currentUserId: string;
   initialClubBypassEnabled?: boolean;
 }
@@ -388,6 +389,7 @@ export function PlatformAdminConsole({
   initialDuplicatePhones = { groups: [], total_groups: 0 },
   initialTab = 'overview',
   initialNewFeedbackCount = 0,
+  initialFeedbackId = null,
   currentUserId,
   initialClubBypassEnabled = true,
 }: PlatformAdminConsoleProps) {
@@ -3351,7 +3353,10 @@ export function PlatformAdminConsole({
       {activeTab === 'rankings' && <AdminExternalRankingsPanel />}
 
       {activeTab === 'feedback' && (
-        <AdminFeedbackPanel onNewCountChange={setNewFeedbackCount} />
+        <AdminFeedbackPanel
+          onNewCountChange={setNewFeedbackCount}
+          highlightFeedbackId={initialFeedbackId}
+        />
       )}
 
       <LinkGhostAccountModal

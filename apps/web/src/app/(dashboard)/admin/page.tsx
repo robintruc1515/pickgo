@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
 export default async function PlatformSuperAdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; id?: string }>;
 }) {
   const [supabase, ctx, sp] = await Promise.all([
     createClient(),
@@ -175,6 +175,7 @@ export default async function PlatformSuperAdminPage({
       : 'overview';
 
   const initialNewFeedbackCount = Number(feedbackCountRes?.count ?? 0);
+  const initialFeedbackId = typeof sp.id === 'string' && sp.id.trim() ? sp.id.trim() : null;
 
   return (
     <PlatformAdminConsole
@@ -186,6 +187,7 @@ export default async function PlatformSuperAdminPage({
       initialDuplicatePhones={initialDuplicatePhones}
       initialTab={initialTab}
       initialNewFeedbackCount={initialNewFeedbackCount}
+      initialFeedbackId={initialFeedbackId}
       currentUserId={ctx.user.id}
       initialClubBypassEnabled={ctx.superAdminClubBypassEnabled}
     />

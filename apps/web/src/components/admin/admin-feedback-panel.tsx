@@ -28,6 +28,7 @@ import { cn } from '@/lib/utils';
 
 interface AdminFeedbackPanelProps {
   onNewCountChange?: (count: number) => void;
+  highlightFeedbackId?: string | null;
 }
 
 interface DraftState {
@@ -51,10 +52,14 @@ function formatDateVi(iso: string): string {
   }
 }
 
-export function AdminFeedbackPanel({ onNewCountChange }: AdminFeedbackPanelProps) {
+export function AdminFeedbackPanel({
+  onNewCountChange,
+  highlightFeedbackId = null,
+}: AdminFeedbackPanelProps) {
   const supabase = useMemo(() => createClient(), []);
   const [items, setItems] = useState<AppFeedbackItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeHighlightId, setActiveHighlightId] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<'all' | FeedbackType>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | FeedbackStatus>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'upvotes'>('newest');
@@ -129,6 +134,30 @@ export function AdminFeedbackPanel({ onNewCountChange }: AdminFeedbackPanelProps
   useEffect(() => {
     void loadFeedback();
   }, [loadFeedback]);
+
+  // Deep-link scroll & 2-second gold highlight (#C9A227) for /admin?tab=feedback&id=<feedback_id>
+  useEffect(() => {
+    if (!highlightFeedbackId || loading || items.length === 0) return;
+    const exists = items.some((x) => x.id === highlightFeedbackId);
+    if (!exists) return;
+
+    setActiveHighlightId(highlightFeedbackId);
+    const scrollTimer = window.setTimeout(() => {
+      const el = document.querySelector(`[data-testid="admin-feedback-card-${highlightFeedbackId}"]`);
+      if (el instanceof HTMLElement) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
+
+    const clearTimer = window.setTimeout(() => {
+      setActiveHighlightId((curr) => (curr === highlightFeedbackId ? null : curr));
+    }, 2000);
+
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [highlightFeedbackId, loading, items]);
 
   const kpis = useMemo(() => {
     const newCount = items.filter((x) => x.status === 'new').length;
@@ -391,7 +420,12 @@ export function AdminFeedbackPanel({ onNewCountChange }: AdminFeedbackPanelProps
               <article
                 key={item.id}
                 data-testid={`admin-feedback-card-${item.id}`}
-                className="rounded-2xl bg-white border border-slate-200 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3"
+                className={cn(
+                  'rounded-2xl bg-white border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3 transition-all duration-300',
+                  activeHighlightId === item.id
+                    ? 'border-[#C9A227] ring-2 ring-[#C9A227]/70 bg-amber-50/30'
+                    : 'border-slate-200',
+                )}
               >
                 {/* Author + Meta */}
                 <div className="flex items-start justify-between gap-2 flex-wrap">

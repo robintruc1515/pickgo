@@ -134,6 +134,17 @@ export function FeedbackComposerSheet({
       }
 
       const created = data as AppFeedbackItem;
+
+      // Non-blocking Web Push to Super Admins (never blocks or fails user submission)
+      if (created?.id) {
+        void fetch('/api/push/admin-feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ feedbackId: created.id }),
+          keepalive: true,
+        }).catch(() => {});
+      }
+
       onSubmitted({
         ...created,
         screenshots: Array.isArray(created.screenshots) ? created.screenshots : screenshots,
