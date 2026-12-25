@@ -82,9 +82,10 @@ export default async function TournamentPage({
   ] = await Promise.all([
     safeSupabaseQuery(
       () =>
-        supabase
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase as any)
           .from('categories')
-          .select('id, name, type, format, team_size, team_battle_config, club_battle_config, rotation_config, ranking_rules, scoring_rules, draw_rules, group_count, advancing_per_group')
+          .select('id, name, type, format, team_size, team_battle_config, club_battle_config, rotation_config, ranking_rules, scoring_rules, draw_rules, pvna_rules, group_count, advancing_per_group')
           .eq('tournament_id', tournamentId)
           .order('created_at', { ascending: true }),
       [],
@@ -161,9 +162,10 @@ export default async function TournamentPage({
     ),
     safeSupabaseQuery(
       () =>
-        supabase
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase as any)
           .from('registrations')
-          .select('id, category_id, user_id, player_id, partner_player_id, partner_is_guest, preferred_partner_name, preferred_partner_gender, preferred_partner_phone, preferred_partner_skill_level, blacklist_review_flag, pair_mode, fee_payment_scope, squad_payload, partner_disputed_at, partner_dispute_reason, merged_into_registration_id, player_name, phone, partner_name, partner_phone, gender, team_id, bill_image_url, status, notes, created_at')
+          .select('id, category_id, user_id, player_id, partner_player_id, partner_is_guest, preferred_partner_name, preferred_partner_gender, preferred_partner_phone, preferred_partner_skill_level, blacklist_review_flag, pair_mode, fee_payment_scope, squad_payload, partner_disputed_at, partner_dispute_reason, merged_into_registration_id, player_name, phone, partner_name, partner_phone, gender, team_id, bill_image_url, status, notes, created_at, pvna_check_status, pvna_player_rating, pvna_partner_rating, pvna_combined_rating, pvna_code, pvna_partner_code, pvna_profile_url, pvna_partner_profile_url, pvna_display_name, pvna_partner_display_name, pvna_tier_flag, pvna_flag_note, pvna_checked_at, assigned_skill_tier')
           .eq('tournament_id', tournamentId)
           .order('created_at', { ascending: false }),
       [],
@@ -228,7 +230,9 @@ export default async function TournamentPage({
     }
   }
 
-  const safeRegistrations = (registrations ?? []).map((r) => ({
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const registrationRows = (Array.isArray(registrations) ? registrations : []) as any[];
+  const safeRegistrations = registrationRows.map((r) => ({
     id: r.id,
     category_id: r.category_id,
     player_id: (r as unknown as { player_id?: string | null }).player_id ?? null,
@@ -268,9 +272,24 @@ export default async function TournamentPage({
     status: r.status,
     notes: r.notes,
     created_at: r.created_at,
+    pvna_check_status: r.pvna_check_status ?? 'unchecked',
+    pvna_player_rating: r.pvna_player_rating ?? null,
+    pvna_partner_rating: r.pvna_partner_rating ?? null,
+    pvna_combined_rating: r.pvna_combined_rating ?? null,
+    pvna_code: r.pvna_code ?? null,
+    pvna_partner_code: r.pvna_partner_code ?? null,
+    pvna_profile_url: r.pvna_profile_url ?? null,
+    pvna_partner_profile_url: r.pvna_partner_profile_url ?? null,
+    pvna_display_name: r.pvna_display_name ?? null,
+    pvna_partner_display_name: r.pvna_partner_display_name ?? null,
+    pvna_tier_flag: r.pvna_tier_flag ?? 'unverified',
+    pvna_flag_note: r.pvna_flag_note ?? null,
+    pvna_checked_at: r.pvna_checked_at ?? null,
+    assigned_skill_tier: r.assigned_skill_tier ?? null,
   }));
 
-  const categoryIds = (categories ?? []).map((c) => c.id);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const categoryIds = ((categories ?? []) as any[]).map((c) => c.id as string);
   let groupsData: Array<{ id: string; category_id: string; name: string; teamIds: string[] }> = [];
 
   if (categoryIds.length > 0) {
@@ -428,7 +447,7 @@ export default async function TournamentPage({
   });
 
   const regGenderByTeamId = new Map<string, string>();
-  for (const r of registrations ?? []) {
+  for (const r of registrationRows) {
     const tid = (r as unknown as { team_id?: string | null }).team_id;
     const g = (r as unknown as { gender?: string | null }).gender;
     if (tid && g && !regGenderByTeamId.has(tid)) {
@@ -640,12 +659,14 @@ export default async function TournamentPage({
       isPlatformAdmin={isPlatformAdmin}
       currentUserId={user.id}
       entitlement={entitlement}
-      categories={(categories ?? []).map((c) => ({
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      categories={((categories ?? []) as any[]).map((c) => ({
         ...c,
         team_battle_config: c.team_battle_config ?? null,
         club_battle_config: c.club_battle_config ?? null,
         scoring_rules: c.scoring_rules ?? null,
         draw_rules: c.draw_rules ?? null,
+        pvna_rules: c.pvna_rules ?? null,
       }))}
       courts={courts ?? []}
       teams={formattedTeams}

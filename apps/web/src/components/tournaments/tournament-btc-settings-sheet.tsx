@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   Calendar,
@@ -24,6 +25,14 @@ import { deleteMediaAsset, resolveMediaUrl, uploadMediaToR2 } from '@/lib/media/
 import { Button } from '@/components/ui/button';
 import { cn, formatDateVN } from '@/lib/utils';
 import { EventScoringRulesEditor } from '@/components/tournaments/event-scoring-rules-editor';
+
+const PvnaRulesConfigCard = dynamic(
+  () =>
+    import('@/components/tournaments/pvna-rules-config-card').then(
+      (m) => m.PvnaRulesConfigCard,
+    ),
+  { ssr: false },
+);
 import { TournamentPaymentSettingsCard } from '@/components/tournaments/tournament-payment-settings-card';
 import {
   TOURNAMENT_NAME_MAX_LENGTH,
@@ -43,7 +52,9 @@ export type PlayerScoreMode = 'director_only' | 'player_submit_confirm';
 export interface BtcSettingsCategoryItem {
   id: string;
   name: string;
+  type?: string;
   scoring_rules: unknown;
+  pvna_rules?: unknown;
 }
 
 interface TournamentBtcSettingsSheetProps {
@@ -894,6 +905,16 @@ export function TournamentBtcSettingsSheet({
                     }}
                   />
                 </div>
+
+                <PvnaRulesConfigCard
+                  categoryId={activeCat.id}
+                  categoryName={activeCat.name}
+                  categoryType={activeCat.type}
+                  initialPvnaRules={activeCat.pvna_rules}
+                  onSaved={() => {
+                    router.refresh();
+                  }}
+                />
               </section>
             );
           })()}

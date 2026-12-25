@@ -53,6 +53,7 @@ export interface LiveGroupDrawDirectorPanelProps {
   clubId: string | null;
   isAdmin: boolean;
   isPlatformAdmin?: boolean;
+  teamPvnaRatings?: Record<string, number>;
   onPublished?: () => void;
 }
 
@@ -63,6 +64,7 @@ export function LiveGroupDrawDirectorPanel({
   clubId,
   isAdmin,
   isPlatformAdmin = false,
+  teamPvnaRatings,
   onPublished,
 }: LiveGroupDrawDirectorPanelProps) {
   const supabase = createClient();
@@ -937,12 +939,40 @@ export function LiveGroupDrawDirectorPanel({
       {/* Quick Seed Toggle */}
       {teams.length > 0 && rule === 'pot_seeding' && (
         <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
-          <p className="text-xs font-bold text-slate-700">
-            Chạm để gắn/bỏ ⭐ Hạt giống (Pot 1 — tối đa 1 hạt giống mỗi bảng):
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold text-slate-700">
+              Chạm để gắn/bỏ ⭐ Hạt giống (Pot 1 — tối đa 1 hạt giống mỗi bảng):
+            </p>
+            {teamPvnaRatings && Object.keys(teamPvnaRatings).length > 0 && (
+              <button
+                type="button"
+                data-testid="suggest-pvna-seeds-btn"
+                onClick={() => {
+                  const ranked = teams
+                    .map((t) => ({ id: t.id, rating: teamPvnaRatings[t.id] ?? -1 }))
+                    .filter((x) => x.rating > 0)
+                    .sort((a, b) => b.rating - a.rating)
+                    .slice(0, Math.max(1, groupCount));
+                  if (ranked.length === 0) {
+                    setMsg('Chưa có đội nào có điểm PVNA để gợi ý hạt giống.');
+                    return;
+                  }
+                  setSeededIds(new Set(ranked.map((r) => r.id)));
+                  setMsg(
+                    `Đã chọn ${ranked.length} hạt giống Pot 1 theo điểm PVNA cao nhất (rải đều ${groupCount} bảng).`,
+                  );
+                }}
+                className="min-h-[34px] px-2.5 rounded-lg bg-[#0F3D2E] hover:bg-[#165B43] text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
+              >
+                <Sparkles className="h-3 w-3 text-[#C9A227]" />
+                Gợi ý hạt giống theo điểm PVNA
+              </button>
+            )}
+          </div>
           <div className="flex flex-wrap gap-1.5">
             {teams.map((t) => {
               const active = effectiveSeededIds.has(t.id);
+              const pvnaVal = teamPvnaRatings?.[t.id];
               return (
                 <button
                   key={t.id}
@@ -961,6 +991,11 @@ export function LiveGroupDrawDirectorPanel({
                 >
                   <Star className={`h-3 w-3 ${active ? 'fill-[#C9A227] text-[#C9A227]' : ''}`} />
                   {t.name}
+                  {typeof pvnaVal === 'number' && pvnaVal > 0 && (
+                    <span className="ml-0.5 text-[10px] font-bold tabular-nums opacity-80">
+                      ({pvnaVal.toFixed(2)})
+                    </span>
+                  )}
                 </button>
               );
             })}

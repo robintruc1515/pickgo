@@ -129,6 +129,11 @@ const ProBracketViewer = dynamic(
   () => import('@/components/bracket/ProBracketViewer').then((m) => m.ProBracketViewer),
   { ssr: false },
 );
+const PvnaReviewSheet = dynamic(
+  () =>
+    import('@/components/tournaments/pvna-review-sheet').then((m) => m.PvnaReviewSheet),
+  { ssr: false },
+);
 const CourtLivestreamSheet = dynamic(
   () =>
     import('@/components/tournaments/court-livestream-sheet').then(
@@ -166,6 +171,7 @@ export interface OpCategory {
   ranking_rules?: unknown;
   scoring_rules: unknown;
   draw_rules?: unknown;
+  pvna_rules?: unknown;
   group_count: number;
   advancing_per_group: number;
 }
@@ -324,6 +330,20 @@ export interface OpRegistration {
   status: string;
   notes: string | null;
   created_at: string;
+  pvna_check_status?: string | null;
+  pvna_player_rating?: number | null;
+  pvna_partner_rating?: number | null;
+  pvna_combined_rating?: number | null;
+  pvna_code?: string | null;
+  pvna_partner_code?: string | null;
+  pvna_profile_url?: string | null;
+  pvna_partner_profile_url?: string | null;
+  pvna_display_name?: string | null;
+  pvna_partner_display_name?: string | null;
+  pvna_tier_flag?: string | null;
+  pvna_flag_note?: string | null;
+  pvna_checked_at?: string | null;
+  assigned_skill_tier?: string | null;
 }
 
 export interface OpRefereeToken {
@@ -979,6 +999,21 @@ export function DrawAndStandingsPanel({
               clubId={groupBracketState?.event.club_id ?? null}
               isAdmin={isAdmin}
               isPlatformAdmin={isPlatformAdmin}
+              teamPvnaRatings={(() => {
+                const map: Record<string, number> = {};
+                for (const reg of registrations ?? []) {
+                  if (reg.category_id !== category.id || !reg.team_id) continue;
+                  const val =
+                    reg.pvna_combined_rating ??
+                    reg.pvna_player_rating ??
+                    reg.pvna_partner_rating ??
+                    null;
+                  if (typeof val === 'number' && val > 0) {
+                    map[reg.team_id] = val;
+                  }
+                }
+                return map;
+              })()}
               onPublished={() => {
                 void refreshGroupBracket();
                 router.refresh();
@@ -2369,7 +2404,7 @@ interface ClubPickerCandidate {
 }
 
 export function RegistrationsPanel({
-  tournamentId: _tournamentId,
+  tournamentId,
   isAdmin,
   categories,
   registrations,
@@ -2386,6 +2421,15 @@ export function RegistrationsPanel({
   const [partnerOverrides, setPartnerOverrides] = useState<
     Record<string, { partnerPlayerId: string; partnerName: string; linkedExisting: boolean }>
   >({});
+  const [pvnaOverrides, setPvnaOverrides] = useState<
+    Record<string, Partial<OpRegistration>>
+  >({});
+  const [pvnaFilter, setPvnaFilter] = useState<
+    'all' | 'ok' | 'over_cap' | 'needs_check' | 'unverified'
+  >('all');
+  const [sortByPvna, setSortByPvna] = useState(false);
+  const [pvnaScanning, setPvnaScanning] = useState(false);
+  const [pvnaReviewReg, setPvnaReviewReg] = useState<OpRegistration | null>(null);
   const [notice, setNotice] = useState<{ type: 'error' | 'info' | 'success'; text: string } | null>(null);
   const [regTab, setRegTab] = useState<'pairs' | 'review'>('pairs');
   const [regSearch, setRegSearch] = useState('');
@@ -2460,10 +2504,17 @@ export function RegistrationsPanel({
     [categories],
   );
 
+  const catObjMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories],
+  );
+
   const mergedRegistrations = registrations.map((r) => {
     const pOv = partnerOverrides[r.id];
+    const pvnaOv = pvnaOverrides[r.id];
     return {
       ...r,
+      ...(pvnaOv ?? {}),
       status: (statusOverrides[r.id] ?? r.status) as OpRegistration['status'],
       partner_player_id: pOv ? pOv.partnerPlayerId : r.partner_player_id,
       partner_name: pOv ? pOv.partnerName : r.partner_name,
@@ -2480,21 +2531,100 @@ export function RegistrationsPanel({
   );
   const pairRegs = activeNonMerged.filter((r) => !r.partner_disputed_at);
   const visibleRegs = regTab === 'review' ? reviewRegs : pairRegs;
-  const filteredRegs = useMemo(
-    () =>
-      filterTournamentRegistrations(visibleRegs, {
-        search: regSearch,
-        statusFilter: regStatusFilter,
-        categoryMap: catMap,
-        includePhone: isAdmin,
-      }),
-    [visibleRegs, regSearch, regStatusFilter, catMap, isAdmin],
-  );
+  const filteredRegs = useMemo(() => {
+    const base = filterTournamentRegistrations(visibleRegs, {
+      search: regSearch,
+      statusFilter: regStatusFilter,
+      categoryMap: catMap,
+      includePhone: isAdmin,
+    });
 
-  const hasRegFilterActive = Boolean(regSearch.trim()) || regStatusFilter !== 'all';
+    const byPvna = base.filter((r) => {
+      if (pvnaFilter === 'all') return true;
+      const flag = r.pvna_tier_flag ?? 'unverified';
+      if (pvnaFilter === 'ok') return flag === 'ok' || flag === 'approved_exception';
+      if (pvnaFilter === 'over_cap') return flag === 'over_cap';
+      if (pvnaFilter === 'needs_check') {
+        return flag === 'warn_near_cap' || flag === 'mismatch_name' || r.pvna_check_status === 'ambiguous';
+      }
+      if (pvnaFilter === 'unverified') {
+        return !r.pvna_check_status || r.pvna_check_status === 'unchecked' || r.pvna_check_status === 'not_found' || flag === 'unverified';
+      }
+      return true;
+    });
+
+    if (!sortByPvna) return byPvna;
+    return [...byPvna].sort((a, b) => {
+      const ra = a.pvna_combined_rating ?? a.pvna_player_rating ?? -1;
+      const rb = b.pvna_combined_rating ?? b.pvna_player_rating ?? -1;
+      return rb - ra;
+    });
+  }, [visibleRegs, regSearch, regStatusFilter, catMap, isAdmin, pvnaFilter, sortByPvna]);
+
+  const hasRegFilterActive =
+    Boolean(regSearch.trim()) || regStatusFilter !== 'all' || pvnaFilter !== 'all';
   const clearRegFilters = () => {
     setRegSearch('');
     setRegStatusFilter('all');
+    setPvnaFilter('all');
+  };
+
+  const handleBatchPvnaScan = async (forceRefresh = false) => {
+    if (pvnaScanning || !isAdmin) return;
+    setPvnaScanning(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/tournaments/${tournamentId}/registrations/pvna-check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          forceRefresh,
+          onlyUnchecked: !forceRefresh,
+          limit: 20,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setNotice({ type: 'error', text: `Quét PVNA thất bại: ${json.error || res.statusText}` });
+        return;
+      }
+      if (Array.isArray(json.results) && json.results.length > 0) {
+        setPvnaOverrides((prev) => {
+          const next = { ...prev };
+          for (const item of json.results) {
+            next[item.registrationId] = {
+              pvna_check_status: item.checkStatus,
+              pvna_player_rating: item.playerRating,
+              pvna_partner_rating: item.partnerRating,
+              pvna_combined_rating: item.combinedRating,
+              pvna_code: item.pvnaCode,
+              pvna_partner_code: item.partnerPvnaCode,
+              pvna_profile_url: item.pvnaProfileUrl,
+              pvna_partner_profile_url: item.partnerPvnaProfileUrl,
+              pvna_display_name: item.pvnaDisplayName,
+              pvna_partner_display_name: item.partnerPvnaDisplayName,
+              pvna_tier_flag: item.tierFlag,
+              pvna_flag_note: item.flagNote,
+              pvna_checked_at: item.checkedAt,
+              assigned_skill_tier: item.assignedSkillTier,
+            };
+          }
+          return next;
+        });
+      }
+      setNotice({
+        type: 'success',
+        text:
+          json.checkedCount > 0
+            ? `Đã quét PVNA ${json.checkedCount} đơn (Cache: ${json.cacheHits}): ${json.okCount} đạt trình · ${json.overCapCount} vượt trần · ${json.warnCount} cần kiểm tra · ${json.unverifiedCount} chưa có PVNA.`
+            : 'Tất cả đơn đăng ký đã được kiểm tra PVNA. Bấm "Quét lại" nếu muốn cập nhật mới từ PVNA.',
+      });
+      router.refresh();
+    } catch {
+      setNotice({ type: 'error', text: 'Lỗi kết nối khi quét điểm PVNA.' });
+    } finally {
+      setPvnaScanning(false);
+    }
   };
 
   const setItemProcessing = (id: string, busy: boolean) => {
@@ -2574,6 +2704,14 @@ export function RegistrationsPanel({
     linkTarget?: { playerId: string | null; userId: string | null; displayName: string },
   ) => {
     if (!reg.category_id || processingIds.has(reg.id)) return;
+    if (reg.pvna_tier_flag === 'over_cap') {
+      setNotice({
+        type: 'info',
+        text: 'Đơn này đang gắn cờ Vượt trần PVNA. Vui lòng xem chi tiết và bấm "Duyệt đặc cách vượt trần" (kèm lý do) trước khi duyệt đội.',
+      });
+      setPvnaReviewReg(reg);
+      return;
+    }
     setNotice(null);
     setItemProcessing(reg.id, true);
 
@@ -2758,6 +2896,73 @@ export function RegistrationsPanel({
                 </button>
               ))}
             </div>
+
+            {isAdmin && (
+              <div className="pt-1.5 border-t border-slate-100 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={pvnaScanning}
+                    onClick={() => void handleBatchPvnaScan(false)}
+                    data-testid="batch-pvna-scan-btn"
+                    className="min-h-[40px] px-3 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 transition"
+                  >
+                    {pvnaScanning ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Search className="w-3.5 h-3.5 text-[#C9A227]" />
+                    )}
+                    {pvnaScanning ? 'Đang quét PVNA...' : 'Quét PVNA tự động'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pvnaScanning}
+                    onClick={() => void handleBatchPvnaScan(true)}
+                    className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Quét lại
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSortByPvna((v) => !v)}
+                    className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold transition ${
+                      sortByPvna
+                        ? 'border-[#C9A227] bg-amber-50 text-[#0F3D2E]'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    {sortByPvna ? 'Đang xếp điểm PVNA ↓' : 'Xếp điểm PVNA ↓'}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap -mx-1 px-1 pb-0.5">
+                  {(
+                    [
+                      { key: 'all', label: 'PVNA: Tất cả' },
+                      { key: 'ok', label: '🟢 Đạt trình' },
+                      { key: 'over_cap', label: '🔴 Vượt trần' },
+                      { key: 'needs_check', label: '🟡 Cần kiểm tra' },
+                      { key: 'unverified', label: '⚪ Chưa có PVNA' },
+                    ] as const
+                  ).map((pf) => (
+                    <button
+                      key={pf.key}
+                      type="button"
+                      onClick={() => setPvnaFilter(pf.key)}
+                      data-testid={`pvna-filter-${pf.key}`}
+                      className={`min-h-[32px] px-2.5 rounded-full text-[11px] font-bold transition-colors shrink-0 ${
+                        pvnaFilter === pf.key
+                          ? 'bg-[#165B43] text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      {pf.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </CardHeader>
@@ -2977,6 +3182,75 @@ export function RegistrationsPanel({
                           <FileText className="w-3.5 h-3.5 text-[#C9A227]" />
                           <span>🧾 Xem ảnh bill chuyển khoản</span>
                         </button>
+                      </div>
+                    )}
+
+                    {/* Inline PVNA Rating & Tiering Badge */}
+                    {isAdmin && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {(() => {
+                          const flag = r.pvna_tier_flag ?? 'unverified';
+                          const flagStyle =
+                            flag === 'over_cap'
+                              ? 'bg-rose-50 border-[#C81E3A]/40 text-[#C81E3A]'
+                              : flag === 'warn_near_cap' || flag === 'mismatch_name'
+                                ? 'bg-amber-50 border-[#C9A227]/60 text-amber-900'
+                                : flag === 'ok' || flag === 'approved_exception'
+                                  ? 'bg-emerald-50 border-emerald-200 text-[#0F3D2E]'
+                                  : 'bg-slate-50 border-slate-200 text-slate-600';
+                          const flagLabel =
+                            flag === 'over_cap'
+                              ? '🔴 Vượt trần PVNA'
+                              : flag === 'warn_near_cap'
+                                ? '🟡 Sát trần PVNA'
+                                : flag === 'mismatch_name'
+                                  ? '🟡 Khác tên PVNA'
+                                  : flag === 'approved_exception'
+                                    ? '✓ Đặc cách PVNA'
+                                    : flag === 'ok'
+                                      ? '🟢 Đạt trình PVNA'
+                                      : '⚪ Chưa có PVNA';
+                          const hasAnyRating =
+                            r.pvna_player_rating !== null && r.pvna_player_rating !== undefined;
+                          const hasPartnerRating =
+                            r.pvna_partner_rating !== null && r.pvna_partner_rating !== undefined;
+                          return (
+                            <>
+                              <span
+                                data-testid={`pvna-badge-${r.id}`}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-bold tabular-nums ${flagStyle}`}
+                              >
+                                {flagLabel}
+                                {hasAnyRating && (
+                                  <span>
+                                    · {Number(r.pvna_player_rating).toFixed(2)}
+                                    {hasPartnerRating
+                                      ? ` + ${Number(r.pvna_partner_rating).toFixed(2)}`
+                                      : ''}
+                                    {r.pvna_combined_rating !== null &&
+                                    r.pvna_combined_rating !== undefined &&
+                                    hasPartnerRating
+                                      ? ` = ${Number(r.pvna_combined_rating).toFixed(2)}`
+                                      : ''}
+                                  </span>
+                                )}
+                              </span>
+                              {r.assigned_skill_tier && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#0F3D2E]/10 text-[#0F3D2E] text-[11px] font-bold">
+                                  Trình {r.assigned_skill_tier}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setPvnaReviewReg(r)}
+                                data-testid={`open-pvna-review-${r.id}`}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-[#0F3D2E]/25 bg-white hover:bg-emerald-50 text-[#0F3D2E] text-[11px] font-bold transition"
+                              >
+                                Đối chiếu PVNA
+                              </button>
+                            </>
+                          );
+                        })()}
                       </div>
                     )}
 
@@ -3225,6 +3499,45 @@ export function RegistrationsPanel({
             </div>
           </div>
         )}
+        {/* Modal Đối chiếu & Phân trình PVNA (Lazy-loaded) */}
+        {pvnaReviewReg && (
+          <PvnaReviewSheet
+            tournamentId={tournamentId}
+            registration={pvnaReviewReg}
+            isDoubles={
+              (catObjMap.get(pvnaReviewReg.category_id ?? '')?.type ?? 'doubles') !== 'singles' ||
+              Boolean(pvnaReviewReg.partner_name)
+            }
+            maxIndividualRating={
+              (() => {
+                const raw = catObjMap.get(pvnaReviewReg.category_id ?? '')?.pvna_rules as
+                  | { max_individual_rating?: number | null }
+                  | undefined;
+                return raw?.max_individual_rating ?? null;
+              })()
+            }
+            maxPairRating={
+              (() => {
+                const raw = catObjMap.get(pvnaReviewReg.category_id ?? '')?.pvna_rules as
+                  | { max_pair_rating?: number | null }
+                  | undefined;
+                return raw?.max_pair_rating ?? null;
+              })()
+            }
+            onClose={() => setPvnaReviewReg(null)}
+            onUpdated={(updated) => {
+              setPvnaOverrides((prev) => ({
+                ...prev,
+                [updated.id]: {
+                  ...(prev[updated.id] ?? {}),
+                  ...updated,
+                },
+              }));
+              router.refresh();
+            }}
+          />
+        )}
+
         {/* Modal xem ảnh biên lai chuyển khoản (Private Financials / Registration Bills) */}
         {billPreview && (
           <div

@@ -849,6 +849,18 @@ export function RegistrationForm({
       return;
     }
 
+    // Non-blocking background PVNA check (never delays registration confirmation)
+    void fetch('/api/registrations/pvna-auto-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tournamentId: tournament.id,
+        categoryId,
+        playerName: playerName.trim(),
+      }),
+      keepalive: true,
+    }).catch(() => {});
+
     setSubmitted(true);
   };
 
