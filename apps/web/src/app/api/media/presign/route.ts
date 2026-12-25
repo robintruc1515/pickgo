@@ -215,7 +215,9 @@ export async function POST(request: Request) {
       }
     } else if (scope === 'public-assets') {
       const isOwnPersonalFolder =
-        folder === `avatars/${user.id}` || folder === `covers/${user.id}`;
+        folder === `avatars/${user.id}` ||
+        folder === `covers/${user.id}` ||
+        folder === `feedback/${user.id}`;
       if (!isOwnPersonalFolder && !(await checkPlatformAdmin())) {
         return NextResponse.json({ error: 'FORBIDDEN_PUBLIC_ASSET_FOLDER' }, { status: 403 });
       }

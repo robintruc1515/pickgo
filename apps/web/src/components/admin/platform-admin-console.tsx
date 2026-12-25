@@ -7,6 +7,7 @@ import {
   Activity,
   ArrowLeftRight,
   Ban,
+  Bug,
   Building2,
   Calendar,
   CheckCircle2,
@@ -57,6 +58,12 @@ import {
 import { AdminNewsBotPanel } from '@/components/admin/admin-news-bot-panel';
 import { AdminExternalRankingsPanel } from '@/components/admin/admin-external-rankings-panel';
 import { AdminClubEntitlementsPanel } from '@/components/admin/admin-club-entitlements-panel';
+
+const AdminFeedbackPanel = dynamic(
+  () =>
+    import('@/components/admin/admin-feedback-panel').then((m) => m.AdminFeedbackPanel),
+  { ssr: false },
+);
 import {
   DeleteGuestPlayerModal,
   type DeleteGuestTarget,
@@ -324,6 +331,7 @@ interface PlatformAdminConsoleProps {
   initialTournaments?: AdminTournamentsPage;
   initialDuplicatePhones?: DuplicatePhoneGroupsPayload;
   initialTab?: AdminTab;
+  initialNewFeedbackCount?: number;
   currentUserId: string;
   initialClubBypassEnabled?: boolean;
 }
@@ -336,7 +344,8 @@ type AdminTab =
   | 'plans'
   | 'ghosts'
   | 'news'
-  | 'rankings';
+  | 'rankings'
+  | 'feedback';
 type MemberStatusFilter = 'all' | 'active' | 'suspended' | 'admin' | 'duplicates' | 'guests';
 type ClubPlanFilter = 'all' | 'club_pro' | 'free' | 'archived';
 type GrowthMetric = 'new_users' | 'completed_matches' | 'new_tournaments';
@@ -378,6 +387,7 @@ export function PlatformAdminConsole({
   },
   initialDuplicatePhones = { groups: [], total_groups: 0 },
   initialTab = 'overview',
+  initialNewFeedbackCount = 0,
   currentUserId,
   initialClubBypassEnabled = true,
 }: PlatformAdminConsoleProps) {
@@ -396,6 +406,7 @@ export function PlatformAdminConsole({
   );
 
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
+  const [newFeedbackCount, setNewFeedbackCount] = useState<number>(initialNewFeedbackCount);
   const [overview, setOverview] = useState<PlatformOverviewData>(initialOverview);
   const [membersPage, setMembersPage] = useState<AdminMembersPage>(initialMembers);
   const [duplicatePhones, setDuplicatePhones] =
@@ -1297,6 +1308,28 @@ export function PlatformAdminConsole({
           >
             <Trophy className="hidden sm:block w-4 h-4 text-[#C9A227] shrink-0" />
             <span className="whitespace-nowrap">🏆 BXH VN &amp; TG</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('feedback')}
+            data-testid="admin-tab-feedback"
+            className={cn(
+              'min-h-[44px] shrink-0 rounded-xl px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition',
+              activeTab === 'feedback'
+                ? 'bg-[#0F3D2E] text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-50',
+            )}
+          >
+            <Bug className="hidden sm:block w-4 h-4 text-[#C81E3A] shrink-0" />
+            <span className="whitespace-nowrap">🐛 Báo lỗi &amp; Góp ý</span>
+            {newFeedbackCount > 0 && (
+              <span
+                data-testid="admin-tab-feedback-badge"
+                className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#C81E3A] text-white text-[10px] font-extrabold tabular-nums leading-none"
+              >
+                {newFeedbackCount}
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -3316,6 +3349,10 @@ export function PlatformAdminConsole({
       {/* TAB 6: BẢNG XẾP HẠNG PICKLEBALL VIỆT NAM & THẾ GIỚI                  */}
       {/* ===================================================================== */}
       {activeTab === 'rankings' && <AdminExternalRankingsPanel />}
+
+      {activeTab === 'feedback' && (
+        <AdminFeedbackPanel onNewCountChange={setNewFeedbackCount} />
+      )}
 
       <LinkGhostAccountModal
         open={Boolean(linkGhostTarget)}

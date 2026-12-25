@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import {
   Bell,
   BellOff,
+  Bug,
   CheckCircle2,
   Edit,
   Hand,
@@ -559,6 +560,19 @@ export function ProfileHeaderActions({
                     <span className="text-[11px] font-bold text-[#0F3D2E]">Hướng dẫn →</span>
                   </button>
                 )}
+
+                <Link
+                  href="/feedback?from=%2Fprofile"
+                  onClick={() => setShowSettings(false)}
+                  data-testid="profile-settings-feedback-link"
+                  className="flex min-h-[44px] w-full items-center justify-between rounded-xl bg-white px-3 py-2 border border-[#C81E3A]/20 text-left hover:bg-rose-50/40 transition"
+                >
+                  <span className="flex items-center gap-2.5 text-xs font-semibold text-[#0F172A]">
+                    <Bug className="h-4 w-4 text-[#C81E3A]" />
+                    Báo lỗi &amp; Góp ý tính năng
+                  </span>
+                  <span className="text-[11px] font-bold text-[#0F3D2E]">Mở →</span>
+                </Link>
               </div>
 
               {/* Group 3: Tài khoản */}

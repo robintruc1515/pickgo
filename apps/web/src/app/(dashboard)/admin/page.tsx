@@ -68,7 +68,7 @@ export default async function PlatformSuperAdminPage({
     );
   }
 
-  const [overviewRes, membersRes, clubsRes, ghostsRes, dupPhonesRes, toursRes] = await Promise.all([
+  const [overviewRes, membersRes, clubsRes, ghostsRes, dupPhonesRes, toursRes, feedbackCountRes] = await Promise.all([
     callRpc('admin_get_platform_overview'),
     callRpc('admin_list_members', {
       p_search: null,
@@ -96,6 +96,11 @@ export default async function PlatformSuperAdminPage({
       p_limit: 25,
       p_offset: 0,
     }),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase as any)
+      .from('app_feedback')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'new'),
   ]);
 
   const fallbackOverview: PlatformOverviewData = {
@@ -162,11 +167,14 @@ export default async function PlatformSuperAdminPage({
     rawTab === 'ghosts' ||
     rawTab === 'news' ||
     rawTab === 'rankings' ||
+    rawTab === 'feedback' ||
     rawTab === 'overview'
       ? rawTab === 'entitlements'
         ? 'plans'
         : rawTab
       : 'overview';
+
+  const initialNewFeedbackCount = Number(feedbackCountRes?.count ?? 0);
 
   return (
     <PlatformAdminConsole
@@ -177,6 +185,7 @@ export default async function PlatformSuperAdminPage({
       initialTournaments={initialTournaments}
       initialDuplicatePhones={initialDuplicatePhones}
       initialTab={initialTab}
+      initialNewFeedbackCount={initialNewFeedbackCount}
       currentUserId={ctx.user.id}
       initialClubBypassEnabled={ctx.superAdminClubBypassEnabled}
     />

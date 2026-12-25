@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Award,
+  Bug,
   CalendarDays,
   ChevronDown,
   ChevronRight,
@@ -418,6 +419,13 @@ export function FacebookTopBar({
                       href: '/rankings',
                       icon: Award,
                       iconWrap: 'bg-emerald-50 text-[#0F3D2E]',
+                    },
+                    {
+                      title: 'Báo lỗi & Góp ý',
+                      desc: 'Đề xuất tính năng mới',
+                      href: `/feedback?from=${encodeURIComponent(pathname || '/feed')}`,
+                      icon: Bug,
+                      iconWrap: 'bg-rose-50 text-[#C81E3A]',
                     },
                   ].map((tile) => (
                     <Link
