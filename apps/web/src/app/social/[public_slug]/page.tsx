@@ -1,6 +1,8 @@
+import { Suspense } from 'react';
 import { createClient, getServerUser } from '@/lib/supabase/server';
 import { PublicSocialDropinClient } from '@/components/venue/PublicSocialDropinClient';
 import type { PublicSocialBoardPayload } from '@/components/venue/SocialTvBoardClient';
+import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +24,7 @@ export default async function PublicSocialSessionPage({
     user
       ? supabase
           .from('profiles')
-          .select('display_name, name, full_name')
+          .select('display_name, name, full_name, avatar_url')
           .eq('id', user.id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
@@ -36,13 +38,25 @@ export default async function PublicSocialSessionPage({
 
   const board = (data ?? { found: false }) as PublicSocialBoardPayload;
   return (
-    <PublicSocialDropinClient
-      initialBoard={board}
-      publicSlug={public_slug}
-      currentUserId={user?.id ?? null}
-      currentUserDisplayName={currentUserDisplayName}
-      initialOrderOpen={sp.order === '1'}
-      initialCourtId={typeof sp.court === 'string' && sp.court.trim() ? sp.court.trim() : null}
-    />
+    <>
+      <PublicSocialDropinClient
+        initialBoard={board}
+        publicSlug={public_slug}
+        currentUserId={user?.id ?? null}
+        currentUserDisplayName={currentUserDisplayName}
+        initialOrderOpen={sp.order === '1'}
+        initialCourtId={typeof sp.court === 'string' && sp.court.trim() ? sp.court.trim() : null}
+      />
+      {user && (
+        <Suspense fallback={null}>
+          <ZaloBottomNav
+            activeClubId={board.club?.id ?? null}
+            userId={user.id}
+            userAvatar={profileRes.data?.avatar_url ?? null}
+            userName={currentUserDisplayName ?? user.email ?? null}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }

@@ -3,7 +3,8 @@
 import { useCallback, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { CheckCircle2, Clock, Loader2, MapPin, Sparkles, Users } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft, CheckCircle2, Clock, Loader2, MapPin, Sparkles, Users, X } from 'lucide-react';
 import {
   formatCourtTierRangeVi,
   formatRatingBandLabel,
@@ -42,6 +43,7 @@ export function PublicSocialDropinClient({
   initialOrderOpen = false,
   initialCourtId = null,
 }: PublicSocialDropinClientProps) {
+  const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any;
@@ -80,22 +82,78 @@ export function PublicSocialDropinClient({
       : [],
   );
 
+  const exitHref = currentUserId
+    ? board.club?.slug
+      ? `/clubs/${board.club.slug}`
+      : board.club?.id
+        ? `/clubs/${board.club.id}`
+        : '/clubs'
+    : '/';
+
+  const handleBack = () => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      router.back();
+      return;
+    }
+    router.push(exitHref);
+  };
+
+  const handleClose = () => {
+    router.push(exitHref);
+  };
+
+  const stickyHeader = (
+    <header
+      data-testid="social-sticky-header"
+      className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100 pt-[max(0.5rem,env(safe-area-inset-top))] px-3"
+    >
+      <div className="max-w-lg mx-auto h-[52px] flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={handleBack}
+          aria-label="Quay lại"
+          data-testid="social-back-btn"
+          className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-700 transition-colors shrink-0"
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </button>
+
+        <span className="text-[16px] font-bold text-[#0F172A] truncate text-center">
+          Xé vé Social
+        </span>
+
+        <button
+          type="button"
+          onClick={handleClose}
+          aria-label="Đóng"
+          data-testid="social-close-btn"
+          className="min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-700 transition-colors shrink-0"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+    </header>
+  );
+
   if (!board.found || !board.session || !board.club) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
-        <div className="max-w-sm rounded-3xl bg-white border border-slate-200 p-6 text-center space-y-3">
-          <h1 className="text-base font-extrabold text-[#0F3D2E]">
-            Không tìm thấy ca Xé Vé
-          </h1>
-          <p className="text-xs text-slate-500">
-            Ca chơi này có thể đã đóng hoặc không mở đăng ký công khai.
-          </p>
-          <Link
-            href="/clubs"
-            className="inline-flex min-h-[44px] px-5 rounded-xl bg-[#0F3D2E] text-white text-xs font-bold items-center justify-center"
-          >
-            Khám phá CLB PickGo
-          </Link>
+      <div className="min-h-screen bg-[#F8FAFC] pb-[calc(6rem+env(safe-area-inset-bottom))]">
+        {stickyHeader}
+        <div className="flex items-center justify-center p-6 pt-12">
+          <div className="max-w-sm rounded-3xl bg-white border border-slate-200 p-6 text-center space-y-3">
+            <h1 className="text-base font-extrabold text-[#0F3D2E]">
+              Không tìm thấy ca Xé Vé
+            </h1>
+            <p className="text-xs text-slate-500">
+              Ca chơi này có thể đã đóng hoặc không mở đăng ký công khai.
+            </p>
+            <Link
+              href={exitHref}
+              className="inline-flex min-h-[44px] px-5 rounded-xl bg-[#0F3D2E] text-white text-xs font-bold items-center justify-center"
+            >
+              {currentUserId ? 'Khám phá CLB PickGo' : 'Về trang chủ PickGo'}
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -256,8 +314,9 @@ export function PublicSocialDropinClient({
   );
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pb-16">
-      <div className="max-w-lg mx-auto px-4 pt-3 space-y-3.5">
+    <div className="min-h-screen bg-[#F8FAFC] pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      {stickyHeader}
+      <div className="max-w-lg mx-auto px-4 mt-3 space-y-3.5">
         {/* Hero Card */}
         <section className="rounded-3xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] text-white p-5 shadow-md space-y-3">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold text-[#FDE68A]">

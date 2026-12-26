@@ -116,6 +116,7 @@ export function ZaloBottomNav({
   const isSpecialMode =
     pathname.startsWith('/referee') ||
     pathname.startsWith('/onboarding') ||
+    pathname.endsWith('/tv') ||
     /^\/clubs\/[^/]+\/live\/[^/]+/.test(pathname);
   const isLiveTvQuery =
     pathname.startsWith('/live') &&
@@ -137,7 +138,9 @@ export function ZaloBottomNav({
     pathname.startsWith('/live') ||
     pathname.startsWith('/register');
   const isClubsActive =
-    (pathname.startsWith('/clubs') || pathname.includes('/activities')) &&
+    (pathname.startsWith('/clubs') ||
+      pathname.includes('/activities') ||
+      pathname.startsWith('/social')) &&
     !pathname.includes('/tournaments') &&
     !pathname.includes('/feed');
   const isNotifsActive =
