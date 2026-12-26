@@ -4,6 +4,9 @@ import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { evaluateClubEntryAccess } from '@/lib/clubs/club-access';
 import { WaterMatchesHub } from '@/components/water/water-matches-hub';
 import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
+import type { CanteenItemLite, DeliveryCourtLite } from '@tournament-os/engine';
+import type { SocialDrinkOrderFull } from '@/components/venue/SocialCourtBoardClient';
+import type { PaymentChannelInfo } from '@/components/venue/venue-types';
 import type {
   ClubWaterPlayerOption,
   WaterActivityOption,
@@ -25,8 +28,11 @@ export default async function ClubWaterMatchesPage({
   if (!ctx) redirect('/login');
   const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db = supabase as any;
+
   const [{ data: club }, { data: membership }] = await Promise.all([
-    supabase.from('clubs').select('id, name').eq('id', clubId).single(),
+    db.from('clubs').select('id, name, is_venue_owner').eq('id', clubId).single(),
     supabase
       .from('club_members')
       .select('role, status')
@@ -47,9 +53,18 @@ export default async function ClubWaterMatchesPage({
   }
   const isStaff = access.isActualClubStaff;
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const db = supabase as any;
-  const [{ data: playerRows }, { data: actRows }, { data: matchRows }] = await Promise.all([
+  const isVenueOwner = Boolean((club as { is_venue_owner?: boolean | null }).is_venue_owner);
+
+  const [
+    { data: playerRows },
+    { data: actRows },
+    { data: matchRows },
+    canteenItemsRes,
+    clubCourtsRes,
+    paymentRes,
+    activeSocialRes,
+    waterDrinkOrdersRes,
+  ] = await Promise.all([
     supabase
       .from('players')
       .select('id, name, gender, profile_id')
@@ -73,6 +88,54 @@ export default async function ClubWaterMatchesPage({
       .neq('status', 'cancelled')
       .order('played_at', { ascending: false })
       .limit(120),
+    isVenueOwner
+      ? db
+          .from('club_canteen_items')
+          .select('id, name, category, price_vnd, unit_label, image_url, is_available')
+          .eq('club_id', clubId)
+          .eq('is_active', true)
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true })
+      : Promise.resolve({ data: [] }),
+    isVenueOwner
+      ? db
+          .from('club_courts')
+          .select('id, name')
+          .eq('club_id', clubId)
+          .eq('is_active', true)
+          .order('sort_order', { ascending: true })
+          .order('court_number', { ascending: true })
+      : Promise.resolve({ data: [] }),
+    isVenueOwner
+      ? db
+          .from('club_payment_channels')
+          .select('channel_type, label, decoded_bank_bin, decoded_account_no, account_holder_name, original_qr_storage_path')
+          .eq('club_id', clubId)
+          .eq('is_active', true)
+          .order('is_default', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    isVenueOwner
+      ? db
+          .from('social_sessions')
+          .select('id')
+          .eq('club_id', clubId)
+          .in('status', ['open', 'in_progress'])
+          .limit(1)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    isVenueOwner
+      ? db
+          .from('social_drink_orders')
+          .select(
+            '*, items:social_drink_order_items(id, item_id, item_name_snapshot, unit_price_vnd, quantity, line_total_vnd)',
+          )
+          .eq('club_id', clubId)
+          .not('water_match_id', 'is', null)
+          .order('created_at', { ascending: false })
+          .limit(150)
+      : Promise.resolve({ data: [] }),
   ]);
 
   const profileIds = Array.from(
@@ -172,6 +235,23 @@ export default async function ClubWaterMatchesPage({
         initialActivityId={activityId ?? null}
         initialOpenCreate={create === '1' || create === 'true'}
         initialHighlightMatchId={matchId ?? null}
+        isVenueOwner={isVenueOwner}
+        canteenItems={(canteenItemsRes.data ?? []) as CanteenItemLite[]}
+        clubCourts={(clubCourtsRes.data ?? []) as DeliveryCourtLite[]}
+        paymentChannel={
+          paymentRes.data
+            ? ({
+                channel_type: paymentRes.data.channel_type,
+                bank_name: paymentRes.data.label ?? null,
+                decoded_bank_bin: paymentRes.data.decoded_bank_bin ?? null,
+                decoded_account_no: paymentRes.data.decoded_account_no ?? null,
+                account_name: paymentRes.data.account_holder_name ?? null,
+                qr_image_url: paymentRes.data.original_qr_storage_path ?? null,
+              } as PaymentChannelInfo)
+            : null
+        }
+        hasActiveSocialSession={Boolean(activeSocialRes.data?.id)}
+        initialWaterDrinkOrders={(waterDrinkOrdersRes.data ?? []) as SocialDrinkOrderFull[]}
       />
     </>
   );

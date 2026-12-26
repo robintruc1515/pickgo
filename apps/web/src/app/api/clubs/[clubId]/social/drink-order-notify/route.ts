@@ -19,8 +19,12 @@ export async function POST(
       return NextResponse.json({ error: 'INVALID_CLUB_ID' }, { status: 400 });
     }
 
-    const body = (await request.json().catch(() => ({}))) as { orderId?: string };
+    const body = (await request.json().catch(() => ({}))) as {
+      orderId?: string;
+      mode?: 'new_order' | 'water_match_delivered';
+    };
     const orderId = String(body.orderId ?? '').trim();
+    const mode = body.mode === 'water_match_delivered' ? 'water_match_delivered' : 'new_order';
     if (!UUID_RE.test(orderId)) {
       return NextResponse.json({ error: 'INVALID_ORDER_ID' }, { status: 400 });
     }
@@ -33,7 +37,7 @@ export async function POST(
     const { data: order, error: orderErr } = await admin
       .from('social_drink_orders')
       .select(
-        'id, club_id, session_id, ordered_by_user_id, customer_name, delivery_location_label, total_amount_vnd, created_at',
+        'id, club_id, session_id, water_match_id, order_source, status, ordered_by_user_id, customer_name, delivery_location_label, total_amount_vnd, created_at',
       )
       .eq('id', orderId)
       .eq('club_id', clubId)
@@ -41,6 +45,64 @@ export async function POST(
 
     if (orderErr || !order) {
       return NextResponse.json({ error: 'ORDER_NOT_FOUND' }, { status: 404 });
+    }
+
+    if (mode === 'water_match_delivered') {
+      if (!order.water_match_id || order.status !== 'delivered') {
+        return NextResponse.json({ ok: true, skipped: 'NOT_DELIVERED_WATER_MATCH' });
+      }
+
+      const { data: partRows } = await admin
+        .from('water_match_participants')
+        .select('player_id')
+        .eq('water_match_id', order.water_match_id);
+
+      const playerIds = Array.from(
+        new Set(((partRows ?? []) as Array<{ player_id: string }>).map((r) => r.player_id).filter(Boolean)),
+      );
+
+      if (playerIds.length === 0) {
+        return NextResponse.json({ ok: true, sentCount: 0, total: 0 });
+      }
+
+      const { data: playerRows } = await admin
+        .from('players')
+        .select('profile_id')
+        .in('id', playerIds)
+        .not('profile_id', 'is', null);
+
+      const participantUserIds = Array.from(
+        new Set(
+          ((playerRows ?? []) as Array<{ profile_id: string | null }>)
+            .map((p) => p.profile_id)
+            .filter((uid): uid is string => Boolean(uid)),
+        ),
+      );
+
+      if (participantUserIds.length === 0) {
+        return NextResponse.json({ ok: true, sentCount: 0, total: 0 });
+      }
+
+      const pushRes = await sendPushToUsers(
+        participantUserIds,
+        {
+          title: '🥤 Nước Kèo Nước đã ra sân!',
+          body: `Quầy đã giao tại ${order.delivery_location_label} và tự động chốt sổ Kèo Nước.`,
+          url: `/clubs/${clubId}/water-matches?matchId=${order.water_match_id}`,
+          tag: `water-match-delivered-${order.id}`,
+          priority: 'urgent',
+          renotify: true,
+        },
+        { adminClient: admin },
+      );
+
+      return NextResponse.json({
+        ok: true,
+        mode,
+        sentCount: pushRes.sentCount,
+        deactivatedCount: pushRes.deactivatedCount,
+        total: pushRes.total,
+      });
     }
 
     // Prevent replay spam for old orders (> 5 minutes old)
@@ -79,10 +141,13 @@ export async function POST(
       .join(', ')
       .slice(0, 120);
 
+    const isWaterMatch = order.order_source === 'water_match';
     const pushRes = await sendPushToUsers(
       staffUserIds,
       {
-        title: `🥤 Đơn nước mới — ${order.delivery_location_label}`,
+        title: isWaterMatch
+          ? `🥤 Kèo Nước mới — ${order.delivery_location_label}`
+          : `🥤 Đơn nước mới — ${order.delivery_location_label}`,
         body: `${order.customer_name}: ${itemsText} (${formatVnd(Number(order.total_amount_vnd ?? 0))})`,
         url: `/clubs/${clubId}/courts`,
         tag: `drink-order-${order.id}`,
@@ -94,6 +159,7 @@ export async function POST(
 
     return NextResponse.json({
       ok: true,
+      mode,
       sentCount: pushRes.sentCount,
       deactivatedCount: pushRes.deactivatedCount,
       total: pushRes.total,

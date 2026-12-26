@@ -113,29 +113,34 @@ export default async function ClubVenueCourtsPage({
   const sessions = (sessionsRes.data ?? []) as SocialSessionRow[];
   const sessionIds = sessions.map((s) => s.id);
 
-  const [entriesRes, matchesRes, drinkOrdersRes] =
+  const startOfTodayVn = new Date();
+  startOfTodayVn.setUTCHours(startOfTodayVn.getUTCHours() - 24);
+
+  const [entriesRes, matchesRes, drinkOrdersRes] = await Promise.all([
     sessionIds.length > 0
-      ? await Promise.all([
-          db
-            .from('social_session_entries')
-            .select('*')
-            .in('session_id', sessionIds)
-            .order('games_played', { ascending: true })
-            .order('queue_joined_at', { ascending: true }),
-          db
-            .from('social_court_matches')
-            .select('*')
-            .in('session_id', sessionIds)
-            .order('started_at', { ascending: false })
-            .limit(120),
-          db
-            .from('social_drink_orders')
-            .select('*, items:social_drink_order_items(id, item_id, item_name_snapshot, unit_price_vnd, quantity, line_total_vnd)')
-            .in('session_id', sessionIds)
-            .order('created_at', { ascending: false })
-            .limit(200),
-        ])
-      : [{ data: [] }, { data: [] }, { data: [] }];
+      ? db
+          .from('social_session_entries')
+          .select('*')
+          .in('session_id', sessionIds)
+          .order('games_played', { ascending: true })
+          .order('queue_joined_at', { ascending: true })
+      : Promise.resolve({ data: [] }),
+    sessionIds.length > 0
+      ? db
+          .from('social_court_matches')
+          .select('*')
+          .in('session_id', sessionIds)
+          .order('started_at', { ascending: false })
+          .limit(120)
+      : Promise.resolve({ data: [] }),
+    db
+      .from('social_drink_orders')
+      .select('*, items:social_drink_order_items(id, item_id, item_name_snapshot, unit_price_vnd, quantity, line_total_vnd)')
+      .eq('club_id', club.id)
+      .or(`status.in.(pending,preparing,delivering),created_at.gte.${startOfTodayVn.toISOString()}`)
+      .order('created_at', { ascending: false })
+      .limit(200),
+  ]);
 
   const playerByProfile = new Map<string, string>();
   for (const p of playersRes.data ?? []) {

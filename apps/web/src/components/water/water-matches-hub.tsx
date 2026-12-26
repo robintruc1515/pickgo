@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Check,
   CupSoda,
@@ -20,7 +21,16 @@ import {
   computeClubWaterLeaderboard,
   computeWaterRecipients,
   formatWaterScoringRuleBadge,
+  type CanteenItemLite,
+  type DeliveryCourtLite,
 } from '@tournament-os/engine';
+import type { SocialDrinkOrderFull } from '@/components/venue/SocialCourtBoardClient';
+import { formatVnd, type PaymentChannelInfo } from '@/components/venue/venue-types';
+
+const WaterMatchDrinkOrderSheet = dynamic(
+  () => import('./WaterMatchDrinkOrderSheet').then((m) => m.WaterMatchDrinkOrderSheet),
+  { ssr: false },
+);
 import { createClient } from '@/lib/supabase/client';
 import { resolveClubMediaDisplayUrlsBatch } from '@/lib/media/storage-adapter';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
@@ -50,6 +60,12 @@ export interface WaterMatchesHubProps {
   initialActivityId?: string | null;
   initialOpenCreate?: boolean;
   initialHighlightMatchId?: string | null;
+  isVenueOwner?: boolean;
+  canteenItems?: CanteenItemLite[];
+  clubCourts?: DeliveryCourtLite[];
+  paymentChannel?: PaymentChannelInfo | null;
+  hasActiveSocialSession?: boolean;
+  initialWaterDrinkOrders?: SocialDrinkOrderFull[];
 }
 
 type MainTab = 'board' | 'history' | 'leaderboard';
@@ -67,6 +83,12 @@ export function WaterMatchesHub({
   initialActivityId = null,
   initialOpenCreate = false,
   initialHighlightMatchId = null,
+  isVenueOwner = false,
+  canteenItems = [],
+  clubCourts = [],
+  paymentChannel = null,
+  hasActiveSocialSession = false,
+  initialWaterDrinkOrders = [],
 }: WaterMatchesHubProps) {
   const supabase = useMemo(() => createClient(), []);
   const instanceId = useId().replace(/:/g, '');
@@ -98,6 +120,74 @@ export function WaterMatchesHub({
   const [deleteReason, setDeleteReason] = useState<string>('');
   const [deleteBusy, setDeleteBusy] = useState<boolean>(false);
   const [winnerBannerMatch, setWinnerBannerMatch] = useState<WaterMatchView | null>(null);
+  const [waterDrinkOrders, setWaterDrinkOrders] =
+    useState<SocialDrinkOrderFull[]>(initialWaterDrinkOrders);
+  const [orderSheetMatch, setOrderSheetMatch] = useState<WaterMatchView | null>(null);
+
+  const canOrderFromCanteen = useMemo(
+    () => Boolean(isVenueOwner && canteenItems.some((item) => item.is_available)),
+    [isVenueOwner, canteenItems],
+  );
+
+  const refreshWaterDrinkOrders = useCallback(async () => {
+    if (!isVenueOwner) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const db = supabase as any;
+    const { data } = await db
+      .from('social_drink_orders')
+      .select(
+        '*, items:social_drink_order_items(id, item_id, item_name_snapshot, unit_price_vnd, quantity, line_total_vnd)',
+      )
+      .eq('club_id', clubId)
+      .not('water_match_id', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(150);
+    if (Array.isArray(data)) {
+      setWaterDrinkOrders(data as SocialDrinkOrderFull[]);
+    }
+  }, [clubId, isVenueOwner, supabase]);
+
+  const activeOrderByMatchId = useMemo(() => {
+    const map = new Map<string, SocialDrinkOrderFull>();
+    for (const o of waterDrinkOrders) {
+      if (!o.water_match_id || o.status === 'cancelled') continue;
+      if (!map.has(o.water_match_id)) {
+        map.set(o.water_match_id, o);
+      }
+    }
+    return map;
+  }, [waterDrinkOrders]);
+
+  const deliveredOrderByMatchId = useMemo(() => {
+    const map = new Map<string, SocialDrinkOrderFull>();
+    for (const o of waterDrinkOrders) {
+      if (!o.water_match_id || o.status !== 'delivered') continue;
+      if (!map.has(o.water_match_id)) {
+        map.set(o.water_match_id, o);
+      }
+    }
+    return map;
+  }, [waterDrinkOrders]);
+
+  const handleCancelDrinkOrder = async (orderId: string) => {
+    setBusyMatchId(`cancel-order:${orderId}`);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any).rpc('update_social_drink_order_status', {
+        p_order_id: orderId,
+        p_status: 'cancelled',
+        p_cancel_reason: 'Người đặt hủy đơn trước khi quầy pha',
+      });
+      if (error) {
+        showToast(error.message || 'Không thể hủy đơn nước.');
+        return;
+      }
+      await refreshWaterDrinkOrders();
+      showToast('Đã hủy đơn nước — bạn có thể đặt lại đơn mới.');
+    } finally {
+      setBusyMatchId(null);
+    }
+  };
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -220,10 +310,14 @@ export function WaterMatchesHub({
     `water-matches-${clubId}-${instanceId}`,
     () => {
       void refreshMatches();
+      void refreshWaterDrinkOrders();
     },
     [
       { event: '*', table: 'water_matches', filter: `club_id=eq.${clubId}` },
       { event: '*', table: 'water_match_participants' },
+      ...(isVenueOwner
+        ? [{ event: '*' as const, table: 'social_drink_orders', filter: `club_id=eq.${clubId}` }]
+        : []),
     ],
   );
 
@@ -701,6 +795,69 @@ export function WaterMatchesHub({
               </div>
 
               <div className="grid grid-cols-1 gap-2">
+                {(() => {
+                  const linkedOrder = activeOrderByMatchId.get(m.id) ?? null;
+                  if (linkedOrder) {
+                    const isPendingOrder = linkedOrder.status === 'pending';
+                    const isDeliveringOrder = linkedOrder.status === 'delivering';
+                    const canCancelOrder =
+                      isPendingOrder &&
+                      (linkedOrder.ordered_by_user_id === currentUserId || isStaff);
+                    const itemsText = (linkedOrder.items ?? [])
+                      .map((it) => `${it.quantity}× ${it.item_name_snapshot}`)
+                      .join(', ');
+                    return (
+                      <div
+                        data-testid={`water-match-live-order-${m.id}`}
+                        className="rounded-xl border border-[#C9A227]/60 bg-amber-50/90 p-2.5 space-y-1.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-extrabold text-[#0F3D2E]">
+                              {isDeliveringOrder
+                                ? `🏃 Nhân viên đang mang ra ${linkedOrder.delivery_location_label}...`
+                                : isPendingOrder
+                                  ? `⏳ Đã gửi đơn tới quầy — ${linkedOrder.delivery_location_label}`
+                                  : `🥤 Quầy đang chuẩn bị — ${linkedOrder.delivery_location_label}`}
+                            </p>
+                            {itemsText && (
+                              <p className="text-[11px] font-semibold text-slate-700 truncate">
+                                {itemsText}
+                              </p>
+                            )}
+                          </div>
+                          <span className="shrink-0 text-xs font-extrabold tabular-nums text-[#0F3D2E]">
+                            {formatVnd(linkedOrder.total_amount_vnd)}
+                          </span>
+                        </div>
+                        {canCancelOrder && (
+                          <button
+                            type="button"
+                            disabled={busyMatchId === `cancel-order:${linkedOrder.id}`}
+                            onClick={() => void handleCancelDrinkOrder(linkedOrder.id)}
+                            className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-rose-200 bg-white px-2.5 text-[11px] font-bold text-[#C81E3A] hover:bg-rose-50 disabled:opacity-50"
+                          >
+                            {busyMatchId === `cancel-order:${linkedOrder.id}` ? 'Đang hủy...' : 'Hủy đơn'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  }
+                  if (canOrderFromCanteen) {
+                    return (
+                      <button
+                        type="button"
+                        data-testid={`water-match-order-btn-${m.id}`}
+                        onClick={() => setOrderSheetMatch(m)}
+                        className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#C9A227] text-xs font-extrabold text-[#071D15] shadow-xs hover:bg-[#b8921f] active:scale-[0.98]"
+                      >
+                        <CupSoda className="h-4 w-4" />
+                        Đặt nước tại quầy ({m.drink_rule.drink_count} phần)
+                      </button>
+                    );
+                  }
+                  return null;
+                })()}
                 <button
                   type="button"
                   onClick={() => setSettleMatch(m)}
@@ -743,6 +900,15 @@ export function WaterMatchesHub({
                     ? 'được miễn mời (giao lưu vui vẻ).'
                     : `đã mời đủ ${m.drink_rule.drink_count} phần ${m.drink_rule.item_label}.`}
                 </p>
+                {isSettled && (() => {
+                  const deliveredOrder = deliveredOrderByMatchId.get(m.id);
+                  if (!deliveredOrder) return null;
+                  return (
+                    <p className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#0F3D2E] tabular-nums">
+                      ✓ Đã giao nước tại sân &amp; Chốt sổ 🥤 • {formatVnd(deliveredOrder.total_amount_vnd)}
+                    </p>
+                  );
+                })()}
                 {m.note && <p className="text-[11px] font-medium text-emerald-800">{m.note}</p>}
                 {m.treat_proof_signed_url && (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -1248,7 +1414,7 @@ export function WaterMatchesHub({
             onClick={() => setWinnerBannerMatch(null)}
           >
             <div
-              className="w-full max-w-sm rounded-3xl border-2 border-[#C9A227] bg-gradient-to-br from-[#0F3D2E] via-[#165B43] to-[#071D15] p-5 text-white shadow-2xl space-y-4"
+              className="max-h-[92vh] w-full max-w-sm overflow-y-auto rounded-3xl border-2 border-[#C9A227] bg-gradient-to-br from-[#0F3D2E] via-[#165B43] to-[#071D15] p-5 text-white shadow-2xl space-y-3.5"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between">
@@ -1279,6 +1445,21 @@ export function WaterMatchesHub({
                 </p>
               </div>
 
+              {canOrderFromCanteen && wm.treat_status === 'pending' && !activeOrderByMatchId.has(wm.id) && (
+                <button
+                  type="button"
+                  data-testid="winner-banner-order-drink-btn"
+                  onClick={() => {
+                    setWinnerBannerMatch(null);
+                    setOrderSheetMatch(wm);
+                  }}
+                  className="flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#C9A227] px-3 text-xs font-extrabold text-[#071D15] shadow-md hover:bg-[#b8921f]"
+                >
+                  <CupSoda className="h-4 w-4" />
+                  Đặt {wm.drink_rule.drink_count} phần nước tại quầy
+                </button>
+              )}
+
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -1287,7 +1468,7 @@ export function WaterMatchesHub({
                     setRematchFrom(wm);
                     setCreateOpen(true);
                   }}
-                  className="min-h-[44px] rounded-xl bg-[#C9A227] text-xs font-extrabold text-[#071D15] flex items-center justify-center gap-1.5"
+                  className="min-h-[44px] rounded-xl border border-white/25 bg-white/10 text-xs font-extrabold text-white flex items-center justify-center gap-1.5"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   Gỡ kèo
@@ -1308,6 +1489,27 @@ export function WaterMatchesHub({
           </div>
         );
       })()}
+
+      {orderSheetMatch && (
+        <WaterMatchDrinkOrderSheet
+          open={Boolean(orderSheetMatch)}
+          match={orderSheetMatch}
+          clubId={clubId}
+          clubName={clubName}
+          menuItems={canteenItems}
+          courts={clubCourts}
+          paymentChannel={paymentChannel}
+          hasActiveSocialSession={hasActiveSocialSession}
+          onClose={() => setOrderSheetMatch(null)}
+          onOrdered={async (res) => {
+            setOrderSheetMatch(null);
+            await refreshWaterDrinkOrders();
+            showToast(
+              `🥤 Đã gửi đơn tới quầy (${res.deliveryLocationLabel} • ${formatVnd(res.totalAmountVnd)})!`,
+            );
+          }}
+        />
+      )}
 
       {/* Modal Xác nhận Xóa Kèo Nước */}
       {deleteTarget && (

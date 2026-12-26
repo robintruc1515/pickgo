@@ -44,9 +44,11 @@ const CourtDrinkOrderSheet = dynamic(
 
 export interface SocialDrinkOrderFull {
   id: string;
-  session_id: string;
+  session_id: string | null;
   club_id: string;
   entry_id: string | null;
+  water_match_id?: string | null;
+  order_source?: 'social_session' | 'water_match' | 'walk_in';
   ordered_by_user_id: string | null;
   customer_name: string;
   court_id: string | null;
@@ -1279,9 +1281,16 @@ export function SocialCourtBoardClient({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-sm font-extrabold text-[#C81E3A] flex items-center gap-1">
-                          <MapPin className="w-4 h-4 shrink-0" />
-                          <span>{order.delivery_location_label.toUpperCase()}</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="text-sm font-extrabold text-[#C81E3A] flex items-center gap-1">
+                            <MapPin className="w-4 h-4 shrink-0" />
+                            <span>{order.delivery_location_label.toUpperCase()}</span>
+                          </div>
+                          {order.order_source === 'water_match' && (
+                            <span className="inline-flex items-center rounded-full border border-[#C9A227]/60 bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-extrabold text-[#854D0E]">
+                              🥤 Kèo Nước
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs font-bold text-slate-900 mt-0.5">
                           {order.customer_name}
@@ -1335,10 +1344,28 @@ export function SocialCourtBoardClient({
                         <button
                           type="button"
                           onClick={async () => {
-                            await db.rpc('update_social_drink_order_status', {
+                            const { data, error } = await db.rpc('update_social_drink_order_status', {
                               p_order_id: order.id,
                               p_status: 'delivered',
                             });
+                            if (error) {
+                              setNotice({ type: 'err', text: error.message });
+                              return;
+                            }
+                            if (data?.water_match_auto_settled) {
+                              setNotice({
+                                type: 'ok',
+                                text: '✓ Đã giao nước & tự động chốt sổ Kèo Nước!',
+                              });
+                              void fetch(`/api/clubs/${clubId}/social/drink-order-notify`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  orderId: order.id,
+                                  mode: 'water_match_delivered',
+                                }),
+                              }).catch(() => {});
+                            }
                             await reloadSessionData();
                           }}
                           className="flex-1 min-h-[42px] rounded-xl bg-[#0F3D2E] text-white text-xs font-bold"

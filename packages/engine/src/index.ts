@@ -673,3 +673,10 @@ export {
   type DeliveryCourtLite,
   type DeliveryActiveMatchLite,
 } from './social/canteen-billing.js';
+export {
+  matchSuggestedCanteenItem,
+  buildWaterMatchOrderSummaryNote,
+  evaluateWaterMatchDrinkProgress,
+  type WaterMatchDrinkProgressStatus,
+  type WaterMatchDrinkProgress,
+} from './social/water-match-canteen.js';

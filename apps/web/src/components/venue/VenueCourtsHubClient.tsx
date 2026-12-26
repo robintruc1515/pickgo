@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Plus, Sparkles } from 'lucide-react';
+import { ArrowLeft, MapPin, Plus, Sparkles, X } from 'lucide-react';
 import type { CanteenItemLite } from '@tournament-os/engine';
+import { createClient } from '@/lib/supabase/client';
+import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { ClubCourtsManager } from './ClubCourtsManager';
 import { ClubCanteenMenuManager } from './ClubCanteenMenuManager';
 import { SocialSessionComposerModal } from './SocialSessionComposerModal';
@@ -52,8 +54,14 @@ export function VenueCourtsHubClient({
   paymentChannel,
 }: VenueCourtsHubClientProps) {
   const router = useRouter();
-  const [venueSubTab, setVenueSubTab] = useState<'courts' | 'menu'>('courts');
-  const [canteenItems, setCanteenItems] = useState<CanteenItemLite[]>(initialCanteenItems);
+  const supabase = useMemo(() => createClient(), []);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db = supabase as any;
+
+  const [venueSubTab, setVenueSubTab] = useState<'courts' | 'menu' | 'orders'>('courts');
+  const [canteenItems] = useState<CanteenItemLite[]>(initialCanteenItems);
+  const [clubOrders, setClubOrders] = useState<SocialDrinkOrderFull[]>(initialDrinkOrders);
+  const [orderNotice, setOrderNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [sessions, setSessions] = useState<SocialSessionRow[]>(initialSessions);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     initialSessions.find((s) => s.status === 'in_progress' || s.status === 'open')?.id ??
@@ -63,6 +71,27 @@ export function VenueCourtsHubClient({
   const [composerOpen, setComposerOpen] = useState(false);
 
   const selectedSession = sessions.find((s) => s.id === selectedSessionId) ?? null;
+
+  const reloadClubOrders = useCallback(async () => {
+    if (!isHost) return;
+    const { data } = await db.rpc('list_club_live_canteen_orders', {
+      p_club_id: clubId,
+      p_session_id: selectedSessionId,
+    });
+    if (Array.isArray(data?.orders)) {
+      setClubOrders(data.orders as SocialDrinkOrderFull[]);
+    }
+  }, [clubId, db, isHost, selectedSessionId]);
+
+  useRealtimeResync(`club-live-canteen-${clubId}`, reloadClubOrders, [
+    { event: '*', table: 'social_drink_orders', filter: `club_id=eq.${clubId}` },
+    { event: '*', table: 'social_drink_order_items' },
+  ]);
+
+  const pendingClubOrdersCount = useMemo(
+    () => clubOrders.filter((o) => o.status === 'pending' || o.status === 'preparing' || o.status === 'delivering').length,
+    [clubOrders],
+  );
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-24">
@@ -105,13 +134,13 @@ export function VenueCourtsHubClient({
           </div>
         </section>
 
-        {/* Sub-tab toggle: Courts vs Canteen Menu */}
-        <div className="flex items-center gap-2">
+        {/* Sub-tab toggle: Courts vs Canteen Menu vs Club-wide Live Orders */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
           <button
             type="button"
             onClick={() => setVenueSubTab('courts')}
             className={cn(
-              'min-h-[38px] px-4 rounded-full text-xs font-bold border transition',
+              'min-h-[38px] px-4 rounded-full text-xs font-bold border transition whitespace-nowrap shrink-0',
               venueSubTab === 'courts'
                 ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
                 : 'bg-white text-slate-700 border-slate-200',
@@ -124,7 +153,7 @@ export function VenueCourtsHubClient({
             data-testid="venue-subtab-canteen-menu"
             onClick={() => setVenueSubTab('menu')}
             className={cn(
-              'min-h-[38px] px-4 rounded-full text-xs font-bold border transition',
+              'min-h-[38px] px-4 rounded-full text-xs font-bold border transition whitespace-nowrap shrink-0',
               venueSubTab === 'menu'
                 ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
                 : 'bg-white text-slate-700 border-slate-200',
@@ -132,9 +161,29 @@ export function VenueCourtsHubClient({
           >
             🥤 Menu Quầy Nước ({canteenItems.length})
           </button>
+          {isHost && (
+            <button
+              type="button"
+              data-testid="venue-subtab-live-orders"
+              onClick={() => setVenueSubTab('orders')}
+              className={cn(
+                'min-h-[38px] px-4 rounded-full text-xs font-bold border transition whitespace-nowrap shrink-0 inline-flex items-center gap-1.5',
+                venueSubTab === 'orders'
+                  ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                  : 'bg-white text-slate-700 border-slate-200',
+              )}
+            >
+              <span>🥤 Quầy Đơn Nước</span>
+              {pendingClubOrdersCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-[#C81E3A] text-white text-[10px] font-extrabold tabular-nums leading-none">
+                  {pendingClubOrdersCount}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
-        {/* Physical Courts Grid OR Canteen Menu Manager */}
+        {/* Physical Courts Grid OR Canteen Menu Manager OR Club Live Orders */}
         {venueSubTab === 'courts' ? (
           <ClubCourtsManager
             clubId={clubId}
@@ -143,13 +192,184 @@ export function VenueCourtsHubClient({
             activeSessionSlug={selectedSession?.public_slug ?? null}
             onChanged={() => router.refresh()}
           />
-        ) : (
+        ) : venueSubTab === 'menu' ? (
           <ClubCanteenMenuManager
             clubId={clubId}
             initialItems={canteenItems}
             isHost={isHost}
             onChanged={() => router.refresh()}
           />
+        ) : (
+          <div className="space-y-3" data-testid="club-live-canteen-orders-panel">
+            {orderNotice && (
+              <div
+                className={cn(
+                  'rounded-xl border px-3 py-2.5 text-xs font-semibold flex items-center justify-between gap-2',
+                  orderNotice.type === 'ok'
+                    ? 'border-emerald-200 bg-[#ECFDF5] text-[#0F3D2E]'
+                    : 'border-rose-200 bg-rose-50 text-[#C81E3A]',
+                )}
+              >
+                <span>{orderNotice.text}</span>
+                <button type="button" onClick={() => setOrderNotice(null)}>
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+            {clubOrders.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
+                Chưa có đơn nước nào hôm nay (gồm cả ca Xé vé và Kèo Nước).
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {clubOrders.map((order) => {
+                  const statusLabel =
+                    order.status === 'pending'
+                      ? '⏳ Mới gọi'
+                      : order.status === 'delivering'
+                        ? '🏃 Đang mang ra'
+                        : order.status === 'delivered'
+                          ? '✓ Đã giao'
+                          : order.status === 'cancelled'
+                            ? '✕ Đã hủy'
+                            : 'Đang pha';
+                  return (
+                    <article
+                      key={order.id}
+                      className={cn(
+                        'rounded-2xl bg-white border-2 p-3.5 space-y-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]',
+                        order.status === 'pending'
+                          ? 'border-[#C81E3A]/60'
+                          : order.status === 'delivering'
+                            ? 'border-[#C9A227]'
+                            : 'border-slate-200',
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="text-sm font-extrabold text-[#C81E3A] flex items-center gap-1">
+                              <MapPin className="w-4 h-4 shrink-0" />
+                              <span>{order.delivery_location_label.toUpperCase()}</span>
+                            </div>
+                            {order.order_source === 'water_match' && (
+                              <span className="inline-flex items-center rounded-full border border-[#C9A227]/60 bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-extrabold text-[#854D0E]">
+                                🥤 Kèo Nước
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs font-bold text-slate-900 mt-0.5">
+                            {order.customer_name}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-slate-100 text-[10.5px] font-bold text-slate-700">
+                            {statusLabel}
+                          </span>
+                          <div className="text-sm font-extrabold tabular-nums text-[#0F3D2E] mt-0.5">
+                            {formatVnd(order.total_amount_vnd)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl bg-slate-50 p-2.5 space-y-1">
+                        {(order.items ?? []).map((it, idx) => (
+                          <div key={idx} className="text-xs font-bold text-slate-900 flex justify-between">
+                            <span>
+                              {it.quantity}× {it.item_name_snapshot}
+                            </span>
+                            <span className="tabular-nums text-slate-600">
+                              {formatVnd(it.line_total_vnd)}
+                            </span>
+                          </div>
+                        ))}
+                        {order.note && (
+                          <p className="text-[11px] font-semibold text-amber-900 pt-1 border-t border-slate-200/70">
+                            Ghi chú: {order.note}
+                          </p>
+                        )}
+                      </div>
+
+                      {order.status !== 'cancelled' && order.status !== 'delivered' && (
+                        <div className="flex items-center gap-2">
+                          {order.status === 'pending' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const { error } = await db.rpc('update_social_drink_order_status', {
+                                  p_order_id: order.id,
+                                  p_status: 'delivering',
+                                });
+                                if (error) {
+                                  setOrderNotice({ type: 'err', text: error.message });
+                                  return;
+                                }
+                                await reloadClubOrders();
+                              }}
+                              className="flex-1 min-h-[42px] rounded-xl bg-[#C9A227] text-[#0F172A] text-xs font-extrabold"
+                            >
+                              🏃 Đang mang ra
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const { data, error } = await db.rpc('update_social_drink_order_status', {
+                                p_order_id: order.id,
+                                p_status: 'delivered',
+                              });
+                              if (error) {
+                                setOrderNotice({ type: 'err', text: error.message });
+                                return;
+                              }
+                              if (data?.water_match_auto_settled) {
+                                setOrderNotice({
+                                  type: 'ok',
+                                  text: '✓ Đã giao nước & tự động chốt sổ Kèo Nước!',
+                                });
+                                void fetch(`/api/clubs/${clubId}/social/drink-order-notify`, {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    orderId: order.id,
+                                    mode: 'water_match_delivered',
+                                  }),
+                                }).catch(() => {});
+                              } else {
+                                setOrderNotice({ type: 'ok', text: '✓ Đã cập nhật Đã giao nước!' });
+                              }
+                              await reloadClubOrders();
+                            }}
+                            className="flex-1 min-h-[42px] rounded-xl bg-[#0F3D2E] text-white text-xs font-bold"
+                          >
+                            ✓ Đã giao
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const { error } = await db.rpc('update_social_drink_order_status', {
+                                p_order_id: order.id,
+                                p_status: 'cancelled',
+                                p_cancel_reason: 'Hết món tại quầy',
+                              });
+                              if (error) {
+                                setOrderNotice({ type: 'err', text: error.message });
+                                return;
+                              }
+                              await reloadClubOrders();
+                            }}
+                            className="min-h-[42px] px-3 rounded-xl border border-rose-200 bg-rose-50 text-[#C81E3A] text-xs font-bold"
+                          >
+                            Hủy
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
 
         {/* Social Sessions Selector */}
@@ -205,7 +425,7 @@ export function VenueCourtsHubClient({
                   initialEntries={initialEntries.filter((e) => e.session_id === selectedSession.id)}
                   initialMatches={initialMatches.filter((m) => m.session_id === selectedSession.id)}
                   initialCanteenItems={canteenItems}
-                  initialDrinkOrders={initialDrinkOrders.filter(
+                  initialDrinkOrders={clubOrders.filter(
                     (o) => o.session_id === selectedSession.id,
                   )}
                   clubMembers={clubMembers}

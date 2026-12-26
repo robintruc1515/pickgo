@@ -96,6 +96,8 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   create_water_rematch: 'Tạo trận tái đấu kèo giao lưu',
   complete_water_match: 'Hoàn tất kèo giao lưu',
   settle_water_match_treat: 'Xác nhận thanh toán kèo nước',
+  create_water_match_drink_order: 'Đặt nước Kèo Nước từ quầy CLB',
+  water_match_auto_settled_by_canteen: 'Quầy giao nước & tự động chốt sổ Kèo Nước',
   water_match_deleted: 'Xóa kèo giao lưu',
   waive_blacklist_pair: 'Bỏ qua cảnh báo cặp tránh bốc thăm',
   restore_blacklist_pair: 'Khôi phục cặp tránh bốc thăm',
