@@ -88,6 +88,11 @@ const TournamentPhotoAlbumManager = dynamic(
     import('./tournament-photo-album-manager').then((m) => m.TournamentPhotoAlbumManager),
   { ssr: false },
 );
+const TournamentExportPrintMenu = dynamic(
+  () =>
+    import('./TournamentExportPrintMenu').then((m) => m.TournamentExportPrintMenu),
+  { ssr: false },
+);
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -2328,6 +2333,62 @@ export function TournamentOverviewClient({
             </div>
 
             <div className="p-4 space-y-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+              {isAdmin && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/40 bg-[#FFFDF7] px-3 py-2">
+                  <span className="text-xs font-extrabold text-[#0F3D2E]">
+                    📊 Xuất Excel (.csv) &amp; In A4
+                  </span>
+                  <TournamentExportPrintMenu
+                    tournamentId={tournament.id}
+                    tournamentSlug={tournament.slug}
+                    registrations={registrations.map((r) => ({
+                      playerName: r.player_name,
+                      gender:
+                        r.gender === 'male'
+                          ? 'Nam'
+                          : r.gender === 'female'
+                            ? 'Nữ'
+                            : '',
+                      categoryName:
+                        categories.find((c) => c.id === r.category_id)?.name ?? '',
+                      partnerOrTeamName:
+                        r.partner_name || r.preferred_partner_name || '',
+                      pvnaRating: r.pvna_player_rating ?? null,
+                      pvnaStatus: r.pvna_tier_flag ?? r.pvna_check_status ?? '',
+                      paymentStatus: r.status,
+                    }))}
+                    matches={matches.map((m, idx) => ({
+                      matchCode: `M${idx + 1}`,
+                      roundOrGroup:
+                        groups.find((g) => g.id === m.group_id)?.name ??
+                        `Vòng ${m.round}`,
+                      courtName:
+                        courts.find((c) => c.id === m.court_id)?.name ??
+                        m.court_label ??
+                        '',
+                      scheduledTime: m.scheduled_time
+                        ? new Date(m.scheduled_time).toLocaleString('vi-VN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            day: '2-digit',
+                            month: '2-digit',
+                          })
+                        : '',
+                      teamA:
+                        teams.find((t) => t.id === m.team1_id)?.name ?? '',
+                      teamB:
+                        teams.find((t) => t.id === m.team2_id)?.name ?? '',
+                      setScores: (m.scores ?? [])
+                        .map((s) => `${s.team1_score}-${s.team2_score}`)
+                        .join(', '),
+                      winner:
+                        teams.find((t) => t.id === m.winner_id)?.name ?? '',
+                      status: m.status,
+                    }))}
+                  />
+                </div>
+              )}
+
               <Link
                 href={`/tournaments/${tournament.id}/print`}
                 onClick={() => setUtilitiesOpen(false)}

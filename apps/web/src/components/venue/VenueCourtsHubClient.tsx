@@ -17,6 +17,10 @@ const ClubUpgradeModal = dynamic(
   () => import('@/components/clubs/ClubUpgradeModal').then((m) => m.ClubUpgradeModal),
   { ssr: false },
 );
+const VenueRevenueReportTab = dynamic(
+  () => import('./VenueRevenueReportTab').then((m) => m.VenueRevenueReportTab),
+  { ssr: false },
+);
 import { ClubCanteenMenuManager } from './ClubCanteenMenuManager';
 import { SocialSessionComposerModal } from './SocialSessionComposerModal';
 import { SocialCourtBoardClient, type SocialDrinkOrderFull } from './SocialCourtBoardClient';
@@ -78,7 +82,7 @@ export function VenueCourtsHubClient({
   const hasVenueFeature = hasFeature('venue_court_management');
   const effectiveIsHost = isHost && hasVenueFeature;
 
-  const [venueSubTab, setVenueSubTab] = useState<'courts' | 'menu' | 'orders'>('courts');
+  const [venueSubTab, setVenueSubTab] = useState<'courts' | 'menu' | 'orders' | 'revenue'>('courts');
   const [divisionMode, setDivisionMode] = useState<SocialDivisionMode>(defaultDivisionMode);
   const [ratingSystem, setRatingSystem] = useState<SocialRatingSystem>(defaultRatingSystem);
   const [canteenItems] = useState<CanteenItemLite[]>(initialCanteenItems);
@@ -259,6 +263,21 @@ export function VenueCourtsHubClient({
               )}
             </button>
           )}
+          {isHost && (
+            <button
+              type="button"
+              data-testid="venue-subtab-revenue"
+              onClick={() => setVenueSubTab('revenue')}
+              className={cn(
+                'min-h-[38px] px-4 rounded-full text-xs font-bold border transition whitespace-nowrap shrink-0',
+                venueSubTab === 'revenue'
+                  ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                  : 'bg-white text-slate-700 border-slate-200',
+              )}
+            >
+              📊 Doanh thu
+            </button>
+          )}
         </div>
 
         {/* Physical Courts Grid OR Canteen Menu Manager OR Club Live Orders */}
@@ -283,6 +302,12 @@ export function VenueCourtsHubClient({
             initialItems={canteenItems}
             isHost={effectiveIsHost}
             onChanged={() => router.refresh()}
+          />
+        ) : venueSubTab === 'revenue' ? (
+          <VenueRevenueReportTab
+            clubId={clubId}
+            clubName={clubName}
+            canSyncLedger={effectiveIsHost}
           />
         ) : (
           <div className="space-y-3" data-testid="club-live-canteen-orders-panel">
