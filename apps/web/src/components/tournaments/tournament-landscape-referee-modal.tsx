@@ -14,8 +14,15 @@ import {
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { enqueueDraftScoreUpdate } from '@/lib/offline-queue';
-import { LandscapeRefereeCourt } from '@/components/court/landscape-referee-court';
 import { parseLineupSegments } from '@/lib/tournaments/team-lineup-helpers';
+
+const LandscapeRefereeCourt = dynamic(
+  () =>
+    import('@/components/court/landscape-referee-court').then(
+      (m) => m.LandscapeRefereeCourt,
+    ),
+  { ssr: false },
+);
 
 const TeamLineupPickerSheet = dynamic(
   () =>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   CalendarClock,
   Check,
@@ -30,10 +31,17 @@ import { createClient } from '@/lib/supabase/client';
 import { buildPublicAppUrl } from '@/lib/app-url';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { UnifiedPageHeader } from '@/components/ui/unified-page-header';
-import { LandscapeRefereeCourt } from '@/components/court/landscape-referee-court';
 import { ScarMatchCreateSheet } from './ScarMatchCreateSheet';
 import { ScarSettlementSheet } from './ScarSettlementSheet';
 import { ScarRotationPanel } from './ScarRotationPanel';
+
+const LandscapeRefereeCourt = dynamic(
+  () =>
+    import('@/components/court/landscape-referee-court').then(
+      (m) => m.LandscapeRefereeCourt,
+    ),
+  { ssr: false },
+);
 import { loadScarInviteCandidates } from '@/lib/scar/queries';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import type {

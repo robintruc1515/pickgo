@@ -45,11 +45,16 @@ export function ClubMemoryFlipShowcase({
   const seenIdsRef = useRef<string[]>([]);
   const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
+  const exitTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (exitTimeoutRef.current !== null) {
+        clearTimeout(exitTimeoutRef.current);
+        exitTimeoutRef.current = null;
+      }
     };
   }, []);
 
@@ -221,7 +226,15 @@ export function ClubMemoryFlipShowcase({
     const current = photos[activeIndex % photos.length] ?? null;
     if (current) {
       setExitingPhoto(current);
-      setTimeout(() => setExitingPhoto(null), FLIP_DURATION_MS);
+      if (exitTimeoutRef.current !== null) {
+        clearTimeout(exitTimeoutRef.current);
+      }
+      exitTimeoutRef.current = setTimeout(() => {
+        exitTimeoutRef.current = null;
+        if (mountedRef.current) {
+          setExitingPhoto(null);
+        }
+      }, FLIP_DURATION_MS);
     }
     const nextIdx = (activeIndex + 1) % photos.length;
     setActiveIndex(nextIdx);

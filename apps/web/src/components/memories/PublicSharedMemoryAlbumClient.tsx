@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { SmartImage } from '@/components/ui/smart-image';
+import { StandalonePageHeader } from '@/components/layout/standalone-page-header';
 import { isSafeHttpUrl } from '@/lib/drive-photos/drive-url';
 import { copyTextWithFallback } from '@/lib/in-app-browser';
 import type {
@@ -29,9 +30,11 @@ const PAGE_SIZE = 36;
 export function PublicSharedMemoryAlbumClient({
   payload,
   initialPhotoId = null,
+  isLoggedIn = false,
 }: {
   payload: PublicSharedMemoryAlbumPayload;
   initialPhotoId?: string | null;
+  isLoggedIn?: boolean;
 }) {
   const [page, setPage] = useState(1);
   const [activeIndex, setActiveIndex] = useState<number | null>(() => {
@@ -129,7 +132,17 @@ export function PublicSharedMemoryAlbumClient({
     : null;
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pb-12">
+    <div
+      className={`min-h-[100dvh] bg-[#F8FAFC] ${
+        isLoggedIn ? 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-10' : 'pb-12'
+      }`}
+    >
+      <StandalonePageHeader
+        title={payload.album.title}
+        subtitle={payload.club.name}
+        fallbackHref={isLoggedIn ? '/clubs' : '/'}
+        tone="emerald"
+      />
       {/* Nordic Sporty Header */}
       <header className="bg-gradient-to-br from-[#0F3D2E] via-[#134E3A] to-[#165B43] text-white px-4 pt-5 pb-6 shadow-md">
         <div className="max-w-3xl mx-auto space-y-3">

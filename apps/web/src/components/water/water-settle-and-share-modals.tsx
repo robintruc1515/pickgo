@@ -411,7 +411,7 @@ export function WaterShareModal({
             readOnly
             rows={7}
             value={zaloText}
-            className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs font-medium leading-relaxed text-slate-800 focus:outline-none"
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50 p-3 text-base font-medium leading-relaxed text-slate-800 focus:outline-none"
           />
 
           <button

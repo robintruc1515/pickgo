@@ -101,7 +101,9 @@ export function FacebookTopBar({
   const isSpecialMode =
     pathname.startsWith('/referee') ||
     pathname.startsWith('/live') ||
-    pathname.startsWith('/onboarding');
+    pathname.startsWith('/onboarding') ||
+    pathname.endsWith('/tv') ||
+    pathname.endsWith('/print');
   if (isSpecialMode) return null;
 
   // Hide on mobile when inside a full-screen Messenger chat room (group detail or DM 1-1)

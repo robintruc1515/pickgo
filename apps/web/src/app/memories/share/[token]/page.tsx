@@ -1,9 +1,13 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
 import { PublicSharedMemoryAlbumClient } from '@/components/memories/PublicSharedMemoryAlbumClient';
+import { StandalonePageHeader } from '@/components/layout/standalone-page-header';
+import { ZaloBottomNav } from '@/components/layout/zalo-bottom-nav';
 import { BRAND_NAME } from '@/lib/brand';
 import { loadPublicSharedMemoryAlbum } from '@/lib/memories/public-share-loader';
+import { createClient, getServerUser } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,13 +68,43 @@ export default async function PublicSharedMemoryAlbumPage({
   searchParams: Promise<{ photo?: string }>;
 }) {
   const [{ token }, { photo }] = await Promise.all([params, searchParams]);
-  const payload = await loadPublicSharedMemoryAlbum(token, photo ?? null);
+  const [payload, user] = await Promise.all([
+    loadPublicSharedMemoryAlbum(token, photo ?? null),
+    getServerUser(),
+  ]);
+
+  let profileData: { display_name?: string | null; name?: string | null; full_name?: string | null; avatar_url?: string | null } | null = null;
+  if (user) {
+    const supabase = await createClient();
+    const { data } = await supabase
+      .from('profiles')
+      .select('display_name, name, full_name, avatar_url')
+      .eq('id', user.id)
+      .maybeSingle();
+    profileData = data ?? null;
+  }
+
+  const userName =
+    profileData?.display_name?.trim() ||
+    profileData?.name?.trim() ||
+    profileData?.full_name?.trim() ||
+    user?.email ||
+    null;
 
   if (!payload) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
+      <div className="min-h-[100dvh] bg-[#F8FAFC] flex flex-col">
         <InAppBrowserGuard />
-        <div className="flex-1 flex items-center justify-center p-6">
+        <StandalonePageHeader
+          title="Bảo tàng Kỷ niệm"
+          fallbackHref={user ? '/clubs' : '/'}
+          tone="emerald"
+        />
+        <div
+          className={`flex-1 flex items-center justify-center p-6 ${
+            user ? 'pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-10' : ''
+          }`}
+        >
           <div className="max-w-md w-full rounded-3xl bg-white border border-slate-200 p-6 text-center space-y-3 shadow-sm">
             <div className="text-3xl">🔒</div>
             <h1 className="text-lg font-extrabold text-slate-900">
@@ -88,6 +122,16 @@ export default async function PublicSharedMemoryAlbumPage({
             </Link>
           </div>
         </div>
+        {user && (
+          <Suspense fallback={null}>
+            <ZaloBottomNav
+              activeClubId={null}
+              userId={user.id}
+              userAvatar={profileData?.avatar_url ?? null}
+              userName={userName}
+            />
+          </Suspense>
+        )}
       </div>
     );
   }
@@ -95,7 +139,21 @@ export default async function PublicSharedMemoryAlbumPage({
   return (
     <>
       <InAppBrowserGuard />
-      <PublicSharedMemoryAlbumClient payload={payload} initialPhotoId={photo ?? null} />
+      <PublicSharedMemoryAlbumClient
+        payload={payload}
+        initialPhotoId={photo ?? null}
+        isLoggedIn={Boolean(user)}
+      />
+      {user && (
+        <Suspense fallback={null}>
+          <ZaloBottomNav
+            activeClubId={payload.club.id ?? null}
+            userId={user.id}
+            userAvatar={profileData?.avatar_url ?? null}
+            userName={userName}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

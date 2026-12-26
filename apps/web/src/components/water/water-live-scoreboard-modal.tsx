@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import type {
   PickleballLiveStateJson,
   WaterScoringRules,
@@ -8,7 +9,14 @@ import type {
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import type { WaterMatchView } from '@/lib/water/types';
-import { LandscapeRefereeCourt } from '@/components/court/landscape-referee-court';
+
+const LandscapeRefereeCourt = dynamic(
+  () =>
+    import('@/components/court/landscape-referee-court').then(
+      (m) => m.LandscapeRefereeCourt,
+    ),
+  { ssr: false },
+);
 
 export interface WaterLiveScoreboardModalProps {
   open: boolean;

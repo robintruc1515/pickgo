@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
+import { ArrowLeft } from 'lucide-react';
 import {
   getCachedPublishedNews,
   hasRequestSupabaseAuthCookie,
@@ -98,14 +99,24 @@ export default async function PickGoNewsPage({
   return (
     <div className="min-h-[100dvh] w-full bg-[#F8FAFC] flex flex-col">
       <header className="sticky top-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#C9A227]/25 pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto w-full max-w-3xl px-4 h-[52px] flex items-center justify-between">
-          <Link href="/" prefetch={false} className="inline-flex items-center min-h-[44px]">
-            <PickGoSantaWordmark textClassName="text-[20px] text-[#0F3D2E]" />
-          </Link>
+        <div className="mx-auto w-full max-w-3xl px-2 h-[52px] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1 min-w-0">
+            <Link
+              href="/"
+              prefetch={false}
+              aria-label="Về trang chủ"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#0F3D2E] hover:bg-slate-100 active:bg-slate-200 transition"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </Link>
+            <Link href="/" prefetch={false} className="inline-flex items-center min-h-[44px]">
+              <PickGoSantaWordmark textClassName="text-[20px] text-[#0F3D2E]" />
+            </Link>
+          </div>
           <Link
             href="/login?next=/news"
             prefetch={false}
-            className="inline-flex min-h-[40px] items-center justify-center rounded-xl bg-[#0F3D2E] px-4 text-xs font-bold text-white hover:bg-[#165B43] transition"
+            className="mr-2 inline-flex min-h-[40px] items-center justify-center rounded-xl bg-[#0F3D2E] px-4 text-xs font-bold text-white hover:bg-[#165B43] transition shrink-0"
           >
             Đăng nhập
           </Link>

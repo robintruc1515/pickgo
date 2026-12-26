@@ -230,6 +230,14 @@ export function Sidebar({
     </div>
   );
 
+  if (
+    pathname.endsWith('/tv') ||
+    pathname.endsWith('/print') ||
+    pathname.startsWith('/onboarding')
+  ) {
+    return null;
+  }
+
   return (
     <>
       {/* Sidebar (Desktop; mobile uses 5-tab ZaloBottomNav) */}

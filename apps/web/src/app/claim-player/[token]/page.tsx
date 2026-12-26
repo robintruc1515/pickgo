@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client';
 import { formatDateVN } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { StandalonePageHeader } from '@/components/layout/standalone-page-header';
 
 interface ClaimLinkPreview {
   found: boolean;
@@ -98,7 +99,9 @@ export default function ClaimPlayerByLinkPage() {
   const isValidActive = preview?.found && preview.status === 'active';
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+    <div className="min-h-[100dvh] bg-[#F8FAFC] flex flex-col">
+      <StandalonePageHeader title="Xác nhận hồ sơ VĐV" fallbackHref="/tournaments" />
+      <div className="flex-1 flex items-center justify-center p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <div className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-xl text-center space-y-4">
         <div className="mx-auto w-16 h-16 rounded-2xl border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">
           {preview?.tournament_logo_url ? (
@@ -219,6 +222,7 @@ export default function ClaimPlayerByLinkPage() {
             </Button>
           </>
         )}
+      </div>
       </div>
     </div>
   );

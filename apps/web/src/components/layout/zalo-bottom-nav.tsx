@@ -117,6 +117,7 @@ export function ZaloBottomNav({
     pathname.startsWith('/referee') ||
     pathname.startsWith('/onboarding') ||
     pathname.endsWith('/tv') ||
+    pathname.endsWith('/print') ||
     /^\/clubs\/[^/]+\/live\/[^/]+/.test(pathname);
   const isLiveTvQuery =
     pathname.startsWith('/live') &&

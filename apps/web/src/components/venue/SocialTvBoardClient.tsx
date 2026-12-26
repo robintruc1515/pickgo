@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Clock, Tv } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft, Clock, Tv } from 'lucide-react';
 import {
   doesRatingFitCourt,
   formatCourtTierRangeVi,
@@ -99,6 +100,7 @@ export function SocialTvBoardClient({
   initialBoard: PublicSocialBoardPayload;
   sessionId: string;
 }) {
+  const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const [board, setBoard] = useState<PublicSocialBoardPayload>(initialBoard);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -176,11 +178,27 @@ export function SocialTvBoardClient({
     },
   );
 
+  const handleExitTv = () => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      router.back();
+      return;
+    }
+    router.push(board.club?.id ? `/clubs/${board.club.id}/courts` : '/clubs');
+  };
+
   return (
-    <div className="min-h-screen bg-[#0A2A1F] text-white p-4 sm:p-6 space-y-5">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0A2A1F] text-white p-4 sm:p-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-5">
       {/* Header */}
       <header className="flex items-center justify-between gap-4 border-b border-white/15 pb-4">
         <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={handleExitTv}
+            aria-label="Thoát chế độ TV"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/10 text-white hover:bg-white/20 transition"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
           <div className="w-12 h-12 rounded-2xl bg-[#C9A227] text-[#0F172A] flex items-center justify-center shrink-0">
             <Tv className="w-6 h-6" />
           </div>

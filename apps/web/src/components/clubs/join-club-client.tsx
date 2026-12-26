@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
+import { StandalonePageHeader } from '@/components/layout/standalone-page-header';
 
 export interface InvitePreviewData {
   found: boolean;
@@ -44,7 +45,9 @@ export function JoinClubClient({
 
   if (!preview.found || !preview.club) {
     return (
-      <div className="min-h-[100dvh] bg-[#F8FAFC] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div className="min-h-[100dvh] bg-[#F8FAFC] flex flex-col">
+        <StandalonePageHeader title="Tham gia CLB" fallbackHref="/clubs" />
+        <div className="flex-1 flex items-center justify-center p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <Card className="max-w-md w-full">
           <CardContent className="py-10 text-center space-y-3">
             <ShieldAlert className="w-12 h-12 text-red-500 mx-auto" />
@@ -57,6 +60,7 @@ export function JoinClubClient({
             </Link>
           </CardContent>
         </Card>
+        </div>
       </div>
     );
   }
@@ -100,7 +104,9 @@ export function JoinClubClient({
   };
 
   return (
-    <div className="min-h-[100dvh] bg-[#F8FAFC] flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+    <div className="min-h-[100dvh] bg-[#F8FAFC] flex flex-col">
+      <StandalonePageHeader title="Tham gia CLB" subtitle={club.name} fallbackHref="/clubs" />
+      <div className="flex-1 flex items-center justify-center p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <Card className="max-w-md w-full overflow-hidden shadow-lg">
         <div className="zalo-header-gradient p-6 text-white text-center space-y-2">
           <div className="w-16 h-16 rounded-2xl bg-white/20 mx-auto flex items-center justify-center text-2xl font-bold overflow-hidden">
@@ -199,6 +205,7 @@ export function JoinClubClient({
           )}
         </CardContent>
       </Card>
+      </div>
     </div>
   );
 }

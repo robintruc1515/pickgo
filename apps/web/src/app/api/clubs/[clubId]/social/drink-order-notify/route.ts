@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseAdminClient, sendPushToUsers } from '@/lib/server/web-push';
+import { checkRateLimit, rateLimitExceededResponse } from '@/lib/server/rate-limit';
 
 export const preferredRegion = 'sin1';
 
@@ -29,6 +30,18 @@ export async function POST(
       return NextResponse.json({ error: 'INVALID_ORDER_ID' }, { status: 400 });
     }
 
+    // Anti-spam rate limiting (IP + club, and order + mode)
+    const clientIp =
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+    const ipLimit = checkRateLimit(`drink-notify-ip:${clubId}:${clientIp}`, 20, 60_000);
+    if (!ipLimit.allowed) {
+      return rateLimitExceededResponse(ipLimit.retryAfterSec);
+    }
+    const orderLimit = checkRateLimit(`drink-notify-order:${orderId}:${mode}`, 3, 60_000);
+    if (!orderLimit.allowed) {
+      return rateLimitExceededResponse(orderLimit.retryAfterSec);
+    }
+
     const admin = getSupabaseAdminClient();
     if (!admin) {
       return NextResponse.json({ ok: false, skipped: 'ADMIN_CLIENT_UNAVAILABLE' });
@@ -54,7 +67,7 @@ export async function POST(
     const { data: order, error: orderErr } = await admin
       .from('social_drink_orders')
       .select(
-        'id, club_id, session_id, water_match_id, order_source, status, ordered_by_user_id, customer_name, delivery_location_label, total_amount_vnd, created_at',
+        'id, club_id, session_id, water_match_id, order_source, status, ordered_by_user_id, customer_name, delivery_location_label, total_amount_vnd, created_at, delivered_at, updated_at, staff_notified_at, delivered_notified_at',
       )
       .eq('id', orderId)
       .eq('club_id', clubId)
@@ -67,6 +80,28 @@ export async function POST(
     if (mode === 'water_match_delivered') {
       if (!order.water_match_id || order.status !== 'delivered') {
         return NextResponse.json({ ok: true, skipped: 'NOT_DELIVERED_WATER_MATCH' });
+      }
+
+      const deliveredRef = String(order.delivered_at ?? order.updated_at ?? '');
+      const deliveredAgeMs = Date.now() - Date.parse(deliveredRef);
+      if (Number.isFinite(deliveredAgeMs) && deliveredAgeMs > 10 * 60_000) {
+        return NextResponse.json({ ok: true, skipped: 'ORDER_TOO_OLD' });
+      }
+
+      // Atomic idempotency claim before sending push
+      if (order.delivered_notified_at) {
+        return NextResponse.json({ ok: true, skipped: 'ALREADY_NOTIFIED' });
+      }
+      const { data: claimed } = await admin
+        .from('social_drink_orders')
+        .update({ delivered_notified_at: new Date().toISOString() })
+        .eq('id', orderId)
+        .eq('club_id', clubId)
+        .is('delivered_notified_at', null)
+        .select('id')
+        .maybeSingle();
+      if (!claimed) {
+        return NextResponse.json({ ok: true, skipped: 'ALREADY_NOTIFIED' });
       }
 
       const { data: partRows } = await admin
@@ -126,6 +161,22 @@ export async function POST(
     const ageMs = Date.now() - Date.parse(String(order.created_at));
     if (Number.isFinite(ageMs) && ageMs > 5 * 60_000) {
       return NextResponse.json({ ok: true, skipped: 'ORDER_TOO_OLD' });
+    }
+
+    // Atomic idempotency claim before sending push
+    if (order.staff_notified_at) {
+      return NextResponse.json({ ok: true, skipped: 'ALREADY_NOTIFIED' });
+    }
+    const { data: claimedStaff } = await admin
+      .from('social_drink_orders')
+      .update({ staff_notified_at: new Date().toISOString() })
+      .eq('id', orderId)
+      .eq('club_id', clubId)
+      .is('staff_notified_at', null)
+      .select('id')
+      .maybeSingle();
+    if (!claimedStaff) {
+      return NextResponse.json({ ok: true, skipped: 'ALREADY_NOTIFIED' });
     }
 
     const [{ data: items }, { data: staffRows }] = await Promise.all([

@@ -51,47 +51,19 @@ import { cn, STATUS_LABELS } from '@/lib/utils';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { formatAuditActionVN, formatEntityTypeVN } from '@/lib/audit-log-labels';
 import { SuperAdminClubBypassToggle } from '@/components/clubs/super-admin-club-bypass-toggle';
-import {
-  DuplicatePhoneMergePanel,
-  type DuplicatePhoneGroupsPayload,
-} from '@/components/admin/duplicate-phone-merge-panel';
-import { AdminNewsBotPanel } from '@/components/admin/admin-news-bot-panel';
-import { AdminExternalRankingsPanel } from '@/components/admin/admin-external-rankings-panel';
-import { AdminClubEntitlementsPanel } from '@/components/admin/admin-club-entitlements-panel';
-
-const AdminFeedbackPanel = dynamic(
-  () =>
-    import('@/components/admin/admin-feedback-panel').then((m) => m.AdminFeedbackPanel),
-  { ssr: false },
-);
-import {
-  DeleteGuestPlayerModal,
-  type DeleteGuestTarget,
-} from '@/components/clubs/delete-guest-player-modal';
-import {
-  LinkGhostAccountModal,
-  type LinkGhostTarget,
-} from '@/components/admin/link-ghost-account-modal';
-import {
-  RenameGhostPlayerModal,
-  type RenameGhostPlayerTarget,
-} from '@/components/players/rename-ghost-player-modal';
-import {
-  AdminArchiveClubSheet,
-  type ArchiveClubTarget,
-} from '@/components/clubs/admin-archive-club-sheet';
-import {
-  ClubGoogleMapsLocationPicker,
-  type ClubGoogleMapsLocationSource,
-  type ClubGoogleMapsLocationValue,
+import type { DuplicatePhoneGroupsPayload } from '@/components/admin/duplicate-phone-merge-panel';
+import type { DeleteGuestTarget } from '@/components/clubs/delete-guest-player-modal';
+import type { LinkGhostTarget } from '@/components/admin/link-ghost-account-modal';
+import type { RenameGhostPlayerTarget } from '@/components/players/rename-ghost-player-modal';
+import type { ArchiveClubTarget } from '@/components/clubs/admin-archive-club-sheet';
+import type {
+  ClubGoogleMapsLocationSource,
+  ClubGoogleMapsLocationValue,
 } from '@/components/clubs/club-google-maps-location-picker';
-import {
-  TransferTournamentToClubModal,
-  type TransferTournamentResult,
-  type TransferTournamentTarget,
+import type {
+  TransferTournamentResult,
+  TransferTournamentTarget,
 } from '@/components/admin/transfer-tournament-to-club-modal';
-import { SuperAdminPresetDrawModal } from '@/components/draw/super-admin-preset-draw-modal';
-import { SuperAdminDrawHistoryModal } from '@/components/draw/super-admin-draw-history-modal';
 import type { TournamentCleanupTarget } from '@/components/admin/super-admin-delete-tournament-modal';
 import {
   computeAutoPurgeRemainingDays,
@@ -99,6 +71,91 @@ import {
   type ExpiredCleanupPreviewResult,
 } from '@/lib/tournaments/admin-tournament-cleanup';
 
+const DuplicatePhoneMergePanel = dynamic(
+  () =>
+    import('@/components/admin/duplicate-phone-merge-panel').then(
+      (m) => m.DuplicatePhoneMergePanel,
+    ),
+  { ssr: false },
+);
+const AdminNewsBotPanel = dynamic(
+  () => import('@/components/admin/admin-news-bot-panel').then((m) => m.AdminNewsBotPanel),
+  { ssr: false },
+);
+const AdminExternalRankingsPanel = dynamic(
+  () =>
+    import('@/components/admin/admin-external-rankings-panel').then(
+      (m) => m.AdminExternalRankingsPanel,
+    ),
+  { ssr: false },
+);
+const AdminClubEntitlementsPanel = dynamic(
+  () =>
+    import('@/components/admin/admin-club-entitlements-panel').then(
+      (m) => m.AdminClubEntitlementsPanel,
+    ),
+  { ssr: false },
+);
+const AdminFeedbackPanel = dynamic(
+  () => import('@/components/admin/admin-feedback-panel').then((m) => m.AdminFeedbackPanel),
+  { ssr: false },
+);
+const DeleteGuestPlayerModal = dynamic(
+  () =>
+    import('@/components/clubs/delete-guest-player-modal').then(
+      (m) => m.DeleteGuestPlayerModal,
+    ),
+  { ssr: false },
+);
+const LinkGhostAccountModal = dynamic(
+  () =>
+    import('@/components/admin/link-ghost-account-modal').then(
+      (m) => m.LinkGhostAccountModal,
+    ),
+  { ssr: false },
+);
+const RenameGhostPlayerModal = dynamic(
+  () =>
+    import('@/components/players/rename-ghost-player-modal').then(
+      (m) => m.RenameGhostPlayerModal,
+    ),
+  { ssr: false },
+);
+const AdminArchiveClubSheet = dynamic(
+  () =>
+    import('@/components/clubs/admin-archive-club-sheet').then(
+      (m) => m.AdminArchiveClubSheet,
+    ),
+  { ssr: false },
+);
+const ClubGoogleMapsLocationPicker = dynamic(
+  () =>
+    import('@/components/clubs/club-google-maps-location-picker').then(
+      (m) => m.ClubGoogleMapsLocationPicker,
+    ),
+  { ssr: false },
+);
+const TransferTournamentToClubModal = dynamic(
+  () =>
+    import('@/components/admin/transfer-tournament-to-club-modal').then(
+      (m) => m.TransferTournamentToClubModal,
+    ),
+  { ssr: false },
+);
+const SuperAdminPresetDrawModal = dynamic(
+  () =>
+    import('@/components/draw/super-admin-preset-draw-modal').then(
+      (m) => m.SuperAdminPresetDrawModal,
+    ),
+  { ssr: false },
+);
+const SuperAdminDrawHistoryModal = dynamic(
+  () =>
+    import('@/components/draw/super-admin-draw-history-modal').then(
+      (m) => m.SuperAdminDrawHistoryModal,
+    ),
+  { ssr: false },
+);
 const SuperAdminDeleteTournamentModal = dynamic(
   () =>
     import('@/components/admin/super-admin-delete-tournament-modal').then(

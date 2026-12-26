@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { CheckCircle2, ShieldCheck, Trophy } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { StandalonePageHeader } from '@/components/layout/standalone-page-header';
 
 interface InvitePreview {
   found: boolean;
@@ -82,7 +83,9 @@ export default function AcceptBtcInvitePage() {
   const validPending = preview?.found && preview.status === 'pending';
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+    <div className="min-h-[100dvh] bg-[#F8FAFC] flex flex-col">
+      <StandalonePageHeader title="Lời mời Ban Tổ Chức" fallbackHref="/tournaments" />
+      <div className="flex-1 flex items-center justify-center p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <div className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 shadow-xl text-center space-y-4">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#0F3D2E]/10 text-[#0F3D2E]">
           <ShieldCheck className="h-7 w-7" />
@@ -170,6 +173,7 @@ export default function AcceptBtcInvitePage() {
             </button>
           </>
         )}
+      </div>
       </div>
     </div>
   );
