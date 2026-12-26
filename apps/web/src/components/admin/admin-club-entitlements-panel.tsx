@@ -1,11 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   AlertTriangle,
   Check,
   ChevronDown,
+  CreditCard,
   Crown,
+  Landmark,
   Loader2,
   Save,
   Search,
@@ -19,6 +22,14 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { cn } from '@/lib/utils';
+
+const AdminBillingOrdersSection = dynamic(
+  () =>
+    import('@/components/admin/AdminBillingOrdersSection').then(
+      (m) => m.AdminBillingOrdersSection,
+    ),
+  { ssr: false },
+);
 import {
   CLUB_FEATURE_CATALOG,
   CLUB_LIMIT_CATALOG,
@@ -69,7 +80,8 @@ export function AdminClubEntitlementsPanel({
     [supabase],
   );
 
-  const [subTab, setSubTab] = useState<'templates' | 'clubs'>('clubs');
+  const [subTab, setSubTab] = useState<'templates' | 'clubs' | 'orders' | 'billing_settings'>('clubs');
+  const [pendingOrdersCount, setPendingOrdersCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [payload, setPayload] = useState<AdminClubsEntitlementsPayload>({
     plan_configs: [],
@@ -250,37 +262,78 @@ export function AdminClubEntitlementsPanel({
 
   return (
     <div className="space-y-4">
-      {/* Sub-navigation between Plan Templates vs Per-Club Overrides */}
-      <div className="grid grid-cols-2 gap-2 rounded-2xl bg-white p-1.5 border border-slate-200/80 shadow-xs">
+      {/* Sub-navigation between Plan Templates, Billing Queue & Per-Club Overrides */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-2xl bg-white p-1 border border-slate-200/80 shadow-xs">
         <button
           type="button"
           onClick={() => setSubTab('clubs')}
           data-testid="plans-subtab-clubs"
           className={cn(
-            'min-h-[44px] rounded-xl px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition',
+            'min-h-[44px] rounded-xl px-2.5 text-xs font-bold flex items-center justify-center gap-1.5 transition',
             subTab === 'clubs'
               ? 'bg-[#0F3D2E] text-white shadow-xs'
               : 'text-slate-600 hover:bg-slate-50',
           )}
         >
-          <Crown className="w-4 h-4 text-[#C9A227]" />
-          <span>Phân quyền từng CLB ({payload.counts.all})</span>
+          <Crown className="w-4 h-4 text-[#C9A227] shrink-0" />
+          <span className="truncate">CLB ({payload.counts.all})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('orders')}
+          data-testid="plans-subtab-orders"
+          className={cn(
+            'min-h-[44px] rounded-xl px-2.5 text-xs font-bold flex items-center justify-center gap-1.5 transition',
+            subTab === 'orders'
+              ? 'bg-[#0F3D2E] text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-50',
+          )}
+        >
+          <CreditCard className="w-4 h-4 shrink-0" />
+          <span className="truncate">
+            Đơn duyệt{pendingOrdersCount > 0 ? ` (${pendingOrdersCount})` : ''}
+          </span>
         </button>
         <button
           type="button"
           onClick={() => setSubTab('templates')}
           data-testid="plans-subtab-templates"
           className={cn(
-            'min-h-[44px] rounded-xl px-3 text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition',
+            'min-h-[44px] rounded-xl px-2.5 text-xs font-bold flex items-center justify-center gap-1.5 transition',
             subTab === 'templates'
               ? 'bg-[#0F3D2E] text-white shadow-xs'
               : 'text-slate-600 hover:bg-slate-50',
           )}
         >
-          <SlidersHorizontal className="w-4 h-4" />
-          <span>Cấu hình gói chuẩn</span>
+          <SlidersHorizontal className="w-4 h-4 shrink-0" />
+          <span className="truncate">Gói chuẩn</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('billing_settings')}
+          data-testid="plans-subtab-billing"
+          className={cn(
+            'min-h-[44px] rounded-xl px-2.5 text-xs font-bold flex items-center justify-center gap-1.5 transition',
+            subTab === 'billing_settings'
+              ? 'bg-[#0F3D2E] text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-50',
+          )}
+        >
+          <Landmark className="w-4 h-4 shrink-0" />
+          <span className="truncate">Ngân hàng &amp; Giá</span>
         </button>
       </div>
+
+      {(subTab === 'orders' || subTab === 'billing_settings') && (
+        <AdminBillingOrdersSection
+          mode={subTab}
+          onToast={onToast}
+          onOrderCountChange={setPendingOrdersCount}
+          onApproved={async () => {
+            await Promise.all([fetchData(planFilter, clubSearch), onChanged?.()]);
+          }}
+        />
+      )}
 
       {/* ================================================================= */}
       {/* MỤC A: CẤU HÌNH GÓI CHUẨN (FREE VS PRO)                          */}

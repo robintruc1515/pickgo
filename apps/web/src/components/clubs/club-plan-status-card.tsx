@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { CheckCircle2, Crown, Lock, Sparkles, Trophy } from 'lucide-react';
 import {
   CLUB_FEATURE_CATALOG,
@@ -11,11 +13,32 @@ import {
 } from '@/lib/clubs/club-entitlements';
 import { cn } from '@/lib/utils';
 
+const ClubUpgradeModal = dynamic(
+  () => import('@/components/clubs/ClubUpgradeModal').then((m) => m.ClubUpgradeModal),
+  { ssr: false },
+);
+
 export function ClubPlanStatusCard({
   entitlements,
+  clubId,
+  clubName,
+  canManagePlan = false,
 }: {
   entitlements: ClubEffectiveEntitlements | null;
+  clubId?: string;
+  clubName?: string;
+  canManagePlan?: boolean;
 }) {
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+
+  useEffect(() => {
+    if (!canManagePlan || !clubId || typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('upgrade') === '1') {
+      setUpgradeOpen(true);
+    }
+  }, [canManagePlan, clubId]);
+
   if (!entitlements) return null;
 
   const isProEffective =
@@ -69,16 +92,28 @@ export function ClubPlanStatusCard({
           </p>
         </div>
 
-        <span
-          className={cn(
-            'rounded-full px-3 py-1 text-xs font-extrabold border shrink-0',
-            isProEffective
-              ? 'bg-[#C9A227]/15 text-[#8A6D0B] border-[#C9A227]/40'
-              : 'bg-slate-100 text-slate-700 border-slate-200',
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <span
+            className={cn(
+              'rounded-full px-3 py-1 text-xs font-extrabold border shrink-0',
+              isProEffective
+                ? 'bg-[#C9A227]/15 text-[#8A6D0B] border-[#C9A227]/40'
+                : 'bg-slate-100 text-slate-700 border-slate-200',
+            )}
+          >
+            {isProEffective ? '💎 CLB PRO' : '🆓 CLB FREE'}
+          </span>
+          {canManagePlan && clubId && (
+            <button
+              type="button"
+              onClick={() => setUpgradeOpen(true)}
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-extrabold text-white hover:bg-[#165B43] transition"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#C9A227]" />
+              <span>{isProEffective ? 'Gia hạn Pro' : 'Nâng cấp Pro'}</span>
+            </button>
           )}
-        >
-          {isProEffective ? '💎 CLB PRO' : '🆓 CLB FREE'}
-        </span>
+        </div>
       </div>
 
       {/* Numeric Quotas Strip */}
@@ -187,6 +222,15 @@ export function ClubPlanStatusCard({
           })}
         </div>
       </div>
+
+      {upgradeOpen && clubId && (
+        <ClubUpgradeModal
+          open={upgradeOpen}
+          onClose={() => setUpgradeOpen(false)}
+          clubId={clubId}
+          clubName={clubName ?? null}
+        />
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { Crown, Eye, Lock, ShieldCheck, Sparkles } from 'lucide-react';
 import { useClubEntitlements } from '@/hooks/use-club-entitlements';
 import {
@@ -10,6 +10,11 @@ import {
   type ClubFeatureKey,
 } from '@/lib/clubs/club-entitlements';
 import { cn } from '@/lib/utils';
+
+const ClubUpgradeModal = dynamic(
+  () => import('@/components/clubs/ClubUpgradeModal').then((m) => m.ClubUpgradeModal),
+  { ssr: false },
+);
 
 interface ClubFeatureGateProps {
   clubId: string;
@@ -35,6 +40,7 @@ export function ClubFeatureGate({
     initialEntitlements,
   );
   const [viewingHistory, setViewingHistory] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const meta = CLUB_FEATURE_META_MAP[feature];
 
@@ -90,13 +96,14 @@ export function ClubFeatureGate({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Link
-              href={`/clubs/${clubId}/settings#club-plan-card`}
+            <button
+              type="button"
+              onClick={() => setUpgradeOpen(true)}
               className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 text-xs sm:text-sm font-bold text-white hover:bg-[#165B43] transition-colors"
             >
               <Sparkles className="h-4 w-4 text-[#C9A227]" />
-              <span>Liên hệ Admin PickGo nâng cấp</span>
-            </Link>
+              <span>💎 Nâng cấp CLB Pro</span>
+            </button>
 
             {allowReadOnlyHistory && (
               <button
@@ -124,6 +131,14 @@ export function ClubFeatureGate({
           </div>
           {children}
         </div>
+      )}
+
+      {upgradeOpen && (
+        <ClubUpgradeModal
+          open={upgradeOpen}
+          onClose={() => setUpgradeOpen(false)}
+          clubId={clubId}
+        />
       )}
     </div>
   );

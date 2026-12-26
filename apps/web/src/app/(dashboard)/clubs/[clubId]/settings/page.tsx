@@ -152,7 +152,12 @@ export default async function ClubSettingsPage({
           bypassEnabled={superAdminClubBypassEnabled}
         />
       )}
-      <ClubPlanStatusCard entitlements={clubEntitlements} />
+      <ClubPlanStatusCard
+        entitlements={clubEntitlements}
+        clubId={clubId}
+        clubName={club.name}
+        canManagePlan={isStaff}
+      />
       <VenueOwnerSettingsCard
         clubId={clubId}
         initialIsVenueOwner={Boolean(club.is_venue_owner)}

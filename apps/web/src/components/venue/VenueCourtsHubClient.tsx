@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Lock, MapPin, Plus, Sparkles, X } from 'lucide-react';
@@ -11,6 +12,11 @@ import { useClubEntitlements } from '@/hooks/use-club-entitlements';
 import type { ClubEffectiveEntitlements } from '@/lib/clubs/club-entitlements';
 import { ClubFeatureGate } from '@/components/clubs/club-feature-gate';
 import { ClubCourtsManager } from './ClubCourtsManager';
+
+const ClubUpgradeModal = dynamic(
+  () => import('@/components/clubs/ClubUpgradeModal').then((m) => m.ClubUpgradeModal),
+  { ssr: false },
+);
 import { ClubCanteenMenuManager } from './ClubCanteenMenuManager';
 import { SocialSessionComposerModal } from './SocialSessionComposerModal';
 import { SocialCourtBoardClient, type SocialDrinkOrderFull } from './SocialCourtBoardClient';
@@ -85,6 +91,7 @@ export function VenueCourtsHubClient({
       null,
   );
   const [composerOpen, setComposerOpen] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const selectedSession = sessions.find((s) => s.id === selectedSessionId) ?? null;
 
@@ -140,14 +147,32 @@ export function VenueCourtsHubClient({
         {!hasVenueFeature && hasHistoricalData && (
           <div
             data-testid="venue-expired-readonly-banner"
-            className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-950 flex items-start gap-2.5 shadow-xs"
+            className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-950 flex flex-wrap items-center justify-between gap-2.5 shadow-xs"
           >
-            <Lock className="h-4 w-4 shrink-0 text-[#D97706] mt-0.5" />
-            <span>
-              🔒 Gói CLB Pro đã hết hạn — Dữ liệu Cụm Sân &amp; Xé Vé đang ở chế độ Chỉ xem. Liên hệ
-              Admin PickGo để gia hạn.
-            </span>
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <Lock className="h-4 w-4 shrink-0 text-[#D97706] mt-0.5" />
+              <span>
+                🔒 Gói CLB Pro đã hết hạn — Dữ liệu Cụm Sân &amp; Xé Vé đang ở chế độ Chỉ xem.
+              </span>
+            </div>
+            {isHost && (
+              <button
+                type="button"
+                onClick={() => setUpgradeOpen(true)}
+                className="min-h-[40px] rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-extrabold text-white hover:bg-[#165B43] shrink-0"
+              >
+                Gia hạn ngay
+              </button>
+            )}
           </div>
+        )}
+        {upgradeOpen && (
+          <ClubUpgradeModal
+            open={upgradeOpen}
+            onClose={() => setUpgradeOpen(false)}
+            clubId={clubId}
+            clubName={clubName}
+          />
         )}
         {/* Hero Header */}
         <section className="rounded-3xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] text-white p-4 sm:p-5 shadow-md space-y-3">

@@ -713,3 +713,13 @@ export {
   type RatingPresetBand,
   type ParsedRatingBand,
 } from './social/rating-bands.js';
+export {
+  PLATFORM_ORDER_TYPES,
+  PLATFORM_ORDER_META,
+  getOrderDurationDays,
+  getOrderAmountVnd,
+  computeStackedProExpiry,
+  formatOrderCode,
+  type PlatformOrderType,
+  type PlatformOrderPricing,
+} from './billing/pro-upgrade.js';

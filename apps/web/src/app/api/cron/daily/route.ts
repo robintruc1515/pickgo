@@ -11,6 +11,10 @@ import type {
 import { getSupabaseAdminClient } from '@/lib/server/web-push';
 import { createClient } from '@/lib/supabase/server';
 import { RANKINGS_CACHE_TAG, safeRevalidateTag } from '@/lib/cache/public-data-cache';
+import {
+  runClubProExpiryReminderSweep,
+  type ProExpiryReminderResult,
+} from '@/lib/billing/pro-expiry-reminders';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -198,12 +202,23 @@ async function handleDailyCron(request: Request) {
       });
     }
 
+    let proExpirySummary: ProExpiryReminderResult | { skipped: true; error: string };
+    try {
+      proExpirySummary = await runClubProExpiryReminderSweep(auth.client);
+    } catch (err) {
+      proExpirySummary = {
+        skipped: true,
+        error: err instanceof Error ? err.message : 'Lỗi nhắc hết hạn Pro.',
+      };
+    }
+
     return NextResponse.json({
       ok: true,
       vn_weekday: vnWeekday,
       rankings_ran: shouldSyncRankings,
       rankings_summary: rankingsSummary,
       avatars_summary: avatarsSummary,
+      pro_expiry_summary: proExpirySummary,
     });
   } catch (err: unknown) {
     return NextResponse.json(
