@@ -140,6 +140,7 @@ export function ZaloBottomNav({
     pathname.startsWith('/register');
   const isClubsActive =
     (pathname.startsWith('/clubs') ||
+      pathname.startsWith('/explore') ||
       pathname.includes('/activities') ||
       pathname.startsWith('/social')) &&
     !pathname.includes('/tournaments') &&

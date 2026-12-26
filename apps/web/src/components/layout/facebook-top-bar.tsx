@@ -416,6 +416,13 @@ export function FacebookTopBar({
                       iconWrap: 'bg-amber-50 text-[#B45309]',
                     },
                     {
+                      title: 'Hôm nay đánh ở đâu?',
+                      desc: 'Ca Xé vé Social gần bạn',
+                      href: '/explore',
+                      icon: Zap,
+                      iconWrap: 'bg-emerald-50 text-[#0F3D2E]',
+                    },
+                    {
                       title: 'BXH VN & Thế giới',
                       desc: 'DUPR • PVNA • PPA',
                       href: '/rankings',

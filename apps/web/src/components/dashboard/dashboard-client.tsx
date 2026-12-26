@@ -535,6 +535,25 @@ export function DashboardClient({
         }
       />
 
+      {/* Explore Open Social Sessions Shortcut */}
+      <Link
+        href="/explore"
+        data-testid="clubs-explore-shortcut"
+        className="mt-3 mx-3 md:mx-0 flex items-center justify-between gap-3 rounded-2xl border border-[#C9A227]/45 bg-gradient-to-r from-[#0F3D2E] to-[#165B43] px-4 py-3 text-white shadow-xs hover:brightness-105 transition"
+      >
+        <div className="min-w-0">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#FDE68A]">
+            🔥 Hôm nay đánh ở đâu?
+          </p>
+          <p className="text-sm font-extrabold truncate">
+            Xem ca Xé vé Social đang mở gần bạn
+          </p>
+        </div>
+        <span className="inline-flex min-h-[38px] shrink-0 items-center rounded-xl bg-[#C9A227] px-3 text-xs font-extrabold text-[#0F3D2E]">
+          Mở ngay →
+        </span>
+      </Link>
+
       {/* Regional Location Bar */}
       <div
         data-testid="regional-location-bar"

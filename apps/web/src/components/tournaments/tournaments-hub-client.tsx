@@ -497,6 +497,13 @@ export function TournamentsHubClient({
         actions={
           <div className="mt-4 sm:mt-0 flex flex-wrap items-center gap-2">
             <Link
+              href="/explore"
+              data-testid="tournaments-hub-explore-link"
+              className="inline-flex h-[46px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-2xl border border-[#C9A227]/45 bg-white/10 px-4 text-[13px] font-bold text-[#FDE68A] whitespace-nowrap backdrop-blur-xs transition-colors hover:bg-white/20"
+            >
+              <span>🔥 Đánh ở đâu?</span>
+            </Link>
+            <Link
               href="/rankings"
               data-testid="tournaments-hub-rankings-link"
               className="inline-flex h-[46px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-2xl border border-white/25 bg-white/10 px-4 text-[13px] font-bold text-white whitespace-nowrap backdrop-blur-xs transition-colors hover:bg-white/20"

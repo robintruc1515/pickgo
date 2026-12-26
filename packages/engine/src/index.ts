@@ -723,3 +723,11 @@ export {
   type PlatformOrderType,
   type PlatformOrderPricing,
 } from './billing/pro-upgrade.js';
+export {
+  computeHaversineKm,
+  classifySocialTimeSlot,
+  filterExploreSessions,
+  type ExploreTimeSlot,
+  type ExploreDayFilter,
+  type ExploreSessionCandidate,
+} from './social/explore-filters.js';
