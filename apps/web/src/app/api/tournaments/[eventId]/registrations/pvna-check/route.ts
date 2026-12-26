@@ -28,10 +28,10 @@ interface PvnaCheckRequestBody {
 
 export async function POST(
   request: Request,
-  context: { params: Promise<{ id: string }> },
+  context: { params: Promise<{ eventId: string }> },
 ) {
   try {
-    const { id: tournamentId } = await context.params;
+    const { eventId: tournamentId } = await context.params;
     if (!tournamentId) {
       return NextResponse.json({ error: 'MISSING_TOURNAMENT_ID' }, { status: 400 });
     }
