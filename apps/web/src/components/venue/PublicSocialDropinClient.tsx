@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { CheckCircle2, Clock, Loader2, MapPin, Sparkles, Users } from 'lucide-react';
 import {
   formatCourtTierRangeVi,
+  normalizeZaloVoterName,
   SKILL_TIER_META,
   type SkillTierNumber,
 } from '@tournament-os/engine';
@@ -24,6 +25,7 @@ interface PublicSocialDropinClientProps {
   initialBoard: PublicSocialBoardPayload;
   publicSlug: string;
   currentUserId: string | null;
+  currentUserDisplayName?: string | null;
   initialOrderOpen?: boolean;
   initialCourtId?: string | null;
 }
@@ -32,6 +34,7 @@ export function PublicSocialDropinClient({
   initialBoard,
   publicSlug,
   currentUserId,
+  currentUserDisplayName = null,
   initialOrderOpen = false,
   initialCourtId = null,
 }: PublicSocialDropinClientProps) {
@@ -46,6 +49,8 @@ export function PublicSocialDropinClient({
   const [joining, setJoining] = useState(false);
   const [joinedEntryId, setJoinedEntryId] = useState<string | null>(null);
   const [orderSheetOpen, setOrderSheetOpen] = useState(initialOrderOpen);
+  const [showAllClaims, setShowAllClaims] = useState(false);
+  const [claimingId, setClaimingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const sessionId = board.session?.id ?? '';
@@ -117,6 +122,68 @@ export function PublicSocialDropinClient({
     const idx = sameTierWaiting.findIndex((e) => e.id === myEntry.id);
     return idx >= 0 ? idx + 1 : null;
   }, [entries, myEntry]);
+
+  const unclaimedZaloEntries = entries.filter(
+    (e) =>
+      !e.user_id &&
+      e.source_channel === 'zalo_poll' &&
+      e.checkin_status !== 'cancelled' &&
+      e.checkin_status !== 'left',
+  );
+
+  const suggestedClaimEntry = (() => {
+    if (!currentUserDisplayName || unclaimedZaloEntries.length === 0) return null;
+    const myNorm = normalizeZaloVoterName(currentUserDisplayName);
+    if (!myNorm) return null;
+    const myTokens = myNorm.split(' ').filter((t) => t.length >= 2);
+    let best: (typeof unclaimedZaloEntries)[number] | null = null;
+    let bestScore = 0;
+    for (const e of unclaimedZaloEntries) {
+      const eNorm = normalizeZaloVoterName(e.zalo_display_name || e.display_name);
+      if (!eNorm) continue;
+      if (eNorm === myNorm) return e;
+      let score = 0;
+      if (eNorm.includes(myNorm) || myNorm.includes(eNorm)) score += 3;
+      for (const t of myTokens) {
+        if (eNorm.includes(t)) score += 1;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = e;
+      }
+    }
+    return bestScore >= 1 ? best : null;
+  })();
+
+  const handleClaimZaloEntry = async (entryId: string, name: string) => {
+    if (claimingId) return;
+    setClaimingId(entryId);
+    setNotice(null);
+    try {
+      const { data, error } = await db.rpc('claim_social_session_zalo_entry', {
+        p_entry_id: entryId,
+      });
+      if (error) {
+        const msg = String(error.message || '');
+        if (msg.includes('ENTRY_ALREADY_CLAIMED')) {
+          setNotice({ type: 'err', text: 'Suất này vừa có người khác xác nhận.' });
+        } else if (msg.includes('ALREADY_IN_SESSION')) {
+          setNotice({ type: 'err', text: 'Tài khoản của bạn đã có tên trong ca này.' });
+        } else {
+          setNotice({ type: 'err', text: msg || 'Không thể nhận suất.' });
+        }
+        return;
+      }
+      if (data?.id) setJoinedEntryId(String(data.id));
+      await refresh();
+      setNotice({
+        type: 'ok',
+        text: `🙋 Đã nhận suất "${name}" thành công! Bạn đã có thể theo dõi hàng chờ & gọi nước.`,
+      });
+    } finally {
+      setClaimingId(null);
+    }
+  };
 
   const handleMemberOneTapJoin = async () => {
     if (joining) return;
@@ -253,6 +320,90 @@ export function PublicSocialDropinClient({
                 </span>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* Self-Claim Banner for Zalo Poll entries */}
+        {currentUserId && !myEntry && unclaimedZaloEntries.length > 0 && (
+          <div
+            data-testid="zalo-self-claim-card"
+            className="rounded-2xl border-2 border-[#C9A227] bg-[#FEF3C7]/75 p-4 space-y-2.5"
+          >
+            <div className="space-y-0.5">
+              <h2 className="text-sm font-extrabold text-[#0F3D2E]">
+                🙋 Bạn đã bấm bình chọn trên Zalo?
+              </h2>
+              <p className="text-[11.5px] text-amber-950">
+                Chọn đúng tên của bạn để xem hàng chờ, nhận báo gọi sân &amp; gọi nước tại sân.
+              </p>
+            </div>
+
+            {suggestedClaimEntry && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#C9A227]/60 bg-white px-3 py-2.5">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-extrabold text-[#0F3D2E]">
+                    {suggestedClaimEntry.display_name}
+                  </div>
+                  <div className="text-[10.5px] text-slate-500">
+                    Gợi ý khớp tên • {SKILL_TIER_META[suggestedClaimEntry.skill_tier].emoji}{' '}
+                    {SKILL_TIER_META[suggestedClaimEntry.skill_tier].shortName}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={claimingId === suggestedClaimEntry.id}
+                  onClick={() =>
+                    void handleClaimZaloEntry(
+                      suggestedClaimEntry.id,
+                      suggestedClaimEntry.display_name,
+                    )
+                  }
+                  className="min-h-[42px] shrink-0 rounded-xl bg-[#0F3D2E] px-3 text-xs font-extrabold text-white"
+                >
+                  {claimingId === suggestedClaimEntry.id ? 'Đang nhận...' : '🙋 Đây là tôi'}
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowAllClaims((v) => !v)}
+              className="text-xs font-bold text-[#0F3D2E] underline"
+            >
+              {showAllClaims
+                ? 'Ẩn danh sách tên chưa nhận'
+                : `Xem tất cả ${unclaimedZaloEntries.length} tên từ Zalo`}
+            </button>
+
+            {showAllClaims && (
+              <div className="max-h-60 space-y-1.5 overflow-y-auto pt-1">
+                {unclaimedZaloEntries.map((e) => (
+                  <div
+                    key={e.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-white px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-bold text-slate-900">
+                        {e.display_name}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        {SKILL_TIER_META[e.skill_tier].emoji}{' '}
+                        {SKILL_TIER_META[e.skill_tier].shortName}
+                        {e.is_flexible_tier ? ' • 🔀 Linh hoạt' : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={claimingId === e.id}
+                      onClick={() => void handleClaimZaloEntry(e.id, e.display_name)}
+                      className="min-h-[38px] shrink-0 rounded-xl border border-[#0F3D2E] bg-[#ECFDF5] px-3 text-[11px] font-extrabold text-[#0F3D2E]"
+                    >
+                      {claimingId === e.id ? '...' : '🙋 Đây là tôi'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -448,6 +599,7 @@ export function PublicSocialDropinClient({
                   }}
                 >
                   {tm.emoji} {e.display_name}
+                  {e.is_flexible_tier ? ' 🔀' : ''}
                 </span>
               );
             })}

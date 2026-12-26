@@ -105,6 +105,10 @@ export interface SocialQueueEntry {
   id: string;
   user_id?: string | null;
   display_name: string;
+  zalo_display_name?: string | null;
+  source_channel?: 'app' | 'public_link' | 'staff_counter' | 'zalo_poll';
+  voted_option_labels?: string[];
+  is_flexible_tier?: boolean;
   gender?: string | null;
   is_guest?: boolean;
   skill_tier: SkillTierNumber;

@@ -1,27 +1,38 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Loader2, X } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { Loader2, Sparkles, X } from 'lucide-react';
 import {
   formatCourtTierRangeVi,
+  suggestCourtTierOverridesFromZaloCandidates,
+  type SkillTierNumber,
   type SocialMatchingMode,
   type SocialRotationRule,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
-import type { ClubCourtRow, SocialSessionRow } from './venue-types';
+import type { ClubCourtRow, ClubMemberOption, SocialSessionRow } from './venue-types';
+import type { ZaloDraftSessionResult, ZaloSyncEntryPayload } from './ZaloPollSyncSheet';
 import { cn } from '@/lib/utils';
+
+const ZaloPollSyncSheet = dynamic(
+  () => import('./ZaloPollSyncSheet').then((m) => m.ZaloPollSyncSheet),
+  { ssr: false },
+);
 
 interface SocialSessionComposerModalProps {
   clubId: string;
   courts: ClubCourtRow[];
+  clubMembers?: ClubMemberOption[];
   defaultFee: number;
   onClose: () => void;
-  onCreated: (session: SocialSessionRow) => void;
+  onCreated: (session: SocialSessionRow, syncedZaloCount?: number) => void;
 }
 
 export function SocialSessionComposerModal({
   clubId,
   courts,
+  clubMembers = [],
   defaultFee,
   onClose,
   onCreated,
@@ -45,6 +56,30 @@ export function SocialSessionComposerModal({
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [zaloOpen, setZaloOpen] = useState(false);
+  const [pendingZaloEntries, setPendingZaloEntries] = useState<ZaloSyncEntryPayload[]>([]);
+  const [courtTierOverrides, setCourtTierOverrides] = useState<
+    Record<string, { min_tier: SkillTierNumber; max_tier: SkillTierNumber; label: string }>
+  >({});
+
+  const handleZaloDraftReady = (draft: ZaloDraftSessionResult) => {
+    setZaloOpen(false);
+    if (draft.suggestedTitle) setTitle(draft.suggestedTitle);
+    if (draft.suggestedDate) setSessionDate(draft.suggestedDate);
+    if (draft.suggestedStartTime) setStartTime(draft.suggestedStartTime);
+    if (draft.suggestedEndTime) setEndTime(draft.suggestedEndTime);
+    if (draft.selectedEntries.length > 0) {
+      setPendingZaloEntries(draft.selectedEntries);
+      if (draft.selectedEntries.length > Number(maxPlayers)) {
+        setMaxPlayers(String(Math.max(24, draft.selectedEntries.length + 4)));
+      }
+      const suggested = suggestCourtTierOverridesFromZaloCandidates(
+        courts,
+        draft.selectedEntries.map((e) => ({ skillTier: e.skill_tier })),
+      );
+      setCourtTierOverrides(suggested);
+    }
+  };
 
   const toggleCourt = (id: string) => {
     setSelectedCourtIds((prev) =>
@@ -78,7 +113,7 @@ export function SocialSessionComposerModal({
         p_rotation_rule: rotationRule,
         p_target_score: targetScore,
         p_active_court_ids: selectedCourtIds,
-        p_court_tier_overrides: {},
+        p_court_tier_overrides: courtTierOverrides,
       });
 
       if (rpcErr) {
@@ -86,7 +121,21 @@ export function SocialSessionComposerModal({
         return;
       }
 
-      onCreated(data as SocialSessionRow);
+      const created = data as SocialSessionRow;
+      let syncedZaloCount = 0;
+      if (pendingZaloEntries.length > 0 && created?.id) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { data: syncRes } = await (supabase as any).rpc(
+          'bulk_sync_social_entries_from_zalo',
+          {
+            p_session_id: created.id,
+            p_entries: pendingZaloEntries,
+          },
+        );
+        syncedZaloCount = Number(syncRes?.inserted_count ?? pendingZaloEntries.length);
+      }
+
+      onCreated(created, syncedZaloCount);
     } finally {
       setSaving(false);
     }
@@ -115,6 +164,20 @@ export function SocialSessionComposerModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 space-y-3.5">
+          <button
+            type="button"
+            data-testid="composer-open-zalo-poll-btn"
+            onClick={() => setZaloOpen(true)}
+            className="w-full min-h-[44px] px-3.5 rounded-2xl border-2 border-[#C9A227] bg-[#FEF3C7]/75 hover:bg-[#FEF3C7] text-[#0F3D2E] text-xs font-extrabold flex items-center justify-center gap-1.5"
+          >
+            <Sparkles className="w-4 h-4 text-[#C9A227]" />
+            <span>
+              {pendingZaloEntries.length > 0
+                ? `Đã nạp ${pendingZaloEntries.length} người từ Poll Zalo (chạm để sửa)`
+                : 'Tạo ca nhanh từ ảnh Poll Zalo'}
+            </span>
+          </button>
+
           {error && (
             <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-[#C81E3A]">
               {error}
@@ -292,10 +355,31 @@ export function SocialSessionComposerModal({
             className="w-full min-h-[48px] rounded-2xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-sm font-bold flex items-center justify-center gap-2"
           >
             {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>Tạo ca Xé Vé ngay</span>
+            <span>
+              {pendingZaloEntries.length > 0
+                ? `Tạo ca & nhập ${pendingZaloEntries.length} người`
+                : 'Tạo ca Xé Vé ngay'}
+            </span>
           </button>
         </form>
       </div>
+
+      {zaloOpen && (
+        <ZaloPollSyncSheet
+          open={zaloOpen}
+          mode="draft_for_new_session"
+          clubId={clubId}
+          clubRoster={clubMembers.map((m) => ({
+            userId: m.user_id,
+            playerId: m.player_id,
+            displayName: m.display_name,
+            gender: m.gender,
+            skillTier: m.skill_tier,
+          }))}
+          onClose={() => setZaloOpen(false)}
+          onDraftReady={handleZaloDraftReady}
+        />
+      )}
     </div>
   );
 }

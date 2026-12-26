@@ -25,6 +25,7 @@ import {
   buildCombinedSocialVietQrMemo,
   computeSocialEntryCombinedBill,
   formatCourtTierRangeVi,
+  formatSocialSessionSummaryForZalo,
   SKILL_TIER_META,
   suggestAutoFillAllFreeCourts,
   suggestNextCourtMatch,
@@ -39,6 +40,10 @@ import {
 
 const CourtDrinkOrderSheet = dynamic(
   () => import('./CourtDrinkOrderSheet').then((m) => m.CourtDrinkOrderSheet),
+  { ssr: false },
+);
+const ZaloPollSyncSheet = dynamic(
+  () => import('./ZaloPollSyncSheet').then((m) => m.ZaloPollSyncSheet),
   { ssr: false },
 );
 
@@ -126,6 +131,7 @@ export function SocialCourtBoardClient({
   const [canteenItems, setCanteenItems] = useState<CanteenItemLite[]>(initialCanteenItems);
   const [subTab, setSubTab] = useState<'board' | 'checkin' | 'drinks' | 'tv'>('board');
   const [counterOrderOpen, setCounterOrderOpen] = useState(false);
+  const [zaloSyncOpen, setZaloSyncOpen] = useState(false);
   const [combinedQrTarget, setCombinedQrTarget] = useState<{
     name: string;
     sessionFeeUnpaid: number;
@@ -566,21 +572,21 @@ export function SocialCourtBoardClient({
   };
 
   const copyZaloList = async () => {
-    const lines = [
-      `🏓 ${session.title} — ${clubName}`,
-      `📅 ${session.session_date} (${session.start_time.slice(0, 5)}–${session.end_time.slice(0, 5)})`,
-      `👥 Đã check-in: ${kpis.checkedInCount}/${kpis.totalCount} | Đã thu: ${formatVnd(kpis.paidSum)}`,
-      '',
-      ...entries
-        .filter((e) => e.checkin_status !== 'cancelled')
-        .map((e, i) => {
-          const tm = SKILL_TIER_META[e.skill_tier];
-          const paid = e.payment_status === 'paid' ? '✅' : '⏳';
-          return `${i + 1}. ${e.display_name} (${tm.emoji}${tm.shortName}) ${paid}`;
-        }),
-    ];
-    await navigator.clipboard.writeText(lines.join('\n')).catch(() => {});
-    setNotice({ type: 'ok', text: 'Đã copy danh sách Zalo!' });
+    const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://pickgo.live').replace(/\/$/, '');
+    const shareUrl = `${baseUrl}/social/${session.public_slug}`;
+    const text = formatSocialSessionSummaryForZalo(
+      {
+        title: `${session.title} — ${clubName}`,
+        session_date: session.session_date,
+        start_time: session.start_time,
+        end_time: session.end_time,
+        max_players: session.max_players,
+      },
+      entries,
+      shareUrl,
+    );
+    await navigator.clipboard.writeText(text).catch(() => {});
+    setNotice({ type: 'ok', text: 'Đã copy danh sách chốt Zalo kèm link PickGo!' });
   };
 
   const publicUrl =
@@ -1065,6 +1071,16 @@ export function SocialCourtBoardClient({
             {isHost && (
               <button
                 type="button"
+                data-testid="open-zalo-poll-sync-btn"
+                onClick={() => setZaloSyncOpen(true)}
+                className="w-full sm:w-auto min-h-[44px] px-3.5 rounded-xl bg-[#C9A227] hover:bg-[#b8921f] text-[#0F172A] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs"
+              >
+                <span>📥 Nhập từ Poll Zalo</span>
+              </button>
+            )}
+            {isHost && (
+              <button
+                type="button"
                 data-testid="open-add-counter-guest-btn"
                 onClick={() => setAddGuestOpen(true)}
                 className="flex-1 min-h-[44px] px-3 rounded-xl bg-[#0F3D2E] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5"
@@ -1083,11 +1099,12 @@ export function SocialCourtBoardClient({
             </button>
             <button
               type="button"
+              data-testid="copy-zalo-summary-btn"
               onClick={() => void copyZaloList()}
               className="min-h-[44px] px-3 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold inline-flex items-center gap-1.5"
             >
               <Copy className="w-4 h-4" />
-              <span>Copy Zalo</span>
+              <span>📋 Copy danh sách chốt Zalo</span>
             </button>
           </div>
 
@@ -1121,6 +1138,11 @@ export function SocialCourtBoardClient({
                         >
                           {tm.emoji} {tm.shortName}
                         </span>
+                        {entry.is_flexible_tier && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#FEF3C7] border border-[#C9A227]/60 text-[#854D0E] text-[10px] font-extrabold">
+                            🔀 Linh hoạt
+                          </span>
+                        )}
                         {bill.drinksTotalVnd > 0 && (
                           <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-[#C9A227]/50 text-[#854D0E] text-[10px] font-bold tabular-nums">
                             🥤 +{formatVnd(bill.drinksTotalVnd)} ({bill.totalItemCount} món)
@@ -1783,6 +1805,39 @@ export function SocialCourtBoardClient({
             </button>
           </div>
         </div>
+      )}
+      {zaloSyncOpen && (
+        <ZaloPollSyncSheet
+          open={zaloSyncOpen}
+          mode="sync"
+          clubId={clubId}
+          sessionId={session.id}
+          sessionTitle={session.title}
+          clubRoster={clubMembers.map((m) => ({
+            userId: m.user_id,
+            playerId: m.player_id,
+            displayName: m.display_name,
+            gender: m.gender,
+            skillTier: m.skill_tier,
+          }))}
+          existingEntries={entries.map((e) => ({
+            id: e.id,
+            user_id: e.user_id,
+            player_id: e.player_id,
+            display_name: e.display_name,
+            zalo_display_name: e.zalo_display_name,
+            checkin_status: e.checkin_status,
+          }))}
+          onClose={() => setZaloSyncOpen(false)}
+          onSynced={async (res) => {
+            setZaloSyncOpen(false);
+            await reloadSessionData();
+            setNotice({
+              type: 'ok',
+              text: `✓ Đã đồng bộ Poll Zalo: thêm mới ${res.insertedCount} người, giữ nguyên ${res.updatedExistingCount} người đã có${res.waitlistCount > 0 ? ` (${res.waitlistCount} danh sách chờ)` : ''}!`,
+            });
+          }}
+        />
       )}
     </div>
   );

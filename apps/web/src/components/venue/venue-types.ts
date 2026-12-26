@@ -63,6 +63,10 @@ export interface SocialSessionEntryRow {
   queue_joined_at: string;
   last_match_ended_at: string | null;
   checked_in_at: string | null;
+  source_channel?: 'app' | 'public_link' | 'staff_counter' | 'zalo_poll';
+  zalo_display_name?: string | null;
+  voted_option_labels?: string[];
+  is_flexible_tier?: boolean;
 }
 
 export interface SocialCourtMatchRow {

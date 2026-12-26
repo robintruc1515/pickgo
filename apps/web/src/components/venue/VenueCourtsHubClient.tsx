@@ -443,6 +443,7 @@ export function VenueCourtsHubClient({
         <SocialSessionComposerModal
           clubId={clubId}
           courts={initialCourts}
+          clubMembers={clubMembers}
           defaultFee={defaultSocialFee}
           onClose={() => setComposerOpen(false)}
           onCreated={(created) => {

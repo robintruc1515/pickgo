@@ -680,3 +680,19 @@ export {
   type WaterMatchDrinkProgressStatus,
   type WaterMatchDrinkProgress,
 } from './social/water-match-canteen.js';
+export {
+  stripDiacriticsLower,
+  cleanZaloDisplayName,
+  normalizeZaloVoterName,
+  inferSkillTierFromZaloOptionLabel,
+  parseZaloPollTextInput,
+  mergeAndMatchZaloPollVoters,
+  formatSocialSessionSummaryForZalo,
+  suggestCourtTierOverridesFromZaloCandidates,
+  type ZaloPollOptionParsed,
+  type ParsedZaloPollResult,
+  type ZaloClubRosterEntry,
+  type ZaloExistingSessionEntry,
+  type ZaloMergedVoterCandidate,
+  type ZaloPollMergeResult,
+} from './social/zalo-poll-sync.js';

@@ -121,6 +121,8 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   social_session_updated: 'Cập nhật cài đặt ca Xé vé Social',
   social_entry_payment_confirmed: 'Xác nhận thu vé ca Xé vé',
   social_court_match_assigned: 'Gọi lượt đấu Xé vé lên sân',
+  sync_social_entries_from_zalo: 'Nhập & đồng bộ danh sách từ Bình chọn Zalo',
+  claim_social_zalo_entry: 'Thành viên tự nhận suất từ Bình chọn Zalo',
   club_canteen_item_upserted: 'Cập nhật món quầy nước CLB',
   club_canteen_menu_seeded: 'Khởi tạo 8 món mẫu quầy nước CLB',
   social_drink_order_updated: 'Cập nhật trạng thái đơn nước',
