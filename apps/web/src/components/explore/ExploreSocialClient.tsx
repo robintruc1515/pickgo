@@ -1,15 +1,21 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   ArrowRight,
   Calendar,
+  Check,
+  Clock,
   Flame,
   Loader2,
   MapPin,
+  MessageCircle,
   Navigation,
+  Plus,
   RefreshCw,
+  Trash2,
   Users,
 } from 'lucide-react';
 import {
@@ -20,6 +26,48 @@ import { createClient } from '@/lib/supabase/client';
 import { StandalonePageHeader } from '@/components/layout/standalone-page-header';
 import { SmartImage } from '@/components/ui/smart-image';
 import { cn } from '@/lib/utils';
+
+const CreateSosSheet = dynamic(
+  () => import('@/components/explore/CreateSosSheet').then((m) => m.CreateSosSheet),
+  { ssr: false },
+);
+
+interface SosResponseItem {
+  id: string;
+  display_name: string;
+  avatar_url: string | null;
+  skill_tier: number | null;
+  message: string | null;
+  status: 'pending' | 'accepted' | 'declined' | 'withdrawn';
+  dm_thread_id: string | null;
+}
+
+interface SosRequestItem {
+  id: string;
+  is_mine: boolean;
+  club_name: string | null;
+  venue_name: string;
+  venue_address: string | null;
+  province: string | null;
+  play_date: string;
+  start_time: string;
+  end_time: string | null;
+  needed_slots: number;
+  filled_slots: number;
+  spots_left: number;
+  skill_tier_min: number | null;
+  skill_tier_max: number | null;
+  fee_share_vnd: number;
+  note: string | null;
+  status: string;
+  expires_at: string;
+  creator_name: string;
+  distance_km: number | null;
+  pending_responses_count: number;
+  my_response_status: string | null;
+  my_dm_thread_id: string | null;
+  responses: SosResponseItem[];
+}
 
 export interface ExploreSessionItem {
   session_id: string;
@@ -122,6 +170,113 @@ export function ExploreSocialClient({
   const [timeSlot, setTimeSlot] = useState<ExploreTimeSlot>('all');
   const [skillTier, setSkillTier] = useState<number | null>(null);
   const [onlyAvailable, setOnlyAvailable] = useState(true);
+
+  const [activeTab, setActiveTab] = useState<'sessions' | 'sos'>('sessions');
+  const [sosItems, setSosItems] = useState<SosRequestItem[]>([]);
+  const [sosTotalOpen, setSosTotalOpen] = useState(0);
+  const [sosLoading, setSosLoading] = useState(false);
+  const [sosBusyId, setSosBusyId] = useState<string | null>(null);
+  const [sosFeedback, setSosFeedback] = useState<string | null>(null);
+  const [createSosOpen, setCreateSosOpen] = useState(false);
+
+  const fetchSos = useCallback(
+    async (opts?: { lat?: number | null; lng?: number | null; province?: string; tier?: number | null }) => {
+      setSosLoading(true);
+      const { data } = await db.rpc('list_nearby_court_sos', {
+        p_lat: opts?.lat !== undefined ? opts.lat : (gps?.lat ?? null),
+        p_lng: opts?.lng !== undefined ? opts.lng : (gps?.lng ?? null),
+        p_radius_km: Math.max(radiusKm, 25),
+        p_province: (opts?.province !== undefined ? opts.province : provinceInput).trim() || null,
+        p_skill_tier: opts?.tier !== undefined ? opts.tier : skillTier,
+        p_limit: 30,
+      });
+      setSosLoading(false);
+      if (data && typeof data === 'object') {
+        setSosTotalOpen(Number(data.total_open ?? 0));
+        setSosItems(Array.isArray(data.items) ? (data.items as SosRequestItem[]) : []);
+      }
+    },
+    [db, gps, provinceInput, radiusKm, skillTier],
+  );
+
+  // Read initial ?tab=sos and ?create=1 from URL
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'sos') {
+      setActiveTab('sos');
+    }
+    if (params.get('create') === '1' && isLoggedIn) {
+      setActiveTab('sos');
+      setCreateSosOpen(true);
+    }
+    void fetchSos();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleRespondSos = async (item: SosRequestItem) => {
+    setSosBusyId(item.id);
+    setSosFeedback(null);
+    const { data, error } = await db.rpc('respond_to_court_sos', {
+      p_request_id: item.id,
+      p_message: 'Mình có thể qua đánh cùng!',
+      p_skill_tier: skillTier ?? null,
+    });
+    setSosBusyId(null);
+    if (error) {
+      setSosFeedback(error.message || 'Chưa gửi được yêu cầu vào slot.');
+      return;
+    }
+    if (data?.notify_user_id) {
+      void fetch('/api/social/sos-partner-notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'sos_response',
+          targetUserId: String(data.notify_user_id),
+          body: `Có người xin vào slot tại ${item.venue_name}`,
+          url: '/explore?tab=sos',
+        }),
+      }).catch(() => {});
+    }
+    setSosFeedback(`Đã gửi yêu cầu vào slot tại ${item.venue_name}!`);
+    await fetchSos();
+  };
+
+  const handleReviewSos = async (resp: SosResponseItem, venueName: string, decision: 'accepted' | 'declined') => {
+    setSosBusyId(resp.id);
+    setSosFeedback(null);
+    const { data, error } = await db.rpc('review_court_sos_response', {
+      p_response_id: resp.id,
+      p_decision: decision,
+    });
+    setSosBusyId(null);
+    if (error) {
+      setSosFeedback(error.message || 'Không duyệt được phản hồi.');
+      return;
+    }
+    if (decision === 'accepted' && data?.notify_user_id) {
+      void fetch('/api/social/sos-partner-notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'sos_accepted',
+          targetUserId: String(data.notify_user_id),
+          body: `Chủ kèo đã duyệt slot tại ${venueName}`,
+          url: data.dm_thread_id ? `/messages?thread=${data.dm_thread_id}` : '/explore?tab=sos',
+        }),
+      }).catch(() => {});
+      setSosFeedback(`Đã duyệt ${resp.display_name} và mở khung tin nhắn!`);
+    }
+    await fetchSos();
+  };
+
+  const handleCancelSos = async (item: SosRequestItem) => {
+    setSosBusyId(item.id);
+    await db.rpc('cancel_court_sos_request', { p_request_id: item.id });
+    setSosBusyId(null);
+    await fetchSos();
+  };
 
   const fetchSessions = useCallback(
     async (opts?: {
@@ -274,6 +429,37 @@ export function ExploreSocialClient({
       />
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-3 sm:px-4 pt-3 space-y-3">
+        {/* Top Mode Tabs: Ca Xé Vé | SOS Thiếu Chân Gấp */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setActiveTab('sessions')}
+            className={cn(
+              'min-h-[44px] rounded-xl px-2 text-xs sm:text-sm font-extrabold transition',
+              activeTab === 'sessions'
+                ? 'bg-[#0F3D2E] text-white shadow-xs'
+                : 'text-slate-700 hover:bg-slate-50',
+            )}
+          >
+            🔥 Ca Xé Vé
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('sos');
+              void fetchSos();
+            }}
+            className={cn(
+              'min-h-[44px] rounded-xl px-2 text-xs sm:text-sm font-extrabold transition tabular-nums',
+              activeTab === 'sos'
+                ? 'bg-[#C81E3A] text-white shadow-xs'
+                : 'text-[#9F1239] hover:bg-rose-50',
+            )}
+          >
+            🆘 Thiếu Chân Gấp{sosTotalOpen > 0 ? ` (${sosTotalOpen})` : ''}
+          </button>
+        </div>
+
         {/* Location bar */}
         <div className="rounded-2xl border border-[#C9A227]/35 bg-white p-3 shadow-xs space-y-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -351,7 +537,8 @@ export function ExploreSocialClient({
           )}
         </div>
 
-        {/* Filter Row 1: Day, Time Slot, Availability */}
+        {/* Filter Row 1: Day, Time Slot, Availability (sessions tab only) */}
+        {activeTab === 'sessions' && (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
           {[
             { active: dayFilter === 'all' && timeSlot === 'all', label: 'Tất cả', onClick: () => applyFilter({ day: 'all', slot: 'all' }) },
@@ -377,6 +564,7 @@ export function ExploreSocialClient({
             </button>
           ))}
         </div>
+        )}
 
         {/* Filter Row 2: Skill Tiers */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
@@ -409,6 +597,209 @@ export function ExploreSocialClient({
           ))}
         </div>
 
+        {/* Content Body by Active Tab */}
+        {activeTab === 'sos' ? (
+          <div className="space-y-3 pt-1">
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50/80 p-3">
+              <div className="min-w-0">
+                <p className="text-xs font-black text-[#9F1239]">Thiếu 1–2 người phút chót?</p>
+                <p className="text-[11px] text-rose-800/90">
+                  Đăng tin gấp quanh bạn — không lộ SĐT cá nhân
+                </p>
+              </div>
+              {isLoggedIn ? (
+                <button
+                  type="button"
+                  onClick={() => setCreateSosOpen(true)}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl bg-[#C81E3A] px-3.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#a91830]"
+                >
+                  <Plus className="h-4 w-4" />
+                  Gọi thiếu chân
+                </button>
+              ) : (
+                <Link
+                  href="/login?next=%2Fexplore%3Ftab%3Dsos%26create%3D1"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl bg-[#C81E3A] px-3.5 text-xs font-extrabold text-white"
+                >
+                  <Plus className="h-4 w-4" />
+                  Đăng tin
+                </Link>
+              )}
+            </div>
+
+            {sosFeedback && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-[#0F3D2E]">
+                {sosFeedback}
+              </div>
+            )}
+
+            {sosLoading ? (
+              <div className="space-y-3">
+                {[1, 2].map((i) => (
+                  <div key={i} className="h-32 rounded-2xl bg-slate-200/80 animate-pulse" />
+                ))}
+              </div>
+            ) : sosItems.length === 0 ? (
+              <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center space-y-2.5">
+                <p className="text-3xl">🆘</p>
+                <h2 className="text-sm font-extrabold text-[#0F172A]">
+                  Hiện chưa có tin gọi thiếu chân quanh bạn
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Bấm nút <strong>Gọi thiếu chân</strong> ở trên nếu đội bạn đang thiếu người ra sân hôm nay!
+                </p>
+              </div>
+            ) : (
+              sosItems.map((item) => (
+                <article
+                  key={item.id}
+                  className="rounded-2xl border border-rose-200/80 bg-white p-3.5 shadow-xs space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#C81E3A] px-2.5 py-0.5 text-[11px] font-extrabold text-white tabular-nums">
+                        <Clock className="h-3 w-3" />
+                        {formatDateLabel(item.play_date, todayStr)} • {item.start_time}
+                        {item.end_time ? `–${item.end_time}` : ''}
+                      </span>
+                      <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-extrabold text-amber-800 tabular-nums">
+                        Cần {item.spots_left} người
+                      </span>
+                      {item.distance_km !== null && (
+                        <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-[#0F3D2E] tabular-nums">
+                          {item.distance_km} km
+                        </span>
+                      )}
+                    </div>
+                    <span className="shrink-0 text-sm font-extrabold text-[#0F3D2E] tabular-nums">
+                      {item.fee_share_vnd > 0 ? fmtVnd(item.fee_share_vnd) : 'Miễn phí'}
+                    </span>
+                  </div>
+
+                  <div>
+                    <h3 className="text-[15px] font-extrabold text-[#0F172A]">{item.venue_name}</h3>
+                    <p className="text-xs text-slate-600">
+                      Chủ kèo: <strong>{item.creator_name}</strong>
+                      {item.province ? ` • ${item.province}` : ''}
+                      {item.skill_tier_min || item.skill_tier_max
+                        ? ` • Bậc ${item.skill_tier_min ?? 1}–${item.skill_tier_max ?? 4}`
+                        : ''}
+                    </p>
+                    {item.note && (
+                      <p className="mt-1.5 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                        {item.note}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Creator responses management */}
+                  {item.is_mine && (
+                    <div className="space-y-2 border-t border-slate-100 pt-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-[#0F3D2E]">
+                          Người đăng ký ({item.responses?.length ?? 0})
+                        </span>
+                        <button
+                          type="button"
+                          disabled={sosBusyId === item.id}
+                          onClick={() => handleCancelSos(item)}
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-rose-200 px-2.5 text-xs font-bold text-[#C81E3A]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Hủy tin
+                        </button>
+                      </div>
+                      {(item.responses ?? []).map((resp) => (
+                        <div
+                          key={resp.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-slate-900">
+                              {resp.display_name}
+                              {resp.skill_tier ? ` • Bậc ${resp.skill_tier}` : ''}
+                            </p>
+                            {resp.message && (
+                              <p className="text-[11px] text-slate-600">{resp.message}</p>
+                            )}
+                          </div>
+                          {resp.status === 'pending' ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={sosBusyId === resp.id}
+                                onClick={() => handleReviewSos(resp, item.venue_name, 'declined')}
+                                className="min-h-[36px] rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-600"
+                              >
+                                Từ chối
+                              </button>
+                              <button
+                                type="button"
+                                disabled={sosBusyId === resp.id}
+                                onClick={() => handleReviewSos(resp, item.venue_name, 'accepted')}
+                                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#0F3D2E] px-2.5 text-[11px] font-bold text-white"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                Duyệt
+                              </button>
+                            </div>
+                          ) : resp.status === 'accepted' && resp.dm_thread_id ? (
+                            <Link
+                              href={`/messages?thread=${resp.dm_thread_id}`}
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-emerald-100 px-2.5 text-[11px] font-bold text-[#0F3D2E]"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              Nhắn tin
+                            </Link>
+                          ) : (
+                            <span className="text-[11px] font-bold text-slate-500">Đã từ chối</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Non-creator actions */}
+                  {!item.is_mine && (
+                    <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
+                      {!isLoggedIn ? (
+                        <Link
+                          href="/login?next=%2Fexplore%3Ftab%3Dsos"
+                          className="inline-flex min-h-[42px] items-center rounded-xl bg-[#0F3D2E] px-4 text-xs font-extrabold text-white"
+                        >
+                          Đăng nhập để xin slot
+                        </Link>
+                      ) : item.my_response_status === 'accepted' && item.my_dm_thread_id ? (
+                        <Link
+                          href={`/messages?thread=${item.my_dm_thread_id}`}
+                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 text-xs font-extrabold text-white"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                          Nhắn tin hẹn sân
+                        </Link>
+                      ) : item.my_response_status === 'pending' ? (
+                        <span className="inline-flex min-h-[40px] items-center rounded-xl border border-amber-200 bg-amber-50 px-3 text-xs font-bold text-amber-800">
+                          Đã gửi yêu cầu — chờ chủ kèo duyệt
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={sosBusyId === item.id}
+                          onClick={() => handleRespondSos(item)}
+                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#C81E3A] px-4 text-xs font-extrabold text-white hover:bg-[#a91830] disabled:opacity-60"
+                        >
+                          {sosBusyId === item.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                          Xin vào slot ngay
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </article>
+              ))
+            )}
+          </div>
+        ) : (
+        <>
         {/* Sessions List */}
         {loading ? (
           <div className="space-y-3 pt-1">
@@ -556,7 +947,22 @@ export function ExploreSocialClient({
             })}
           </div>
         )}
+        </>
+        )}
       </main>
+
+      {createSosOpen && (
+        <CreateSosSheet
+          open={createSosOpen}
+          onClose={() => setCreateSosOpen(false)}
+          onCreated={() => {
+            setActiveTab('sos');
+            void fetchSos();
+          }}
+          defaultGps={gps}
+          defaultProvince={provinceInput}
+        />
+      )}
     </div>
   );
 }

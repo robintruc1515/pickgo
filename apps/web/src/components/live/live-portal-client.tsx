@@ -23,6 +23,7 @@ import {
   computeClubVsClubSummary,
   computeStandings,
   DEFAULT_CLUB_VS_CLUB_BATTLE_CONFIG,
+  isCategoryEligibleForPartnerFinder,
   parseClubVsClubBattleConfig,
   parseRandomPartner8RotationConfig,
   parseScoringRules,
@@ -119,6 +120,13 @@ const ClubBattleMatchCenter = dynamic(
       (m) => m.ClubBattleMatchCenter,
     ),
   { ssr: false, loading: DynamicPanelSkeleton },
+);
+const TournamentPartnerFinderSheet = dynamic(
+  () =>
+    import('@/components/tournaments/TournamentPartnerFinderSheet').then(
+      (m) => m.TournamentPartnerFinderSheet,
+    ),
+  { ssr: false },
 );
 const RandomPartner8Center = dynamic(
   () =>
@@ -431,6 +439,7 @@ export function LivePortalClient({
   const [courtsState, setCourtsState] = useState<LiveCourt[]>(courts);
   const [watchingCourtId, setWatchingCourtId] = useState<string | null>(null);
   const [tournamentStatusState, setTournamentStatusState] = useState<string>(tournament.status);
+  const [partnerFinderOpen, setPartnerFinderOpen] = useState(false);
   const [logoUrl, setLogoUrl] = useState<string | null>(tournament.logoUrl ?? null);
   const [playerScoreMode, setPlayerScoreMode] = useState<'director_only' | 'player_submit_confirm'>(
     tournament.playerScoreMode ?? 'director_only',
@@ -1961,6 +1970,30 @@ export function LivePortalClient({
           venueChangeNote={venueChangeNoteState}
           venueChangedAt={venueChangedAtState}
         />
+        {['draft', 'open', 'registration_open'].includes(tournamentStatusState) &&
+          selectedCategory &&
+          isCategoryEligibleForPartnerFinder({
+            type: selectedCategory.type,
+            format: selectedCategory.format,
+          }) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#C9A227]/45 bg-[#FEF3C7]/45 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-[#0F3D2E]">
+                  🤝 Tìm đồng đội cho nội dung {selectedCategory.name}
+                </p>
+                <p className="text-[11px] text-slate-700">
+                  Ghép cặp nhanh rồi điền thẳng vào phiếu đăng ký.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPartnerFinderOpen(true)}
+                className="inline-flex min-h-[40px] shrink-0 items-center justify-center rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-extrabold text-white"
+              >
+                Bảng tìm Partner
+              </button>
+            </div>
+          )}
         {rosterState.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs">
             <div className="flex items-center gap-2 min-w-0">
@@ -3436,6 +3469,18 @@ export function LivePortalClient({
         );
       })()}
     </div>
+    {partnerFinderOpen && selectedCategory && (
+      <TournamentPartnerFinderSheet
+        open={partnerFinderOpen}
+        onClose={() => setPartnerFinderOpen(false)}
+        tournamentId={tournament.id}
+        tournamentSlug={tournament.slug}
+        categoryId={selectedCategory.id}
+        categoryName={selectedCategory.name}
+        categoryType={selectedCategory.type}
+        isLoggedIn={Boolean(resolvedUserId)}
+      />
+    )}
     {resolvedUserId && (
       <Suspense fallback={null}>
         <ZaloBottomNav

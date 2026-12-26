@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
@@ -28,6 +29,7 @@ import {
   evaluatePartnerEligibility,
   getPartnerBlacklistStatusMap,
   getRequiredPartnerGender,
+  isCategoryEligibleForPartnerFinder,
   normalizeVietnameseForMatch,
   parseDrawRules,
   type BlacklistPairEntry,
@@ -51,6 +53,13 @@ import { RegistrationPaymentCard } from '@/components/register/registration-paym
 import { VenueChangeBanner } from '@/components/tournaments/venue-change-banner';
 import { TeamBattleSquadRegistrationForm } from '@/components/register/team-battle-squad-form';
 import { ClubBattleLineupBuilder } from '@/components/tournaments/club-battle-lineup-builder';
+const TournamentPartnerFinderSheet = dynamic(
+  () =>
+    import('@/components/tournaments/TournamentPartnerFinderSheet').then(
+      (m) => m.TournamentPartnerFinderSheet,
+    ),
+  { ssr: false },
+);
 import {
   formatVietnameseDate,
   type TournamentPaymentConfig,
@@ -94,6 +103,7 @@ interface CategoryOption {
   team_size?: number;
   team_battle_config?: unknown;
   club_battle_config?: unknown;
+  pvna_rules?: unknown;
 }
 
 interface PublicClubPlayer {
@@ -172,6 +182,24 @@ export function RegistrationForm({
     entry: BlacklistPairEntry;
   } | null>(null);
   const [partnerName, setPartnerName] = useState('');
+  const [partnerFinderOpen, setPartnerFinderOpen] = useState(false);
+
+  // Prefill partner from URL query params (?partnerName=...&partnerPlayerId=...)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const qName = params.get('partnerName')?.trim();
+    const qId = params.get('partnerPlayerId')?.trim();
+    if (qName) {
+      setPartnerName((prev) => prev || qName);
+      if (qId) {
+        setSelectedPartnerId((prev) => prev || qId);
+      } else {
+        setPartnerEntryMode('guest');
+        setGuestPartnerName((prev) => prev || qName);
+      }
+    }
+  }, []);
 
   // Guest partner (without PickGo app) fields
   const [guestPartnerName, setGuestPartnerName] = useState('');
@@ -395,6 +423,17 @@ export function RegistrationForm({
       (drawRules.enforce_blacklist && drawRules.team_formation_mode === 'random_draw'));
 
   const showPartnerPicker = isDoubles && !isRandomDrawOnly;
+  const showPartnerFinder =
+    !isRandomDrawOnly &&
+    isCategoryEligibleForPartnerFinder(
+      selectedCategory
+        ? {
+            type: selectedCategory.type,
+            format: selectedCategory.format,
+            draw_rules: rpcDrawRules ?? selectedCategory.draw_rules,
+          }
+        : null,
+    );
   const showBlacklistUI =
     drawRules.rr_variant === 'choose_partner_blacklist' || drawRules.enforce_blacklist;
   const activeBlacklistCount = useMemo(
@@ -1355,6 +1394,26 @@ export function RegistrationForm({
                 )}
 
                 {/* Chế độ Self-Register / Hybrid: Partner Picker (Trong danh bạ CLB | Chưa có app PickGo) */}
+                {showPartnerFinder && selectedCategory && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#C9A227]/45 bg-[#FEF3C7]/45 px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#0F3D2E]">
+                        🤝 Chưa có đồng đội đánh cùng?
+                      </p>
+                      <p className="text-[11px] text-slate-700">
+                        Mở bảng tìm Partner cùng trình &amp; tự điền vào phiếu khi chốt cặp.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPartnerFinderOpen(true)}
+                      className="inline-flex min-h-[42px] shrink-0 items-center justify-center rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-extrabold text-white hover:bg-[#165B43]"
+                    >
+                      Tìm Partner ngay
+                    </button>
+                  </div>
+                )}
+
                 {showPartnerPicker && (
                   <div
                     data-testid="partner-picker-section"
@@ -1904,6 +1963,30 @@ export function RegistrationForm({
           </Card>
         )}
       </div>
+      {partnerFinderOpen && selectedCategory && (
+        <TournamentPartnerFinderSheet
+          open={partnerFinderOpen}
+          onClose={() => setPartnerFinderOpen(false)}
+          tournamentId={tournament.id}
+          tournamentSlug={tournament.slug}
+          categoryId={selectedCategory.id}
+          categoryName={selectedCategory.name}
+          categoryType={selectedCategory.type}
+          pvnaRulesRaw={selectedCategory.pvna_rules}
+          isLoggedIn={Boolean(userId)}
+          onPrefillPartner={({ displayName, playerId }) => {
+            if (playerId && clubPlayers.some((p) => p.id === playerId)) {
+              setPartnerEntryMode('directory');
+              setSelectedPartnerId(playerId);
+              setPartnerName(displayName);
+            } else {
+              setPartnerEntryMode('guest');
+              setGuestPartnerName(displayName);
+              setPartnerName(displayName);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

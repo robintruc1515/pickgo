@@ -744,3 +744,14 @@ export {
   type WrappedPersonaKey,
   type WrappedPersonaResult,
 } from './wrapped/pickgo-wrapped.js';
+export {
+  isSosExpired,
+  computeSosExpiresAtVn,
+  isCategoryEligibleForPartnerFinder,
+  evaluatePartnerPairPvna,
+  type SosRequestStatus,
+  type SosExpiryInput,
+  type PartnerCategoryEligibilityInput,
+  type PartnerPairPvnaInput,
+  type PartnerPairPvnaEvaluation,
+} from './social/sos-and-partner.js';

@@ -111,9 +111,10 @@ export default async function PublicRegisterPage({
     }
   }
 
-  const { data: categories } = await supabase
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: categories } = await (supabase as any)
     .from('categories')
-    .select('id, name, type, format, draw_rules, team_size, team_battle_config, club_battle_config')
+    .select('id, name, type, format, draw_rules, team_size, team_battle_config, club_battle_config, pvna_rules')
     .eq('tournament_id', tournament.id)
     .order('created_at', { ascending: true });
 

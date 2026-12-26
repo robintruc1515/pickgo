@@ -158,8 +158,17 @@ function UnifiedFeedInner({
     <div className="w-full md:max-w-2xl md:mx-auto space-y-0 pb-6 md:pb-10">
       <FestiveGreetingStrip />
 
-      <div className="px-3 pt-2.5 md:px-0">
+      <div className="px-3 pt-2.5 md:px-0 space-y-2">
         <WrappedEntryBanner dismissible />
+        <Link
+          href="/explore?tab=sos"
+          className="flex min-h-[44px] items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50/90 px-3.5 py-2 text-xs font-extrabold text-[#9F1239] hover:bg-rose-100 transition"
+        >
+          <span>🆘 Thiếu chân gấp? Xem hoặc đăng tin gọi người ngay</span>
+          <span className="shrink-0 rounded-full bg-[#C81E3A] px-2.5 py-1 text-[11px] font-bold text-white">
+            Mở SOS
+          </span>
+        </Link>
       </div>
 
       {/* 1-Tap Quick Filter Chip Strip (>= 2 clubs) */}
