@@ -76,6 +76,7 @@ export async function updateSession(request: NextRequest) {
     '/overlay',
     '/rankings',
     '/news',
+    '/explore',
     '/memories/share',
     '/api/og',
     '/api/push/dispatch',
@@ -83,6 +84,7 @@ export async function updateSession(request: NextRequest) {
     '/api/cron/cleanup-expired-tournaments',
     '/api/cron/sync-external-rankings',
     '/api/cron/sync-external-avatars',
+    '/api/cron/check-club-pro-expiry',
     '/api/cron/daily',
     '/api/referee/promote-match',
   ];
