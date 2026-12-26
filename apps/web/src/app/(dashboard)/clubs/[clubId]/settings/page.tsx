@@ -6,6 +6,7 @@ import { ClubOptionsPanel, type ClubPermissions } from '@/components/clubs/club-
 import { ClubHonorsAdminPanel } from '@/components/clubs/club-honors-admin-panel';
 import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 import { ClubPlanStatusCard } from '@/components/clubs/club-plan-status-card';
+import { VenueOwnerSettingsCard } from '@/components/venue/VenueOwnerSettingsCard';
 import { loadClubEffectiveEntitlements } from '@/lib/clubs/load-club-entitlements';
 
 const DEFAULT_PERMS: ClubPermissions = {
@@ -35,10 +36,11 @@ export default async function ClubSettingsPage({
     { data: memberProfiles },
     clubEntitlements,
   ] = await Promise.all([
-    supabase
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase as any)
       .from('clubs')
       .select(
-        'id, name, description, motto, logo_url, chat_wallpaper_url, invite_code, invite_link_enabled, require_member_approval, permissions, location_label, region_city, region_district, home_venue_id, home_venue_name, home_maps_url, lat, lng, location_source',
+        'id, name, description, motto, logo_url, chat_wallpaper_url, invite_code, invite_link_enabled, require_member_approval, permissions, location_label, region_city, region_district, home_venue_id, home_venue_name, home_maps_url, lat, lng, location_source, is_venue_owner, venue_operating_hours, default_social_fee',
       )
       .eq('id', clubId)
       .single(),
@@ -151,6 +153,13 @@ export default async function ClubSettingsPage({
         />
       )}
       <ClubPlanStatusCard entitlements={clubEntitlements} />
+      <VenueOwnerSettingsCard
+        clubId={clubId}
+        initialIsVenueOwner={Boolean(club.is_venue_owner)}
+        initialOperatingHours={club.venue_operating_hours ?? null}
+        initialDefaultSocialFee={Number(club.default_social_fee ?? 50000)}
+        canToggle={access.effectiveRole === 'owner' || isPlatformAdmin}
+      />
       <ClubOptionsPanel
         club={{
           ...club,

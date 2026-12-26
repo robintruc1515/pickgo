@@ -69,6 +69,7 @@ export async function updateSession(request: NextRequest) {
   const isPublicAutoStartEndpoint = /^\/api\/tournaments\/[^/]+\/group-draw\/auto-start\/?$/.test(
     pathname,
   );
+  const isPublicSocialTvPath = /^\/clubs\/[^/]+\/social\/[^/]+\/tv\/?$/.test(pathname);
   const skipMiddlewareAuthPaths = [
     '/live',
     '/referee',
@@ -87,6 +88,7 @@ export async function updateSession(request: NextRequest) {
   ];
   if (
     isPublicAutoStartEndpoint ||
+    isPublicSocialTvPath ||
     skipMiddlewareAuthPaths.some((p) => pathname === p || pathname.startsWith(`${p}/`))
   ) {
     return NextResponse.next({ request });
@@ -109,6 +111,7 @@ export async function updateSession(request: NextRequest) {
     '/invite-btc',
     '/news',
     '/memories/share',
+    '/social',
     '/api/og',
     '/api/push/dispatch',
     '/api/cron/news-bot',

@@ -56,6 +56,7 @@ import { ClubLogoUploadSheet } from './club-logo-upload-sheet';
 import { ClubJoinPolicySwitch } from './club-join-policy-switch';
 import { ClubRolesSheet } from './club-roles-sheet';
 import { ClubFeatureGate } from './club-feature-gate';
+import { VenueOwnerSettingsCard } from '@/components/venue/VenueOwnerSettingsCard';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import {
   ChristmasFairyLights,
@@ -104,6 +105,9 @@ export interface ClubDetailInfo {
   recruiting_note?: string | null;
   chat_wallpaper_url: string | null;
   permissions: ClubPermissions;
+  is_venue_owner?: boolean;
+  venue_operating_hours?: { open?: string; close?: string } | null;
+  default_social_fee?: number | null;
 }
 
 export interface ClubTournamentItem {
@@ -970,6 +974,16 @@ export function ClubDetailClient({
             <span>Kèo nước</span>
           </Link>
 
+          {(club.is_venue_owner || isPlatformAdmin) && (
+            <Link
+              href={`/clubs/${club.slug || club.id}/courts`}
+              data-testid="club-tab-venue-courts"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#0F3D2E]/30 bg-[#ECFDF5] px-4 text-xs font-bold text-[#0F3D2E] hover:bg-[#0F3D2E] hover:text-white transition"
+            >
+              <span>🏟️ Sân &amp; Xé vé</span>
+            </Link>
+          )}
+
           {isStaff && (
             <button
               type="button"
@@ -1265,6 +1279,14 @@ export function ClubDetailClient({
         {/* TAB 4: SETTINGS & DANGER ZONE */}
         {tab === 'settings' && isStaff && (
           <div className="space-y-4 px-3 pt-3 md:p-0">
+            <VenueOwnerSettingsCard
+              clubId={club.id}
+              initialIsVenueOwner={Boolean(club.is_venue_owner)}
+              initialOperatingHours={club.venue_operating_hours ?? null}
+              initialDefaultSocialFee={Number(club.default_social_fee ?? 50000)}
+              canToggle={myRole === 'owner' || isPlatformAdmin}
+              onUpdated={() => router.refresh()}
+            />
             <form
               onSubmit={handleSaveSettings}
               className="space-y-4 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-sm"

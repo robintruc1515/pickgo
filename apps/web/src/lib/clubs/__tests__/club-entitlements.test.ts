@@ -13,9 +13,9 @@ import {
 } from '../club-entitlements';
 
 describe('club-entitlements helpers', () => {
-  it('defines all 10 standardized club feature keys and 8 tournament format keys', () => {
-    expect(CLUB_FEATURE_KEYS).toHaveLength(10);
-    expect(CLUB_FEATURE_CATALOG).toHaveLength(10);
+  it('defines all 11 standardized club feature keys and 8 tournament format keys', () => {
+    expect(CLUB_FEATURE_KEYS).toHaveLength(11);
+    expect(CLUB_FEATURE_CATALOG).toHaveLength(11);
     expect(new Set(CLUB_FEATURE_CATALOG.map((item) => item.key))).toEqual(
       new Set(CLUB_FEATURE_KEYS),
     );

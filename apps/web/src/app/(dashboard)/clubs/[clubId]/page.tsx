@@ -40,10 +40,11 @@ export default async function ClubDetailPage({
   if (!ctx) redirect('/login?reauth=1');
   const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
 
-  const baseClubQuery = supabase
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const baseClubQuery = (supabase as any)
     .from('clubs')
     .select(
-      'id, name, slug, logo_url, description, invite_code, invite_link_enabled, require_member_approval, chat_wallpaper_url, permissions, is_recruiting, location_label, recruiting_note, region_city, region_district, home_venue_id, home_venue_name, home_maps_url, lat, lng, location_source',
+      'id, name, slug, logo_url, description, invite_code, invite_link_enabled, require_member_approval, chat_wallpaper_url, permissions, is_recruiting, location_label, recruiting_note, region_city, region_district, home_venue_id, home_venue_name, home_maps_url, lat, lng, location_source, is_venue_owner, venue_operating_hours, default_social_fee',
     )
     .is('deleted_at', null)
     .neq('status', 'archived');
@@ -170,7 +171,7 @@ export default async function ClubDetailPage({
     };
   });
 
-  const [{ data: clubTopRows }, { data: clubBadgeRows }] = await Promise.all([
+  const [{ data: clubTopRows }, { data: clubBadgeRows }, { data: activeSocialSession }] = await Promise.all([
     supabase
       .from('club_top_tier_honors')
       .select('top_rank, title_label, tier_code, tier_name, player_id, profile_id, players(name)')
@@ -181,6 +182,15 @@ export default async function ClubDetailPage({
       .select('player_id, profile_id, tier_code, tier_name, tier_order, players(name)')
       .eq('club_id', resolvedClubId)
       .not('player_id', 'is', null),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase as any)
+      .from('social_sessions')
+      .select('id, title, session_date, start_time, end_time, max_players, member_fee, guest_fee, public_slug, status, matching_mode')
+      .eq('club_id', resolvedClubId)
+      .in('status', ['open', 'in_progress'])
+      .order('session_date', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
   ]);
 
   const topHonors: ClubTopHonorItem[] = (clubTopRows ?? []).map((row) => ({
@@ -209,6 +219,28 @@ export default async function ClubDetailPage({
   return (
     <div className="space-y-0 md:space-y-4">
       <ClubLiveBanner clubId={club.id} clubPathSegment={club.slug || club.id} />
+      {activeSocialSession && (
+        <div className="mx-3 mt-3 md:mx-0 rounded-2xl bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white p-3.5 shadow-sm flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#FDE68A]">
+              🏓 Ca Xé Vé hôm nay
+            </div>
+            <div className="text-sm font-extrabold truncate">{activeSocialSession.title}</div>
+            <div className="text-[11px] text-emerald-100 tabular-nums">
+              {String(activeSocialSession.session_date)} ·{' '}
+              {String(activeSocialSession.start_time ?? '').slice(0, 5)}–
+              {String(activeSocialSession.end_time ?? '').slice(0, 5)} · Vé{' '}
+              {Math.round(Number(activeSocialSession.member_fee ?? 0)).toLocaleString('vi-VN')}đ
+            </div>
+          </div>
+          <a
+            href={`/social/${activeSocialSession.public_slug}`}
+            className="min-h-[42px] px-4 rounded-xl bg-[#C9A227] hover:bg-[#b8921f] text-[#0F172A] text-xs font-extrabold inline-flex items-center justify-center shrink-0 transition"
+          >
+            Đăng ký 1 chạm
+          </a>
+        </div>
+      )}
       <ClubDetailClient
         club={{
           id: club.id,
@@ -232,6 +264,13 @@ export default async function ClubDetailPage({
           recruiting_note: club.recruiting_note ?? null,
           chat_wallpaper_url: club.chat_wallpaper_url ?? null,
           permissions: (club.permissions as ClubPermissions | null) ?? DEFAULT_PERMS,
+          is_venue_owner: Boolean((club as { is_venue_owner?: boolean }).is_venue_owner),
+          venue_operating_hours:
+            (club as { venue_operating_hours?: { open?: string; close?: string } | null })
+              .venue_operating_hours ?? null,
+          default_social_fee: Number(
+            (club as { default_social_fee?: number | null }).default_social_fee ?? 50000,
+          ),
         }}
         myUserId={user.id}
         myRole={access.effectiveRole}

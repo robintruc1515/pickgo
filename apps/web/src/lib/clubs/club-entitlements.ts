@@ -9,6 +9,7 @@ export const CLUB_FEATURE_KEYS = [
   'awards_titles_custom',
   'dropin_open_play',
   'memory_vault_extended',
+  'venue_court_management',
 ] as const;
 
 export type ClubFeatureKey = (typeof CLUB_FEATURE_KEYS)[number];
@@ -81,6 +82,12 @@ export const CLUB_FEATURE_CATALOG: ClubFeatureMeta[] = [
     key: 'memory_vault_extended',
     label: 'Bảo tàng Kỷ niệm dung lượng lớn',
     description: 'Lưu trữ album ảnh kỷ niệm chất lượng cao và lịch sử các mùa giải.',
+    defaultPro: true,
+  },
+  {
+    key: 'venue_court_management',
+    label: 'Quản lý Cụm Sân & Điều hành Xé vé Chủ Sân',
+    description: 'Quản lý sân vật lý, mở ca xé vé Social, xếp sân tự động theo 4 bậc vợt và màn hình TV sân.',
     defaultPro: true,
   },
 ];

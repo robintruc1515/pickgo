@@ -634,3 +634,26 @@ export {
   type ExtractedMapsInput,
   type ExtractedMapsHtmlCoords,
 } from './geo/google-maps-parser.js';
+
+export {
+  SKILL_TIER_META,
+  normalizeSkillTierNumber,
+  formatCourtTierRangeVi,
+  getWaitSeconds,
+  sortFairQueue,
+  suggestNextCourtMatch,
+  suggestAutoFillAllFreeCourts,
+  calculateTierDistribution,
+  type SkillTierNumber,
+  type SocialMatchingMode,
+  type SocialRotationRule,
+  type SocialCourtStatus,
+  type SocialEntryCheckinStatus,
+  type SkillTierMeta,
+  type SocialCourtConfig,
+  type SocialQueueEntry,
+  type SocialRecentMatch,
+  type SuggestedCourtMatch,
+  type TierDistributionRecommendation,
+  type TierDistributionSummary,
+} from './social/court-scheduler.js';

@@ -1,0 +1,375 @@
+'use client';
+
+import { useCallback, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { CheckCircle2, Clock, Loader2, MapPin, Sparkles, Users } from 'lucide-react';
+import {
+  formatCourtTierRangeVi,
+  SKILL_TIER_META,
+  type SkillTierNumber,
+} from '@tournament-os/engine';
+import { createClient } from '@/lib/supabase/client';
+import { useRealtimeResync } from '@/hooks/use-realtime-resync';
+import type { PublicSocialBoardPayload } from './SocialTvBoardClient';
+import { buildVietQrUrl, formatVnd } from './venue-types';
+import { cn } from '@/lib/utils';
+
+interface PublicSocialDropinClientProps {
+  initialBoard: PublicSocialBoardPayload;
+  publicSlug: string;
+  currentUserId: string | null;
+}
+
+export function PublicSocialDropinClient({
+  initialBoard,
+  publicSlug,
+  currentUserId,
+}: PublicSocialDropinClientProps) {
+  const supabase = useMemo(() => createClient(), []);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db = supabase as any;
+
+  const [board, setBoard] = useState<PublicSocialBoardPayload>(initialBoard);
+  const [guestName, setGuestName] = useState('');
+  const [guestGender, setGuestGender] = useState<'male' | 'female'>('male');
+  const [guestTier, setGuestTier] = useState<SkillTierNumber>(2);
+  const [joining, setJoining] = useState(false);
+  const [joinedEntryId, setJoinedEntryId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const sessionId = board.session?.id ?? '';
+
+  const refresh = useCallback(async () => {
+    const { data } = await db.rpc('get_public_social_session_board', {
+      p_public_slug: publicSlug,
+    });
+    if (data?.found) {
+      setBoard(data as PublicSocialBoardPayload);
+    }
+  }, [db, publicSlug]);
+
+  useRealtimeResync(
+    `social-dropin-${publicSlug}`,
+    refresh,
+    sessionId
+      ? [
+          { event: '*', table: 'social_session_entries', filter: `session_id=eq.${sessionId}` },
+          { event: '*', table: 'social_court_matches', filter: `session_id=eq.${sessionId}` },
+        ]
+      : [],
+  );
+
+  if (!board.found || !board.session || !board.club) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="max-w-sm rounded-3xl bg-white border border-slate-200 p-6 text-center space-y-3">
+          <h1 className="text-base font-extrabold text-[#0F3D2E]">
+            Không tìm thấy ca Xé Vé
+          </h1>
+          <p className="text-xs text-slate-500">
+            Ca chơi này có thể đã đóng hoặc không mở đăng ký công khai.
+          </p>
+          <Link
+            href="/clubs"
+            className="inline-flex min-h-[44px] px-5 rounded-xl bg-[#0F3D2E] text-white text-xs font-bold items-center justify-center"
+          >
+            Khám phá CLB PickGo
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const session = board.session;
+  const club = board.club;
+  const courts = board.courts ?? [];
+  const entries = board.entries ?? [];
+  const activeCount = entries.filter(
+    (e) => e.checkin_status !== 'cancelled' && e.checkin_status !== 'left' && e.checkin_status !== 'waitlist',
+  ).length;
+  const remainingSlots = Math.max(0, session.max_players - activeCount);
+
+  const myEntry = entries.find(
+    (e) =>
+      (joinedEntryId && e.id === joinedEntryId) ||
+      (currentUserId && e.user_id === currentUserId),
+  );
+
+  const myQueuePosition = useMemo(() => {
+    if (!myEntry || myEntry.checkin_status !== 'checked_in') return null;
+    const sameTierWaiting = entries
+      .filter((e) => e.checkin_status === 'checked_in' && e.skill_tier === myEntry.skill_tier)
+      .sort((a, b) => {
+        if (a.games_played !== b.games_played) return a.games_played - b.games_played;
+        return Date.parse(a.queue_joined_at) - Date.parse(b.queue_joined_at);
+      });
+    const idx = sameTierWaiting.findIndex((e) => e.id === myEntry.id);
+    return idx >= 0 ? idx + 1 : null;
+  }, [entries, myEntry]);
+
+  const handleMemberOneTapJoin = async () => {
+    if (joining) return;
+    setJoining(true);
+    setNotice(null);
+    try {
+      const { data, error } = await db.rpc('join_or_add_social_entry', {
+        p_session_id: session.id,
+      });
+      if (error) {
+        setNotice({ type: 'err', text: error.message });
+        return;
+      }
+      if (data?.id) setJoinedEntryId(String(data.id));
+      await refresh();
+      setNotice({
+        type: 'ok',
+        text: 'Đăng ký thành công! Vui lòng quét QR bên dưới hoặc đóng vé tại quầy.',
+      });
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const handleGuestDropinJoin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (joining || !guestName.trim()) return;
+    setJoining(true);
+    setNotice(null);
+    try {
+      const { data, error } = await db.rpc('public_dropin_join_social_session', {
+        p_public_slug: publicSlug,
+        p_display_name: guestName.trim(),
+        p_gender: guestGender,
+        p_skill_tier: guestTier,
+      });
+      if (error) {
+        setNotice({ type: 'err', text: error.message });
+        return;
+      }
+      if (data?.entry_id) setJoinedEntryId(String(data.entry_id));
+      setGuestName('');
+      await refresh();
+      setNotice({
+        type: 'ok',
+        text: 'Đã ghi danh thành công! Hẹn gặp bạn trên sân.',
+      });
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const qrAmount = currentUserId ? session.member_fee : session.guest_fee;
+  const vietQrUrl = buildVietQrUrl(
+    board.payment_channel,
+    qrAmount,
+    `Xe ve ${myEntry?.display_name || session.public_slug}`,
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] pb-16">
+      <div className="max-w-lg mx-auto px-4 pt-3 space-y-3.5">
+        {/* Hero Card */}
+        <section className="rounded-3xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] text-white p-5 shadow-md space-y-3">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold text-[#FDE68A]">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>{club.name} • XÉ VÉ SOCIAL</span>
+          </div>
+
+          <div className="space-y-1">
+            <h1 className="text-xl font-extrabold tracking-tight">{session.title}</h1>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-emerald-100/90">
+              <span className="inline-flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5" />
+                {session.session_date} · {session.start_time.slice(0, 5)}–{session.end_time.slice(0, 5)}
+              </span>
+              {club.location_label && (
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5" />
+                  {club.location_label}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            <div className="rounded-2xl bg-white/10 p-2.5 text-center">
+              <div className="text-[10px] text-emerald-100">Còn lại</div>
+              <div className="text-base font-extrabold tabular-nums">
+                {remainingSlots}/{session.max_players}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white/10 p-2.5 text-center">
+              <div className="text-[10px] text-emerald-100">Thành viên</div>
+              <div className="text-sm font-extrabold tabular-nums">
+                {formatVnd(session.member_fee)}
+              </div>
+            </div>
+            <div className="rounded-2xl bg-white/10 p-2.5 text-center">
+              <div className="text-[10px] text-emerald-100">Khách lẻ</div>
+              <div className="text-sm font-extrabold tabular-nums text-[#FDE68A]">
+                {formatVnd(session.guest_fee)}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {notice && (
+          <div
+            className={cn(
+              'rounded-2xl border px-3.5 py-2.5 text-xs font-semibold',
+              notice.type === 'ok'
+                ? 'border-emerald-200 bg-[#ECFDF5] text-[#0F3D2E]'
+                : 'border-rose-200 bg-rose-50 text-[#C81E3A]',
+            )}
+          >
+            {notice.text}
+          </div>
+        )}
+
+        {/* Active Courts Tier Badges */}
+        {courts.length > 0 && (
+          <div className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2">
+            <div className="text-xs font-extrabold text-[#0F3D2E]">
+              Cụm sân &amp; Phân bậc vợt hôm nay
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {courts.map((c) => (
+                <span
+                  key={c.id}
+                  className="px-2.5 py-1 rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/20 text-[11px] font-bold text-[#0F3D2E]"
+                >
+                  {c.name}: {formatCourtTierRangeVi(c.min_skill_tier, c.max_skill_tier, c.override_label)}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Live Joined Status OR Registration Form */}
+        {myEntry ? (
+          <div className="rounded-2xl bg-white border-2 border-[#0F3D2E]/25 p-4 space-y-2.5">
+            <div className="flex items-center gap-2 text-[#0F3D2E]">
+              <CheckCircle2 className="w-5 h-5 text-[#165B43]" />
+              <span className="text-sm font-extrabold">
+                Bạn đã có tên: {myEntry.display_name} ({SKILL_TIER_META[myEntry.skill_tier].emoji}{' '}
+                {SKILL_TIER_META[myEntry.skill_tier].name})
+              </span>
+            </div>
+            <p className="text-xs text-slate-600">
+              {myEntry.checkin_status === 'playing'
+                ? '🏓 Bạn đang có lượt thi đấu trên sân!'
+                : myQueuePosition !== null
+                  ? `Bạn đang đứng #${myQueuePosition} hàng chờ sân ${SKILL_TIER_META[myEntry.skill_tier].name}.`
+                  : myEntry.checkin_status === 'waitlist'
+                    ? 'Ca hiện đã đủ suất — bạn đang nằm trong danh sách chờ.'
+                    : 'Hãy báo Host tại quầy check-in khi bạn tới sân nhé!'}
+            </p>
+          </div>
+        ) : currentUserId ? (
+          <button
+            type="button"
+            disabled={joining}
+            onClick={() => void handleMemberOneTapJoin()}
+            className="w-full min-h-[50px] rounded-2xl bg-[#C9A227] hover:bg-[#b8921f] text-[#0F172A] text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm"
+          >
+            {joining && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>Đăng ký 1 chạm ngay</span>
+          </button>
+        ) : (
+          <form
+            onSubmit={handleGuestDropinJoin}
+            className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3"
+          >
+            <h2 className="text-sm font-extrabold text-[#0F3D2E]">
+              Đăng ký khách vãng lai (Drop-in)
+            </h2>
+            <input
+              type="text"
+              required
+              placeholder="Tên hiển thị của bạn..."
+              value={guestName}
+              onChange={(e) => setGuestName(e.target.value)}
+              className="w-full min-h-[46px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-base"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={guestGender}
+                onChange={(e) => setGuestGender(e.target.value as 'male' | 'female')}
+                className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-sm font-semibold"
+              >
+                <option value="male">Nam</option>
+                <option value="female">Nữ</option>
+              </select>
+              <select
+                value={guestTier}
+                onChange={(e) => setGuestTier(Number(e.target.value) as SkillTierNumber)}
+                className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-sm font-semibold"
+              >
+                {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
+                  <option key={t} value={t}>
+                    {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={joining}
+              className="w-full min-h-[48px] rounded-2xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-sm font-bold flex items-center justify-center gap-2"
+            >
+              {joining && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>Đăng ký tham gia ({formatVnd(session.guest_fee)})</span>
+            </button>
+          </form>
+        )}
+
+        {/* VietQR Payment Card */}
+        {vietQrUrl && (
+          <div className="rounded-2xl bg-white border border-slate-200 p-4 text-center space-y-2">
+            <h3 className="text-xs font-extrabold text-[#0F3D2E]">
+              Quét mã VietQR / MoMo đóng vé ({formatVnd(qrAmount)})
+            </h3>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={vietQrUrl}
+              alt="VietQR đóng vé Xé Vé"
+              className="w-48 mx-auto rounded-xl border border-slate-200"
+            />
+            {board.payment_channel?.account_name && (
+              <p className="text-[11px] font-semibold text-slate-600">
+                {board.payment_channel.bank_name} • {board.payment_channel.account_name}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Live Participants Summary */}
+        <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-extrabold text-[#0F3D2E] flex items-center gap-1.5">
+              <Users className="w-4 h-4" /> Danh sách đã đăng ký ({entries.length})
+            </h3>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {entries.map((e) => {
+              const tm = SKILL_TIER_META[e.skill_tier];
+              return (
+                <span
+                  key={e.id}
+                  className="px-2.5 py-1 rounded-full border text-[11px] font-bold"
+                  style={{
+                    backgroundColor: tm.badgeBg,
+                    color: tm.badgeText,
+                    borderColor: tm.border,
+                  }}
+                >
+                  {tm.emoji} {e.display_name}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
