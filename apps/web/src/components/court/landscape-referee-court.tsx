@@ -72,6 +72,14 @@ export interface LandscapeRefereeCourtProps {
     pointsPerTurn?: number;
     rotation?: ClubBattleRelayCode[];
     initialTurns?: ClubBattleRelayTurnRecord[];
+    segments?: Array<{
+      segment_order: number;
+      label: string;
+      milestone_start?: number | null;
+      milestone_end?: number | null;
+      team_a_players: PickleballCourtPlayer[];
+      team_b_players: PickleballCourtPlayer[];
+    }>;
   } | null;
   refereeName?: string | null;
   drinkSummaryText?: string | null;
@@ -81,6 +89,7 @@ export interface LandscapeRefereeCourtProps {
   isOffline?: boolean;
   offlinePendingCount?: number;
   errorMsg?: string | null;
+  onOpenLineup?: (segmentOrder?: number | null) => void;
   onPersist: (payload: {
     sets: WaterSetScore[];
     liveState: PickleballLiveStateJson;
@@ -194,6 +203,7 @@ export function LandscapeRefereeCourt({
   isOffline = false,
   offlinePendingCount = 0,
   errorMsg = null,
+  onOpenLineup,
   onPersist,
   onFinalize,
   onSaveDraftAndExit,
@@ -378,6 +388,54 @@ export function LandscapeRefereeCourt({
     sets,
     initialLiveState,
   ]);
+
+  // Sync updated lineup player names/IDs live without resetting score or history
+  const lineupPropsSig = useMemo(
+    () =>
+      JSON.stringify([
+        teamA.map((p) => [p.id, p.name]),
+        teamB.map((p) => [p.id, p.name]),
+      ]),
+    [teamA, teamB],
+  );
+  const prevLineupSigRef = useRef<string>(lineupPropsSig);
+  useEffect(() => {
+    if (!open || prevLineupSigRef.current === lineupPropsSig) return;
+    prevLineupSigRef.current = lineupPropsSig;
+    const prev = stateRef.current;
+    const nextA = teamA.length > 0 ? teamA : prev.teamA;
+    const nextB = teamB.length > 0 ? teamB : prev.teamB;
+    const mapPosSide = (
+      cur: { right_player_id: string | null; left_player_id: string | null },
+      oldTeam: PickleballCourtPlayer[],
+      newTeam: PickleballCourtPlayer[],
+    ) => {
+      const oldIds = oldTeam.map((p) => p.id);
+      const newIds = newTeam.map((p) => p.id);
+      const rIdx = cur.right_player_id ? oldIds.indexOf(cur.right_player_id) : -1;
+      const lIdx = cur.left_player_id ? oldIds.indexOf(cur.left_player_id) : -1;
+      return {
+        right_player_id:
+          cur.right_player_id && newIds.includes(cur.right_player_id)
+            ? cur.right_player_id
+            : (rIdx >= 0 && newIds[rIdx]) || newIds[0] || cur.right_player_id,
+        left_player_id:
+          cur.left_player_id && newIds.includes(cur.left_player_id)
+            ? cur.left_player_id
+            : (lIdx >= 0 && newIds[lIdx]) || newIds[1] || newIds[0] || cur.left_player_id,
+      };
+    };
+    const nextPosA = mapPosSide(prev.positions.a, prev.teamA, nextA);
+    const nextPosB = mapPosSide(prev.positions.b, prev.teamB, nextB);
+    const updated: PickleballServeState = {
+      ...prev,
+      teamA: nextA,
+      teamB: nextB,
+      positions: { a: nextPosA, b: nextPosB },
+    };
+    stateRef.current = updated;
+    setState(updated);
+  }, [open, lineupPropsSig, teamA, teamB]);
 
   // Timeout 60s timer
   useEffect(() => {
@@ -913,6 +971,22 @@ export function LandscapeRefereeCourt({
 
         {/* Right Quick Controls */}
         <div className="flex shrink-0 items-center gap-1">
+          {onOpenLineup && (
+            <button
+              type="button"
+              data-testid="referee-court-open-lineup-btn"
+              disabled={saving}
+              onClick={() =>
+                onOpenLineup(relayEval ? relayEval.turnNumber : null)
+              }
+              title="Chọn hoặc đổi danh sách VĐV ra sân"
+              className="flex h-[34px] items-center gap-1 rounded-lg border border-emerald-300/45 bg-[#165B43] px-2 text-[10.5px] font-extrabold text-white transition hover:bg-[#1E7557] whitespace-nowrap"
+            >
+              <Users className="h-3.5 w-3.5 shrink-0 text-[#FACC15]" />
+              <span>VĐV</span>
+            </button>
+          )}
+
           {canSubstitute && (
             <button
               type="button"
@@ -1018,35 +1092,64 @@ export function LandscapeRefereeCourt({
       </header>
 
       {/* Fixed Team Battle Rally Relay Bar */}
-      {relayEval && (
-        <div
-          data-testid="team-battle-relay-bar"
-          className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C9A227]/40 bg-gradient-to-r from-[#165B43] via-[#0F3D2E] to-[#165B43] px-3 py-1 text-[11px] font-bold text-white"
-        >
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-            <span className="text-[#FACC15] font-black tabular-nums shrink-0">
-              🔥 TEAM BATTLE {relayEval.scoreA}–{relayEval.scoreB} / {relayEval.targetScore}
-            </span>
-            <span
-              data-testid="team-battle-turn-pill"
-              className="inline-flex items-center rounded-full border border-[#C9A227]/55 bg-[#C9A227]/20 px-2 py-0.5 text-[10.5px] font-extrabold text-[#FDE68A] tabular-nums shrink-0"
-            >
-              {relayEval.turnRule === 'fixed_milestone'
-                ? `🎯 Mốc lượt này: Chạm ${relayEval.currentMilestone}đ`
-                : `🎯 Điểm lượt này: ${relayEval.turnPointsA}/${relayEval.pointsPerTurn} – ${relayEval.turnPointsB}/${relayEval.pointsPerTurn}`}
-            </span>
-            <span className="truncate">
-              Lượt #{relayEval.turnNumber}:{' '}
-              <strong className="text-white" data-testid="team-battle-relay-category">
-                {relayEval.currentLabel}
-              </strong>
-            </span>
+      {relayEval && (() => {
+        const segList = teamBattleRelayConfig?.segments ?? [];
+        const activeSeg =
+          segList.find((s) => s.segment_order === relayEval.turnNumber) ??
+          segList[relayEval.turnNumber - 1] ??
+          null;
+        const segHasPlayers =
+          activeSeg &&
+          activeSeg.team_a_players.length > 0 &&
+          activeSeg.team_b_players.length > 0;
+        return (
+          <div
+            data-testid="team-battle-relay-bar"
+            className="flex shrink-0 items-center justify-between gap-2 border-b border-[#C9A227]/40 bg-gradient-to-r from-[#165B43] via-[#0F3D2E] to-[#165B43] px-3 py-1 text-[11px] font-bold text-white"
+          >
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+              <span className="text-[#FACC15] font-black tabular-nums shrink-0">
+                🔥 TEAM BATTLE {relayEval.scoreA}–{relayEval.scoreB} / {relayEval.targetScore}
+              </span>
+              <span
+                data-testid="team-battle-turn-pill"
+                className="inline-flex items-center rounded-full border border-[#C9A227]/55 bg-[#C9A227]/20 px-2 py-0.5 text-[10.5px] font-extrabold text-[#FDE68A] tabular-nums shrink-0"
+              >
+                {relayEval.turnRule === 'fixed_milestone'
+                  ? `🎯 Mốc lượt này: Chạm ${relayEval.currentMilestone}đ`
+                  : `🎯 Điểm lượt này: ${relayEval.turnPointsA}/${relayEval.pointsPerTurn} – ${relayEval.turnPointsB}/${relayEval.pointsPerTurn}`}
+              </span>
+              <span className="truncate">
+                Lượt #{relayEval.turnNumber}:{' '}
+                <strong className="text-white" data-testid="team-battle-relay-category">
+                  {activeSeg?.label || relayEval.currentLabel}
+                </strong>
+                {segHasPlayers && (
+                  <span className="ml-1.5 text-emerald-200 font-semibold">
+                    ({activeSeg.team_a_players.map((p) => p.name).join(' + ')} vs{' '}
+                    {activeSeg.team_b_players.map((p) => p.name).join(' + ')})
+                  </span>
+                )}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {!segHasPlayers && onOpenLineup && (
+                <button
+                  type="button"
+                  data-testid="relay-pick-segment-lineup-btn"
+                  onClick={() => onOpenLineup(relayEval.turnNumber)}
+                  className="rounded-lg bg-[#C9A227] px-2 py-0.5 text-[10px] font-black text-[#0F3D2E] hover:bg-amber-400 whitespace-nowrap"
+                >
+                  👥 Chọn VĐV chặng #{relayEval.turnNumber}
+                </button>
+              )}
+              <div className="hidden md:block shrink-0 text-[10.5px] text-emerald-100/90">
+                Tiếp theo: <strong className="text-[#FDE68A]">{relayEval.nextLabel}</strong>
+              </div>
+            </div>
           </div>
-          <div className="hidden md:block shrink-0 text-[10.5px] text-emerald-100/90">
-            Tiếp theo: <strong className="text-[#FDE68A]">{relayEval.nextLabel}</strong>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Fixed Dreambreaker Rotation Bar */}
       {dbRotation && (
@@ -1065,10 +1168,12 @@ export function LandscapeRefereeCourt({
               {dbRotation.activePlayerBId?.name ?? 'VĐV B'}
             </strong>
           </div>
-          <div className="hidden md:block shrink-0 text-[10.5px] text-emerald-100/90">
-            Tiếp theo:{' '}
+          <div className="shrink-0 text-[10px] sm:text-[10.5px] text-emerald-100/90 whitespace-nowrap">
+            Sắp vào:{' '}
             <strong className="text-[#FDE68A]">
-              {dbRotation.nextPlayerAId?.name ?? 'A'} vs {dbRotation.nextPlayerBId?.name ?? 'B'}
+              #{((dbRotation.rotationSlotNumber) % Math.max(1, dreambreakerConfig?.orderA.length ?? 4)) + 1}{' '}
+              {dbRotation.nextPlayerAId?.name ?? 'A'} vs{' '}
+              {dbRotation.nextPlayerBId?.name ?? 'B'}
             </strong>
           </div>
         </div>

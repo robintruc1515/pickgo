@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   ArrowLeftRight,
   CalendarClock,
@@ -49,6 +50,20 @@ import {
   groupTeamBattleSubMatchesByFrames,
   resolveSubMatchPointWeight,
 } from '@/lib/tournaments/team-battle-frames';
+import {
+  detectLineupMode,
+  getDreambreakerOrderIds,
+  isSubMatchLineupIncomplete,
+  parseLineupSegments,
+} from '@/lib/tournaments/team-lineup-helpers';
+
+const TeamLineupPickerSheet = dynamic(
+  () =>
+    import('@/components/tournaments/team-lineup-picker-sheet').then(
+      (mod) => mod.TeamLineupPickerSheet,
+    ),
+  { ssr: false },
+);
 
 export interface TeamBattleRosterPerson {
   player_id: string | null;
@@ -193,6 +208,7 @@ export function TeamBattleMatchCenter({
 
   // Landscape Referee Console modal state
   const [refereeTarget, setRefereeTarget] = useState<TournamentRefereeMatchInput | null>(null);
+  const [lineupSheetSubId, setLineupSheetSubId] = useState<string | null>(null);
   const [reassignSub, setReassignSub] = useState<{
     sub: TeamBattleSubMatchRow;
     label: string;
@@ -207,7 +223,7 @@ export function TeamBattleMatchCenter({
     const { data } = await (supabase as any)
       .from('team_sub_matches')
       .select(
-        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, substitution_logs, version, draft_score_a, draft_score_b, draft_note, draft_updated_at, queue_priority, promotion_reason, promoted_at',
+        'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, calling_started_at, status, score_a, score_b, winner_side, live_state, lineup_metadata, lineup_updated_by_role, lineup_updated_at, substitution_logs, version, draft_score_a, draft_score_b, draft_note, draft_updated_at, queue_priority, promotion_reason, promoted_at',
       )
       .eq('event_id', eventId)
       .order('scheduled_at', { ascending: true, nullsFirst: false })
@@ -659,14 +675,20 @@ export function TeamBattleMatchCenter({
       | null
       | undefined;
 
-    const dbIdsA =
+    const dbIdsA = getDreambreakerOrderIds(
+      sub.lineup_metadata,
       sub.team_a_player_ids.length >= 4
         ? sub.team_a_player_ids
-        : (lineupState?.side_a?.dreambreaker_order ?? []);
-    const dbIdsB =
+        : (lineupState?.side_a?.dreambreaker_order ?? []),
+      'a',
+    );
+    const dbIdsB = getDreambreakerOrderIds(
+      sub.lineup_metadata,
       sub.team_b_player_ids.length >= 4
         ? sub.team_b_player_ids
-        : (lineupState?.side_b?.dreambreaker_order ?? []);
+        : (lineupState?.side_b?.dreambreaker_order ?? []),
+      'b',
+    );
 
     const dreambreakerOrderA = isMlbDreambreaker
       ? mapOrderedPlayers(dbIdsA, rosterA, 'VĐV A', 4)
@@ -743,6 +765,8 @@ export function TeamBattleMatchCenter({
       version: sub.version,
       scoring_rules: effectiveRules,
       live_court_state: (sub.live_state as Partial<PickleballLiveStateJson> | null) ?? null,
+      lineup_metadata: sub.lineup_metadata ?? null,
+      status: sub.status,
       scores: [{ game_number: 1, team1_score: sub.score_a, team2_score: sub.score_b }],
     });
   };
@@ -1149,8 +1173,77 @@ export function TeamBattleMatchCenter({
                             </p>
                           )}
 
+                          {/* Read-only Dream Breaker order / Team Battle segments */}
+                          {(() => {
+                            const smMode = detectLineupMode(sm.sub_code, sm.category_type);
+                            if (smMode === 'dreambreaker') {
+                              const ordA = getDreambreakerOrderIds(sm.lineup_metadata, sm.team_a_player_ids, 'a');
+                              const ordB = getDreambreakerOrderIds(sm.lineup_metadata, sm.team_b_player_ids, 'b');
+                              if (ordA.length > 0 || ordB.length > 0) {
+                                return (
+                                  <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-amber-50/70 border border-amber-200 px-2.5 py-1.5 text-[10.5px] text-amber-950">
+                                    <div className="truncate">
+                                      <strong>A:</strong> {ordA.map((id, i) => `#${i + 1} ${playerInfoById.get(id)?.name ?? 'VĐV'}`).join(' · ')}
+                                    </div>
+                                    <div className="truncate text-right">
+                                      <strong>B:</strong> {ordB.map((id, i) => `#${i + 1} ${playerInfoById.get(id)?.name ?? 'VĐV'}`).join(' · ')}
+                                    </div>
+                                  </div>
+                                );
+                              }
+                            } else if (smMode === 'team_battle') {
+                              const segs = parseLineupSegments(sm.lineup_metadata);
+                              if (segs.length > 0) {
+                                return (
+                                  <div className="flex flex-wrap gap-1">
+                                    {segs.map((seg) => (
+                                      <span
+                                        key={seg.segment_order}
+                                        className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-[#0F3D2E] tabular-nums"
+                                      >
+                                        #{seg.segment_order} {seg.label}:{' '}
+                                        {seg.team_a_player_ids.map((id) => playerInfoById.get(id)?.name ?? 'VĐV').join('+') || '—'} vs{' '}
+                                        {seg.team_b_player_ids.map((id) => playerInfoById.get(id)?.name ?? 'VĐV').join('+') || '—'}
+                                      </span>
+                                    ))}
+                                  </div>
+                                );
+                              }
+                            }
+                            return null;
+                          })()}
+
                           {isAdmin && teamA && teamB && !isCancelled && (
                             <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                data-testid={`open-lineup-sheet-btn-${sm.id}`}
+                                onClick={() => setLineupSheetSubId(sm.id)}
+                                className={`min-h-[40px] px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1 ${
+                                  isSubMatchLineupIncomplete({
+                                    subCode: sm.sub_code,
+                                    categoryType: sm.category_type,
+                                    teamAIds: sm.team_a_player_ids,
+                                    teamBIds: sm.team_b_player_ids,
+                                    lineupMetadata: sm.lineup_metadata,
+                                  })
+                                    ? 'border-amber-400 bg-amber-50 text-amber-900'
+                                    : 'border-[#0F3D2E]/25 bg-emerald-50 text-[#0F3D2E]'
+                                }`}
+                              >
+                                <Users className="w-3 h-3" />
+                                <span>
+                                  {isSubMatchLineupIncomplete({
+                                    subCode: sm.sub_code,
+                                    categoryType: sm.category_type,
+                                    teamAIds: sm.team_a_player_ids,
+                                    teamBIds: sm.team_b_player_ids,
+                                    lineupMetadata: sm.lineup_metadata,
+                                  })
+                                    ? '⚠️ Chọn VĐV'
+                                    : '✏️ Sửa VĐV'}
+                                </span>
+                              </button>
                               {courts.length > 0 && !isDone && (
                                 <button
                                   type="button"
@@ -1896,9 +1989,80 @@ export function TeamBattleMatchCenter({
                                 </div>
                               )}
 
+                            {/* Read-only Dream Breaker order / Team Battle segments */}
+                            {(() => {
+                              const smMode = detectLineupMode(sm.sub_code, sm.category_type);
+                              if (smMode === 'dreambreaker') {
+                                const ordA = getDreambreakerOrderIds(sm.lineup_metadata, sm.team_a_player_ids, 'a');
+                                const ordB = getDreambreakerOrderIds(sm.lineup_metadata, sm.team_b_player_ids, 'b');
+                                if (ordA.length > 0 || ordB.length > 0) {
+                                  return (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 rounded-xl bg-amber-50/80 border border-amber-200 px-3 py-2 text-[11px] text-amber-950">
+                                      <div className="truncate">
+                                        <strong>Thứ tự A:</strong>{' '}
+                                        {ordA.map((id, i) => `#${i + 1} ${playerInfoById.get(id)?.name ?? 'VĐV'}`).join(' · ')}
+                                      </div>
+                                      <div className="truncate sm:text-right">
+                                        <strong>Thứ tự B:</strong>{' '}
+                                        {ordB.map((id, i) => `#${i + 1} ${playerInfoById.get(id)?.name ?? 'VĐV'}`).join(' · ')}
+                                      </div>
+                                    </div>
+                                  );
+                                }
+                              } else if (smMode === 'team_battle') {
+                                const segs = parseLineupSegments(sm.lineup_metadata);
+                                if (segs.length > 0) {
+                                  return (
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {segs.map((seg) => (
+                                        <span
+                                          key={seg.segment_order}
+                                          className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[10.5px] font-semibold text-[#0F3D2E] tabular-nums"
+                                        >
+                                          #{seg.segment_order} {seg.label}:{' '}
+                                          {seg.team_a_player_ids.map((id) => playerInfoById.get(id)?.name ?? 'VĐV').join(' + ') || 'Chờ A'} vs{' '}
+                                          {seg.team_b_player_ids.map((id) => playerInfoById.get(id)?.name ?? 'VĐV').join(' + ') || 'Chờ B'}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  );
+                                }
+                              }
+                              return null;
+                            })()}
+
                             {/* BTC Action Buttons Row (>= 44px touch targets) */}
                             {isAdmin && teamA && teamB && !isCancelled && (
-                              <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5">
+                                <button
+                                  type="button"
+                                  data-testid={`open-lineup-sheet-btn-${sm.id}`}
+                                  onClick={() => setLineupSheetSubId(sm.id)}
+                                  className={`min-h-[44px] rounded-xl border px-2 text-xs font-extrabold inline-flex items-center justify-center gap-1 ${
+                                    isSubMatchLineupIncomplete({
+                                      subCode: sm.sub_code,
+                                      categoryType: sm.category_type,
+                                      teamAIds: sm.team_a_player_ids,
+                                      teamBIds: sm.team_b_player_ids,
+                                      lineupMetadata: sm.lineup_metadata,
+                                    })
+                                      ? 'border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-950'
+                                      : 'border-[#0F3D2E]/25 bg-emerald-50 hover:bg-emerald-100 text-[#0F3D2E]'
+                                  }`}
+                                >
+                                  <Users className="w-3.5 h-3.5" />
+                                  <span>
+                                    {isSubMatchLineupIncomplete({
+                                      subCode: sm.sub_code,
+                                      categoryType: sm.category_type,
+                                      teamAIds: sm.team_a_player_ids,
+                                      teamBIds: sm.team_b_player_ids,
+                                      lineupMetadata: sm.lineup_metadata,
+                                    })
+                                      ? '⚠️ Chọn VĐV'
+                                      : '✏️ Sửa VĐV'}
+                                  </span>
+                                </button>
                                 <button
                                   type="button"
                                   data-testid={`call-court-btn-${sm.id}`}
@@ -2404,6 +2568,22 @@ export function TeamBattleMatchCenter({
           onRefreshParent?.();
         }}
       />
+
+      {lineupSheetSubId && (
+        <TeamLineupPickerSheet
+          open={Boolean(lineupSheetSubId)}
+          subMatchId={lineupSheetSubId}
+          onClose={() => setLineupSheetSubId(null)}
+          onSaved={async () => {
+            setBanner({
+              type: 'ok',
+              text: '✓ Đã cập nhật danh sách VĐV ra sân.',
+            });
+            await fetchSubMatches();
+            onRefreshParent?.();
+          }}
+        />
+      )}
 
       {reassignSub && (
         <CourtReassignSheet

@@ -53,6 +53,9 @@ export interface TeamBattleSubMatchRow {
   promotion_reason?: string | null;
   promoted_at?: string | null;
   live_state: Record<string, unknown> | null;
+  lineup_metadata?: Record<string, unknown> | null;
+  lineup_updated_by_role?: string | null;
+  lineup_updated_at?: string | null;
   cancelled_reason?: string | null;
   cancelled_by?: string | null;
   cancelled_at?: string | null;

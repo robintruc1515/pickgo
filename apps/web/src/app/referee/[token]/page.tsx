@@ -24,6 +24,7 @@ import {
   ArrowUpCircle,
   RotateCcw,
   Check,
+  Users,
 } from 'lucide-react';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { InAppBrowserGuard } from '@/components/pwa/in-app-browser-guard';
@@ -55,6 +56,18 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import type { QuickScoreSheetMatchInfo } from '@/components/referee/referee-quick-score-sheet';
 import type { PromoteMatchTarget } from '@/components/referee/promote-match-modal';
+import {
+  getDreambreakerOrderIds,
+  isSubMatchLineupIncomplete,
+} from '@/lib/tournaments/team-lineup-helpers';
+
+const TeamLineupPickerSheet = dynamic(
+  () =>
+    import('@/components/tournaments/team-lineup-picker-sheet').then(
+      (m) => m.TeamLineupPickerSheet,
+    ),
+  { ssr: false },
+);
 
 const TournamentLandscapeRefereeModal = dynamic(
   () =>
@@ -100,6 +113,7 @@ interface RefMatch {
   sub_match_id?: string | null;
   sub_code?: string | null;
   sub_label?: string | null;
+  category_type?: string | null;
   schedule_slot_code?: string | null;
   group_id?: string | null;
   slot_order?: number | null;
@@ -114,6 +128,8 @@ interface RefMatch {
   team2_name_override?: string;
   team1_players?: PickleballCourtPlayer[];
   team2_players?: PickleballCourtPlayer[];
+  raw_team_a_player_ids?: string[];
+  raw_team_b_player_ids?: string[];
   squad_roster_a?: Array<PickleballCourtPlayer & { gender?: string | null }>;
   squad_roster_b?: Array<PickleballCourtPlayer & { gender?: string | null }>;
   dreambreaker_order_a?: PickleballCourtPlayer[];
@@ -132,6 +148,7 @@ interface RefMatch {
   promotion_reason?: string | null;
   promoted_at?: string | null;
   live_court_state: Partial<PickleballLiveStateJson> | null;
+  lineup_metadata?: Record<string, unknown> | null;
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
 }
 
@@ -190,6 +207,8 @@ export default function RefereeScoringPage() {
   const [statusFilter, setStatusFilter] = useState<'active' | 'draft' | 'done'>('active');
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [landscapeMatchId, setLandscapeMatchId] = useState<string | null>(null);
+  const [lineupSheetSubId, setLineupSheetSubId] = useState<string | null>(null);
+  const [lineupPromptMatchId, setLineupPromptMatchId] = useState<string | null>(null);
   const [quickScoreMatchId, setQuickScoreMatchId] = useState<string | null>(null);
   const [quickScoreSaving, setQuickScoreSaving] = useState(false);
   const [quickScoreError, setQuickScoreError] = useState<string | null>(null);
@@ -268,7 +287,7 @@ export default function RefereeScoringPage() {
         (supabase as any)
           .from('team_sub_matches')
           .select(
-            'id, parent_match_id, event_id, slot_order, sub_code, sub_label, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, status, score_a, score_b, winner_side, draft_score_a, draft_score_b, draft_note, draft_updated_at, queue_priority, promotion_reason, promoted_at, live_state, version',
+            'id, parent_match_id, event_id, slot_order, sub_code, sub_label, category_type, is_tiebreaker, team_a_player_ids, team_b_player_ids, court_id, scheduled_at, schedule_slot_code, status, score_a, score_b, winner_side, draft_score_a, draft_score_b, draft_note, draft_updated_at, queue_priority, promotion_reason, promoted_at, live_state, lineup_metadata, version',
           )
           .eq('tournament_id', tournamentId)
           .order('scheduled_at', { ascending: true, nullsFirst: false })
@@ -417,6 +436,7 @@ export default function RefereeScoringPage() {
           slot_order: number;
           sub_code: string;
           sub_label: string;
+          category_type?: string | null;
           is_tiebreaker: boolean;
           team_a_player_ids: string[];
           team_b_player_ids: string[];
@@ -435,6 +455,7 @@ export default function RefereeScoringPage() {
           promotion_reason: string | null;
           promoted_at: string | null;
           live_state: Partial<PickleballLiveStateJson> | null;
+          lineup_metadata?: Record<string, unknown> | null;
           version: number;
         }>
       )
@@ -460,18 +481,24 @@ export default function RefereeScoringPage() {
             parent && typeof (parent as { lineup_state?: unknown }).lineup_state === 'object'
               ? ((parent as { lineup_state?: Record<string, unknown> }).lineup_state ?? null)
               : null;
-          const dbOrderAIds =
+          const dbOrderAIds = getDreambreakerOrderIds(
+            sm.lineup_metadata,
             sm.team_a_player_ids.length === 4
               ? sm.team_a_player_ids
               : Array.isArray((lineupState?.side_a as Record<string, unknown> | undefined)?.dreambreaker_order)
                 ? ((lineupState?.side_a as Record<string, unknown>).dreambreaker_order as string[])
-                : [];
-          const dbOrderBIds =
+                : [],
+            'a',
+          );
+          const dbOrderBIds = getDreambreakerOrderIds(
+            sm.lineup_metadata,
             sm.team_b_player_ids.length === 4
               ? sm.team_b_player_ids
               : Array.isArray((lineupState?.side_b as Record<string, unknown> | undefined)?.dreambreaker_order)
                 ? ((lineupState?.side_b as Record<string, unknown>).dreambreaker_order as string[])
-                : [];
+                : [],
+            'b',
+          );
           const dbOrderA = dbOrderAIds.map(
             (pid) => playerById.get(pid) ?? { id: pid, name: 'VĐV A' },
           );
@@ -485,6 +512,7 @@ export default function RefereeScoringPage() {
             sub_match_id: sm.id,
             sub_code: sm.sub_code,
             sub_label: sm.sub_label,
+            category_type: sm.category_type ?? null,
             schedule_slot_code: sm.schedule_slot_code ?? null,
             group_id: parent.group_id ?? null,
             slot_order: sm.slot_order,
@@ -496,6 +524,8 @@ export default function RefereeScoringPage() {
             team2_id: parent.team2_id,
             team1_players: pA,
             team2_players: pB,
+            raw_team_a_player_ids: sm.team_a_player_ids,
+            raw_team_b_player_ids: sm.team_b_player_ids,
             squad_roster_a: rA,
             squad_roster_b: rB,
             dreambreaker_order_a:
@@ -515,6 +545,7 @@ export default function RefereeScoringPage() {
             promotion_reason: sm.promotion_reason ?? null,
             promoted_at: sm.promoted_at ?? null,
             live_court_state: sm.live_state ?? null,
+            lineup_metadata: sm.lineup_metadata ?? null,
             scores: [{ game_number: 1, team1_score: sm.score_a, team2_score: sm.score_b }],
           };
         })
@@ -1811,6 +1842,19 @@ export default function RefereeScoringPage() {
                               data-testid={`ref-live-btn-${m.id}`}
                               onClick={() => {
                                 setFinalizedBanner(null);
+                                if (
+                                  m.sub_match_id &&
+                                  isSubMatchLineupIncomplete({
+                                    subCode: m.sub_code,
+                                    categoryType: m.category_type,
+                                    teamAIds: m.raw_team_a_player_ids,
+                                    teamBIds: m.raw_team_b_player_ids,
+                                    lineupMetadata: m.lineup_metadata,
+                                  })
+                                ) {
+                                  setLineupPromptMatchId(m.id);
+                                  return;
+                                }
                                 setLandscapeMatchId(m.id);
                               }}
                               className="min-h-[46px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1 px-2"
@@ -1842,6 +1886,38 @@ export default function RefereeScoringPage() {
                               <span>Lưu nháp</span>
                             </button>
                           </div>
+
+                          {m.sub_match_id &&
+                            m.status !== 'confirmed' &&
+                            m.status !== 'walkover' &&
+                            m.status !== 'cancelled' && (() => {
+                              const incomplete = isSubMatchLineupIncomplete({
+                                subCode: m.sub_code,
+                                categoryType: m.category_type,
+                                teamAIds: m.raw_team_a_player_ids,
+                                teamBIds: m.raw_team_b_player_ids,
+                                lineupMetadata: m.lineup_metadata,
+                              });
+                              return (
+                                <button
+                                  type="button"
+                                  data-testid={`ref-active-lineup-btn-${m.id}`}
+                                  onClick={() => setLineupSheetSubId(m.sub_match_id ?? null)}
+                                  className={`w-full min-h-[44px] rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition ${
+                                    incomplete
+                                      ? 'border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-950'
+                                      : 'border-[#0F3D2E]/25 bg-emerald-50 hover:bg-emerald-100 text-[#0F3D2E]'
+                                  }`}
+                                >
+                                  <Users className="w-4 h-4 shrink-0" />
+                                  <span>
+                                    {incomplete
+                                      ? '⚠️ Chưa chọn đủ VĐV — Chọn ngay'
+                                      : '👥 Chọn / Đổi VĐV ra sân'}
+                                  </span>
+                                </button>
+                              );
+                            })()}
                         </div>
                       </div>
                     );
@@ -2103,12 +2179,59 @@ export default function RefereeScoringPage() {
                           data-testid={`ref-live-btn-${m.id}`}
                           onClick={() => {
                             setFinalizedBanner(null);
+                            if (
+                              m.sub_match_id &&
+                              isSubMatchLineupIncomplete({
+                                subCode: m.sub_code,
+                                categoryType: m.category_type,
+                                teamAIds: m.raw_team_a_player_ids,
+                                teamBIds: m.raw_team_b_player_ids,
+                                lineupMetadata: m.lineup_metadata,
+                              })
+                            ) {
+                              setLineupPromptMatchId(m.id);
+                              return;
+                            }
                             setLandscapeMatchId(m.id);
                           }}
                           className="min-h-[42px] px-3 rounded-xl border border-[#0F3D2E]/30 bg-[#ECFDF5] hover:bg-emerald-100 text-[#0F3D2E] text-xs font-extrabold inline-flex items-center justify-center"
                         >
                           🏓 Live
                         </button>
+                        {m.sub_match_id &&
+                          m.status !== 'confirmed' &&
+                          m.status !== 'walkover' &&
+                          m.status !== 'cancelled' && (
+                            <button
+                              type="button"
+                              data-testid={`ref-lineup-btn-${m.id}`}
+                              onClick={() => setLineupSheetSubId(m.sub_match_id ?? null)}
+                              className={`min-h-[42px] px-3 rounded-xl border text-xs font-extrabold inline-flex items-center justify-center gap-1 ${
+                                isSubMatchLineupIncomplete({
+                                  subCode: m.sub_code,
+                                  categoryType: m.category_type,
+                                  teamAIds: m.raw_team_a_player_ids,
+                                  teamBIds: m.raw_team_b_player_ids,
+                                  lineupMetadata: m.lineup_metadata,
+                                })
+                                  ? 'border-amber-400 bg-amber-50 text-amber-900'
+                                  : 'border-[#0F3D2E]/30 bg-white text-[#0F3D2E]'
+                              }`}
+                            >
+                              <Users className="w-3.5 h-3.5" />
+                              <span>
+                                {isSubMatchLineupIncomplete({
+                                  subCode: m.sub_code,
+                                  categoryType: m.category_type,
+                                  teamAIds: m.raw_team_a_player_ids,
+                                  teamBIds: m.raw_team_b_player_ids,
+                                  lineupMetadata: m.lineup_metadata,
+                                })
+                                  ? '⚠️ Chọn VĐV'
+                                  : 'Chọn VĐV'}
+                              </span>
+                            </button>
+                          )}
                         {canPromote && (
                           <button
                             type="button"
@@ -2411,6 +2534,8 @@ export default function RefereeScoringPage() {
                     version: landMatch.version,
                     scoring_rules: landSubRule,
                     live_court_state: landMatch.live_court_state,
+                    lineup_metadata: landMatch.lineup_metadata ?? null,
+                    status: landMatch.status,
                     scores: landMatch.scores,
                   }
                 : null
@@ -2438,6 +2563,75 @@ export default function RefereeScoringPage() {
           />
         );
       })()}
+
+      {lineupPromptMatchId && (() => {
+        const promptMatch = matches.find((m) => m.id === lineupPromptMatchId);
+        if (!promptMatch) return null;
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[125] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-[2px]"
+            onClick={() => setLineupPromptMatchId(null)}
+          >
+            <div
+              className="w-full max-w-sm rounded-3xl bg-white p-5 text-slate-900 shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="space-y-1">
+                <h3 className="text-base font-black text-[#0F3D2E]">
+                  Chưa chọn đủ VĐV ra sân
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Trận <strong>{promptMatch.sub_label ?? 'đồng đội'}</strong> chưa chọn đủ danh
+                  sách VĐV. Bạn muốn chọn VĐV ngay trước khi bấm Live hay vào sân tạm?
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const subId = promptMatch.sub_match_id ?? null;
+                    setLineupPromptMatchId(null);
+                    setLineupSheetSubId(subId);
+                  }}
+                  className="min-h-[48px] w-full rounded-2xl bg-[#0F3D2E] text-sm font-black text-white inline-flex items-center justify-center gap-1.5"
+                >
+                  <Users className="w-4 h-4 text-[#C9A227]" />
+                  <span>Chọn VĐV ngay</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const mid = promptMatch.id;
+                    setLineupPromptMatchId(null);
+                    setLandscapeMatchId(mid);
+                  }}
+                  className="min-h-[46px] w-full rounded-2xl border border-slate-300 bg-white text-xs font-extrabold text-slate-700"
+                >
+                  Vào sân tạm (chọn sau)
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {lineupSheetSubId && (
+        <TeamLineupPickerSheet
+          open={Boolean(lineupSheetSubId)}
+          subMatchId={lineupSheetSubId}
+          refereeToken={token}
+          refereePin={session?.pin ?? null}
+          onClose={() => setLineupSheetSubId(null)}
+          onSaved={async () => {
+            setActionToast('✓ Đã lưu danh sách VĐV ra sân!');
+            if (session?.tournamentId) {
+              await loadTournamentData(session.tournamentId);
+            }
+          }}
+        />
+      )}
 
       <RefereeQuickScoreSheet
         open={Boolean(quickScoreModalInfo)}

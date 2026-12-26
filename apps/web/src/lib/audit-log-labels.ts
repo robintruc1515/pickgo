@@ -16,6 +16,8 @@ function formatFallbackVietnameseLabel(raw: string | null | undefined): string {
 
 const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   // Match scoring & brackets
+  team_sub_match_lineup_updated: 'Chọn / cập nhật danh sách VĐV ra sân',
+  team_sub_match_substitution: 'Thay người trong trận đồng đội',
   update_match_score: 'Cập nhật tỷ số trận đấu',
   submit_match_score: 'Cập nhật tỷ số trận đấu',
   reset_match_score: 'Xóa điểm / Đặt lại trận chưa đấu',
@@ -153,6 +155,7 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
 
 const ENTITY_TYPE_LABELS_VI: Record<string, string> = {
   match: 'Trận đấu',
+  team_sub_match: 'Trận con đồng đội',
   event: 'Nội dung',
   category: 'Nội dung',
   tournament: 'Giải đấu',

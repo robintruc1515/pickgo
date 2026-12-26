@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   determineWaterMatchWinner,
   type ClubBattleRelayCode,
@@ -14,6 +15,15 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { enqueueDraftScoreUpdate } from '@/lib/offline-queue';
 import { LandscapeRefereeCourt } from '@/components/court/landscape-referee-court';
+import { parseLineupSegments } from '@/lib/tournaments/team-lineup-helpers';
+
+const TeamLineupPickerSheet = dynamic(
+  () =>
+    import('@/components/tournaments/team-lineup-picker-sheet').then(
+      (mod) => mod.TeamLineupPickerSheet,
+    ),
+  { ssr: false },
+);
 
 export interface TournamentRefereeMatchInput {
   id: string;
@@ -47,6 +57,8 @@ export interface TournamentRefereeMatchInput {
   version?: number;
   scoring_rules?: Record<string, unknown> | null;
   live_court_state?: Partial<PickleballLiveStateJson> | null;
+  lineup_metadata?: Record<string, unknown> | null;
+  status?: string | null;
   scores: Array<{ game_number: number; team1_score: number; team2_score: number }>;
 }
 
@@ -168,6 +180,10 @@ export function TournamentLandscapeRefereeModal({
     typeof navigator !== 'undefined' ? !navigator.onLine : false,
   );
   const [offlinePendingCount, setOfflinePendingCount] = useState(0);
+  const [lineupSheetState, setLineupSheetState] = useState<{
+    open: boolean;
+    segmentOrder: number | null;
+  }>({ open: false, segmentOrder: null });
 
   const storageKey = match
     ? `pickgo_live_ref_${match.sub_match_id ?? match.id}`
@@ -410,14 +426,15 @@ export function TournamentLandscapeRefereeModal({
     if (!match.sub_match_id) return;
     await persistQueueRef.current;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data, error } = await (supabase as any).rpc('log_sub_match_substitution', {
+    const { data, error } = await (supabase as any).rpc('referee_or_btc_substitute_player', {
       p_sub_match_id: match.sub_match_id,
       p_side: side,
       p_player_out_id: playerOutId,
       p_player_in_id: playerIn.id,
-      p_note: note || null,
+      p_segment_order: null,
       p_referee_token: refereeToken ?? null,
       p_referee_pin: refereePin ?? null,
+      p_note: note || null,
     });
     if (error) {
       throw new Error(error.message);
@@ -554,8 +571,27 @@ export function TournamentLandscapeRefereeModal({
   };
 
   const titlePrefix = match.sub_label ? `${match.sub_label} • ` : '';
+  const rosterLookup = new Map<string, PickleballCourtPlayer>();
+  for (const p of [...(match.squad_roster_a ?? []), ...(match.squad_roster_b ?? [])]) {
+    rosterLookup.set(p.id, p);
+  }
+  const relaySegments = isClubRelay75
+    ? parseLineupSegments(match.lineup_metadata).map((s) => ({
+        segment_order: s.segment_order,
+        label: s.label,
+        milestone_start: s.milestone_start,
+        milestone_end: s.milestone_end,
+        team_a_players: s.team_a_player_ids.map(
+          (id) => rosterLookup.get(id) ?? { id, name: 'VĐV' },
+        ),
+        team_b_players: s.team_b_player_ids.map(
+          (id) => rosterLookup.get(id) ?? { id, name: 'VĐV' },
+        ),
+      }))
+    : undefined;
 
   return (
+    <>
     <LandscapeRefereeCourt
       open={open}
       matchKey={match.sub_match_id ?? match.id}
@@ -587,6 +623,7 @@ export function TournamentLandscapeRefereeModal({
               targetScore: match.team_battle_relay?.targetScore ?? 75,
               pointsPerTurn: match.team_battle_relay?.pointsPerTurn ?? 5,
               rotation: match.team_battle_relay?.rotation,
+              segments: relaySegments,
             }
           : null
       }
@@ -595,6 +632,12 @@ export function TournamentLandscapeRefereeModal({
       allowRuleEdit={Boolean(canEditRules && match.category_id && !match.sub_match_id)}
       onApplyRules={
         canEditRules && match.category_id && !match.sub_match_id ? handleApplyRules : undefined
+      }
+      onOpenLineup={
+        match.sub_match_id && match.status !== 'cancelled'
+          ? (segOrder) =>
+              setLineupSheetState({ open: true, segmentOrder: segOrder ?? null })
+          : undefined
       }
       onSubstitutePlayer={match.sub_match_id ? handleSubstitutePlayer : undefined}
       saving={saving}
@@ -661,5 +704,22 @@ export function TournamentLandscapeRefereeModal({
       }}
       onClose={onClose}
     />
+    {lineupSheetState.open && match.sub_match_id && (
+      <TeamLineupPickerSheet
+        open={lineupSheetState.open}
+        subMatchId={match.sub_match_id}
+        refereeToken={refereeToken ?? null}
+        refereePin={refereePin ?? null}
+        initialSegmentOrder={lineupSheetState.segmentOrder}
+        onClose={() => setLineupSheetState({ open: false, segmentOrder: null })}
+        onSaved={async (res) => {
+          if (typeof res.newVersion === 'number') {
+            versionRef.current = res.newVersion;
+          }
+          await onUpdated?.();
+        }}
+      />
+    )}
+    </>
   );
 }
