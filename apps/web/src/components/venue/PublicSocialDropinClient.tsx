@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { CheckCircle2, Clock, Loader2, MapPin, Sparkles, Users } from 'lucide-react';
 import {
@@ -14,16 +15,25 @@ import type { PublicSocialBoardPayload } from './SocialTvBoardClient';
 import { buildVietQrUrl, formatVnd } from './venue-types';
 import { cn } from '@/lib/utils';
 
+const CourtDrinkOrderSheet = dynamic(
+  () => import('./CourtDrinkOrderSheet').then((m) => m.CourtDrinkOrderSheet),
+  { ssr: false },
+);
+
 interface PublicSocialDropinClientProps {
   initialBoard: PublicSocialBoardPayload;
   publicSlug: string;
   currentUserId: string | null;
+  initialOrderOpen?: boolean;
+  initialCourtId?: string | null;
 }
 
 export function PublicSocialDropinClient({
   initialBoard,
   publicSlug,
   currentUserId,
+  initialOrderOpen = false,
+  initialCourtId = null,
 }: PublicSocialDropinClientProps) {
   const supabase = useMemo(() => createClient(), []);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -35,6 +45,7 @@ export function PublicSocialDropinClient({
   const [guestTier, setGuestTier] = useState<SkillTierNumber>(2);
   const [joining, setJoining] = useState(false);
   const [joinedEntryId, setJoinedEntryId] = useState<string | null>(null);
+  const [orderSheetOpen, setOrderSheetOpen] = useState(initialOrderOpen);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const sessionId = board.session?.id ?? '';
@@ -323,6 +334,79 @@ export function PublicSocialDropinClient({
           </form>
         )}
 
+        {/* Order Drinks CTA (only when venue owner has active canteen menu) */}
+        {club.is_venue_owner && (board.canteen_items?.length ?? 0) > 0 && (
+          <button
+            type="button"
+            data-testid="open-drink-order-sheet-btn"
+            onClick={() => setOrderSheetOpen(true)}
+            className="w-full min-h-[50px] rounded-2xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm"
+          >
+            <span>🥤 Gọi nước ra sân</span>
+          </button>
+        )}
+
+        {/* My Live Drink Orders Status Tracker */}
+        {(() => {
+          const myOrders = (board.recent_orders ?? []).filter(
+            (o) =>
+              (myEntry && o.entry_id === myEntry.id) ||
+              (currentUserId && o.ordered_by_user_id === currentUserId),
+          );
+          if (myOrders.length === 0) return null;
+          return (
+            <div className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2">
+              <div className="text-xs font-extrabold text-[#0F3D2E]">
+                Đơn nước của bạn ({myOrders.length})
+              </div>
+              {myOrders.map((o) => (
+                <div
+                  key={o.id}
+                  className="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 truncate">
+                      {o.status === 'pending'
+                        ? '⏳ Quầy đã nhận'
+                        : o.status === 'delivering'
+                          ? `🏃 Đang mang ra ${o.delivery_location_label}`
+                          : o.status === 'delivered'
+                            ? '✓ Đã giao'
+                            : '✕ Đã hủy'}
+                      {' • '}
+                      {o.items.map((i) => `${i.quantity} ${i.item_name_snapshot}`).join(', ')}
+                    </div>
+                    <div className="text-[11px] text-slate-500 tabular-nums">
+                      {formatVnd(o.total_amount_vnd)} •{' '}
+                      {o.payment_status === 'paid'
+                        ? 'Đã thanh toán'
+                        : o.payment_status === 'waived'
+                          ? 'Đã hủy'
+                          : 'Gộp bill cuối ca'}
+                    </div>
+                  </div>
+                  {o.status === 'pending' && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await db.rpc('update_social_drink_order_status', {
+                          p_order_id: o.id,
+                          p_status: 'cancelled',
+                          p_entry_id: myEntry?.id ?? null,
+                        });
+                        await refresh();
+                      }}
+                      className="min-h-[34px] px-2.5 rounded-lg border border-rose-200 bg-rose-50 text-[#C81E3A] text-[11px] font-bold shrink-0"
+                    >
+                      Hủy
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+
         {/* VietQR Payment Card */}
         {vietQrUrl && (
           <div className="rounded-2xl bg-white border border-slate-200 p-4 text-center space-y-2">
@@ -370,6 +454,28 @@ export function PublicSocialDropinClient({
           </div>
         </div>
       </div>
+
+      {orderSheetOpen && (board.canteen_items?.length ?? 0) > 0 && (
+        <CourtDrinkOrderSheet
+          clubId={club.id}
+          sessionId={session.id}
+          entryId={myEntry?.id ?? null}
+          customerName={myEntry?.display_name ?? null}
+          courts={courts.map((c) => ({ id: c.id, name: c.name }))}
+          activeMatches={board.matches ?? []}
+          menuItems={board.canteen_items ?? []}
+          initialCourtId={initialCourtId}
+          onClose={() => setOrderSheetOpen(false)}
+          onOrdered={async (res) => {
+            setOrderSheetOpen(false);
+            await refresh();
+            setNotice({
+              type: 'ok',
+              text: `Đã gửi đơn nước (${formatVnd(res.totalAmountVnd)}) giao ra ${res.deliveryLabel}!`,
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

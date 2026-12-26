@@ -4,9 +4,11 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Plus, Sparkles } from 'lucide-react';
+import type { CanteenItemLite } from '@tournament-os/engine';
 import { ClubCourtsManager } from './ClubCourtsManager';
+import { ClubCanteenMenuManager } from './ClubCanteenMenuManager';
 import { SocialSessionComposerModal } from './SocialSessionComposerModal';
-import { SocialCourtBoardClient } from './SocialCourtBoardClient';
+import { SocialCourtBoardClient, type SocialDrinkOrderFull } from './SocialCourtBoardClient';
 import {
   formatVnd,
   type ClubCourtRow,
@@ -28,6 +30,8 @@ interface VenueCourtsHubClientProps {
   initialSessions: SocialSessionRow[];
   initialEntries: SocialSessionEntryRow[];
   initialMatches: SocialCourtMatchRow[];
+  initialCanteenItems?: CanteenItemLite[];
+  initialDrinkOrders?: SocialDrinkOrderFull[];
   clubMembers: ClubMemberOption[];
   paymentChannel: PaymentChannelInfo | null;
 }
@@ -42,10 +46,14 @@ export function VenueCourtsHubClient({
   initialSessions,
   initialEntries,
   initialMatches,
+  initialCanteenItems = [],
+  initialDrinkOrders = [],
   clubMembers,
   paymentChannel,
 }: VenueCourtsHubClientProps) {
   const router = useRouter();
+  const [venueSubTab, setVenueSubTab] = useState<'courts' | 'menu'>('courts');
+  const [canteenItems, setCanteenItems] = useState<CanteenItemLite[]>(initialCanteenItems);
   const [sessions, setSessions] = useState<SocialSessionRow[]>(initialSessions);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     initialSessions.find((s) => s.status === 'in_progress' || s.status === 'open')?.id ??
@@ -97,13 +105,52 @@ export function VenueCourtsHubClient({
           </div>
         </section>
 
-        {/* Physical Courts Grid */}
-        <ClubCourtsManager
-          clubId={clubId}
-          courts={initialCourts}
-          isHost={isHost}
-          onChanged={() => router.refresh()}
-        />
+        {/* Sub-tab toggle: Courts vs Canteen Menu */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setVenueSubTab('courts')}
+            className={cn(
+              'min-h-[38px] px-4 rounded-full text-xs font-bold border transition',
+              venueSubTab === 'courts'
+                ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                : 'bg-white text-slate-700 border-slate-200',
+            )}
+          >
+            🏟️ Cụm Sân ({initialCourts.length})
+          </button>
+          <button
+            type="button"
+            data-testid="venue-subtab-canteen-menu"
+            onClick={() => setVenueSubTab('menu')}
+            className={cn(
+              'min-h-[38px] px-4 rounded-full text-xs font-bold border transition',
+              venueSubTab === 'menu'
+                ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                : 'bg-white text-slate-700 border-slate-200',
+            )}
+          >
+            🥤 Menu Quầy Nước ({canteenItems.length})
+          </button>
+        </div>
+
+        {/* Physical Courts Grid OR Canteen Menu Manager */}
+        {venueSubTab === 'courts' ? (
+          <ClubCourtsManager
+            clubId={clubId}
+            courts={initialCourts}
+            isHost={isHost}
+            activeSessionSlug={selectedSession?.public_slug ?? null}
+            onChanged={() => router.refresh()}
+          />
+        ) : (
+          <ClubCanteenMenuManager
+            clubId={clubId}
+            initialItems={canteenItems}
+            isHost={isHost}
+            onChanged={() => router.refresh()}
+          />
+        )}
 
         {/* Social Sessions Selector */}
         <div className="space-y-2.5 pt-2 border-t border-slate-200">
@@ -157,6 +204,10 @@ export function VenueCourtsHubClient({
                   courts={initialCourts}
                   initialEntries={initialEntries.filter((e) => e.session_id === selectedSession.id)}
                   initialMatches={initialMatches.filter((m) => m.session_id === selectedSession.id)}
+                  initialCanteenItems={canteenItems}
+                  initialDrinkOrders={initialDrinkOrders.filter(
+                    (o) => o.session_id === selectedSession.id,
+                  )}
                   clubMembers={clubMembers}
                   paymentChannel={paymentChannel}
                   isHost={isHost}

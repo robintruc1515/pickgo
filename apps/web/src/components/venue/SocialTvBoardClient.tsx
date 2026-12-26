@@ -24,6 +24,7 @@ export interface PublicSocialBoardPayload {
     slug: string;
     logo_url: string | null;
     location_label: string | null;
+    is_venue_owner?: boolean;
   };
   session?: {
     id: string;
@@ -53,6 +54,32 @@ export interface PublicSocialBoardPayload {
   courts?: SocialCourtConfig[];
   entries?: SocialQueueEntry[];
   matches?: SocialRecentMatch[];
+  canteen_items?: Array<{
+    id: string;
+    name: string;
+    category: 'drink' | 'electrolyte' | 'coffee_tea' | 'snack' | 'gear';
+    price_vnd: number;
+    unit_label: string;
+    image_url?: string | null;
+    is_available: boolean;
+  }>;
+  recent_orders?: Array<{
+    id: string;
+    entry_id: string | null;
+    ordered_by_user_id: string | null;
+    customer_name: string;
+    delivery_location_label: string;
+    total_amount_vnd: number;
+    status: 'pending' | 'preparing' | 'delivering' | 'delivered' | 'cancelled';
+    payment_status: 'unpaid' | 'paid' | 'waived';
+    created_at: string;
+    items: Array<{
+      item_name_snapshot: string;
+      unit_price_vnd: number;
+      quantity: number;
+      line_total_vnd: number;
+    }>;
+  }>;
 }
 
 export function SocialTvBoardClient({

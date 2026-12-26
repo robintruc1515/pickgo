@@ -657,3 +657,19 @@ export {
   type TierDistributionRecommendation,
   type TierDistributionSummary,
 } from './social/court-scheduler.js';
+
+export {
+  CANTEEN_CATEGORY_LABELS_VI,
+  computeSocialEntryCombinedBill,
+  resolveDeliveryLocation,
+  buildCombinedSocialVietQrMemo,
+  type CanteenCategory,
+  type CanteenItemLite,
+  type SocialDrinkOrderItemLite,
+  type SocialDrinkOrderLite,
+  type SocialEntryBillInput,
+  type SocialEntryCombinedBill,
+  type ResolvedDeliveryLocation,
+  type DeliveryCourtLite,
+  type DeliveryActiveMatchLite,
+} from './social/canteen-billing.js';

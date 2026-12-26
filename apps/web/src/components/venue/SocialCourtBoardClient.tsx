@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   Check,
@@ -8,8 +9,10 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  MapPin,
   PauseCircle,
   PlayCircle,
+  Plus,
   QrCode,
   Radio,
   Search,
@@ -19,16 +22,44 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildCombinedSocialVietQrMemo,
+  computeSocialEntryCombinedBill,
   formatCourtTierRangeVi,
   SKILL_TIER_META,
   suggestAutoFillAllFreeCourts,
   suggestNextCourtMatch,
+  type CanteenItemLite,
   type SkillTierNumber,
   type SocialCourtConfig,
+  type SocialDrinkOrderItemLite,
   type SocialMatchingMode,
   type SocialRotationRule,
   type SuggestedCourtMatch,
 } from '@tournament-os/engine';
+
+const CourtDrinkOrderSheet = dynamic(
+  () => import('./CourtDrinkOrderSheet').then((m) => m.CourtDrinkOrderSheet),
+  { ssr: false },
+);
+
+export interface SocialDrinkOrderFull {
+  id: string;
+  session_id: string;
+  club_id: string;
+  entry_id: string | null;
+  ordered_by_user_id: string | null;
+  customer_name: string;
+  court_id: string | null;
+  delivery_location_label: string;
+  note: string | null;
+  total_amount_vnd: number;
+  status: 'pending' | 'preparing' | 'delivering' | 'delivered' | 'cancelled';
+  payment_mode: 'add_to_tab' | 'transfer_now' | 'cash_on_delivery';
+  payment_status: 'unpaid' | 'paid' | 'waived';
+  cancel_reason: string | null;
+  created_at: string;
+  items: SocialDrinkOrderItemLite[];
+}
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import {
@@ -52,6 +83,8 @@ interface SocialCourtBoardClientProps {
   courts: ClubCourtRow[];
   initialEntries: SocialSessionEntryRow[];
   initialMatches: SocialCourtMatchRow[];
+  initialCanteenItems?: CanteenItemLite[];
+  initialDrinkOrders?: SocialDrinkOrderFull[];
   clubMembers: ClubMemberOption[];
   paymentChannel: PaymentChannelInfo | null;
   isHost: boolean;
@@ -72,6 +105,8 @@ export function SocialCourtBoardClient({
   courts: initialCourts,
   initialEntries,
   initialMatches,
+  initialCanteenItems = [],
+  initialDrinkOrders = [],
   clubMembers,
   paymentChannel,
   isHost,
@@ -85,7 +120,16 @@ export function SocialCourtBoardClient({
   const [courts, setCourts] = useState<ClubCourtRow[]>(initialCourts);
   const [entries, setEntries] = useState<SocialSessionEntryRow[]>(initialEntries);
   const [matches, setMatches] = useState<SocialCourtMatchRow[]>(initialMatches);
-  const [subTab, setSubTab] = useState<'board' | 'checkin' | 'tv'>('board');
+  const [drinkOrders, setDrinkOrders] = useState<SocialDrinkOrderFull[]>(initialDrinkOrders);
+  const [canteenItems, setCanteenItems] = useState<CanteenItemLite[]>(initialCanteenItems);
+  const [subTab, setSubTab] = useState<'board' | 'checkin' | 'drinks' | 'tv'>('board');
+  const [counterOrderOpen, setCounterOrderOpen] = useState(false);
+  const [combinedQrTarget, setCombinedQrTarget] = useState<{
+    name: string;
+    sessionFeeUnpaid: number;
+    drinksUnpaid: number;
+    totalUnpaid: number;
+  } | null>(null);
   const [tierFilter, setTierFilter] = useState<'all' | SkillTierNumber>('all');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -125,7 +169,7 @@ export function SocialCourtBoardClient({
   }, []);
 
   const reloadSessionData = useCallback(async () => {
-    const [sessRes, courtRes, entryRes, matchRes] = await Promise.all([
+    const [sessRes, courtRes, entryRes, matchRes, canteenRes, menuRes] = await Promise.all([
       db.from('social_sessions').select('*').eq('id', session.id).maybeSingle(),
       db
         .from('club_courts')
@@ -146,17 +190,30 @@ export function SocialCourtBoardClient({
         .eq('session_id', session.id)
         .order('started_at', { ascending: false })
         .limit(60),
+      db.rpc('get_social_session_canteen_summary', { p_session_id: session.id }),
+      db
+        .from('club_canteen_items')
+        .select('id, name, category, price_vnd, unit_label, image_url, is_available')
+        .eq('club_id', clubId)
+        .eq('is_active', true)
+        .order('sort_order', { ascending: true }),
     ]);
 
     if (sessRes.data) setSession(sessRes.data as SocialSessionRow);
     if (Array.isArray(courtRes.data)) setCourts(courtRes.data as ClubCourtRow[]);
     if (Array.isArray(entryRes.data)) setEntries(entryRes.data as SocialSessionEntryRow[]);
     if (Array.isArray(matchRes.data)) setMatches(matchRes.data as SocialCourtMatchRow[]);
+    if (Array.isArray(canteenRes.data?.orders)) {
+      setDrinkOrders(canteenRes.data.orders as SocialDrinkOrderFull[]);
+    }
+    if (Array.isArray(menuRes.data)) setCanteenItems(menuRes.data as CanteenItemLite[]);
   }, [db, session.id, clubId]);
 
   useRealtimeResync(`social-board-${session.id}`, reloadSessionData, [
     { event: '*', table: 'social_session_entries', filter: `session_id=eq.${session.id}` },
     { event: '*', table: 'social_court_matches', filter: `session_id=eq.${session.id}` },
+    { event: '*', table: 'social_drink_orders', filter: `session_id=eq.${session.id}` },
+    { event: '*', table: 'social_drink_order_items' },
     { event: '*', table: 'club_courts', filter: `club_id=eq.${clubId}` },
     { event: '*', table: 'social_sessions', filter: `id=eq.${session.id}` },
   ]);
@@ -545,30 +602,42 @@ export function SocialCourtBoardClient({
 
   return (
     <div className="space-y-3" data-testid="social-court-board">
-      {/* 3 Sub-Tabs for 1-handed counter ops */}
+      {/* 4 Sub-Tabs for 1-handed counter ops */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-        {(
-          [
-            { id: 'board', label: '🏓 Xếp sân' },
-            { id: 'checkin', label: `🎟️ Check-in & Thu vé (${kpis.checkedInCount})` },
-            { id: 'tv', label: '📺 Màn hình TV Sân' },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setSubTab(t.id)}
-            data-testid={`social-subtab-${t.id}`}
-            className={cn(
-              'min-h-[40px] px-3.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition border',
-              subTab === t.id
-                ? 'bg-[#0F3D2E] text-white border-[#0F3D2E] shadow-xs'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50',
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
+        {(() => {
+          const pendingDrinks = drinkOrders.filter((o) => o.status === 'pending').length;
+          return (
+            [
+              { id: 'board', label: '🏓 Xếp sân', badge: 0 },
+              { id: 'checkin', label: `🎟️ Check-in & Thu vé (${kpis.checkedInCount})`, badge: 0 },
+              { id: 'drinks', label: '🥤 Đơn nước', badge: pendingDrinks },
+              { id: 'tv', label: '📺 Màn hình TV Sân', badge: 0 },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setSubTab(t.id)}
+              data-testid={`social-subtab-${t.id}`}
+              className={cn(
+                'min-h-[40px] px-3.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 transition border inline-flex items-center gap-1.5',
+                subTab === t.id
+                  ? 'bg-[#0F3D2E] text-white border-[#0F3D2E] shadow-xs'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50',
+              )}
+            >
+              <span>{t.label}</span>
+              {t.badge > 0 && (
+                <span
+                  data-testid="pending-drinks-badge"
+                  className="px-1.5 py-0.5 rounded-full bg-[#C81E3A] text-white text-[10px] font-extrabold tabular-nums leading-none"
+                >
+                  {t.badge}
+                </span>
+              )}
+            </button>
+          ));
+        })()}
       </div>
 
       {notice && (
@@ -942,30 +1011,52 @@ export function SocialCourtBoardClient({
         </div>
       )}
 
-      {/* TAB 2: CHECK-IN & FEE COLLECTION */}
+      {/* TAB 2: CHECK-IN & COMBINED FEE COLLECTION */}
       {subTab === 'checkin' && (
         <div className="space-y-3">
-          {/* 3 KPI Cards */}
-          <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-2xl bg-white border border-slate-200 p-3 text-center">
-              <div className="text-[10.5px] font-semibold text-slate-500">Check-in / ĐK</div>
-              <div className="text-base font-extrabold tabular-nums text-[#0F3D2E] mt-0.5">
-                {kpis.checkedInCount}/{kpis.totalCount}
+          {/* 3 KPI Cards: Vé xé | Tiền nước | Tổng doanh thu ca */}
+          {(() => {
+            const drinksPaid = drinkOrders
+              .filter((o) => o.status !== 'cancelled' && o.payment_status === 'paid')
+              .reduce((s, o) => s + Number(o.total_amount_vnd ?? 0), 0);
+            const drinksTotal = drinkOrders
+              .filter((o) => o.status !== 'cancelled')
+              .reduce((s, o) => s + Number(o.total_amount_vnd ?? 0), 0);
+            const sessionTotal = entries
+              .filter((e) => e.checkin_status !== 'cancelled' && e.checkin_status !== 'left')
+              .reduce((s, e) => s + Number(e.fee_amount ?? 0), 0);
+            return (
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-2xl bg-white border border-slate-200 p-3 text-center">
+                  <div className="text-[10.5px] font-semibold text-slate-500">Vé xé</div>
+                  <div className="text-sm font-extrabold tabular-nums text-[#0F3D2E] mt-0.5">
+                    {formatVnd(kpis.paidSum)}
+                  </div>
+                  <div className="text-[10px] text-slate-400 tabular-nums">
+                    /{formatVnd(sessionTotal)}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-white border border-slate-200 p-3 text-center">
+                  <div className="text-[10.5px] font-semibold text-slate-500">Tiền nước</div>
+                  <div className="text-sm font-extrabold tabular-nums text-[#165B43] mt-0.5">
+                    {formatVnd(drinksPaid)}
+                  </div>
+                  <div className="text-[10px] text-slate-400 tabular-nums">
+                    /{formatVnd(drinksTotal)}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-white border border-[#C9A227]/50 bg-amber-50/40 p-3 text-center">
+                  <div className="text-[10.5px] font-semibold text-[#854D0E]">Tổng doanh thu</div>
+                  <div className="text-sm font-extrabold tabular-nums text-[#0F3D2E] mt-0.5">
+                    {formatVnd(kpis.paidSum + drinksPaid)}
+                  </div>
+                  <div className="text-[10px] text-[#854D0E]/80 tabular-nums">
+                    /{formatVnd(sessionTotal + drinksTotal)}
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className="rounded-2xl bg-white border border-slate-200 p-3 text-center">
-              <div className="text-[10.5px] font-semibold text-slate-500">Đã thu vé</div>
-              <div className="text-base font-extrabold tabular-nums text-[#165B43] mt-0.5">
-                {formatVnd(kpis.paidSum)}
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white border border-slate-200 p-3 text-center">
-              <div className="text-[10.5px] font-semibold text-slate-500">Chưa đóng</div>
-              <div className="text-base font-extrabold tabular-nums text-[#C81E3A] mt-0.5">
-                {kpis.unpaidCount}
-              </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* Counter Action Buttons */}
           <div className="flex flex-wrap gap-2">
@@ -998,14 +1089,15 @@ export function SocialCourtBoardClient({
             </button>
           </div>
 
-          {/* Entries List */}
+          {/* Entries List with Combined Bill */}
           <div className="rounded-2xl bg-white border border-slate-200 divide-y divide-slate-100">
             {entries
               .filter((e) => e.checkin_status !== 'cancelled')
               .map((entry) => {
                 const tm = SKILL_TIER_META[entry.skill_tier];
                 const isHere = ['checked_in', 'playing', 'resting'].includes(entry.checkin_status);
-                const isPaid = entry.payment_status === 'paid';
+                const bill = computeSocialEntryCombinedBill(entry, drinkOrders);
+                const allSettled = bill.grandUnpaidVnd === 0;
                 return (
                   <div
                     key={entry.id}
@@ -1027,28 +1119,21 @@ export function SocialCourtBoardClient({
                         >
                           {tm.emoji} {tm.shortName}
                         </span>
-                        {entry.is_guest && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 text-[10px] font-bold">
-                            Khách
+                        {bill.drinksTotalVnd > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-[#C9A227]/50 text-[#854D0E] text-[10px] font-bold tabular-nums">
+                            🥤 +{formatVnd(bill.drinksTotalVnd)} ({bill.totalItemCount} món)
                           </span>
                         )}
                       </div>
                       <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-                        Vé: {formatVnd(entry.fee_amount)} •{' '}
-                        {entry.checkin_status === 'playing'
-                          ? 'Đang đánh'
-                          : entry.checkin_status === 'resting'
-                            ? 'Tạm nghỉ'
-                            : entry.checkin_status === 'waitlist'
-                              ? 'Danh sách chờ'
-                              : isHere
-                                ? 'Đã đến sân'
-                                : 'Chưa đến'}
+                        Vé: {formatVnd(entry.fee_amount)}
+                        {bill.drinksUnpaidVnd > 0 ? ` • Nợ nước: ${formatVnd(bill.drinksUnpaidVnd)}` : ''}
+                        {!allSettled ? ` • Tổng còn thu: ${formatVnd(bill.grandUnpaidVnd)}` : ' • Đã thanh toán đủ'}
                       </p>
                     </div>
 
                     {isHost && (
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
                         <button
                           type="button"
                           onClick={() =>
@@ -1062,7 +1147,7 @@ export function SocialCourtBoardClient({
                             })
                           }
                           className={cn(
-                            'min-h-[44px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1 transition',
+                            'min-h-[42px] px-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 transition',
                             isHere && entry.checkin_status !== 'resting'
                               ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
                               : 'bg-slate-50 text-slate-700 border-slate-200',
@@ -1079,22 +1164,60 @@ export function SocialCourtBoardClient({
                           )}
                         </button>
 
+                        {!allSettled && paymentChannel && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCombinedQrTarget({
+                                name: entry.display_name,
+                                sessionFeeUnpaid: bill.sessionFeeUnpaidVnd,
+                                drinksUnpaid: bill.drinksUnpaidVnd,
+                                totalUnpaid: bill.grandUnpaidVnd,
+                              })
+                            }
+                            className="min-h-[42px] px-2.5 rounded-xl border border-[#0F3D2E]/25 bg-white text-[#0F3D2E] text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <QrCode className="w-3.5 h-3.5" /> QR
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           data-testid={`mark-paid-btn-${entry.id}`}
-                          onClick={() =>
-                            void handleUpdateEntry(entry.id, {
-                              payment_status: isPaid ? 'unpaid' : 'paid',
-                            })
-                          }
+                          disabled={busyKey === `settle:${entry.id}`}
+                          onClick={async () => {
+                            if (allSettled) {
+                              await handleUpdateEntry(entry.id, { payment_status: 'unpaid' });
+                              return;
+                            }
+                            setBusyKey(`settle:${entry.id}`);
+                            try {
+                              const { error } = await db.rpc('settle_social_entry_combined_bill', {
+                                p_entry_id: entry.id,
+                                p_mark_entry_paid: true,
+                                p_mark_drinks_paid: true,
+                              });
+                              if (error) {
+                                setNotice({ type: 'err', text: error.message });
+                                return;
+                              }
+                              await reloadSessionData();
+                              setNotice({
+                                type: 'ok',
+                                text: `Đã thu đủ ${formatVnd(bill.grandUnpaidVnd)} cho ${entry.display_name}!`,
+                              });
+                            } finally {
+                              setBusyKey(null);
+                            }
+                          }}
                           className={cn(
-                            'min-h-[44px] px-3 rounded-xl border text-xs font-bold transition',
-                            isPaid
+                            'min-h-[42px] px-3 rounded-xl border text-xs font-bold tabular-nums transition',
+                            allSettled
                               ? 'bg-[#ECFDF5] text-[#0F3D2E] border-emerald-300'
                               : 'bg-amber-50 text-amber-900 border-[#C9A227]/60',
                           )}
                         >
-                          {isPaid ? '💰 Đã thu' : 'Thu vé'}
+                          {allSettled ? '💰 Đã thu đủ' : `💰 Thu đủ (${formatVnd(bill.grandUnpaidVnd)})`}
                         </button>
                       </div>
                     )}
@@ -1105,7 +1228,148 @@ export function SocialCourtBoardClient({
         </div>
       )}
 
-      {/* TAB 3: TV BOARD LAUNCHER */}
+      {/* TAB 3: LIVE DRINK ORDERS QUEUE */}
+      {subTab === 'drinks' && (
+        <div className="space-y-3" data-testid="social-drink-orders-tab">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-sm font-extrabold text-[#0F3D2E]">
+              Quầy đơn nước từ sân ({drinkOrders.length})
+            </h4>
+            {isHost && canteenItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setCounterOrderOpen(true)}
+                className="min-h-[40px] px-3.5 rounded-xl bg-[#0F3D2E] text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4 text-[#C9A227]" />
+                <span>Lên đơn hộ</span>
+              </button>
+            )}
+          </div>
+
+          {drinkOrders.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
+              Chưa có đơn gọi nước nào trong ca này.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {drinkOrders.map((order) => {
+                const statusLabel =
+                  order.status === 'pending'
+                    ? '⏳ Mới gọi'
+                    : order.status === 'delivering'
+                      ? '🏃 Đang mang ra'
+                      : order.status === 'delivered'
+                        ? '✓ Đã giao'
+                        : order.status === 'cancelled'
+                          ? '✕ Đã hủy'
+                          : 'Đang pha';
+                return (
+                  <article
+                    key={order.id}
+                    data-testid={`drink-order-card-${order.id}`}
+                    className={cn(
+                      'rounded-2xl bg-white border-2 p-3.5 space-y-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]',
+                      order.status === 'pending'
+                        ? 'border-[#C81E3A]/60'
+                        : order.status === 'delivering'
+                          ? 'border-[#C9A227]'
+                          : 'border-slate-200',
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-sm font-extrabold text-[#C81E3A] flex items-center gap-1">
+                          <MapPin className="w-4 h-4 shrink-0" />
+                          <span>{order.delivery_location_label.toUpperCase()}</span>
+                        </div>
+                        <div className="text-xs font-bold text-slate-900 mt-0.5">
+                          {order.customer_name}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span className="inline-block px-2 py-0.5 rounded-full bg-slate-100 text-[10.5px] font-bold text-slate-700">
+                          {statusLabel}
+                        </span>
+                        <div className="text-sm font-extrabold tabular-nums text-[#0F3D2E] mt-0.5">
+                          {formatVnd(order.total_amount_vnd)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl bg-slate-50 p-2.5 space-y-1">
+                      {(order.items ?? []).map((it, idx) => (
+                        <div key={idx} className="text-xs font-bold text-slate-900 flex justify-between">
+                          <span>
+                            {it.quantity}× {it.item_name_snapshot}
+                          </span>
+                          <span className="tabular-nums text-slate-600">
+                            {formatVnd(it.line_total_vnd)}
+                          </span>
+                        </div>
+                      ))}
+                      {order.note && (
+                        <p className="text-[11px] font-semibold text-amber-900 pt-1 border-t border-slate-200/70">
+                          Ghi chú: {order.note}
+                        </p>
+                      )}
+                    </div>
+
+                    {isHost && order.status !== 'cancelled' && order.status !== 'delivered' && (
+                      <div className="flex items-center gap-2">
+                        {order.status === 'pending' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await db.rpc('update_social_drink_order_status', {
+                                p_order_id: order.id,
+                                p_status: 'delivering',
+                              });
+                              await reloadSessionData();
+                            }}
+                            className="flex-1 min-h-[42px] rounded-xl bg-[#C9A227] text-[#0F172A] text-xs font-extrabold"
+                          >
+                            🏃 Đang mang ra
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await db.rpc('update_social_drink_order_status', {
+                              p_order_id: order.id,
+                              p_status: 'delivered',
+                            });
+                            await reloadSessionData();
+                          }}
+                          className="flex-1 min-h-[42px] rounded-xl bg-[#0F3D2E] text-white text-xs font-bold"
+                        >
+                          ✓ Đã giao
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await db.rpc('update_social_drink_order_status', {
+                              p_order_id: order.id,
+                              p_status: 'cancelled',
+                              p_cancel_reason: 'Hết món tại quầy',
+                            });
+                            await reloadSessionData();
+                          }}
+                          className="min-h-[42px] px-3 rounded-xl border border-rose-200 bg-rose-50 text-[#C81E3A] text-xs font-bold"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: TV BOARD LAUNCHER */}
       {subTab === 'tv' && (
         <div className="rounded-2xl bg-white border border-slate-200 p-5 text-center space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-[#0F3D2E]/10 text-[#0F3D2E] mx-auto flex items-center justify-center">
@@ -1373,6 +1637,77 @@ export function SocialCourtBoardClient({
                 })}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Counter Drink Order Sheet */}
+      {counterOrderOpen && (
+        <CourtDrinkOrderSheet
+          clubId={clubId}
+          sessionId={session.id}
+          entryId={null}
+          customerName="Khách tại quầy"
+          courts={sessionCourts.map((c) => ({ id: c.id, name: c.name }))}
+          activeMatches={matches}
+          menuItems={canteenItems}
+          onClose={() => setCounterOrderOpen(false)}
+          onOrdered={async (res) => {
+            setCounterOrderOpen(false);
+            await reloadSessionData();
+            setNotice({
+              type: 'ok',
+              text: `Đã tạo đơn ${formatVnd(res.totalAmountVnd)} giao ra ${res.deliveryLabel}!`,
+            });
+          }}
+        />
+      )}
+
+      {/* Combined VietQR Modal */}
+      {combinedQrTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4"
+          onClick={() => setCombinedQrTarget(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white rounded-3xl p-5 text-center space-y-3 shadow-2xl"
+          >
+            <h4 className="text-base font-extrabold text-[#0F3D2E]">
+              VietQR gộp — {combinedQrTarget.name}
+            </h4>
+            <p className="text-xs text-slate-600 tabular-nums">
+              Vé: {formatVnd(combinedQrTarget.sessionFeeUnpaid)} + Nước:{' '}
+              {formatVnd(combinedQrTarget.drinksUnpaid)} ={' '}
+              <strong className="text-[#0F3D2E]">
+                {formatVnd(combinedQrTarget.totalUnpaid)}
+              </strong>
+            </p>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={
+                buildVietQrUrl(
+                  paymentChannel,
+                  combinedQrTarget.totalUnpaid,
+                  buildCombinedSocialVietQrMemo(
+                    combinedQrTarget.name,
+                    combinedQrTarget.sessionFeeUnpaid,
+                    combinedQrTarget.drinksUnpaid,
+                  ),
+                ) ?? ''
+              }
+              alt="VietQR tổng hóa đơn"
+              className="w-52 mx-auto rounded-xl border border-slate-200"
+            />
+            <button
+              type="button"
+              onClick={() => setCombinedQrTarget(null)}
+              className="w-full min-h-[44px] rounded-xl bg-[#0F3D2E] text-white text-xs font-bold"
+            >
+              Đóng
+            </button>
           </div>
         </div>
       )}

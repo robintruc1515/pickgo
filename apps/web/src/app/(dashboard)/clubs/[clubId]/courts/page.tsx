@@ -11,7 +11,8 @@ import type {
   SocialSessionEntryRow,
   SocialSessionRow,
 } from '@/components/venue/venue-types';
-import type { SkillTierNumber } from '@tournament-os/engine';
+import type { CanteenItemLite, SkillTierNumber } from '@tournament-os/engine';
+import type { SocialDrinkOrderFull } from '@/components/venue/SocialCourtBoardClient';
 
 export const dynamic = 'force-dynamic';
 
@@ -65,7 +66,7 @@ export default async function ClubVenueCourtsPage({
 
   const isHost = Boolean(isHostRpc === true || isPlatformAdmin);
 
-  const [courtsRes, sessionsRes, membersRes, badgesRes, playersRes, paymentRes] = await Promise.all([
+  const [courtsRes, sessionsRes, membersRes, badgesRes, playersRes, paymentRes, canteenItemsRes] = await Promise.all([
     db
       .from('club_courts')
       .select('*')
@@ -100,12 +101,19 @@ export default async function ClubVenueCourtsPage({
       .order('is_default', { ascending: false })
       .limit(1)
       .maybeSingle(),
+    db
+      .from('club_canteen_items')
+      .select('id, name, category, price_vnd, unit_label, image_url, is_available')
+      .eq('club_id', club.id)
+      .eq('is_active', true)
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }),
   ]);
 
   const sessions = (sessionsRes.data ?? []) as SocialSessionRow[];
   const sessionIds = sessions.map((s) => s.id);
 
-  const [entriesRes, matchesRes] =
+  const [entriesRes, matchesRes, drinkOrdersRes] =
     sessionIds.length > 0
       ? await Promise.all([
           db
@@ -120,8 +128,14 @@ export default async function ClubVenueCourtsPage({
             .in('session_id', sessionIds)
             .order('started_at', { ascending: false })
             .limit(120),
+          db
+            .from('social_drink_orders')
+            .select('*, items:social_drink_order_items(id, item_id, item_name_snapshot, unit_price_vnd, quantity, line_total_vnd)')
+            .in('session_id', sessionIds)
+            .order('created_at', { ascending: false })
+            .limit(200),
         ])
-      : [{ data: [] }, { data: [] }];
+      : [{ data: [] }, { data: [] }, { data: [] }];
 
   const playerByProfile = new Map<string, string>();
   for (const p of playersRes.data ?? []) {
@@ -157,6 +171,8 @@ export default async function ClubVenueCourtsPage({
       initialSessions={sessions}
       initialEntries={(entriesRes.data ?? []) as SocialSessionEntryRow[]}
       initialMatches={(matchesRes.data ?? []) as SocialCourtMatchRow[]}
+      initialCanteenItems={(canteenItemsRes.data ?? []) as CanteenItemLite[]}
+      initialDrinkOrders={(drinkOrdersRes.data ?? []) as SocialDrinkOrderFull[]}
       clubMembers={clubMembers}
       paymentChannel={
         paymentRes.data

@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Loader2, Plus, Settings2, X } from 'lucide-react';
+import { Loader2, Plus, QrCode, Settings2, X } from 'lucide-react';
 import {
   formatCourtTierRangeVi,
   SKILL_TIER_META,
@@ -22,6 +22,7 @@ interface ClubCourtsManagerProps {
   clubId: string;
   courts: ClubCourtRow[];
   isHost: boolean;
+  activeSessionSlug?: string | null;
   onChanged: () => void;
 }
 
@@ -29,10 +30,12 @@ export function ClubCourtsManager({
   clubId,
   courts,
   isHost,
+  activeSessionSlug = null,
   onChanged,
 }: ClubCourtsManagerProps) {
   const supabase = useMemo(() => createClient(), []);
   const [editing, setEditing] = useState<ClubCourtRow | null>(null);
+  const [qrCourt, setQrCourt] = useState<ClubCourtRow | null>(null);
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchCount, setBatchCount] = useState('4');
   const [saving, setSaving] = useState(false);
@@ -237,9 +240,66 @@ export function ClubCourtsManager({
                     Giá thuê: {formatVnd(court.hourly_rate)}/giờ
                   </div>
                 )}
+
+                {activeSessionSlug && (
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setQrCourt(court);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.stopPropagation();
+                        setQrCourt(court);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-[#C9A227]/40 text-[10.5px] font-bold text-[#0F3D2E] hover:bg-amber-100"
+                  >
+                    <QrCode className="w-3 h-3" /> QR gọi nước
+                  </span>
+                )}
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* Court Drink QR Modal */}
+      {qrCourt && activeSessionSlug && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4"
+          onClick={() => setQrCourt(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white rounded-3xl p-5 text-center space-y-3 shadow-2xl"
+          >
+            <h4 className="text-base font-extrabold text-[#0F3D2E]">
+              📲 QR gọi nước — {qrCourt.name}
+            </h4>
+            <p className="text-xs text-slate-500">
+              In &amp; dán tại cột lưới {qrCourt.name} để khách quét gọi nước tự nhận đúng sân.
+            </p>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(
+                `${typeof window !== 'undefined' ? window.location.origin : ''}/social/${activeSessionSlug}?order=1&court=${qrCourt.id}`,
+              )}`}
+              alt={`QR gọi nước ${qrCourt.name}`}
+              className="w-48 h-48 mx-auto rounded-xl border border-slate-200 p-1"
+            />
+            <button
+              type="button"
+              onClick={() => setQrCourt(null)}
+              className="w-full min-h-[44px] rounded-xl bg-[#0F3D2E] text-white text-xs font-bold"
+            >
+              Đóng
+            </button>
+          </div>
         </div>
       )}
 
