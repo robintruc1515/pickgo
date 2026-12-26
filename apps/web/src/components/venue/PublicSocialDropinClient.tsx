@@ -6,7 +6,11 @@ import Link from 'next/link';
 import { CheckCircle2, Clock, Loader2, MapPin, Sparkles, Users } from 'lucide-react';
 import {
   formatCourtTierRangeVi,
+  formatRatingBandLabel,
+  formatRatingValue,
+  getPresetsForRatingSystem,
   normalizeZaloVoterName,
+  RATING_SYSTEM_LABELS_VI,
   SKILL_TIER_META,
   type SkillTierNumber,
 } from '@tournament-os/engine';
@@ -46,6 +50,7 @@ export function PublicSocialDropinClient({
   const [guestName, setGuestName] = useState('');
   const [guestGender, setGuestGender] = useState<'male' | 'female'>('male');
   const [guestTier, setGuestTier] = useState<SkillTierNumber>(2);
+  const [guestRating, setGuestRating] = useState('');
   const [joining, setJoining] = useState(false);
   const [joinedEntryId, setJoinedEntryId] = useState<string | null>(null);
   const [orderSheetOpen, setOrderSheetOpen] = useState(initialOrderOpen);
@@ -100,6 +105,9 @@ export function PublicSocialDropinClient({
   const club = board.club;
   const courts = board.courts ?? [];
   const entries = board.entries ?? [];
+  const isRatingMode = session.division_mode === 'rating_scale';
+  const ratingSystem = session.rating_system ?? 'pvna';
+  const ratingPresets = getPresetsForRatingSystem(ratingSystem);
   const activeCount = entries.filter(
     (e) => e.checkin_status !== 'cancelled' && e.checkin_status !== 'left' && e.checkin_status !== 'waitlist',
   ).length;
@@ -190,8 +198,10 @@ export function PublicSocialDropinClient({
     setJoining(true);
     setNotice(null);
     try {
+      const parsedRating = guestRating.trim() === '' ? null : Number(guestRating);
       const { data, error } = await db.rpc('join_or_add_social_entry', {
         p_session_id: session.id,
+        p_rating_value: parsedRating !== null && Number.isFinite(parsedRating) ? parsedRating : null,
       });
       if (error) {
         setNotice({ type: 'err', text: error.message });
@@ -214,11 +224,13 @@ export function PublicSocialDropinClient({
     setJoining(true);
     setNotice(null);
     try {
+      const parsedRating = guestRating.trim() === '' ? null : Number(guestRating);
       const { data, error } = await db.rpc('public_dropin_join_social_session', {
         p_public_slug: publicSlug,
         p_display_name: guestName.trim(),
         p_gender: guestGender,
         p_skill_tier: guestTier,
+        p_rating_value: parsedRating !== null && Number.isFinite(parsedRating) ? parsedRating : null,
       });
       if (error) {
         setNotice({ type: 'err', text: error.message });
@@ -304,19 +316,24 @@ export function PublicSocialDropinClient({
           </div>
         )}
 
-        {/* Active Courts Tier Badges */}
+        {/* Active Courts Tier / Rating Badges */}
         {courts.length > 0 && (
           <div className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2">
             <div className="text-xs font-extrabold text-[#0F3D2E]">
-              Cụm sân &amp; Phân bậc vợt hôm nay
+              {isRatingMode
+                ? `Cụm sân & Khung điểm ${RATING_SYSTEM_LABELS_VI[ratingSystem]} hôm nay`
+                : 'Cụm sân & Phân bậc vợt hôm nay'}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {courts.map((c) => (
                 <span
                   key={c.id}
-                  className="px-2.5 py-1 rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/20 text-[11px] font-bold text-[#0F3D2E]"
+                  className="px-2.5 py-1 rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/20 text-[11px] font-bold text-[#0F3D2E] tabular-nums"
                 >
-                  {c.name}: {formatCourtTierRangeVi(c.min_skill_tier, c.max_skill_tier, c.override_label)}
+                  {c.name}:{' '}
+                  {isRatingMode
+                    ? `🎯 ${formatRatingBandLabel(c.min_rating, c.max_rating, c.rating_band_label)}`
+                    : formatCourtTierRangeVi(c.min_skill_tier, c.max_skill_tier, c.override_label)}
                 </span>
               ))}
             </div>
@@ -428,15 +445,49 @@ export function PublicSocialDropinClient({
             </p>
           </div>
         ) : currentUserId ? (
-          <button
-            type="button"
-            disabled={joining}
-            onClick={() => void handleMemberOneTapJoin()}
-            className="w-full min-h-[50px] rounded-2xl bg-[#C9A227] hover:bg-[#b8921f] text-[#0F172A] text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm"
-          >
-            {joining && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>Đăng ký 1 chạm ngay</span>
-          </button>
+          <div className="space-y-2">
+            {isRatingMode && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-3 space-y-2">
+                <label className="text-xs font-bold text-[#0F3D2E]">
+                  Điểm {RATING_SYSTEM_LABELS_VI[ratingSystem]} của bạn (tùy chọn, tự lấy nếu đã có trên hồ sơ)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {ratingPresets
+                    .filter((p) => p.suggestedValue != null)
+                    .map((p) => (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => setGuestRating(String(p.suggestedValue))}
+                        className="min-h-[34px] rounded-full border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700"
+                      >
+                        {p.label} ({p.suggestedValue})
+                      </button>
+                    ))}
+                </div>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0"
+                  max="10"
+                  inputMode="decimal"
+                  placeholder="vd 2.35 hoặc 2.80..."
+                  value={guestRating}
+                  onChange={(e) => setGuestRating(e.target.value)}
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-base font-bold tabular-nums"
+                />
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={joining}
+              onClick={() => void handleMemberOneTapJoin()}
+              className="w-full min-h-[50px] rounded-2xl bg-[#C9A227] hover:bg-[#b8921f] text-[#0F172A] text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm"
+            >
+              {joining && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>Đăng ký 1 chạm ngay</span>
+            </button>
+          </div>
         ) : (
           <form
             onSubmit={handleGuestDropinJoin}
@@ -474,6 +525,38 @@ export function PublicSocialDropinClient({
                 ))}
               </select>
             </div>
+            {isRatingMode && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-[#0F3D2E]">
+                  Điểm {RATING_SYSTEM_LABELS_VI[ratingSystem]} tự khai
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {ratingPresets
+                    .filter((p) => p.suggestedValue != null)
+                    .map((p) => (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => setGuestRating(String(p.suggestedValue))}
+                        className="min-h-[32px] rounded-full border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700"
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                </div>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0"
+                  max="10"
+                  inputMode="decimal"
+                  placeholder="vd 2.35 hoặc 2.80..."
+                  value={guestRating}
+                  onChange={(e) => setGuestRating(e.target.value)}
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-base font-bold tabular-nums"
+                />
+              </div>
+            )}
             <button
               type="submit"
               disabled={joining}
@@ -591,14 +674,17 @@ export function PublicSocialDropinClient({
               return (
                 <span
                   key={e.id}
-                  className="px-2.5 py-1 rounded-full border text-[11px] font-bold"
+                  className="px-2.5 py-1 rounded-full border text-[11px] font-bold tabular-nums"
                   style={{
                     backgroundColor: tm.badgeBg,
                     color: tm.badgeText,
                     borderColor: tm.border,
                   }}
                 >
-                  {tm.emoji} {e.display_name}
+                  {isRatingMode && e.rating_value != null
+                    ? `${formatRatingValue(e.rating_value)} · `
+                    : `${tm.emoji} `}
+                  {e.display_name}
                   {e.is_flexible_tier ? ' 🔀' : ''}
                 </span>
               );

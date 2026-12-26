@@ -5,13 +5,19 @@ import dynamic from 'next/dynamic';
 import { Loader2, Sparkles, X } from 'lucide-react';
 import {
   formatCourtTierRangeVi,
+  formatRatingBandLabel,
+  getPresetsForRatingSystem,
+  RATING_SYSTEM_LABELS_VI,
   suggestCourtTierOverridesFromZaloCandidates,
+  type RatingPresetBand,
   type SkillTierNumber,
+  type SocialDivisionMode,
   type SocialMatchingMode,
+  type SocialRatingSystem,
   type SocialRotationRule,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
-import type { ClubCourtRow, ClubMemberOption, SocialSessionRow } from './venue-types';
+import type { ClubCourtRow, ClubMemberOption, CourtTierOverrideEntry, SocialSessionRow } from './venue-types';
 import type { ZaloDraftSessionResult, ZaloSyncEntryPayload } from './ZaloPollSyncSheet';
 import { cn } from '@/lib/utils';
 
@@ -25,6 +31,9 @@ interface SocialSessionComposerModalProps {
   courts: ClubCourtRow[];
   clubMembers?: ClubMemberOption[];
   defaultFee: number;
+  defaultDivisionMode?: SocialDivisionMode;
+  defaultRatingSystem?: SocialRatingSystem;
+  customRatingPresets?: RatingPresetBand[];
   onClose: () => void;
   onCreated: (session: SocialSessionRow, syncedZaloCount?: number) => void;
 }
@@ -34,6 +43,9 @@ export function SocialSessionComposerModal({
   courts,
   clubMembers = [],
   defaultFee,
+  defaultDivisionMode = 'paddle_tier',
+  defaultRatingSystem = 'pvna',
+  customRatingPresets = [],
   onClose,
   onCreated,
 }: SocialSessionComposerModalProps) {
@@ -50,6 +62,8 @@ export function SocialSessionComposerModal({
   const [matchingMode, setMatchingMode] = useState<SocialMatchingMode>('tier_courts');
   const [rotationRule, setRotationRule] = useState<SocialRotationRule>('four_out');
   const [targetScore, setTargetScore] = useState(11);
+  const [divisionMode, setDivisionMode] = useState<SocialDivisionMode>(defaultDivisionMode);
+  const [ratingSystem, setRatingSystem] = useState<SocialRatingSystem>(defaultRatingSystem);
   const [allowDropin, setAllowDropin] = useState(true);
   const [selectedCourtIds, setSelectedCourtIds] = useState<string[]>(() =>
     courts.filter((c) => c.is_active && c.status !== 'maintenance').map((c) => c.id),
@@ -59,8 +73,13 @@ export function SocialSessionComposerModal({
   const [zaloOpen, setZaloOpen] = useState(false);
   const [pendingZaloEntries, setPendingZaloEntries] = useState<ZaloSyncEntryPayload[]>([]);
   const [courtTierOverrides, setCourtTierOverrides] = useState<
-    Record<string, { min_tier: SkillTierNumber; max_tier: SkillTierNumber; label: string }>
+    Record<string, CourtTierOverrideEntry>
   >({});
+
+  const ratingPresets = useMemo(
+    () => getPresetsForRatingSystem(ratingSystem, customRatingPresets),
+    [ratingSystem, customRatingPresets],
+  );
 
   const handleZaloDraftReady = (draft: ZaloDraftSessionResult) => {
     setZaloOpen(false);
@@ -114,6 +133,10 @@ export function SocialSessionComposerModal({
         p_target_score: targetScore,
         p_active_court_ids: selectedCourtIds,
         p_court_tier_overrides: courtTierOverrides,
+        p_division_mode: divisionMode,
+        p_rating_system: ratingSystem,
+        p_rating_tolerance: 0.15,
+        p_rating_max_spread: 0.6,
       });
 
       if (rpcErr) {
@@ -263,6 +286,54 @@ export function SocialSessionComposerModal({
             </div>
           </div>
 
+          <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-2.5">
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDivisionMode('paddle_tier')}
+                className={cn(
+                  'min-h-[38px] rounded-xl text-[11.5px] font-extrabold border transition',
+                  divisionMode === 'paddle_tier'
+                    ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                    : 'bg-white text-slate-700 border-slate-200',
+                )}
+              >
+                🏅 4 Bậc Vợt
+              </button>
+              <button
+                type="button"
+                onClick={() => setDivisionMode('rating_scale')}
+                className={cn(
+                  'min-h-[38px] rounded-xl text-[11.5px] font-extrabold border transition',
+                  divisionMode === 'rating_scale'
+                    ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                    : 'bg-white text-slate-700 border-slate-200',
+                )}
+              >
+                🎯 Hệ Điểm
+              </button>
+            </div>
+            {divisionMode === 'rating_scale' && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['pvna', 'dupr', 'custom'] as SocialRatingSystem[]).map((sys) => (
+                  <button
+                    key={sys}
+                    type="button"
+                    onClick={() => setRatingSystem(sys)}
+                    className={cn(
+                      'min-h-[32px] rounded-full border px-2.5 text-[11px] font-bold',
+                      ratingSystem === sys
+                        ? 'border-[#C9A227] bg-[#FEF3C7] text-[#854D0E]'
+                        : 'border-slate-200 bg-white text-slate-600',
+                    )}
+                  >
+                    {RATING_SYSTEM_LABELS_VI[sys]}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-700">Chế độ xếp sân</label>
@@ -314,23 +385,62 @@ export function SocialSessionComposerModal({
               <label className="text-xs font-bold text-slate-700">
                 Chọn sân mở cho ca này ({selectedCourtIds.length}/{courts.length})
               </label>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="space-y-1.5">
                 {courts.map((c) => {
                   const active = selectedCourtIds.includes(c.id);
+                  const ov = courtTierOverrides[c.id];
+                  const bandText = formatRatingBandLabel(
+                    ov && 'min_rating' in ov ? ov.min_rating : c.min_rating,
+                    ov && 'max_rating' in ov ? ov.max_rating : c.max_rating,
+                    ov?.label ?? c.rating_band_label,
+                  );
                   return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => toggleCourt(c.id)}
-                      className={cn(
-                        'min-h-[38px] px-3 rounded-xl border text-[11px] font-bold transition',
-                        active
-                          ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
-                          : 'border-slate-200 bg-white text-slate-500',
+                    <div key={c.id} className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleCourt(c.id)}
+                        className={cn(
+                          'min-h-[38px] px-3 rounded-xl border text-[11px] font-bold transition',
+                          active
+                            ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
+                            : 'border-slate-200 bg-white text-slate-500',
+                        )}
+                      >
+                        {c.name} •{' '}
+                        {divisionMode === 'rating_scale'
+                          ? `🎯 ${bandText}`
+                          : formatCourtTierRangeVi(c.min_skill_tier, c.max_skill_tier)}
+                      </button>
+                      {active && divisionMode === 'rating_scale' && (
+                        <select
+                          aria-label={`Khung điểm ${c.name}`}
+                          value={bandText}
+                          onChange={(e) => {
+                            const preset = ratingPresets.find((p) => p.label === e.target.value);
+                            if (!preset) return;
+                            setCourtTierOverrides((prev) => ({
+                              ...prev,
+                              [c.id]: {
+                                ...(prev[c.id] ?? {}),
+                                min_rating: preset.min,
+                                max_rating: preset.max,
+                                label: preset.label,
+                              },
+                            }));
+                          }}
+                          className="min-h-[36px] rounded-xl border border-[#C9A227]/50 bg-[#FFFBEB] px-2 text-[11px] font-bold text-[#854D0E]"
+                        >
+                          {!ratingPresets.some((p) => p.label === bandText) && (
+                            <option value={bandText}>{bandText}</option>
+                          )}
+                          {ratingPresets.map((p) => (
+                            <option key={p.label} value={p.label}>
+                              {p.label}
+                            </option>
+                          ))}
+                        </select>
                       )}
-                    >
-                      {c.name} • {formatCourtTierRangeVi(c.min_skill_tier, c.max_skill_tier)}
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -369,12 +479,17 @@ export function SocialSessionComposerModal({
           open={zaloOpen}
           mode="draft_for_new_session"
           clubId={clubId}
+          divisionMode={divisionMode}
+          ratingSystem={ratingSystem}
           clubRoster={clubMembers.map((m) => ({
             userId: m.user_id,
             playerId: m.player_id,
             displayName: m.display_name,
             gender: m.gender,
             skillTier: m.skill_tier,
+            pvnaRating: m.pvna_rating ?? null,
+            pvnaVerified: m.pvna_verified ?? false,
+            duprRating: m.dupr_rating ?? null,
           }))}
           onClose={() => setZaloOpen(false)}
           onDraftReady={handleZaloDraftReady}

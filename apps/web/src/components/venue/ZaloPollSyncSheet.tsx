@@ -13,8 +13,13 @@ import {
 import {
   inferSkillTierFromZaloOptionLabel,
   mergeAndMatchZaloPollVoters,
+  parseRatingBandFromLabel,
+  RATING_SYSTEM_LABELS_VI,
   SKILL_TIER_META,
   type SkillTierNumber,
+  type SocialDivisionMode,
+  type SocialRatingSource,
+  type SocialRatingSystem,
   type ZaloClubRosterEntry,
   type ZaloExistingSessionEntry,
   type ZaloMergedVoterCandidate,
@@ -30,6 +35,8 @@ export interface ZaloSyncEntryPayload {
   user_id: string | null;
   gender: string | null;
   skill_tier: SkillTierNumber;
+  rating_value?: number | null;
+  rating_source?: SocialRatingSource;
   voted_option_labels: string[];
   is_flexible_tier: boolean;
   is_guest: boolean;
@@ -49,6 +56,8 @@ export interface ZaloPollSyncSheetProps {
   clubId: string;
   sessionId?: string | null;
   sessionTitle?: string | null;
+  divisionMode?: SocialDivisionMode;
+  ratingSystem?: SocialRatingSystem;
   clubRoster: ZaloClubRosterEntry[];
   existingEntries?: ZaloExistingSessionEntry[];
   onClose: () => void;
@@ -109,12 +118,15 @@ export function ZaloPollSyncSheet({
   clubId,
   sessionId = null,
   sessionTitle = null,
+  divisionMode = 'paddle_tier',
+  ratingSystem = 'pvna',
   clubRoster,
   existingEntries = [],
   onClose,
   onSynced,
   onDraftReady,
 }: ZaloPollSyncSheetProps) {
+  const isRatingMode = divisionMode === 'rating_scale';
   const supabase = useMemo(() => createClient(), []);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any;
@@ -136,6 +148,7 @@ export function ZaloPollSyncSheet({
   const [suggestedEndTime, setSuggestedEndTime] = useState<string | null>(null);
   const [parsedOptions, setParsedOptions] = useState<ZaloPollOptionParsed[]>([]);
   const [optionTierMap, setOptionTierMap] = useState<Record<string, SkillTierNumber>>({});
+  const [optionRatingMap, setOptionRatingMap] = useState<Record<string, number | null>>({});
   const [candidates, setCandidates] = useState<ZaloMergedVoterCandidate[]>([]);
   const [checkedKeys, setCheckedKeys] = useState<Record<string, boolean>>({});
   const [overviewOnly, setOverviewOnly] = useState(false);
@@ -147,17 +160,21 @@ export function ZaloPollSyncSheet({
     customMap?: Record<string, SkillTierNumber>,
   ) => {
     const initialMap: Record<string, SkillTierNumber> = {};
+    const initialRMap: Record<string, number | null> = {};
     for (const opt of options) {
       initialMap[opt.label] =
         customMap?.[opt.label] ?? inferSkillTierFromZaloOptionLabel(opt.label).tier;
+      initialRMap[opt.label] = parseRatingBandFromLabel(opt.label)?.suggestedPlayerRating ?? null;
     }
     setOptionTierMap(initialMap);
+    setOptionRatingMap(initialRMap);
 
     const merged = mergeAndMatchZaloPollVoters(
       options,
       clubRoster,
       existingEntries,
       initialMap,
+      { ratingSystem, customOptionRatingMap: initialRMap },
     );
     setCandidates(merged.candidates);
 
@@ -285,6 +302,8 @@ export function ZaloPollSyncSheet({
       user_id: c.matchedUserId,
       gender: c.gender,
       skill_tier: c.skillTier,
+      rating_value: c.ratingValue,
+      rating_source: c.ratingSource,
       voted_option_labels: c.votedOptionLabels,
       is_flexible_tier: c.isFlexibleTier,
       is_guest: c.isGuest,
@@ -522,7 +541,9 @@ export function ZaloPollSyncSheet({
                 <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-extrabold text-[#0F3D2E]">
-                      Ánh xạ nhóm trình Zalo → 4 Bậc Vợt
+                      {isRatingMode
+                        ? `Ánh xạ nhóm trình Zalo → Điểm ${RATING_SYSTEM_LABELS_VI[ratingSystem]}`
+                        : 'Ánh xạ nhóm trình Zalo → 4 Bậc Vợt'}
                     </span>
                     <button
                       type="button"
@@ -537,6 +558,7 @@ export function ZaloPollSyncSheet({
                       const tier =
                         optionTierMap[opt.label] ??
                         inferSkillTierFromZaloOptionLabel(opt.label).tier;
+                      const optRating = optionRatingMap[opt.label];
                       return (
                         <div
                           key={opt.label}
@@ -550,23 +572,49 @@ export function ZaloPollSyncSheet({
                               {opt.voters.length} người
                             </div>
                           </div>
-                          <div className="flex items-center gap-1">
-                            {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
-                              <button
-                                key={t}
-                                type="button"
-                                onClick={() => handleBatchOptionTierChange(opt.label, t)}
-                                className={cn(
-                                  'min-h-[32px] rounded-lg border px-2 text-[11px] font-bold transition',
-                                  tier === t
-                                    ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
-                                    : 'border-slate-200 bg-white text-slate-700',
-                                )}
-                              >
-                                {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].shortName}
-                              </button>
-                            ))}
-                          </div>
+                          {isRatingMode ? (
+                            <input
+                              type="number"
+                              step="0.05"
+                              min="0"
+                              max="10"
+                              inputMode="decimal"
+                              placeholder="vd 2.35"
+                              value={optRating ?? ''}
+                              onChange={(e) => {
+                                const val = e.target.value.trim() === '' ? null : Number(e.target.value);
+                                setOptionRatingMap((prev) => ({ ...prev, [opt.label]: val }));
+                                if (val !== null && Number.isFinite(val)) {
+                                  setCandidates((prev) =>
+                                    prev.map((c) => {
+                                      if (c.ratingSource === 'pvna_verified' || c.ratingSource === 'dupr_profile') return c;
+                                      if (!c.votedOptionLabels.includes(opt.label)) return c;
+                                      return { ...c, ratingValue: val, ratingSource: 'zalo_poll' };
+                                    }),
+                                  );
+                                }
+                              }}
+                              className="w-24 min-h-[36px] rounded-lg border border-[#C9A227]/60 bg-white px-2 text-center text-sm font-extrabold text-[#0F3D2E] tabular-nums"
+                            />
+                          ) : (
+                            <div className="flex items-center gap-1">
+                              {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  onClick={() => handleBatchOptionTierChange(opt.label, t)}
+                                  className={cn(
+                                    'min-h-[32px] rounded-lg border px-2 text-[11px] font-bold transition',
+                                    tier === t
+                                      ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                                      : 'border-slate-200 bg-white text-slate-700',
+                                  )}
+                                >
+                                  {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].shortName}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -665,28 +713,69 @@ export function ZaloPollSyncSheet({
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-1 pl-7">
-                          {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
-                            <button
-                              key={t}
-                              type="button"
-                              onClick={() =>
-                                setCandidates((prev) =>
-                                  prev.map((x) =>
-                                    x.key === cand.key ? { ...x, skillTier: t } : x,
-                                  ),
-                                )
-                              }
-                              className={cn(
-                                'min-h-[32px] rounded-lg border px-2 text-[11px] font-bold transition',
-                                cand.skillTier === t
-                                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
-                                  : 'border-slate-200 bg-slate-50 text-slate-600',
+                        <div className="flex flex-wrap items-center gap-1.5 pl-7">
+                          {isRatingMode ? (
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[11px] font-bold text-slate-600">
+                                Điểm {RATING_SYSTEM_LABELS_VI[ratingSystem]}:
+                              </span>
+                              <input
+                                type="number"
+                                step="0.05"
+                                min="0"
+                                max="10"
+                                inputMode="decimal"
+                                value={cand.ratingValue ?? ''}
+                                onChange={(e) => {
+                                  const v = e.target.value.trim() === '' ? null : Number(e.target.value);
+                                  setCandidates((prev) =>
+                                    prev.map((x) =>
+                                      x.key === cand.key
+                                        ? {
+                                            ...x,
+                                            ratingValue: v,
+                                            ratingSource: v === null ? 'unset' : 'host_assigned',
+                                          }
+                                        : x,
+                                    ),
+                                  );
+                                }}
+                                className="w-20 min-h-[34px] rounded-lg border border-slate-300 bg-slate-50 px-2 text-center text-sm font-extrabold text-[#0F3D2E] tabular-nums"
+                              />
+                              {cand.ratingBandLabel && (
+                                <span className="rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-bold text-[#0F3D2E]">
+                                  {cand.ratingBandLabel}
+                                </span>
                               )}
-                            >
-                              {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].shortName}
-                            </button>
-                          ))}
+                              {cand.ratingSource === 'pvna_verified' && (
+                                <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                                  PVNA ✓
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            ([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() =>
+                                  setCandidates((prev) =>
+                                    prev.map((x) =>
+                                      x.key === cand.key ? { ...x, skillTier: t } : x,
+                                    ),
+                                  )
+                                }
+                                className={cn(
+                                  'min-h-[32px] rounded-lg border px-2 text-[11px] font-bold transition',
+                                  cand.skillTier === t
+                                    ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                                    : 'border-slate-200 bg-slate-50 text-slate-600',
+                                )}
+                              >
+                                {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].shortName}
+                              </button>
+                            ))
+                          )}
                         </div>
                       </div>
                     );

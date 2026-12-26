@@ -4,9 +4,15 @@ import { useMemo, useState } from 'react';
 import { Loader2, Plus, QrCode, Settings2, X } from 'lucide-react';
 import {
   formatCourtTierRangeVi,
+  formatRatingBandLabel,
+  getPresetsForRatingSystem,
+  RATING_SYSTEM_LABELS_VI,
   SKILL_TIER_META,
+  type RatingPresetBand,
   type SkillTierNumber,
   type SocialCourtStatus,
+  type SocialDivisionMode,
+  type SocialRatingSystem,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -23,6 +29,10 @@ interface ClubCourtsManagerProps {
   courts: ClubCourtRow[];
   isHost: boolean;
   activeSessionSlug?: string | null;
+  divisionMode?: SocialDivisionMode;
+  ratingSystem?: SocialRatingSystem;
+  customRatingPresets?: RatingPresetBand[];
+  onDivisionSettingsChange?: (mode: SocialDivisionMode, system: SocialRatingSystem) => void;
   onChanged: () => void;
 }
 
@@ -31,6 +41,10 @@ export function ClubCourtsManager({
   courts,
   isHost,
   activeSessionSlug = null,
+  divisionMode = 'paddle_tier',
+  ratingSystem = 'pvna',
+  customRatingPresets = [],
+  onDivisionSettingsChange,
   onChanged,
 }: ClubCourtsManagerProps) {
   const supabase = useMemo(() => createClient(), []);
@@ -46,9 +60,51 @@ export function ClubCourtsManager({
   const [formSurface, setFormSurface] = useState<CourtSurfaceType>('outdoor_covered');
   const [formMinTier, setFormMinTier] = useState<SkillTierNumber>(1);
   const [formMaxTier, setFormMaxTier] = useState<SkillTierNumber>(4);
+  const [formMinRating, setFormMinRating] = useState('');
+  const [formMaxRating, setFormMaxRating] = useState('');
+  const [formNoUpperCap, setFormNoUpperCap] = useState(false);
   const [formHourlyRate, setFormHourlyRate] = useState('0');
   const [formStatus, setFormStatus] = useState<SocialCourtStatus>('available');
   const [formNotes, setFormNotes] = useState('');
+  const [savingMode, setSavingMode] = useState(false);
+
+  const isRatingMode = divisionMode === 'rating_scale';
+  const presets = useMemo(
+    () => getPresetsForRatingSystem(ratingSystem, customRatingPresets),
+    [ratingSystem, customRatingPresets],
+  );
+
+  const handleUpdateDivisionMode = async (
+    nextMode: SocialDivisionMode,
+    nextSystem: SocialRatingSystem,
+  ) => {
+    if (!isHost || savingMode) return;
+    setSavingMode(true);
+    setNotice(null);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any).rpc('update_club_venue_division_settings', {
+        p_club_id: clubId,
+        p_division_mode: nextMode,
+        p_rating_system: nextSystem,
+      });
+      if (error) {
+        setNotice({ type: 'err', text: error.message });
+        return;
+      }
+      onDivisionSettingsChange?.(nextMode, nextSystem);
+      setNotice({
+        type: 'ok',
+        text:
+          nextMode === 'rating_scale'
+            ? `Đã chuyển mặc định sang 🎯 Hệ Điểm (${RATING_SYSTEM_LABELS_VI[nextSystem]})!`
+            : 'Đã chuyển mặc định sang 🏅 4 Bậc Vợt PickGo!',
+      });
+      onChanged();
+    } finally {
+      setSavingMode(false);
+    }
+  };
 
   const openEditCourt = (court: ClubCourtRow) => {
     setEditing(court);
@@ -56,6 +112,17 @@ export function ClubCourtsManager({
     setFormSurface(court.surface_type);
     setFormMinTier(court.min_skill_tier);
     setFormMaxTier(court.max_skill_tier);
+    setFormMinRating(
+      court.min_rating !== null && court.min_rating !== undefined ? String(court.min_rating) : '',
+    );
+    setFormMaxRating(
+      court.max_rating !== null && court.max_rating !== undefined ? String(court.max_rating) : '',
+    );
+    setFormNoUpperCap(
+      court.min_rating !== null &&
+        court.min_rating !== undefined &&
+        (court.max_rating === null || court.max_rating === undefined),
+    );
     setFormHourlyRate(String(court.hourly_rate ?? 0));
     setFormStatus(court.status);
     setFormNotes(court.notes ?? '');
@@ -107,6 +174,22 @@ export function ClubCourtsManager({
       setNotice({ type: 'err', text: 'Bậc vợt tối đa phải lớn hơn hoặc bằng bậc tối thiểu.' });
       return;
     }
+    const minR = formMinRating.trim() === '' ? null : Number(formMinRating);
+    const maxR =
+      formNoUpperCap || formMaxRating.trim() === '' ? null : Number(formMaxRating);
+    if (minR !== null && (!Number.isFinite(minR) || minR < 0 || minR > 10)) {
+      setNotice({ type: 'err', text: 'Điểm tối thiểu phải từ 0 đến 10.' });
+      return;
+    }
+    if (maxR !== null && (!Number.isFinite(maxR) || maxR < 0 || maxR > 10)) {
+      setNotice({ type: 'err', text: 'Điểm tối đa phải từ 0 đến 10.' });
+      return;
+    }
+    if (minR !== null && maxR !== null && maxR < minR) {
+      setNotice({ type: 'err', text: 'Điểm tối đa phải lớn hơn hoặc bằng điểm tối thiểu.' });
+      return;
+    }
+
     setSaving(true);
     setNotice(null);
 
@@ -124,6 +207,9 @@ export function ClubCourtsManager({
         p_notes: formNotes,
         p_is_active: editing.is_active,
         p_sort_order: editing.sort_order,
+        p_min_rating: minR,
+        p_max_rating: maxR,
+        p_rating_band_label: formatRatingBandLabel(minR, maxR),
       });
       if (error) {
         setNotice({ type: 'err', text: error.message });
@@ -148,13 +234,73 @@ export function ClubCourtsManager({
 
   return (
     <div className="space-y-3" data-testid="club-courts-manager">
+      {/* Default Court Division Mode Selector */}
+      {isHost && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-3 space-y-2.5">
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+            <button
+              type="button"
+              disabled={savingMode}
+              data-testid="club-division-mode-paddle"
+              onClick={() => void handleUpdateDivisionMode('paddle_tier', ratingSystem)}
+              className={cn(
+                'min-h-[44px] rounded-lg px-2 text-xs font-extrabold transition',
+                !isRatingMode
+                  ? 'bg-[#0F3D2E] text-white shadow-xs'
+                  : 'text-slate-700 hover:text-[#0F3D2E]',
+              )}
+            >
+              🏅 Theo 4 Bậc Vợt
+            </button>
+            <button
+              type="button"
+              disabled={savingMode}
+              data-testid="club-division-mode-rating"
+              onClick={() => void handleUpdateDivisionMode('rating_scale', ratingSystem)}
+              className={cn(
+                'min-h-[44px] rounded-lg px-2 text-xs font-extrabold transition',
+                isRatingMode
+                  ? 'bg-[#0F3D2E] text-white shadow-xs'
+                  : 'text-slate-700 hover:text-[#0F3D2E]',
+              )}
+            >
+              🎯 Theo Hệ Điểm
+            </button>
+          </div>
+
+          {isRatingMode && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-slate-500 mr-1">Hệ điểm:</span>
+              {(['pvna', 'dupr', 'custom'] as SocialRatingSystem[]).map((sys) => (
+                <button
+                  key={sys}
+                  type="button"
+                  disabled={savingMode}
+                  onClick={() => void handleUpdateDivisionMode('rating_scale', sys)}
+                  className={cn(
+                    'min-h-[34px] rounded-full border px-3 text-[11px] font-bold transition',
+                    ratingSystem === sys
+                      ? 'border-[#C9A227] bg-[#FEF3C7] text-[#854D0E]'
+                      : 'border-slate-200 bg-slate-50 text-slate-600',
+                  )}
+                >
+                  {RATING_SYSTEM_LABELS_VI[sys]}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div>
           <h3 className="text-sm font-extrabold text-[#0F3D2E]">
             Cụm sân vật lý ({courts.length} sân)
           </h3>
           <p className="text-[11px] text-slate-500">
-            Chạm vào từng sân để sửa tên, dải bậc vợt mặc định hoặc chuyển bảo trì.
+            {isRatingMode
+              ? `Chạm vào từng sân để gán khung điểm ${RATING_SYSTEM_LABELS_VI[ratingSystem]} (vd 2.1 – 2.6, 2.7++).`
+              : 'Chạm vào từng sân để sửa tên, dải bậc vợt mặc định hoặc chuyển bảo trì.'}
           </p>
         </div>
 
@@ -231,9 +377,35 @@ export function ClubCourtsManager({
                   </span>
                 </div>
 
-                <div className="text-[11px] font-bold text-[#0F3D2E] bg-[#ECFDF5]/80 rounded-lg px-2 py-1 truncate">
-                  {formatCourtTierRangeVi(court.min_skill_tier, court.max_skill_tier)}
-                </div>
+                {isRatingMode ? (
+                  (() => {
+                    const isOpen = court.min_rating == null && court.max_rating == null;
+                    const isOpenTop = court.min_rating != null && court.max_rating == null;
+                    const bandText = formatRatingBandLabel(
+                      court.min_rating,
+                      court.max_rating,
+                      court.rating_band_label,
+                    );
+                    return (
+                      <div
+                        className={cn(
+                          'text-[11px] font-extrabold rounded-lg px-2 py-1 truncate tabular-nums',
+                          isOpen
+                            ? 'bg-slate-100 text-slate-700'
+                            : isOpenTop
+                              ? 'bg-[#FFFBEB] text-[#854D0E] border border-[#C9A227]/45'
+                              : 'bg-[#ECFDF5]/90 text-[#0F3D2E]',
+                        )}
+                      >
+                        {isOpen ? `🌐 ${bandText}` : `🎯 ${bandText}`}
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <div className="text-[11px] font-bold text-[#0F3D2E] bg-[#ECFDF5]/80 rounded-lg px-2 py-1 truncate">
+                    {formatCourtTierRangeVi(court.min_skill_tier, court.max_skill_tier)}
+                  </div>
+                )}
 
                 {court.hourly_rate > 0 && (
                   <div className="text-[10.5px] font-semibold text-slate-500 tabular-nums">
@@ -437,36 +609,103 @@ export function ClubCourtsManager({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Bậc vợt tối thiểu</label>
-                  <select
-                    value={formMinTier}
-                    onChange={(e) => setFormMinTier(Number(e.target.value) as SkillTierNumber)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-sm font-semibold"
-                  >
-                    {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
-                      <option key={t} value={t}>
-                        {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].name}
-                      </option>
+              {isRatingMode ? (
+                <div className="space-y-2.5 rounded-2xl border border-[#C9A227]/40 bg-[#FFFBEB]/60 p-3">
+                  <div className="text-xs font-extrabold text-[#0F3D2E]">
+                    🎯 Khung điểm {RATING_SYSTEM_LABELS_VI[ratingSystem]} của sân
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {presets.map((pr) => (
+                      <button
+                        key={pr.label}
+                        type="button"
+                        onClick={() => {
+                          setFormMinRating(pr.min === null ? '' : String(pr.min));
+                          setFormMaxRating(pr.max === null ? '' : String(pr.max));
+                          setFormNoUpperCap(pr.min !== null && pr.max === null);
+                        }}
+                        className="min-h-[34px] rounded-full border border-[#0F3D2E]/25 bg-white px-2.5 text-[11px] font-bold text-[#0F3D2E] hover:bg-[#ECFDF5]"
+                      >
+                        {pr.label}
+                      </button>
                     ))}
-                  </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-600">Điểm từ (Min)</label>
+                      <input
+                        type="number"
+                        step="0.05"
+                        min="0"
+                        max="10"
+                        inputMode="decimal"
+                        placeholder="vd 2.1"
+                        value={formMinRating}
+                        onChange={(e) => setFormMinRating(e.target.value)}
+                        className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-base font-bold tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-600">Đến (Max)</label>
+                      <input
+                        type="number"
+                        step="0.05"
+                        min="0"
+                        max="10"
+                        inputMode="decimal"
+                        disabled={formNoUpperCap}
+                        placeholder={formNoUpperCap ? '++' : 'vd 2.6'}
+                        value={formNoUpperCap ? '' : formMaxRating}
+                        onChange={(e) => setFormMaxRating(e.target.value)}
+                        className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-base font-bold tabular-nums disabled:bg-slate-100"
+                      />
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer min-h-[34px]">
+                    <input
+                      type="checkbox"
+                      checked={formNoUpperCap}
+                      onChange={(e) => {
+                        setFormNoUpperCap(e.target.checked);
+                        if (e.target.checked) setFormMaxRating('');
+                      }}
+                      className="h-4 w-4 accent-[#0F3D2E]"
+                    />
+                    <span>Không giới hạn trần (dạng {formMinRating || '2.7'}++)</span>
+                  </label>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700">Bậc vợt tối đa</label>
-                  <select
-                    value={formMaxTier}
-                    onChange={(e) => setFormMaxTier(Number(e.target.value) as SkillTierNumber)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-sm font-semibold"
-                  >
-                    {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
-                      <option key={t} value={t}>
-                        {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].name}
-                      </option>
-                    ))}
-                  </select>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Bậc vợt tối thiểu</label>
+                    <select
+                      value={formMinTier}
+                      onChange={(e) => setFormMinTier(Number(e.target.value) as SkillTierNumber)}
+                      className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-sm font-semibold"
+                    >
+                      {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
+                        <option key={t} value={t}>
+                          {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Bậc vợt tối đa</label>
+                    <select
+                      value={formMaxTier}
+                      onChange={(e) => setFormMaxTier(Number(e.target.value) as SkillTierNumber)}
+                      className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-sm font-semibold"
+                    >
+                      {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
+                        <option key={t} value={t}>
+                          {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">Giá thuê giờ (VND)</label>

@@ -7,6 +7,14 @@
 //   4 = Vợt Bạch Kim (Nâng cao)
 // ============================================================================
 
+import {
+  doesRatingFitCourt,
+  formatRatingBandLabel,
+  isOpenRatingCourt,
+  type SocialDivisionMode,
+  type SocialRatingSource,
+} from './rating-bands.js';
+
 export type SkillTierNumber = 1 | 2 | 3 | 4;
 
 export type SocialMatchingMode = 'tier_courts' | 'balanced_mix' | 'open_queue';
@@ -97,6 +105,9 @@ export interface SocialCourtConfig {
   status: SocialCourtStatus;
   min_skill_tier: SkillTierNumber;
   max_skill_tier: SkillTierNumber;
+  min_rating?: number | null;
+  max_rating?: number | null;
+  rating_band_label?: string | null;
   is_active: boolean;
   override_label?: string | null;
 }
@@ -112,11 +123,19 @@ export interface SocialQueueEntry {
   gender?: string | null;
   is_guest?: boolean;
   skill_tier: SkillTierNumber;
+  rating_value?: number | null;
+  rating_source?: SocialRatingSource;
   checkin_status: SocialEntryCheckinStatus;
   games_played: number;
   consecutive_wins: number;
   queue_joined_at: string;
   last_match_ended_at?: string | null;
+}
+
+export interface SocialSchedulerOptions {
+  divisionMode?: SocialDivisionMode;
+  ratingTolerance?: number;
+  ratingMaxSpread?: number;
 }
 
 export interface SocialRecentMatch {
@@ -137,6 +156,10 @@ export interface SuggestedCourtMatch {
   teamBTierSum: number;
   tierDiff: number;
   softExpandedTier: boolean;
+  softExpandedBand?: boolean;
+  teamARatingSum?: number | null;
+  teamBRatingSum?: number | null;
+  ratingDiff?: number | null;
   stayUsed: boolean;
   cappedOutReason: string | null;
   note: string | null;
@@ -373,6 +396,160 @@ function selectFourForTierCourt(
   return { selected: [], softExpandedTier: false, note: null };
 }
 
+function canAddWithSafeRatingSpread(
+  currentGroup: SocialQueueEntry[],
+  candidate: SocialQueueEntry,
+  maxSpread: number,
+): boolean {
+  const ratings: number[] = [];
+  for (const e of [...currentGroup, candidate]) {
+    if (e.rating_value !== null && e.rating_value !== undefined && Number.isFinite(Number(e.rating_value))) {
+      ratings.push(Number(e.rating_value));
+    }
+  }
+  if (ratings.length < 2) return true;
+  return Math.max(...ratings) - Math.min(...ratings) <= maxSpread + 1e-6;
+}
+
+function chooseBestRatingSplitFor4(
+  four: [SocialQueueEntry, SocialQueueEntry, SocialQueueEntry, SocialQueueEntry],
+  history: PairingHistoryStats,
+): {
+  teamA: [SocialQueueEntry, SocialQueueEntry];
+  teamB: [SocialQueueEntry, SocialQueueEntry];
+  teamATierSum: number;
+  teamBTierSum: number;
+  tierDiff: number;
+  teamARatingSum: number | null;
+  teamBRatingSum: number | null;
+  ratingDiff: number | null;
+  score: number;
+} {
+  const allRated = four.every(
+    (p) => p.rating_value !== null && p.rating_value !== undefined && Number.isFinite(Number(p.rating_value)),
+  );
+  if (!allRated) {
+    const base = chooseBestSplitFor4(four, history);
+    return {
+      ...base,
+      teamARatingSum: null,
+      teamBRatingSum: null,
+      ratingDiff: null,
+    };
+  }
+
+  const candidates: Array<
+    [[SocialQueueEntry, SocialQueueEntry], [SocialQueueEntry, SocialQueueEntry]]
+  > = [
+    [
+      [four[0], four[1]],
+      [four[2], four[3]],
+    ],
+    [
+      [four[0], four[2]],
+      [four[1], four[3]],
+    ],
+    [
+      [four[0], four[3]],
+      [four[1], four[2]],
+    ],
+  ];
+
+  let best: ReturnType<typeof chooseBestRatingSplitFor4> | null = null;
+
+  for (const [teamA, teamB] of candidates) {
+    const rSumA = Math.round((Number(teamA[0].rating_value) + Number(teamA[1].rating_value)) * 100) / 100;
+    const rSumB = Math.round((Number(teamB[0].rating_value) + Number(teamB[1].rating_value)) * 100) / 100;
+    const ratingDiff = Math.round(Math.abs(rSumA - rSumB) * 100) / 100;
+
+    const partnerPenalty =
+      (history.recentPartnerKeys.get(makePairKey(teamA[0].id, teamA[1].id)) ?? 0) +
+      (history.recentPartnerKeys.get(makePairKey(teamB[0].id, teamB[1].id)) ?? 0);
+
+    const opponentPenalty =
+      (history.recentOpponentKeys.get(makePairKey(teamA[0].id, teamB[0].id)) ?? 0) +
+      (history.recentOpponentKeys.get(makePairKey(teamA[0].id, teamB[1].id)) ?? 0) +
+      (history.recentOpponentKeys.get(makePairKey(teamA[1].id, teamB[0].id)) ?? 0) +
+      (history.recentOpponentKeys.get(makePairKey(teamA[1].id, teamB[1].id)) ?? 0);
+
+    const score = ratingDiff * 100 + partnerPenalty * 15 + opponentPenalty * 2;
+    if (!best || score < best.score) {
+      const tSumA = teamA[0].skill_tier + teamA[1].skill_tier;
+      const tSumB = teamB[0].skill_tier + teamB[1].skill_tier;
+      best = {
+        teamA,
+        teamB,
+        teamATierSum: tSumA,
+        teamBTierSum: tSumB,
+        tierDiff: Math.abs(tSumA - tSumB),
+        teamARatingSum: rSumA,
+        teamBRatingSum: rSumB,
+        ratingDiff,
+        score,
+      };
+    }
+  }
+
+  return best!;
+}
+
+function selectFourForRatingCourt(
+  court: SocialCourtConfig,
+  sortedQueue: SocialQueueEntry[],
+  tolerance: number,
+  maxSpread: number,
+): {
+  selected: SocialQueueEntry[];
+  softExpandedBand: boolean;
+  note: string | null;
+} {
+  const isOpen = isOpenRatingCourt(court.min_rating, court.max_rating);
+  const strictMatches = sortedQueue.filter((e) =>
+    doesRatingFitCourt(e.rating_value, court.min_rating, court.max_rating, 0),
+  );
+
+  if (strictMatches.length >= 4) {
+    return {
+      selected: strictMatches.slice(0, 4),
+      softExpandedBand: false,
+      note: null,
+    };
+  }
+
+  if (!isOpen && strictMatches.length >= 1) {
+    const selected: SocialQueueEntry[] = [...strictMatches];
+    const usedIds = new Set(selected.map((e) => e.id));
+
+    const softPool = sortedQueue.filter(
+      (e) =>
+        !usedIds.has(e.id) &&
+        e.rating_value !== null &&
+        e.rating_value !== undefined &&
+        doesRatingFitCourt(e.rating_value, court.min_rating, court.max_rating, tolerance),
+    );
+
+    for (const candidate of softPool) {
+      if (selected.length >= 4) break;
+      if (canAddWithSafeRatingSpread(selected, candidate, maxSpread)) {
+        selected.push(candidate);
+        usedIds.add(candidate.id);
+      }
+    }
+
+    if (selected.length === 4) {
+      const added = 4 - strictMatches.length;
+      const bandLabel = formatRatingBandLabel(court.min_rating, court.max_rating, court.rating_band_label);
+      return {
+        selected,
+        softExpandedBand: true,
+        note: `Mở rộng mềm ±${tolerance.toFixed(2)} quanh khung ${bandLabel} (${added} VĐV) — giữ độ lệch tối đa ≤ ${maxSpread.toFixed(2)}.`,
+      };
+    }
+  }
+
+  return { selected: [], softExpandedBand: false, note: null };
+}
+
 export function suggestNextCourtMatch(
   courtConfig: SocialCourtConfig,
   waitingEntries: SocialQueueEntry[],
@@ -381,6 +558,7 @@ export function suggestNextCourtMatch(
   rotationRule: SocialRotationRule,
   stayEntries?: SocialQueueEntry[],
   nowMs = Date.now(),
+  options?: SocialSchedulerOptions,
 ): SuggestedCourtMatch | null {
   if (!courtConfig.is_active || courtConfig.status !== 'available') {
     return null;
@@ -393,6 +571,9 @@ export function suggestNextCourtMatch(
 
   const sortedQueue = sortFairQueue(eligible, nowMs);
   const history = buildPairingHistory(recentMatches);
+  const isRatingMode = options?.divisionMode === 'rating_scale';
+  const ratingTolerance = options?.ratingTolerance ?? 0.15;
+  const ratingMaxSpread = options?.ratingMaxSpread ?? 0.6;
 
   // Winner stays / winner split (hard cap: 2 consecutive wins)
   let cappedOutReason: string | null = null;
@@ -415,9 +596,42 @@ export function suggestNextCourtMatch(
 
       let pickedChallengers: SocialQueueEntry[] = [];
       let softExpandedTier = false;
+      let softExpandedBand = false;
       let note: string | null = null;
 
-      if (mode === 'tier_courts') {
+      if (mode === 'tier_courts' && isRatingMode) {
+        const strictChallengers = challengersPool.filter((e) =>
+          doesRatingFitCourt(e.rating_value, courtConfig.min_rating, courtConfig.max_rating, 0),
+        );
+        if (strictChallengers.length >= 2) {
+          pickedChallengers = strictChallengers.slice(0, 2);
+        } else {
+          const combined = [...stayEntries, ...strictChallengers];
+          const used = new Set(combined.map((e) => e.id));
+          const softPool = challengersPool.filter(
+            (e) =>
+              !used.has(e.id) &&
+              e.rating_value !== null &&
+              e.rating_value !== undefined &&
+              doesRatingFitCourt(e.rating_value, courtConfig.min_rating, courtConfig.max_rating, ratingTolerance),
+          );
+          for (const c of softPool) {
+            if (strictChallengers.length >= 2) break;
+            if (canAddWithSafeRatingSpread(combined, c, ratingMaxSpread)) {
+              strictChallengers.push(c);
+              combined.push(c);
+              used.add(c.id);
+              softExpandedBand = true;
+            }
+          }
+          if (strictChallengers.length >= 2) {
+            pickedChallengers = strictChallengers.slice(0, 2);
+            if (softExpandedBand) {
+              note = `Mở rộng mềm ±${ratingTolerance.toFixed(2)} cho cặp thách đấu để giữ nhịp sân.`;
+            }
+          }
+        }
+      } else if (mode === 'tier_courts') {
         const exactChallengers = challengersPool.filter(
           (e) =>
             e.skill_tier >= courtConfig.min_skill_tier &&
@@ -465,6 +679,16 @@ export function suggestNextCourtMatch(
 
         const sumA = teamA[0].skill_tier + teamA[1].skill_tier;
         const sumB = teamB[0].skill_tier + teamB[1].skill_tier;
+        const allRated = [...teamA, ...teamB].every(
+          (p) => p.rating_value !== null && p.rating_value !== undefined && Number.isFinite(Number(p.rating_value)),
+        );
+        const rSumA = allRated
+          ? Math.round((Number(teamA[0].rating_value) + Number(teamA[1].rating_value)) * 100) / 100
+          : null;
+        const rSumB = allRated
+          ? Math.round((Number(teamB[0].rating_value) + Number(teamB[1].rating_value)) * 100) / 100
+          : null;
+        const rDiff = rSumA !== null && rSumB !== null ? Math.round(Math.abs(rSumA - rSumB) * 100) / 100 : null;
 
         return {
           courtId: courtConfig.id,
@@ -474,6 +698,10 @@ export function suggestNextCourtMatch(
           teamBTierSum: sumB,
           tierDiff: Math.abs(sumA - sumB),
           softExpandedTier,
+          softExpandedBand,
+          teamARatingSum: rSumA,
+          teamBRatingSum: rSumB,
+          ratingDiff: rDiff,
           stayUsed: true,
           cappedOutReason: null,
           note:
@@ -481,13 +709,64 @@ export function suggestNextCourtMatch(
             (rotationRule === 'winner_split_cap2'
               ? 'Tách đôi cặp thắng (tối đa 2 trận liên tiếp).'
               : 'Giữ cặp thắng ở lại sân (tối đa 2 trận liên tiếp).'),
-          score: Math.abs(sumA - sumB) * 10,
+          score: rDiff !== null ? rDiff * 100 : Math.abs(sumA - sumB) * 10,
         };
       }
     }
   }
 
-  // Standard 4-out scheduling
+  // Standard 4-out scheduling — Numeric Rating Scale mode
+  if (isRatingMode) {
+    if (mode === 'tier_courts') {
+      const picked = selectFourForRatingCourt(
+        courtConfig,
+        sortedQueue,
+        ratingTolerance,
+        ratingMaxSpread,
+      );
+      if (picked.selected.length !== 4) {
+        return null;
+      }
+      const split = chooseBestRatingSplitFor4(
+        picked.selected as [SocialQueueEntry, SocialQueueEntry, SocialQueueEntry, SocialQueueEntry],
+        history,
+      );
+      return {
+        courtId: courtConfig.id,
+        ...split,
+        softExpandedTier: false,
+        softExpandedBand: picked.softExpandedBand,
+        stayUsed: false,
+        cappedOutReason,
+        note: picked.note ?? cappedOutReason,
+      };
+    }
+
+    const top4 = sortedQueue.slice(0, 4) as [
+      SocialQueueEntry,
+      SocialQueueEntry,
+      SocialQueueEntry,
+      SocialQueueEntry,
+    ];
+    const split = chooseBestRatingSplitFor4(top4, history);
+    return {
+      courtId: courtConfig.id,
+      ...split,
+      softExpandedTier: false,
+      softExpandedBand: false,
+      stayUsed: false,
+      cappedOutReason,
+      note:
+        cappedOutReason ??
+        (mode === 'balanced_mix'
+          ? split.ratingDiff !== null
+            ? `Cân điểm tự động (chênh: ${split.ratingDiff.toFixed(2)}).`
+            : `Cân trình tự động (chênh tổng bậc: ${split.tierDiff}).`
+          : 'Xếp hàng chờ theo lượt công bằng.'),
+    };
+  }
+
+  // Standard 4-out scheduling — 4-tier metal paddle mode (unchanged)
   if (mode === 'tier_courts') {
     const picked = selectFourForTierCourt(courtConfig, sortedQueue);
     if (picked.selected.length !== 4) {
@@ -501,6 +780,7 @@ export function suggestNextCourtMatch(
       courtId: courtConfig.id,
       ...split,
       softExpandedTier: picked.softExpandedTier,
+      softExpandedBand: false,
       stayUsed: false,
       cappedOutReason,
       note: picked.note ?? cappedOutReason,
@@ -520,6 +800,7 @@ export function suggestNextCourtMatch(
     courtId: courtConfig.id,
     ...split,
     softExpandedTier: false,
+    softExpandedBand: false,
     stayUsed: false,
     cappedOutReason,
     note:
@@ -532,7 +813,7 @@ export function suggestNextCourtMatch(
 
 /**
  * Suggests non-overlapping 2v2 matches across all active & available courts simultaneously.
- * Narrower tier courts are assigned first so strict tier groups don't lose players to open courts.
+ * Narrower tier/rating courts are assigned first so strict courts don't lose players to open courts.
  */
 export function suggestAutoFillAllFreeCourts(
   courts: SocialCourtConfig[],
@@ -541,14 +822,29 @@ export function suggestAutoFillAllFreeCourts(
   mode: SocialMatchingMode,
   rotationRule: SocialRotationRule,
   nowMs = Date.now(),
+  options?: SocialSchedulerOptions,
 ): SuggestedCourtMatch[] {
+  const isRatingMode = options?.divisionMode === 'rating_scale';
   const freeCourts = courts
     .filter((c) => c.is_active && c.status === 'available')
     .sort((a, b) => {
-      const spanA = a.max_skill_tier - a.min_skill_tier;
-      const spanB = b.max_skill_tier - b.min_skill_tier;
-      if (mode === 'tier_courts' && spanA !== spanB) {
-        return spanA - spanB;
+      if (mode === 'tier_courts' && isRatingMode) {
+        const openA = isOpenRatingCourt(a.min_rating, a.max_rating);
+        const openB = isOpenRatingCourt(b.min_rating, b.max_rating);
+        if (openA !== openB) return openA ? 1 : -1;
+        const spanA =
+          a.min_rating !== null && a.min_rating !== undefined && a.max_rating !== null && a.max_rating !== undefined
+            ? Number(a.max_rating) - Number(a.min_rating)
+            : 5;
+        const spanB =
+          b.min_rating !== null && b.min_rating !== undefined && b.max_rating !== null && b.max_rating !== undefined
+            ? Number(b.max_rating) - Number(b.min_rating)
+            : 5;
+        if (spanA !== spanB) return spanA - spanB;
+      } else if (mode === 'tier_courts') {
+        const spanA = a.max_skill_tier - a.min_skill_tier;
+        const spanB = b.max_skill_tier - b.min_skill_tier;
+        if (spanA !== spanB) return spanA - spanB;
       }
       return a.court_number - b.court_number;
     });
@@ -568,6 +864,7 @@ export function suggestAutoFillAllFreeCourts(
       rotationRule,
       undefined,
       nowMs,
+      options,
     );
     if (!match) continue;
 

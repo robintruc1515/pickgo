@@ -1,8 +1,12 @@
 import type {
+  RatingPresetBand,
   SkillTierNumber,
   SocialCourtStatus,
+  SocialDivisionMode,
   SocialEntryCheckinStatus,
   SocialMatchingMode,
+  SocialRatingSource,
+  SocialRatingSystem,
   SocialRotationRule,
 } from '@tournament-os/engine';
 
@@ -17,11 +21,22 @@ export interface ClubCourtRow {
   status: SocialCourtStatus;
   min_skill_tier: SkillTierNumber;
   max_skill_tier: SkillTierNumber;
+  min_rating?: number | null;
+  max_rating?: number | null;
+  rating_band_label?: string | null;
   hourly_rate: number;
   notes: string | null;
   is_active: boolean;
   sort_order: number;
   override_label?: string | null;
+}
+
+export interface CourtTierOverrideEntry {
+  min_tier?: SkillTierNumber;
+  max_tier?: SkillTierNumber;
+  min_rating?: number | null;
+  max_rating?: number | null;
+  label?: string;
 }
 
 export interface SocialSessionRow {
@@ -39,9 +54,13 @@ export interface SocialSessionRow {
   matching_mode: SocialMatchingMode;
   rotation_rule: SocialRotationRule;
   target_score: number;
+  division_mode?: SocialDivisionMode;
+  rating_system?: SocialRatingSystem;
+  rating_tolerance?: number;
+  rating_max_spread?: number;
   status: 'draft' | 'open' | 'in_progress' | 'completed' | 'cancelled';
   active_court_ids: string[];
-  court_tier_overrides: Record<string, { min_tier: SkillTierNumber; max_tier: SkillTierNumber; label?: string }>;
+  court_tier_overrides: Record<string, CourtTierOverrideEntry>;
   created_by?: string;
 }
 
@@ -55,6 +74,8 @@ export interface SocialSessionEntryRow {
   gender: 'male' | 'female' | 'other' | null;
   is_guest: boolean;
   skill_tier: SkillTierNumber;
+  rating_value?: number | null;
+  rating_source?: SocialRatingSource;
   checkin_status: SocialEntryCheckinStatus;
   payment_status: 'unpaid' | 'pending_review' | 'paid' | 'waived';
   fee_amount: number;
@@ -91,7 +112,12 @@ export interface ClubMemberOption {
   display_name: string;
   gender: string | null;
   skill_tier: SkillTierNumber;
+  pvna_rating?: number | null;
+  pvna_verified?: boolean;
+  dupr_rating?: number | null;
 }
+
+export type { RatingPresetBand, SocialDivisionMode, SocialRatingSystem, SocialRatingSource };
 
 export interface PaymentChannelInfo {
   channel_type: string;

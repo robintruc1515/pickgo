@@ -115,6 +115,7 @@ const AUDIT_ACTION_LABELS_VI: Record<string, string> = {
   super_admin_update_plan_config: 'Cập nhật cấu hình gói chuẩn CLB',
   super_admin_update_club_entitlement: 'Cập nhật gói & quyền tính năng CLB',
   club_venue_owner_mode_updated: 'Cập nhật chế độ CLB Chủ sân',
+  club_venue_division_settings_updated: 'Cập nhật chế độ phân sân CLB (Bậc Vợt / Hệ Điểm)',
   club_court_upserted: 'Thêm / sửa sân vật lý của CLB',
   club_court_status_changed: 'Đổi trạng thái sân CLB',
   social_session_created: 'Mở ca Xé vé Social',

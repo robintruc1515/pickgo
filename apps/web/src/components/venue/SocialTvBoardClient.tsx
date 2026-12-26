@@ -3,13 +3,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Clock, Tv } from 'lucide-react';
 import {
+  doesRatingFitCourt,
   formatCourtTierRangeVi,
+  formatRatingBandLabel,
+  formatRatingValue,
   SKILL_TIER_META,
   suggestAutoFillAllFreeCourts,
   type SkillTierNumber,
   type SocialCourtConfig,
+  type SocialDivisionMode,
   type SocialMatchingMode,
   type SocialQueueEntry,
+  type SocialRatingSystem,
   type SocialRecentMatch,
   type SocialRotationRule,
 } from '@tournament-os/engine';
@@ -41,6 +46,10 @@ export interface PublicSocialBoardPayload {
     matching_mode: SocialMatchingMode;
     rotation_rule: SocialRotationRule;
     target_score: number;
+    division_mode?: SocialDivisionMode;
+    rating_system?: SocialRatingSystem;
+    rating_tolerance?: number;
+    rating_max_spread?: number;
     status: string;
   };
   payment_channel?: {
@@ -134,6 +143,7 @@ export function SocialTvBoardClient({
     }
   }
 
+  const isRatingMode = board.session.division_mode === 'rating_scale';
   const upNext = suggestAutoFillAllFreeCourts(
     courts,
     waitingEntries,
@@ -141,6 +151,11 @@ export function SocialTvBoardClient({
     board.session.matching_mode,
     board.session.rotation_rule,
     nowMs,
+    {
+      divisionMode: board.session.division_mode ?? 'paddle_tier',
+      ratingTolerance: Number(board.session.rating_tolerance ?? 0.15),
+      ratingMaxSpread: Number(board.session.rating_max_spread ?? 0.6),
+    },
   );
 
   return (
@@ -190,12 +205,14 @@ export function SocialTvBoardClient({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-lg font-extrabold">{court.name}</span>
-                    <span className="px-2.5 py-1 rounded-full bg-white/15 text-[11px] font-bold text-[#FDE68A]">
-                      {formatCourtTierRangeVi(
-                        court.min_skill_tier,
-                        court.max_skill_tier,
-                        court.override_label,
-                      )}
+                    <span className="px-2.5 py-1 rounded-full bg-white/15 text-[11px] font-bold text-[#FDE68A] tabular-nums">
+                      {isRatingMode
+                        ? `🎯 ${formatRatingBandLabel(court.min_rating, court.max_rating, court.rating_band_label)}`
+                        : formatCourtTierRangeVi(
+                            court.min_skill_tier,
+                            court.max_skill_tier,
+                            court.override_label,
+                          )}
                     </span>
                   </div>
 
@@ -207,7 +224,13 @@ export function SocialTvBoardClient({
                             const p = entryMap.get(eid);
                             return (
                               <div key={eid} className="text-sm font-extrabold truncate">
-                                {SKILL_TIER_META[p?.skill_tier ?? 2].emoji}{' '}
+                                {isRatingMode ? (
+                                  <span className="mr-1 rounded bg-[#C9A227]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#FDE68A] tabular-nums">
+                                    {formatRatingValue(p?.rating_value)}
+                                  </span>
+                                ) : (
+                                  <span>{SKILL_TIER_META[p?.skill_tier ?? 2].emoji} </span>
+                                )}
                                 {p?.display_name ?? 'VĐV'}
                               </div>
                             );
@@ -225,7 +248,13 @@ export function SocialTvBoardClient({
                             return (
                               <div key={eid} className="text-sm font-extrabold truncate">
                                 {p?.display_name ?? 'VĐV'}{' '}
-                                {SKILL_TIER_META[p?.skill_tier ?? 2].emoji}
+                                {isRatingMode ? (
+                                  <span className="ml-1 rounded bg-[#C9A227]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#FDE68A] tabular-nums">
+                                    {formatRatingValue(p?.rating_value)}
+                                  </span>
+                                ) : (
+                                  SKILL_TIER_META[p?.skill_tier ?? 2].emoji
+                                )}
                               </div>
                             );
                           })}
@@ -271,29 +300,91 @@ export function SocialTvBoardClient({
           </div>
 
           <div className="rounded-3xl bg-[#0F3D2E] border border-white/15 p-4 space-y-3">
-            <h2 className="text-base font-extrabold text-white">Hàng chờ theo Bậc Vợt</h2>
-            {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => {
-              const tm = SKILL_TIER_META[t];
-              const list = waitingEntries.filter((e) => e.skill_tier === t);
-              if (list.length === 0) return null;
-              return (
-                <div key={t} className="space-y-1">
-                  <div className="text-xs font-extrabold text-[#FDE68A]">
-                    {tm.emoji} {tm.name} ({list.length})
+            <h2 className="text-base font-extrabold text-white">
+              {isRatingMode ? 'Hàng chờ theo Khung Điểm' : 'Hàng chờ theo Bậc Vợt'}
+            </h2>
+            {isRatingMode ? (
+              (() => {
+                const seen = new Set<string>();
+                const bands: Array<{ label: string; min: number | null; max: number | null }> = [];
+                for (const c of courts) {
+                  const lbl = formatRatingBandLabel(c.min_rating, c.max_rating, c.rating_band_label);
+                  if (seen.has(lbl)) continue;
+                  seen.add(lbl);
+                  bands.push({ label: lbl, min: c.min_rating ?? null, max: c.max_rating ?? null });
+                }
+                const unrated = waitingEntries.filter((e) => e.rating_value == null);
+                return (
+                  <>
+                    {bands.map((b) => {
+                      const list = waitingEntries.filter((e) =>
+                        b.min == null && b.max == null
+                          ? true
+                          : doesRatingFitCourt(e.rating_value, b.min, b.max, 0),
+                      );
+                      if (list.length === 0) return null;
+                      return (
+                        <div key={b.label} className="space-y-1">
+                          <div className="text-xs font-extrabold text-[#FDE68A] tabular-nums">
+                            🎯 {b.label} ({list.length})
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {list.map((e) => (
+                              <span
+                                key={e.id}
+                                className="px-2.5 py-1 rounded-full bg-white/10 text-xs font-semibold tabular-nums"
+                              >
+                                {e.display_name} ({formatRatingValue(e.rating_value)} • {e.games_played}t)
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {unrated.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="text-xs font-extrabold text-emerald-200">
+                          Chưa có điểm ({unrated.length})
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {unrated.map((e) => (
+                            <span
+                              key={e.id}
+                              className="px-2.5 py-1 rounded-full bg-white/10 text-xs font-semibold tabular-nums"
+                            >
+                              {e.display_name} ({e.games_played}t)
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()
+            ) : (
+              ([1, 2, 3, 4] as SkillTierNumber[]).map((t) => {
+                const tm = SKILL_TIER_META[t];
+                const list = waitingEntries.filter((e) => e.skill_tier === t);
+                if (list.length === 0) return null;
+                return (
+                  <div key={t} className="space-y-1">
+                    <div className="text-xs font-extrabold text-[#FDE68A]">
+                      {tm.emoji} {tm.name} ({list.length})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {list.map((e) => (
+                        <span
+                          key={e.id}
+                          className="px-2.5 py-1 rounded-full bg-white/10 text-xs font-semibold tabular-nums"
+                        >
+                          {e.display_name} ({e.games_played}t)
+                        </span>
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {list.map((e) => (
-                      <span
-                        key={e.id}
-                        className="px-2.5 py-1 rounded-full bg-white/10 text-xs font-semibold tabular-nums"
-                      >
-                        {e.display_name} ({e.games_played}t)
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </section>
       </div>

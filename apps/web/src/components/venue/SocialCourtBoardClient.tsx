@@ -24,8 +24,13 @@ import {
 import {
   buildCombinedSocialVietQrMemo,
   computeSocialEntryCombinedBill,
+  doesRatingFitCourt,
   formatCourtTierRangeVi,
+  formatRatingBandLabel,
+  formatRatingValue,
   formatSocialSessionSummaryForZalo,
+  getPresetsForRatingSystem,
+  RATING_SYSTEM_LABELS_VI,
   SKILL_TIER_META,
   suggestAutoFillAllFreeCourts,
   suggestNextCourtMatch,
@@ -139,6 +144,12 @@ export function SocialCourtBoardClient({
     totalUnpaid: number;
   } | null>(null);
   const [tierFilter, setTierFilter] = useState<'all' | SkillTierNumber>('all');
+  const [ratingBandFilter, setRatingBandFilter] = useState<string>('all');
+  const [ratingEditTarget, setRatingEditTarget] = useState<SocialSessionEntryRow | null>(null);
+  const [ratingEditValue, setRatingEditValue] = useState<string>('');
+  const [overrideMinRating, setOverrideMinRating] = useState<string>('');
+  const [overrideMaxRating, setOverrideMaxRating] = useState<string>('');
+  const [overrideNoCap, setOverrideNoCap] = useState<boolean>(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -240,6 +251,8 @@ export function SocialCourtBoardClient({
       .filter((c) => c.is_active && (!allowedIds || allowedIds.has(c.id)))
       .map((c) => {
         const ov = overrides[c.id];
+        const minR = ov && 'min_rating' in ov ? ov.min_rating : (c.min_rating ?? null);
+        const maxR = ov && 'max_rating' in ov ? ov.max_rating : (c.max_rating ?? null);
         return {
           id: c.id,
           court_number: c.court_number,
@@ -247,6 +260,9 @@ export function SocialCourtBoardClient({
           status: c.status,
           min_skill_tier: (ov?.min_tier ?? c.min_skill_tier) as SkillTierNumber,
           max_skill_tier: (ov?.max_tier ?? c.max_skill_tier) as SkillTierNumber,
+          min_rating: minR,
+          max_rating: maxR,
+          rating_band_label: ov?.label ?? c.rating_band_label ?? null,
           is_active: c.is_active,
           override_label: ov?.label ?? null,
         };
@@ -276,14 +292,58 @@ export function SocialCourtBoardClient({
     return counts;
   }, [waitingEntries]);
 
+  const isRatingMode = session.division_mode === 'rating_scale';
+  const sessionRatingSystem = session.rating_system ?? 'pvna';
+  const schedulerOptions = useMemo(
+    () => ({
+      divisionMode: session.division_mode ?? ('paddle_tier' as const),
+      ratingTolerance: Number(session.rating_tolerance ?? 0.15),
+      ratingMaxSpread: Number(session.rating_max_spread ?? 0.6),
+    }),
+    [session.division_mode, session.rating_tolerance, session.rating_max_spread],
+  );
+  const ratingBandsForFilter = useMemo(() => {
+    if (!isRatingMode) return [];
+    const seen = new Set<string>();
+    const list: Array<{ label: string; min: number | null; max: number | null; count: number }> = [];
+    for (const c of sessionCourts) {
+      const lbl = formatRatingBandLabel(c.min_rating, c.max_rating, c.rating_band_label);
+      if (seen.has(lbl)) continue;
+      seen.add(lbl);
+      const count = waitingEntries.filter((e) =>
+        c.min_rating == null && c.max_rating == null
+          ? true
+          : doesRatingFitCourt(e.rating_value, c.min_rating, c.max_rating, 0),
+      ).length;
+      list.push({ label: lbl, min: c.min_rating ?? null, max: c.max_rating ?? null, count });
+    }
+    return list;
+  }, [isRatingMode, sessionCourts, waitingEntries]);
+
+  const unratedWaitingCount = useMemo(
+    () => waitingEntries.filter((e) => e.rating_value == null).length,
+    [waitingEntries],
+  );
+
   const filteredQueue = useMemo(() => {
     const sorted = [...waitingEntries].sort((a, b) => {
       if (a.games_played !== b.games_played) return a.games_played - b.games_played;
       return Date.parse(a.queue_joined_at) - Date.parse(b.queue_joined_at);
     });
+    if (isRatingMode) {
+      if (ratingBandFilter === 'all') return sorted;
+      if (ratingBandFilter === 'unset') return sorted.filter((e) => e.rating_value == null);
+      const band = ratingBandsForFilter.find((b) => b.label === ratingBandFilter);
+      if (!band) return sorted;
+      return sorted.filter((e) =>
+        band.min == null && band.max == null
+          ? true
+          : doesRatingFitCourt(e.rating_value, band.min, band.max, 0),
+      );
+    }
     if (tierFilter === 'all') return sorted;
     return sorted.filter((e) => e.skill_tier === tierFilter);
-  }, [waitingEntries, tierFilter]);
+  }, [waitingEntries, tierFilter, isRatingMode, ratingBandFilter, ratingBandsForFilter]);
 
   const kpis = useMemo(() => {
     const activeEntries = entries.filter(
@@ -326,6 +386,7 @@ export function SocialCourtBoardClient({
       session.matching_mode,
       session.rotation_rule,
       nowMs,
+      schedulerOptions,
     );
     const nextDrafts: Record<string, SuggestedCourtMatch> = {};
     for (const s of suggestions) {
@@ -335,7 +396,9 @@ export function SocialCourtBoardClient({
     if (suggestions.length === 0) {
       setNotice({
         type: 'err',
-        text: 'Không đủ người chờ phù hợp bậc vợt (hoặc chưa có sân trống khả dụng).',
+        text: isRatingMode
+          ? 'Không đủ người chờ phù hợp khung điểm sân (hoặc chưa có sân trống).'
+          : 'Không đủ người chờ phù hợp bậc vợt (hoặc chưa có sân trống khả dụng).',
       });
     } else {
       setNotice({
@@ -359,6 +422,7 @@ export function SocialCourtBoardClient({
       session.rotation_rule,
       stayEntries.length === 2 ? stayEntries : undefined,
       nowMs,
+      schedulerOptions,
     );
   };
 
@@ -463,18 +527,38 @@ export function SocialCourtBoardClient({
 
   const handleSaveTierOverride = async () => {
     if (!tierOverrideCourt || !isHost) return;
-    if (overrideMax < overrideMin) {
-      setNotice({ type: 'err', text: 'Bậc vợt tối đa phải >= bậc tối thiểu.' });
-      return;
+    let nextOverrides: SocialSessionRow['court_tier_overrides'];
+
+    if (isRatingMode) {
+      const minR = overrideMinRating.trim() === '' ? null : Number(overrideMinRating);
+      const maxR = overrideNoCap || overrideMaxRating.trim() === '' ? null : Number(overrideMaxRating);
+      if (minR !== null && maxR !== null && maxR < minR) {
+        setNotice({ type: 'err', text: 'Điểm tối đa phải >= điểm tối thiểu.' });
+        return;
+      }
+      nextOverrides = {
+        ...(session.court_tier_overrides ?? {}),
+        [tierOverrideCourt.id]: {
+          ...(session.court_tier_overrides?.[tierOverrideCourt.id] ?? {}),
+          min_rating: minR,
+          max_rating: maxR,
+          label: formatRatingBandLabel(minR, maxR),
+        },
+      };
+    } else {
+      if (overrideMax < overrideMin) {
+        setNotice({ type: 'err', text: 'Bậc vợt tối đa phải >= bậc tối thiểu.' });
+        return;
+      }
+      nextOverrides = {
+        ...(session.court_tier_overrides ?? {}),
+        [tierOverrideCourt.id]: {
+          min_tier: overrideMin,
+          max_tier: overrideMax,
+          label: formatCourtTierRangeVi(overrideMin, overrideMax),
+        },
+      };
     }
-    const nextOverrides = {
-      ...(session.court_tier_overrides ?? {}),
-      [tierOverrideCourt.id]: {
-        min_tier: overrideMin,
-        max_tier: overrideMax,
-        label: formatCourtTierRangeVi(overrideMin, overrideMax),
-      },
-    };
     const { data, error } = await db.rpc('update_social_session_settings', {
       p_session_id: session.id,
       p_court_tier_overrides: nextOverrides,
@@ -490,7 +574,12 @@ export function SocialCourtBoardClient({
       return next;
     });
     setTierOverrideCourt(null);
-    setNotice({ type: 'ok', text: `Đã đổi dải bậc vợt cho ${tierOverrideCourt.name} trong ca này.` });
+    setNotice({
+      type: 'ok',
+      text: isRatingMode
+        ? `Đã đổi khung điểm cho ${tierOverrideCourt.name} trong ca này!`
+        : `Đã đổi dải bậc vợt cho ${tierOverrideCourt.name} trong ca này.`,
+    });
   };
 
   const handleUpdateEntry = async (
@@ -763,14 +852,25 @@ export function SocialCourtBoardClient({
                         setTierOverrideCourt(rawCourt);
                         setOverrideMin(court.min_skill_tier);
                         setOverrideMax(court.max_skill_tier);
+                        setOverrideMinRating(
+                          court.min_rating != null ? String(court.min_rating) : '',
+                        );
+                        setOverrideMaxRating(
+                          court.max_rating != null ? String(court.max_rating) : '',
+                        );
+                        setOverrideNoCap(court.min_rating != null && court.max_rating == null);
                       }}
-                      className="px-2.5 py-1 rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/20 text-[10.5px] font-bold text-[#0F3D2E] shrink-0"
+                      className="px-2.5 py-1 rounded-full bg-[#ECFDF5] border border-[#0F3D2E]/20 text-[10.5px] font-bold text-[#0F3D2E] shrink-0 tabular-nums"
                     >
-                      {formatCourtTierRangeVi(
-                        court.min_skill_tier,
-                        court.max_skill_tier,
-                        court.override_label,
-                      )}
+                      {isRatingMode
+                        ? court.min_rating == null && court.max_rating == null
+                          ? '🌐 Mở tự do'
+                          : `🎯 ${formatRatingBandLabel(court.min_rating, court.max_rating, court.rating_band_label)}`
+                        : formatCourtTierRangeVi(
+                            court.min_skill_tier,
+                            court.max_skill_tier,
+                            court.override_label,
+                          )}
                     </button>
                   </div>
 
@@ -837,9 +937,16 @@ export function SocialCourtBoardClient({
                           {draft.teamA.map((p) => {
                             const tm = SKILL_TIER_META[p.skill_tier];
                             return (
-                              <div key={p.id} className="text-xs font-bold text-slate-900 truncate">
-                                {tm.emoji} {p.display_name}
-                                <span className="ml-1 text-[10px] font-medium text-slate-500 tabular-nums">
+                              <div key={p.id} className="text-xs font-bold text-slate-900 truncate tabular-nums">
+                                {isRatingMode ? (
+                                  <span className="mr-1 rounded bg-[#ECFDF5] px-1 py-0.5 text-[10px] font-extrabold text-[#0F3D2E]">
+                                    {formatRatingValue(p.rating_value)}
+                                  </span>
+                                ) : (
+                                  <span>{tm.emoji} </span>
+                                )}
+                                {p.display_name}
+                                <span className="ml-1 text-[10px] font-medium text-slate-500">
                                   ({p.games_played}t)
                                 </span>
                               </div>
@@ -851,9 +958,16 @@ export function SocialCourtBoardClient({
                           {draft.teamB.map((p) => {
                             const tm = SKILL_TIER_META[p.skill_tier];
                             return (
-                              <div key={p.id} className="text-xs font-bold text-slate-900 truncate">
-                                {p.display_name} {tm.emoji}
-                                <span className="ml-1 text-[10px] font-medium text-slate-500 tabular-nums">
+                              <div key={p.id} className="text-xs font-bold text-slate-900 truncate tabular-nums">
+                                {p.display_name}{' '}
+                                {isRatingMode ? (
+                                  <span className="rounded bg-[#ECFDF5] px-1 py-0.5 text-[10px] font-extrabold text-[#0F3D2E]">
+                                    {formatRatingValue(p.rating_value)}
+                                  </span>
+                                ) : (
+                                  tm.emoji
+                                )}
+                                <span className="ml-1 text-[10px] font-medium text-slate-500">
                                   ({p.games_played}t)
                                 </span>
                               </div>
@@ -861,6 +975,19 @@ export function SocialCourtBoardClient({
                           })}
                         </div>
                       </div>
+
+                      {isRatingMode && draft.teamARatingSum != null && draft.teamBRatingSum != null && (
+                        <div className="flex items-center justify-between rounded-lg bg-[#ECFDF5]/80 px-2.5 py-1 text-[10.5px] font-bold text-[#0F3D2E] tabular-nums">
+                          <span>
+                            Đội A: {draft.teamARatingSum.toFixed(2)} vs Đội B: {draft.teamBRatingSum.toFixed(2)}
+                          </span>
+                          <span>
+                            {(draft.ratingDiff ?? 0) <= 0.15
+                              ? 'Rất cân ✓'
+                              : `Lệch ${(draft.ratingDiff ?? 0).toFixed(2)}`}
+                          </span>
+                        </div>
+                      )}
 
                       {draft.note && (
                         <p className="text-[10.5px] font-medium text-amber-900 bg-amber-50 rounded-lg px-2 py-1">
@@ -904,36 +1031,84 @@ export function SocialCourtBoardClient({
             </div>
 
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-              <button
-                type="button"
-                onClick={() => setTierFilter('all')}
-                className={cn(
-                  'min-h-[34px] px-3 rounded-full text-[11px] font-bold shrink-0',
-                  tierFilter === 'all'
-                    ? 'bg-[#0F3D2E] text-white'
-                    : 'bg-slate-100 text-slate-600',
-                )}
-              >
-                Tất cả ({waitingEntries.length})
-              </button>
-              {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => {
-                const tm = SKILL_TIER_META[t];
-                return (
+              {isRatingMode ? (
+                <>
                   <button
-                    key={t}
                     type="button"
-                    onClick={() => setTierFilter(t)}
+                    onClick={() => setRatingBandFilter('all')}
                     className={cn(
-                      'min-h-[34px] px-3 rounded-full text-[11px] font-bold shrink-0',
-                      tierFilter === t
+                      'min-h-[34px] px-3 rounded-full text-[11px] font-bold shrink-0 tabular-nums',
+                      ratingBandFilter === 'all'
                         ? 'bg-[#0F3D2E] text-white'
-                        : 'bg-slate-100 text-slate-700',
+                        : 'bg-slate-100 text-slate-600',
                     )}
                   >
-                    {tm.emoji} {tm.shortName} ({tierCounts[t]})
+                    Tất cả ({waitingEntries.length})
                   </button>
-                );
-              })}
+                  {ratingBandsForFilter.map((b) => (
+                    <button
+                      key={b.label}
+                      type="button"
+                      onClick={() => setRatingBandFilter(b.label)}
+                      className={cn(
+                        'min-h-[34px] px-3 rounded-full text-[11px] font-bold shrink-0 tabular-nums',
+                        ratingBandFilter === b.label
+                          ? 'bg-[#0F3D2E] text-white'
+                          : 'bg-slate-100 text-slate-700',
+                      )}
+                    >
+                      {b.label} ({b.count})
+                    </button>
+                  ))}
+                  {unratedWaitingCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setRatingBandFilter('unset')}
+                      className={cn(
+                        'min-h-[34px] px-3 rounded-full text-[11px] font-bold shrink-0 tabular-nums',
+                        ratingBandFilter === 'unset'
+                          ? 'bg-[#C9A227] text-[#0F172A]'
+                          : 'bg-amber-50 text-amber-900 border border-amber-200',
+                      )}
+                    >
+                      Chưa có điểm ({unratedWaitingCount})
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setTierFilter('all')}
+                    className={cn(
+                      'min-h-[34px] px-3 rounded-full text-[11px] font-bold shrink-0',
+                      tierFilter === 'all'
+                        ? 'bg-[#0F3D2E] text-white'
+                        : 'bg-slate-100 text-slate-600',
+                    )}
+                  >
+                    Tất cả ({waitingEntries.length})
+                  </button>
+                  {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => {
+                    const tm = SKILL_TIER_META[t];
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setTierFilter(t)}
+                        className={cn(
+                          'min-h-[34px] px-3 rounded-full text-[11px] font-bold shrink-0',
+                          tierFilter === t
+                            ? 'bg-[#0F3D2E] text-white'
+                            : 'bg-slate-100 text-slate-700',
+                        )}
+                      >
+                        {tm.emoji} {tm.shortName} ({tierCounts[t]})
+                      </button>
+                    );
+                  })}
+                </>
+              )}
             </div>
 
             {filteredQueue.length === 0 ? (
@@ -982,22 +1157,39 @@ export function SocialCourtBoardClient({
 
                       {isHost && (
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <select
-                            aria-label="Đổi bậc ca này"
-                            value={entry.skill_tier}
-                            onChange={(e) =>
-                              void handleUpdateEntry(entry.id, {
-                                skill_tier: Number(e.target.value) as SkillTierNumber,
-                              })
-                            }
-                            className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-bold"
-                          >
-                            {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
-                              <option key={t} value={t}>
-                                {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].shortName}
-                              </option>
-                            ))}
-                          </select>
+                          {isRatingMode ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRatingEditTarget(entry);
+                                setRatingEditValue(
+                                  entry.rating_value != null ? String(entry.rating_value) : '',
+                                );
+                              }}
+                              className="min-h-[34px] rounded-lg border border-[#C9A227]/60 bg-[#FFFBEB] px-2.5 text-[11px] font-extrabold text-[#0F3D2E] tabular-nums"
+                            >
+                              {entry.rating_value != null
+                                ? `${formatRatingValue(entry.rating_value)}${entry.rating_source === 'pvna_verified' ? ' ✓' : ''}`
+                                : '+ Điểm'}
+                            </button>
+                          ) : (
+                            <select
+                              aria-label="Đổi bậc ca này"
+                              value={entry.skill_tier}
+                              onChange={(e) =>
+                                void handleUpdateEntry(entry.id, {
+                                  skill_tier: Number(e.target.value) as SkillTierNumber,
+                                })
+                              }
+                              className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-bold"
+                            >
+                              {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
+                                <option key={t} value={t}>
+                                  {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].shortName}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                           <button
                             type="button"
                             title="Tạm nghỉ"
@@ -1551,32 +1743,92 @@ export function SocialCourtBoardClient({
             className="w-full max-w-sm bg-white rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl"
           >
             <h4 className="text-base font-extrabold text-[#0F3D2E]">
-              Đổi dải bậc vợt — {tierOverrideCourt.name} (chỉ ca này)
+              {isRatingMode
+                ? `Đổi khung điểm — ${tierOverrideCourt.name} (chỉ ca này)`
+                : `Đổi dải bậc vợt — ${tierOverrideCourt.name} (chỉ ca này)`}
             </h4>
-            <div className="grid grid-cols-2 gap-2.5">
-              <select
-                value={overrideMin}
-                onChange={(e) => setOverrideMin(Number(e.target.value) as SkillTierNumber)}
-                className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-sm font-bold"
-              >
-                {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
-                  <option key={t} value={t}>
-                    {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].name}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={overrideMax}
-                onChange={(e) => setOverrideMax(Number(e.target.value) as SkillTierNumber)}
-                className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-sm font-bold"
-              >
-                {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
-                  <option key={t} value={t}>
-                    {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {isRatingMode ? (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {getPresetsForRatingSystem(sessionRatingSystem).map((pr) => (
+                    <button
+                      key={pr.label}
+                      type="button"
+                      onClick={() => {
+                        setOverrideMinRating(pr.min === null ? '' : String(pr.min));
+                        setOverrideMaxRating(pr.max === null ? '' : String(pr.max));
+                        setOverrideNoCap(pr.min !== null && pr.max === null);
+                      }}
+                      className="min-h-[34px] rounded-full border border-[#0F3D2E]/25 bg-slate-50 px-2.5 text-[11px] font-bold text-[#0F3D2E]"
+                    >
+                      {pr.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0"
+                    max="10"
+                    inputMode="decimal"
+                    placeholder="Từ (vd 2.1)"
+                    value={overrideMinRating}
+                    onChange={(e) => setOverrideMinRating(e.target.value)}
+                    className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-base font-bold tabular-nums"
+                  />
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0"
+                    max="10"
+                    inputMode="decimal"
+                    disabled={overrideNoCap}
+                    placeholder={overrideNoCap ? '++' : 'Đến (vd 2.6)'}
+                    value={overrideNoCap ? '' : overrideMaxRating}
+                    onChange={(e) => setOverrideMaxRating(e.target.value)}
+                    className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-base font-bold tabular-nums disabled:opacity-50"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={overrideNoCap}
+                    onChange={(e) => {
+                      setOverrideNoCap(e.target.checked);
+                      if (e.target.checked) setOverrideMaxRating('');
+                    }}
+                    className="h-4 w-4 accent-[#0F3D2E]"
+                  />
+                  <span>Không giới hạn trần (++)</span>
+                </label>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                <select
+                  value={overrideMin}
+                  onChange={(e) => setOverrideMin(Number(e.target.value) as SkillTierNumber)}
+                  className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-sm font-bold"
+                >
+                  {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
+                    <option key={t} value={t}>
+                      {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={overrideMax}
+                  onChange={(e) => setOverrideMax(Number(e.target.value) as SkillTierNumber)}
+                  className="min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-sm font-bold"
+                >
+                  {([1, 2, 3, 4] as SkillTierNumber[]).map((t) => (
+                    <option key={t} value={t}>
+                      {SKILL_TIER_META[t].emoji} {SKILL_TIER_META[t].name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => void handleSaveTierOverride()}
@@ -1806,6 +2058,97 @@ export function SocialCourtBoardClient({
           </div>
         </div>
       )}
+      {ratingEditTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
+          onClick={() => setRatingEditTarget(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs rounded-3xl bg-white p-5 space-y-3.5 shadow-2xl"
+          >
+            <h4 className="text-sm font-extrabold text-[#0F3D2E]">
+              Chỉnh điểm {RATING_SYSTEM_LABELS_VI[sessionRatingSystem]} — {ratingEditTarget.display_name}
+            </h4>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setRatingEditValue((prev) =>
+                    String(Math.max(0, Math.round(((Number(prev) || 2.3) - 0.05) * 100) / 100)),
+                  )
+                }
+                className="min-h-[44px] w-12 rounded-xl border border-slate-200 bg-slate-100 text-sm font-extrabold"
+              >
+                −.05
+              </button>
+              <input
+                type="number"
+                step="0.05"
+                min="0"
+                max="10"
+                inputMode="decimal"
+                value={ratingEditValue}
+                onChange={(e) => setRatingEditValue(e.target.value)}
+                className="min-h-[44px] flex-1 rounded-xl border border-slate-300 bg-slate-50 px-2 text-center text-base font-extrabold tabular-nums"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setRatingEditValue((prev) =>
+                    String(Math.min(10, Math.round(((Number(prev) || 2.3) + 0.05) * 100) / 100)),
+                  )
+                }
+                className="min-h-[44px] w-12 rounded-xl border border-slate-200 bg-slate-100 text-sm font-extrabold"
+              >
+                +.05
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {getPresetsForRatingSystem(sessionRatingSystem)
+                .filter((p) => p.suggestedValue != null)
+                .map((p) => (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() => setRatingEditValue(String(p.suggestedValue))}
+                    className="min-h-[32px] rounded-full border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-bold"
+                  >
+                    {p.suggestedValue}
+                  </button>
+                ))}
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setRatingEditTarget(null)}
+                className="min-h-[42px] flex-1 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const val = ratingEditValue.trim() === '' ? null : Number(ratingEditValue);
+                  await db.rpc('update_social_entry_status', {
+                    p_entry_id: ratingEditTarget.id,
+                    p_rating_value: val,
+                    p_rating_source: val === null ? 'unset' : 'host_assigned',
+                  });
+                  setRatingEditTarget(null);
+                  await reloadSessionData();
+                }}
+                className="min-h-[42px] flex-1 rounded-xl bg-[#0F3D2E] text-xs font-extrabold text-white"
+              >
+                Lưu điểm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {zaloSyncOpen && (
         <ZaloPollSyncSheet
           open={zaloSyncOpen}
@@ -1813,12 +2156,17 @@ export function SocialCourtBoardClient({
           clubId={clubId}
           sessionId={session.id}
           sessionTitle={session.title}
+          divisionMode={session.division_mode ?? 'paddle_tier'}
+          ratingSystem={session.rating_system ?? 'pvna'}
           clubRoster={clubMembers.map((m) => ({
             userId: m.user_id,
             playerId: m.player_id,
             displayName: m.display_name,
             gender: m.gender,
             skillTier: m.skill_tier,
+            pvnaRating: m.pvna_rating ?? null,
+            pvnaVerified: m.pvna_verified ?? false,
+            duprRating: m.dupr_rating ?? null,
           }))}
           existingEntries={entries.map((e) => ({
             id: e.id,

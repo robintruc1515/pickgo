@@ -3,6 +3,11 @@ import {
   SKILL_TIER_META,
   type SkillTierNumber,
 } from './court-scheduler.js';
+import {
+  parseRatingBandFromLabel,
+  type SocialRatingSource,
+  type SocialRatingSystem,
+} from './rating-bands.js';
 
 export interface ZaloPollOptionParsed {
   label: string;
@@ -26,6 +31,9 @@ export interface ZaloClubRosterEntry {
   fullName?: string | null;
   gender?: string | null;
   skillTier?: SkillTierNumber | null;
+  pvnaRating?: number | null;
+  pvnaVerified?: boolean;
+  duprRating?: number | null;
 }
 
 export interface ZaloExistingSessionEntry {
@@ -45,6 +53,9 @@ export interface ZaloMergedVoterCandidate {
   isFlexibleTier: boolean;
   skillTier: SkillTierNumber;
   tierSource: 'pickgo_profile' | 'zalo_option';
+  ratingValue: number | null;
+  ratingBandLabel: string | null;
+  ratingSource: SocialRatingSource;
   matchedPlayerId: string | null;
   matchedUserId: string | null;
   gender: string | null;
@@ -336,6 +347,10 @@ export function mergeAndMatchZaloPollVoters(
   existingClubRoster: ZaloClubRosterEntry[],
   existingSessionEntries: ZaloExistingSessionEntry[],
   customOptionTierMap?: Record<string, SkillTierNumber>,
+  ratingOptions?: {
+    ratingSystem?: SocialRatingSystem;
+    customOptionRatingMap?: Record<string, number | null>;
+  },
 ): ZaloPollMergeResult {
   // Build normalized lookup maps for club roster & existing session entries
   const rosterByNorm = new Map<string, ZaloClubRosterEntry>();
@@ -373,12 +388,19 @@ export function mergeAndMatchZaloPollVoters(
       zaloDisplayName: string;
       labels: string[];
       highestOptionTier: SkillTierNumber;
+      highestOptionRating: number | null;
+      highestOptionBandLabel: string | null;
     }
   >();
 
   for (const opt of parsedOptions) {
     const optTier: SkillTierNumber =
       customOptionTierMap?.[opt.label] ?? inferSkillTierFromZaloOptionLabel(opt.label).tier;
+    const parsedBand = parseRatingBandFromLabel(opt.label);
+    const customRating = ratingOptions?.customOptionRatingMap?.[opt.label];
+    const optRating =
+      customRating !== undefined ? customRating : (parsedBand?.suggestedPlayerRating ?? null);
+    const optBandLabel = parsedBand?.bandLabel ?? null;
 
     for (const rawVoter of opt.voters) {
       const cleaned = cleanZaloDisplayName(rawVoter);
@@ -392,6 +414,8 @@ export function mergeAndMatchZaloPollVoters(
           zaloDisplayName: cleaned,
           labels: opt.label ? [opt.label] : [],
           highestOptionTier: optTier,
+          highestOptionRating: optRating,
+          highestOptionBandLabel: optBandLabel,
         });
       } else {
         if (opt.label && !cur.labels.includes(opt.label)) {
@@ -399,6 +423,10 @@ export function mergeAndMatchZaloPollVoters(
         }
         if (optTier > cur.highestOptionTier) {
           cur.highestOptionTier = optTier;
+        }
+        if (optRating !== null && (cur.highestOptionRating === null || optRating > cur.highestOptionRating)) {
+          cur.highestOptionRating = optRating;
+          cur.highestOptionBandLabel = optBandLabel ?? cur.highestOptionBandLabel;
         }
       }
     }
@@ -432,6 +460,16 @@ export function mergeAndMatchZaloPollVoters(
     }
     if (isFlexibleTier) flexibleCount += 1;
 
+    let ratingValue: number | null = entry.highestOptionRating;
+    let ratingSource: SocialRatingSource = ratingValue !== null ? 'zalo_poll' : 'unset';
+    if (ratingOptions?.ratingSystem === 'dupr' && rosterMatch?.duprRating != null) {
+      ratingValue = Number(rosterMatch.duprRating);
+      ratingSource = 'dupr_profile';
+    } else if (ratingOptions?.ratingSystem !== 'dupr' && rosterMatch?.pvnaRating != null) {
+      ratingValue = Number(rosterMatch.pvnaRating);
+      ratingSource = rosterMatch.pvnaVerified ? 'pvna_verified' : 'self_declared';
+    }
+
     candidates.push({
       key: normKey,
       displayName: rosterMatch?.displayName || entry.displayName,
@@ -440,6 +478,9 @@ export function mergeAndMatchZaloPollVoters(
       isFlexibleTier,
       skillTier,
       tierSource: hasPickGoTier ? 'pickgo_profile' : 'zalo_option',
+      ratingValue,
+      ratingBandLabel: entry.highestOptionBandLabel,
+      ratingSource,
       matchedPlayerId: rosterMatch?.playerId ?? null,
       matchedUserId: rosterMatch?.userId ?? null,
       gender: rosterMatch?.gender ?? null,

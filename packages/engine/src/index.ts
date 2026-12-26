@@ -652,6 +652,7 @@ export {
   type SkillTierMeta,
   type SocialCourtConfig,
   type SocialQueueEntry,
+  type SocialSchedulerOptions,
   type SocialRecentMatch,
   type SuggestedCourtMatch,
   type TierDistributionRecommendation,
@@ -696,3 +697,19 @@ export {
   type ZaloMergedVoterCandidate,
   type ZaloPollMergeResult,
 } from './social/zalo-poll-sync.js';
+export {
+  RATING_SYSTEM_LABELS_VI,
+  PVNA_COURT_PRESETS,
+  DUPR_COURT_PRESETS,
+  getPresetsForRatingSystem,
+  formatRatingValue,
+  formatRatingBandLabel,
+  parseRatingBandFromLabel,
+  isOpenRatingCourt,
+  doesRatingFitCourt,
+  type SocialDivisionMode,
+  type SocialRatingSystem,
+  type SocialRatingSource,
+  type RatingPresetBand,
+  type ParsedRatingBand,
+} from './social/rating-bands.js';

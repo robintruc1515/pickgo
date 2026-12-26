@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, MapPin, Plus, Sparkles, X } from 'lucide-react';
-import type { CanteenItemLite } from '@tournament-os/engine';
+import type { CanteenItemLite, RatingPresetBand, SocialDivisionMode, SocialRatingSystem } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { ClubCourtsManager } from './ClubCourtsManager';
@@ -27,6 +27,9 @@ interface VenueCourtsHubClientProps {
   clubSlug: string;
   clubName: string;
   defaultSocialFee: number;
+  defaultDivisionMode?: SocialDivisionMode;
+  defaultRatingSystem?: SocialRatingSystem;
+  customRatingPresets?: RatingPresetBand[];
   isHost: boolean;
   initialCourts: ClubCourtRow[];
   initialSessions: SocialSessionRow[];
@@ -43,6 +46,9 @@ export function VenueCourtsHubClient({
   clubSlug,
   clubName,
   defaultSocialFee,
+  defaultDivisionMode = 'paddle_tier',
+  defaultRatingSystem = 'pvna',
+  customRatingPresets = [],
   isHost,
   initialCourts,
   initialSessions,
@@ -59,6 +65,8 @@ export function VenueCourtsHubClient({
   const db = supabase as any;
 
   const [venueSubTab, setVenueSubTab] = useState<'courts' | 'menu' | 'orders'>('courts');
+  const [divisionMode, setDivisionMode] = useState<SocialDivisionMode>(defaultDivisionMode);
+  const [ratingSystem, setRatingSystem] = useState<SocialRatingSystem>(defaultRatingSystem);
   const [canteenItems] = useState<CanteenItemLite[]>(initialCanteenItems);
   const [clubOrders, setClubOrders] = useState<SocialDrinkOrderFull[]>(initialDrinkOrders);
   const [orderNotice, setOrderNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -190,6 +198,13 @@ export function VenueCourtsHubClient({
             courts={initialCourts}
             isHost={isHost}
             activeSessionSlug={selectedSession?.public_slug ?? null}
+            divisionMode={divisionMode}
+            ratingSystem={ratingSystem}
+            customRatingPresets={customRatingPresets}
+            onDivisionSettingsChange={(mode, sys) => {
+              setDivisionMode(mode);
+              setRatingSystem(sys);
+            }}
             onChanged={() => router.refresh()}
           />
         ) : venueSubTab === 'menu' ? (
@@ -445,6 +460,9 @@ export function VenueCourtsHubClient({
           courts={initialCourts}
           clubMembers={clubMembers}
           defaultFee={defaultSocialFee}
+          defaultDivisionMode={divisionMode}
+          defaultRatingSystem={ratingSystem}
+          customRatingPresets={customRatingPresets}
           onClose={() => setComposerOpen(false)}
           onCreated={(created) => {
             setSessions((prev) => [created, ...prev]);

@@ -11,7 +11,7 @@ import type {
   SocialSessionEntryRow,
   SocialSessionRow,
 } from '@/components/venue/venue-types';
-import type { CanteenItemLite, SkillTierNumber } from '@tournament-os/engine';
+import type { CanteenItemLite, RatingPresetBand, SkillTierNumber, SocialDivisionMode, SocialRatingSystem } from '@tournament-os/engine';
 import type { SocialDrinkOrderFull } from '@/components/venue/SocialCourtBoardClient';
 
 export const dynamic = 'force-dynamic';
@@ -31,7 +31,7 @@ export default async function ClubVenueCourtsPage({
 
   const baseQuery = db
     .from('clubs')
-    .select('id, name, slug, is_venue_owner, default_social_fee')
+    .select('id, name, slug, is_venue_owner, default_social_fee, default_court_division_mode, default_rating_system, custom_rating_presets')
     .is('deleted_at', null)
     .neq('status', 'archived');
 
@@ -88,9 +88,9 @@ export default async function ClubVenueCourtsPage({
       .from('player_skill_badges')
       .select('profile_id, player_id, tier_order')
       .eq('club_id', club.id),
-    supabase
+    db
       .from('players')
-      .select('id, profile_id')
+      .select('id, profile_id, pvna_doubles_rating, pvna_rating, pvna_verified_at, dupr_rating')
       .eq('club_id', club.id)
       .not('profile_id', 'is', null),
     db
@@ -142,9 +142,27 @@ export default async function ClubVenueCourtsPage({
       .limit(200),
   ]);
 
-  const playerByProfile = new Map<string, string>();
-  for (const p of playersRes.data ?? []) {
-    if (p.profile_id) playerByProfile.set(p.profile_id, p.id);
+  const playerByProfile = new Map<
+    string,
+    { id: string; pvna_rating: number | null; pvna_verified: boolean; dupr_rating: number | null }
+  >();
+  for (const p of (playersRes.data ?? []) as Array<{
+    id: string;
+    profile_id: string | null;
+    pvna_doubles_rating: number | null;
+    pvna_rating: number | null;
+    pvna_verified_at: string | null;
+    dupr_rating: number | null;
+  }>) {
+    if (p.profile_id) {
+      const pvna = p.pvna_doubles_rating ?? p.pvna_rating ?? null;
+      playerByProfile.set(p.profile_id, {
+        id: p.id,
+        pvna_rating: pvna !== null ? Number(pvna) : null,
+        pvna_verified: Boolean(p.pvna_verified_at),
+        dupr_rating: p.dupr_rating !== null && p.dupr_rating !== undefined ? Number(p.dupr_rating) : null,
+      });
+    }
   }
 
   const tierByProfile = new Map<string, SkillTierNumber>();
@@ -157,13 +175,19 @@ export default async function ClubVenueCourtsPage({
 
   const clubMembers: ClubMemberOption[] = (membersRes.data ?? [])
     .filter((m): m is typeof m & { user_id: string } => Boolean(m.user_id))
-    .map((m) => ({
-      user_id: m.user_id,
-      player_id: playerByProfile.get(m.user_id) ?? null,
-      display_name: m.display_name || 'Thành viên',
-      gender: m.gender ?? null,
-      skill_tier: tierByProfile.get(m.user_id) ?? 2,
-    }));
+    .map((m) => {
+      const pInfo = playerByProfile.get(m.user_id);
+      return {
+        user_id: m.user_id,
+        player_id: pInfo?.id ?? null,
+        display_name: m.display_name || 'Thành viên',
+        gender: m.gender ?? null,
+        skill_tier: tierByProfile.get(m.user_id) ?? 2,
+        pvna_rating: pInfo?.pvna_rating ?? null,
+        pvna_verified: pInfo?.pvna_verified ?? false,
+        dupr_rating: pInfo?.dupr_rating ?? null,
+      };
+    });
 
   return (
     <VenueCourtsHubClient
@@ -171,6 +195,9 @@ export default async function ClubVenueCourtsPage({
       clubSlug={club.slug}
       clubName={club.name}
       defaultSocialFee={Number(club.default_social_fee ?? 50000)}
+      defaultDivisionMode={(club.default_court_division_mode ?? 'paddle_tier') as SocialDivisionMode}
+      defaultRatingSystem={(club.default_rating_system ?? 'pvna') as SocialRatingSystem}
+      customRatingPresets={(Array.isArray(club.custom_rating_presets) ? club.custom_rating_presets : []) as RatingPresetBand[]}
       isHost={isHost}
       initialCourts={(courtsRes.data ?? []) as ClubCourtRow[]}
       initialSessions={sessions}
