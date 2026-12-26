@@ -34,6 +34,23 @@ export async function POST(
       return NextResponse.json({ ok: false, skipped: 'ADMIN_CLIENT_UNAVAILABLE' });
     }
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: hasVenueFeature } = await (admin as any).rpc('has_club_feature', {
+      p_club_id: clubId,
+      p_feature_key: 'venue_court_management',
+    });
+    if (hasVenueFeature !== true) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'FEATURE_REQUIRES_PRO',
+          error: 'FEATURE_REQUIRES_PRO',
+          message: 'Tính năng Cụm Sân & Điều Hành Xé Vé chỉ dành cho CLB Trả phí (Pro).',
+        },
+        { status: 403 },
+      );
+    }
+
     const { data: order, error: orderErr } = await admin
       .from('social_drink_orders')
       .select(

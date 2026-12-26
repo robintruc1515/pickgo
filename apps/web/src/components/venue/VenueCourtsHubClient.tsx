@@ -3,10 +3,13 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, MapPin, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Lock, MapPin, Plus, Sparkles, X } from 'lucide-react';
 import type { CanteenItemLite, RatingPresetBand, SocialDivisionMode, SocialRatingSystem } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
+import { useClubEntitlements } from '@/hooks/use-club-entitlements';
+import type { ClubEffectiveEntitlements } from '@/lib/clubs/club-entitlements';
+import { ClubFeatureGate } from '@/components/clubs/club-feature-gate';
 import { ClubCourtsManager } from './ClubCourtsManager';
 import { ClubCanteenMenuManager } from './ClubCanteenMenuManager';
 import { SocialSessionComposerModal } from './SocialSessionComposerModal';
@@ -31,6 +34,7 @@ interface VenueCourtsHubClientProps {
   defaultRatingSystem?: SocialRatingSystem;
   customRatingPresets?: RatingPresetBand[];
   isHost: boolean;
+  initialEntitlements?: ClubEffectiveEntitlements | null;
   initialCourts: ClubCourtRow[];
   initialSessions: SocialSessionRow[];
   initialEntries: SocialSessionEntryRow[];
@@ -50,6 +54,7 @@ export function VenueCourtsHubClient({
   defaultRatingSystem = 'pvna',
   customRatingPresets = [],
   isHost,
+  initialEntitlements = null,
   initialCourts,
   initialSessions,
   initialEntries,
@@ -63,6 +68,9 @@ export function VenueCourtsHubClient({
   const supabase = useMemo(() => createClient(), []);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any;
+  const { entitlements, hasFeature } = useClubEntitlements(clubId, initialEntitlements);
+  const hasVenueFeature = hasFeature('venue_court_management');
+  const effectiveIsHost = isHost && hasVenueFeature;
 
   const [venueSubTab, setVenueSubTab] = useState<'courts' | 'menu' | 'orders'>('courts');
   const [divisionMode, setDivisionMode] = useState<SocialDivisionMode>(defaultDivisionMode);
@@ -81,7 +89,7 @@ export function VenueCourtsHubClient({
   const selectedSession = sessions.find((s) => s.id === selectedSessionId) ?? null;
 
   const reloadClubOrders = useCallback(async () => {
-    if (!isHost) return;
+    if (!effectiveIsHost) return;
     const { data } = await db.rpc('list_club_live_canteen_orders', {
       p_club_id: clubId,
       p_session_id: selectedSessionId,
@@ -89,7 +97,7 @@ export function VenueCourtsHubClient({
     if (Array.isArray(data?.orders)) {
       setClubOrders(data.orders as SocialDrinkOrderFull[]);
     }
-  }, [clubId, db, isHost, selectedSessionId]);
+  }, [clubId, db, effectiveIsHost, selectedSessionId]);
 
   useRealtimeResync(`club-live-canteen-${clubId}`, reloadClubOrders, [
     { event: '*', table: 'social_drink_orders', filter: `club_id=eq.${clubId}` },
@@ -101,9 +109,46 @@ export function VenueCourtsHubClient({
     [clubOrders],
   );
 
+  const hasHistoricalData = initialCourts.length > 0 || sessions.length > 0;
+
+  if (!hasVenueFeature && !hasHistoricalData) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] pb-24">
+        <div className="max-w-4xl mx-auto px-4 pt-3 space-y-4">
+          <Link
+            href={`/clubs/${clubSlug}`}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-bold text-[#0F3D2E] hover:bg-slate-50"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Quay lại {clubName}</span>
+          </Link>
+          <ClubFeatureGate
+            clubId={clubId}
+            feature="venue_court_management"
+            initialEntitlements={entitlements ?? initialEntitlements}
+          >
+            <div />
+          </ClubFeatureGate>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-24">
       <div className="max-w-4xl mx-auto px-4 pt-3 space-y-4">
+        {!hasVenueFeature && hasHistoricalData && (
+          <div
+            data-testid="venue-expired-readonly-banner"
+            className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-950 flex items-start gap-2.5 shadow-xs"
+          >
+            <Lock className="h-4 w-4 shrink-0 text-[#D97706] mt-0.5" />
+            <span>
+              🔒 Gói CLB Pro đã hết hạn — Dữ liệu Cụm Sân &amp; Xé Vé đang ở chế độ Chỉ xem. Liên hệ
+              Admin PickGo để gia hạn.
+            </span>
+          </div>
+        )}
         {/* Hero Header */}
         <section className="rounded-3xl bg-gradient-to-br from-[#0F3D2E] to-[#165B43] text-white p-4 sm:p-5 shadow-md space-y-3">
           <div className="flex items-center justify-between gap-2">
@@ -128,7 +173,7 @@ export function VenueCourtsHubClient({
                 Quản lý sân vật lý, check-in, thu vé &amp; xếp sân tự động theo 4 bậc vợt kim loại.
               </p>
             </div>
-            {isHost && (
+            {effectiveIsHost && (
               <button
                 type="button"
                 data-testid="open-create-social-session-btn"
@@ -169,7 +214,7 @@ export function VenueCourtsHubClient({
           >
             🥤 Menu Quầy Nước ({canteenItems.length})
           </button>
-          {isHost && (
+          {effectiveIsHost && (
             <button
               type="button"
               data-testid="venue-subtab-live-orders"
@@ -196,7 +241,7 @@ export function VenueCourtsHubClient({
           <ClubCourtsManager
             clubId={clubId}
             courts={initialCourts}
-            isHost={isHost}
+            isHost={effectiveIsHost}
             activeSessionSlug={selectedSession?.public_slug ?? null}
             divisionMode={divisionMode}
             ratingSystem={ratingSystem}
@@ -211,7 +256,7 @@ export function VenueCourtsHubClient({
           <ClubCanteenMenuManager
             clubId={clubId}
             initialItems={canteenItems}
-            isHost={isHost}
+            isHost={effectiveIsHost}
             onChanged={() => router.refresh()}
           />
         ) : (
@@ -445,7 +490,7 @@ export function VenueCourtsHubClient({
                   )}
                   clubMembers={clubMembers}
                   paymentChannel={paymentChannel}
-                  isHost={isHost}
+                  isHost={effectiveIsHost}
                   onCourtsChanged={() => router.refresh()}
                 />
               )}
@@ -454,7 +499,7 @@ export function VenueCourtsHubClient({
         </div>
       </div>
 
-      {composerOpen && (
+      {effectiveIsHost && composerOpen && (
         <SocialSessionComposerModal
           clubId={clubId}
           courts={initialCourts}

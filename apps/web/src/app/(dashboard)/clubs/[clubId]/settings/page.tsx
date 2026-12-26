@@ -158,6 +158,7 @@ export default async function ClubSettingsPage({
         initialIsVenueOwner={Boolean(club.is_venue_owner)}
         initialOperatingHours={club.venue_operating_hours ?? null}
         initialDefaultSocialFee={Number(club.default_social_fee ?? 50000)}
+        initialEntitlements={clubEntitlements}
         canToggle={access.effectiveRole === 'owner' || isPlatformAdmin}
       />
       <ClubOptionsPanel

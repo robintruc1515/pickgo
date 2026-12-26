@@ -283,15 +283,28 @@ export async function POST(request: Request) {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const db = supabase as any;
-    const [{ data: isStaff }, { data: isHost }, { data: isAdmin }] = await Promise.all([
+    const [{ data: isStaff }, { data: isHost }, { data: isAdmin }, { data: hasVenueFeature }] = await Promise.all([
       db.rpc('is_club_staff', { p_club_id: clubId }),
       db.rpc('is_club_venue_host', { p_club_id: clubId }),
       db.rpc('is_platform_admin'),
+      db.rpc('has_club_feature', { p_club_id: clubId, p_feature_key: 'venue_court_management' }),
     ]);
 
     if (!isStaff && !isHost && !isAdmin) {
       return NextResponse.json(
         { ok: false, error: 'FORBIDDEN_CLUB_STAFF_ONLY' },
+        { status: 403 },
+      );
+    }
+
+    if (hasVenueFeature !== true) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'FEATURE_REQUIRES_PRO',
+          error: 'FEATURE_REQUIRES_PRO',
+          message: 'Tính năng Cụm Sân & Điều Hành Xé Vé chỉ dành cho CLB Trả phí (Pro).',
+        },
         { status: 403 },
       );
     }

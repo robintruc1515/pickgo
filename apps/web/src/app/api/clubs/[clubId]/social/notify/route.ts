@@ -27,11 +27,24 @@ export async function POST(
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: isHost } = await (supabase as any).rpc('is_club_venue_host', {
-      p_club_id: clubId,
-    });
+    const db = supabase as any;
+    const [{ data: isHost }, { data: hasVenueFeature }] = await Promise.all([
+      db.rpc('is_club_venue_host', { p_club_id: clubId }),
+      db.rpc('has_club_feature', { p_club_id: clubId, p_feature_key: 'venue_court_management' }),
+    ]);
     if (isHost !== true) {
       return NextResponse.json({ error: 'FORBIDDEN_CLUB_HOST_ONLY' }, { status: 403 });
+    }
+    if (hasVenueFeature !== true) {
+      return NextResponse.json(
+        {
+          ok: false,
+          code: 'FEATURE_REQUIRES_PRO',
+          error: 'FEATURE_REQUIRES_PRO',
+          message: 'Tính năng Cụm Sân & Điều Hành Xé Vé chỉ dành cho CLB Trả phí (Pro).',
+        },
+        { status: 403 },
+      );
     }
 
     const body = (await request.json().catch(() => ({}))) as {

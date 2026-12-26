@@ -23,6 +23,7 @@ import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 
 export interface PublicSocialBoardPayload {
   found: boolean;
+  venue_feature_enabled?: boolean;
   club?: {
     id: string;
     name: string;
@@ -127,6 +128,23 @@ export function SocialTvBoardClient({
     return (
       <div className="min-h-screen bg-[#0A2A1F] text-white flex items-center justify-center p-6">
         <p className="text-lg font-bold">Không tìm thấy bảng TV của ca Xé vé này.</p>
+      </div>
+    );
+  }
+
+  if (board.venue_feature_enabled === false) {
+    return (
+      <div className="min-h-screen bg-[#0A2A1F] text-white flex items-center justify-center p-6">
+        <div className="max-w-md rounded-3xl border border-[#C9A227]/40 bg-[#0F3D2E] p-8 text-center space-y-3">
+          <div className="text-4xl">🔒</div>
+          <h1 className="text-xl font-extrabold text-[#FDE68A]">
+            Bảng TV Xé vé Social tạm khóa
+          </h1>
+          <p className="text-sm text-emerald-100/90">
+            Tính năng Cụm Sân &amp; Điều Hành Xé Vé chỉ dành cho CLB Trả phí (Pro). Vui lòng liên hệ
+            Admin PickGo để kích hoạt hoặc gia hạn gói Pro cho <strong>{board.club.name}</strong>.
+          </p>
+        </div>
       </div>
     );
   }

@@ -56,6 +56,10 @@ import { ClubLogoUploadSheet } from './club-logo-upload-sheet';
 import { ClubJoinPolicySwitch } from './club-join-policy-switch';
 import { ClubRolesSheet } from './club-roles-sheet';
 import { ClubFeatureGate } from './club-feature-gate';
+import {
+  isClubFeatureEnabled,
+  type ClubEffectiveEntitlements,
+} from '@/lib/clubs/club-entitlements';
 import { VenueOwnerSettingsCard } from '@/components/venue/VenueOwnerSettingsCard';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import {
@@ -186,6 +190,7 @@ export function ClubDetailClient({
   tournaments,
   initialMembers,
   initialGuests = [],
+  initialEntitlements = null,
 }: {
   club: ClubDetailInfo;
   myUserId: string;
@@ -196,12 +201,14 @@ export function ClubDetailClient({
   tournaments: ClubTournamentItem[];
   initialMembers: ClubMemberRow[];
   initialGuests?: ClubGuestRow[];
+  initialEntitlements?: ClubEffectiveEntitlements | null;
 }) {
   const router = useRouter();
   const supabase = createClient();
 
   const isOwner = myRole === 'owner';
   const isStaff = myRole === 'owner' || myRole === 'admin';
+  const hasVenueFeature = isClubFeatureEnabled(initialEntitlements, 'venue_court_management');
   const perms = club.permissions ?? DEFAULT_PERMS;
   const canInvite = isStaff || perms.invite_members === 'all_members';
   const canEditInfo = isStaff || perms.edit_club_info === 'all_members';
@@ -974,7 +981,9 @@ export function ClubDetailClient({
             <span>Kèo nước</span>
           </Link>
 
-          {(club.is_venue_owner || isPlatformAdmin) && (
+          {((hasVenueFeature && club.is_venue_owner) ||
+            isPlatformAdmin ||
+            (isStaff && club.is_venue_owner)) && (
             <Link
               href={`/clubs/${club.slug || club.id}/courts`}
               data-testid="club-tab-venue-courts"
@@ -1284,6 +1293,7 @@ export function ClubDetailClient({
               initialIsVenueOwner={Boolean(club.is_venue_owner)}
               initialOperatingHours={club.venue_operating_hours ?? null}
               initialDefaultSocialFee={Number(club.default_social_fee ?? 50000)}
+              initialEntitlements={initialEntitlements}
               canToggle={myRole === 'owner' || isPlatformAdmin}
               onUpdated={() => router.refresh()}
             />

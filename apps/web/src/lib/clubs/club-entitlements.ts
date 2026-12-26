@@ -86,8 +86,9 @@ export const CLUB_FEATURE_CATALOG: ClubFeatureMeta[] = [
   },
   {
     key: 'venue_court_management',
-    label: 'Quản lý Cụm Sân & Điều hành Xé vé Chủ Sân',
-    description: 'Quản lý sân vật lý, mở ca xé vé Social, xếp sân tự động theo 4 bậc vợt và màn hình TV sân.',
+    label: 'Cụm Sân & Điều Hành Xé Vé',
+    description:
+      'Quản lý cụm sân vật lý, mở ca Xé vé Social, xếp sân theo Bậc Vợt / PVNA, màn hình TV, nhập Poll Zalo & gọi nước ra sân.',
     defaultPro: true,
   },
 ];
@@ -352,6 +353,9 @@ export function getClubPlanLimit(
 
 export function translateClubEntitlementError(rawMessage: string): string | null {
   const msg = String(rawMessage ?? '');
+  if (msg.includes('FEATURE_REQUIRES_PRO')) {
+    return 'Tính năng Cụm Sân & Điều Hành Xé Vé chỉ dành cho CLB Trả phí (Pro). Liên hệ Admin PickGo để nâng cấp.';
+  }
   const formatMatch = /TOURNAMENT_FORMAT_REQUIRES_PRO:\s*([a-z0-9_]+)/i.exec(msg);
   if (formatMatch || msg.includes('TOURNAMENT_FORMAT_REQUIRES_PRO')) {
     const rawKey = formatMatch?.[1]?.toLowerCase() as TournamentFormatKey | undefined;

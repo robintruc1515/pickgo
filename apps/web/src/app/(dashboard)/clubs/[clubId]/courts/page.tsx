@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { evaluateClubEntryAccess, isClubUuid } from '@/lib/clubs/club-access';
+import type { ClubEffectiveEntitlements } from '@/lib/clubs/club-entitlements';
 import { VenueCourtsHubClient } from '@/components/venue/VenueCourtsHubClient';
 import type {
   ClubCourtRow,
@@ -43,7 +44,7 @@ export default async function ClubVenueCourtsPage({
 
   if (!club) redirect('/clubs');
 
-  const [{ data: membership }, { data: isHostRpc }] = await Promise.all([
+  const [{ data: membership }, { data: isHostRpc }, { data: rawEntitlements }] = await Promise.all([
     supabase
       .from('club_members')
       .select('role, status')
@@ -51,7 +52,9 @@ export default async function ClubVenueCourtsPage({
       .eq('user_id', user.id)
       .maybeSingle(),
     db.rpc('is_club_venue_host', { p_club_id: club.id }),
+    db.rpc('get_club_effective_entitlements', { p_club_id: club.id }),
   ]);
+  const clubEntitlements = (rawEntitlements ?? null) as ClubEffectiveEntitlements | null;
 
   const access = evaluateClubEntryAccess({
     membershipRole: membership?.role,
@@ -199,6 +202,7 @@ export default async function ClubVenueCourtsPage({
       defaultRatingSystem={(club.default_rating_system ?? 'pvna') as SocialRatingSystem}
       customRatingPresets={(Array.isArray(club.custom_rating_presets) ? club.custom_rating_presets : []) as RatingPresetBand[]}
       isHost={isHost}
+      initialEntitlements={clubEntitlements}
       initialCourts={(courtsRes.data ?? []) as ClubCourtRow[]}
       initialSessions={sessions}
       initialEntries={(entriesRes.data ?? []) as SocialSessionEntryRow[]}

@@ -2,6 +2,10 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { evaluateClubEntryAccess, isClubUuid } from '@/lib/clubs/club-access';
+import {
+  isClubFeatureEnabled,
+  type ClubEffectiveEntitlements,
+} from '@/lib/clubs/club-entitlements';
 import { ClubDetailClient } from '@/components/clubs/club-detail-client';
 import { ClubLiveBanner } from '@/components/club-live/club-live-banner';
 import {
@@ -171,7 +175,7 @@ export default async function ClubDetailPage({
     };
   });
 
-  const [{ data: clubTopRows }, { data: clubBadgeRows }, { data: activeSocialSession }] = await Promise.all([
+  const [{ data: clubTopRows }, { data: clubBadgeRows }, { data: activeSocialSession }, { data: rawEntitlements }] = await Promise.all([
     supabase
       .from('club_top_tier_honors')
       .select('top_rank, title_label, tier_code, tier_name, player_id, profile_id, players(name)')
@@ -191,7 +195,13 @@ export default async function ClubDetailPage({
       .order('session_date', { ascending: true })
       .limit(1)
       .maybeSingle(),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase as any).rpc('get_club_effective_entitlements', {
+      p_club_id: resolvedClubId,
+    }),
   ]);
+  const clubEntitlements = (rawEntitlements ?? null) as ClubEffectiveEntitlements | null;
+  const hasVenueFeature = isClubFeatureEnabled(clubEntitlements, 'venue_court_management');
 
   const topHonors: ClubTopHonorItem[] = (clubTopRows ?? []).map((row) => ({
     top_rank: row.top_rank as 1 | 2 | 3,
@@ -219,7 +229,7 @@ export default async function ClubDetailPage({
   return (
     <div className="space-y-0 md:space-y-4">
       <ClubLiveBanner clubId={club.id} clubPathSegment={club.slug || club.id} />
-      {activeSocialSession && (
+      {hasVenueFeature && activeSocialSession && (
         <div className="mx-3 mt-3 md:mx-0 rounded-2xl bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white p-3.5 shadow-sm flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#FDE68A]">
@@ -280,6 +290,7 @@ export default async function ClubDetailPage({
         tournaments={tournaments ?? []}
         initialMembers={formattedMembers}
         initialGuests={guests ?? []}
+        initialEntitlements={clubEntitlements}
       />
       <ClubSkillShowcase topHonors={topHonors} playerBadges={playerBadges} />
     </div>

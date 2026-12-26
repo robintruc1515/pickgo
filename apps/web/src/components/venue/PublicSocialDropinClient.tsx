@@ -307,6 +307,7 @@ export function PublicSocialDropinClient({
   };
 
   const qrAmount = currentUserId ? session.member_fee : session.guest_fee;
+  const isVenueFeatureLocked = board.venue_feature_enabled === false;
   const vietQrUrl = buildVietQrUrl(
     board.payment_channel,
     qrAmount,
@@ -375,6 +376,22 @@ export function PublicSocialDropinClient({
           </div>
         )}
 
+        {isVenueFeatureLocked ? (
+          <div
+            data-testid="public-social-pro-locked-card"
+            className="rounded-3xl border border-[#C9A227]/45 bg-amber-50/90 p-5 text-center space-y-2.5 shadow-xs"
+          >
+            <div className="text-3xl">🔒</div>
+            <h2 className="text-base font-extrabold text-[#0F3D2E]">
+              Tính năng Xé vé Social của CLB này hiện đang tạm khóa
+            </h2>
+            <p className="text-xs text-amber-950/90 leading-relaxed">
+              Chức năng mở ca Xé vé Social, đăng ký trực tuyến và gọi nước ra sân chỉ dành cho CLB
+              Trả phí (Pro). Dữ liệu các ca trước vẫn được bảo toàn an toàn.
+            </p>
+          </div>
+        ) : (
+        <>
         {/* Active Courts Tier / Rating Badges */}
         {courts.length > 0 && (
           <div className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2">
@@ -750,9 +767,11 @@ export function PublicSocialDropinClient({
             })}
           </div>
         </div>
+        </>
+        )}
       </div>
 
-      {orderSheetOpen && (board.canteen_items?.length ?? 0) > 0 && (
+      {!isVenueFeatureLocked && orderSheetOpen && (board.canteen_items?.length ?? 0) > 0 && (
         <CourtDrinkOrderSheet
           clubId={club.id}
           sessionId={session.id}
