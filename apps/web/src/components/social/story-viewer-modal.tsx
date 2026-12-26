@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   X,
   Eye,
+  Flag,
   Star,
   Send,
   ChevronLeft,
@@ -17,6 +19,10 @@ import { createClient } from '@/lib/supabase/client';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import type { StorySticker } from '@/components/social/story-composer-modal';
 import { EditStorySheet } from '@/components/social/EditStorySheet';
+const UgcReportBlockModal = dynamic(
+  () => import('@/components/social/UgcReportBlockModal').then((m) => m.UgcReportBlockModal),
+  { ssr: false },
+);
 import { UserProfileLink } from '@/components/UserProfileLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -65,6 +71,7 @@ export function StoryViewerModal({
   const [viewersOpen, setViewersOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [storyOverrides, setStoryOverrides] = useState<Record<string, Partial<StoryItem>>>({});
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [viewCount, setViewCount] = useState(0);
@@ -103,7 +110,7 @@ export function StoryViewerModal({
   }, [story, currentUserId, markViewed, supabase]);
 
   useEffect(() => {
-    if (!story || paused || viewersOpen || menuOpen || editOpen) return;
+    if (!story || paused || viewersOpen || menuOpen || editOpen || reportOpen) return;
     const durationMs = Math.max(3, story.duration_sec || 5) * 1000;
     const stepMs = 50;
     const timer = setInterval(() => {
@@ -242,6 +249,17 @@ export function StoryViewerModal({
           </UserProfileLink>
 
           <div className="flex items-center gap-1 shrink-0 relative">
+            {!isAuthor && (
+              <button
+                type="button"
+                data-testid="story-report-btn"
+                onClick={() => setReportOpen(true)}
+                aria-label="Báo cáo tin 24h"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-white/10 hover:bg-rose-500/40 flex items-center justify-center text-white/90"
+              >
+                <Flag className="w-4 h-4" />
+              </button>
+            )}
             {isAuthor && (
               <>
                 <button
@@ -495,6 +513,17 @@ export function StoryViewerModal({
             setTimeout(() => setToastMsg(null), 2400);
             if (onRefresh) void onRefresh();
           }}
+        />
+      )}
+
+      {reportOpen && story && (
+        <UgcReportBlockModal
+          open={reportOpen}
+          onClose={() => setReportOpen(false)}
+          targetType="club_story"
+          targetId={story.id}
+          reportedUserId={story.author_user_id}
+          reportedUserName={story.author_name}
         />
       )}
 

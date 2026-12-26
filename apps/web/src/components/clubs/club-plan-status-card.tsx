@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { CheckCircle2, Crown, Lock, Sparkles, Trophy } from 'lucide-react';
+import { useIsAndroidPlayApp } from '@/lib/platform/app-shell-mode';
 import {
   CLUB_FEATURE_CATALOG,
   TOURNAMENT_FORMAT_CATALOG,
@@ -29,15 +30,16 @@ export function ClubPlanStatusCard({
   clubName?: string;
   canManagePlan?: boolean;
 }) {
+  const isAndroidApp = useIsAndroidPlayApp();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   useEffect(() => {
-    if (!canManagePlan || !clubId || typeof window === 'undefined') return;
+    if (isAndroidApp || !canManagePlan || !clubId || typeof window === 'undefined') return;
     const sp = new URLSearchParams(window.location.search);
     if (sp.get('upgrade') === '1') {
       setUpgradeOpen(true);
     }
-  }, [canManagePlan, clubId]);
+  }, [isAndroidApp, canManagePlan, clubId]);
 
   if (!entitlements) return null;
 
@@ -103,7 +105,7 @@ export function ClubPlanStatusCard({
           >
             {isProEffective ? '💎 CLB PRO' : '🆓 CLB FREE'}
           </span>
-          {canManagePlan && clubId && (
+          {canManagePlan && clubId && !isAndroidApp && (
             <button
               type="button"
               onClick={() => setUpgradeOpen(true)}
@@ -115,6 +117,15 @@ export function ClubPlanStatusCard({
           )}
         </div>
       </div>
+
+      {isAndroidApp && !isProEffective && (
+        <p
+          data-testid="android-play-plan-note"
+          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600"
+        >
+          Gói hiện tại: <strong>CLB Miễn phí</strong>. Quản lý gói CLB trên trình duyệt web.
+        </p>
+      )}
 
       {/* Numeric Quotas Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-2.5 text-xs">
@@ -223,7 +234,7 @@ export function ClubPlanStatusCard({
         </div>
       </div>
 
-      {upgradeOpen && clubId && (
+      {!isAndroidApp && upgradeOpen && clubId && (
         <ClubUpgradeModal
           open={upgradeOpen}
           onClose={() => setUpgradeOpen(false)}

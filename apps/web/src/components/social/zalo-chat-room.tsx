@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   ArrowDown,
@@ -36,6 +37,10 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { SmartImage } from '@/components/ui/smart-image';
 import { PollCreatorModal } from './poll-creator-modal';
+const UgcReportBlockModal = dynamic(
+  () => import('./UgcReportBlockModal').then((m) => m.UgcReportBlockModal),
+  { ssr: false },
+);
 import { PollCard } from './poll-card';
 import {
   MentionTextarea,
@@ -201,6 +206,7 @@ export function ZaloChatRoom({
 
   // Interactive Messenger overlays
   const [actionMsg, setActionMsg] = useState<ChatMsg | null>(null);
+  const [reportTarget, setReportTarget] = useState<{ id: string; senderId: string; senderName: string } | null>(null);
   const [reactionDetailEntries, setReactionDetailEntries] = useState<ReactionDetailEntry[] | null>(
     null,
   );
@@ -1982,8 +1988,31 @@ export function ZaloChatRoom({
         onRecall={() => {
           if (actionMsg) void handleRecall(actionMsg.id);
         }}
+        onReport={
+          actionMsg && actionMsg.sender_user_id !== currentUserId
+            ? () =>
+                setReportTarget({
+                  id: actionMsg.id,
+                  senderId: actionMsg.sender_user_id,
+                  senderName:
+                    members.find((m) => m.user_id === actionMsg.sender_user_id)?.display_name ??
+                    'Thành viên',
+                })
+            : undefined
+        }
         onClose={() => setActionMsg(null)}
       />
+
+      {reportTarget && (
+        <UgcReportBlockModal
+          open={Boolean(reportTarget)}
+          onClose={() => setReportTarget(null)}
+          targetType="club_chat_message"
+          targetId={reportTarget.id}
+          reportedUserId={reportTarget.senderId}
+          reportedUserName={reportTarget.senderName}
+        />
+      )}
 
       {/* Reaction Detail Sheet */}
       <MessengerReactionsDetailSheet

@@ -14,13 +14,16 @@ import {
   IdCard,
   Loader2,
   LogOut,
+  ShieldCheck,
   Settings,
   Smartphone,
   Snowflake,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { useIsAndroidPlayApp } from '@/lib/platform/app-shell-mode';
 import { Button } from '@/components/ui/button';
 import { HEADER_SNOW_STORAGE_KEY } from '@/components/layout/header-snowfall';
 import {
@@ -125,6 +128,7 @@ export function ProfileHeaderActions({
   const [showCardModal, setShowCardModal] = useState(() => Boolean(initialOpenCard));
   const [showCoverLightbox, setShowCoverLightbox] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const isAndroidApp = useIsAndroidPlayApp();
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -547,7 +551,7 @@ export function ProfileHeaderActions({
                   </span>
                 </button>
 
-                {canShowPwaInstall && (
+                {canShowPwaInstall && !isAndroidApp && (
                   <button
                     type="button"
                     onClick={() => setPwaSignal((n) => n + 1)}
@@ -575,8 +579,26 @@ export function ProfileHeaderActions({
                 </Link>
               </div>
 
-              {/* Group 3: Tài khoản */}
-              <div className="pt-2 border-t border-slate-100">
+              {/* Group 3: Tài khoản & Pháp lý */}
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <Link
+                    href="/privacy"
+                    onClick={() => setShowSettings(false)}
+                    className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#0F3D2E]" />
+                    Chính sách bảo mật
+                  </Link>
+                  <Link
+                    href="/terms"
+                    onClick={() => setShowSettings(false)}
+                    className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Điều khoản sử dụng
+                  </Link>
+                </div>
+
                 {!confirmSignOut ? (
                   <Button
                     type="button"
@@ -617,6 +639,16 @@ export function ProfileHeaderActions({
                     </div>
                   </div>
                 )}
+
+                <Link
+                  href="/delete-account"
+                  onClick={() => setShowSettings(false)}
+                  data-testid="profile-settings-delete-account-link"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-white px-3 text-xs font-semibold text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-[#C81E3A] transition"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Xóa tài khoản &amp; dữ liệu cá nhân
+                </Link>
               </div>
             </div>
           </div>

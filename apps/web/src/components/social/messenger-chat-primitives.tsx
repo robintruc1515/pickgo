@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  Flag,
   Pin,
   Reply,
   RotateCcw,
@@ -148,6 +149,7 @@ export interface MessengerActionMenuProps {
   onCopy?: () => void;
   onTogglePin?: () => void;
   onRecall?: () => void;
+  onReport?: () => void;
   onClose: () => void;
 }
 
@@ -164,6 +166,7 @@ export function MessengerActionOverlay({
   onCopy,
   onTogglePin,
   onRecall,
+  onReport,
   onClose,
 }: MessengerActionMenuProps) {
   if (!open) return null;
@@ -264,6 +267,20 @@ export function MessengerActionOverlay({
             >
               <RotateCcw className="h-5 w-5 shrink-0" />
               <span>Thu hồi</span>
+            </button>
+          )}
+
+          {onReport && (
+            <button
+              type="button"
+              onClick={() => {
+                onReport();
+                onClose();
+              }}
+              className="flex w-full min-h-[48px] items-center gap-3 px-4 text-left text-[15px] font-semibold text-[#9F1239] hover:bg-rose-50 active:bg-rose-100"
+            >
+              <Flag className="h-5 w-5 shrink-0" />
+              <span>Báo cáo / Chặn</span>
             </button>
           )}
         </div>

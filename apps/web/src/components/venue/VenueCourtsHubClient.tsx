@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import { useIsAndroidPlayApp } from '@/lib/platform/app-shell-mode';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -94,6 +95,7 @@ export function VenueCourtsHubClient({
       initialSessions[0]?.id ??
       null,
   );
+  const isAndroidApp = useIsAndroidPlayApp();
   const [composerOpen, setComposerOpen] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
@@ -159,7 +161,7 @@ export function VenueCourtsHubClient({
                 🔒 Gói CLB Pro đã hết hạn — Dữ liệu Cụm Sân &amp; Xé Vé đang ở chế độ Chỉ xem.
               </span>
             </div>
-            {isHost && (
+            {isHost && !isAndroidApp && (
               <button
                 type="button"
                 onClick={() => setUpgradeOpen(true)}
@@ -170,7 +172,7 @@ export function VenueCourtsHubClient({
             )}
           </div>
         )}
-        {upgradeOpen && (
+        {!isAndroidApp && upgradeOpen && (
           <ClubUpgradeModal
             open={upgradeOpen}
             onClose={() => setUpgradeOpen(false)}

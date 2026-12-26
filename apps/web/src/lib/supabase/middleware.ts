@@ -58,10 +58,22 @@ function clearInvalidSupabaseAuthCookies(
  */
 export async function updateSession(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
+  const isTwaEntry = request.nextUrl.searchParams.get('source') === 'twa';
+
+  const withTwaCookie = (res: NextResponse): NextResponse => {
+    if (isTwaEntry) {
+      res.cookies.set('pickgo_android_twa', '1', {
+        path: '/',
+        sameSite: 'lax',
+        httpOnly: false,
+      });
+    }
+    return res;
+  };
 
   // Let `/auth/*` (such as `/auth/callback`) exchange PKCE codes directly without middleware interference
   if (pathname === '/auth' || pathname.startsWith('/auth/')) {
-    return NextResponse.next({ request });
+    return withTwaCookie(NextResponse.next({ request }));
   }
 
   // Fast-path public operational routes & secret-authenticated webhooks:
@@ -71,6 +83,11 @@ export async function updateSession(request: NextRequest) {
   );
   const isPublicSocialTvPath = /^\/clubs\/[^/]+\/social\/[^/]+\/tv\/?$/.test(pathname);
   const skipMiddlewareAuthPaths = [
+    '/.well-known',
+    '/manifest.webmanifest',
+    '/manifest.json',
+    '/privacy',
+    '/terms',
     '/live',
     '/referee',
     '/overlay',
@@ -93,13 +110,19 @@ export async function updateSession(request: NextRequest) {
     isPublicSocialTvPath ||
     skipMiddlewareAuthPaths.some((p) => pathname === p || pathname.startsWith(`${p}/`))
   ) {
-    return NextResponse.next({ request });
+    return withTwaCookie(NextResponse.next({ request }));
   }
 
   // Public routes — anonymous visitors allowed (webhooks authenticate via secret headers)
   const publicPaths = [
     '/',
     '/login',
+    '/privacy',
+    '/terms',
+    '/delete-account',
+    '/.well-known',
+    '/manifest.webmanifest',
+    '/manifest.json',
     '/register',
     '/tournaments/claim',
     '/tournaments/lineup',
@@ -135,7 +158,7 @@ export async function updateSession(request: NextRequest) {
   const hasSessionCookie = hasSupabaseSessionCookie(rawCookieHeader);
 
   if (isPublic && !hasAnySbCookie) {
-    return NextResponse.next({ request });
+    return withTwaCookie(NextResponse.next({ request }));
   }
 
   const isSecure = isRequestSecure(
@@ -192,7 +215,7 @@ export async function updateSession(request: NextRequest) {
 
     if (!user && hasSessionCookie && !isRetryableSupabaseAuthError(entryError)) {
       clearInvalidSupabaseAuthCookies(request, supabaseResponse, isSecure);
-      return supabaseResponse;
+      return withTwaCookie(supabaseResponse);
     }
 
     if (user && !forceReauth) {
@@ -203,11 +226,11 @@ export async function updateSession(request: NextRequest) {
       if (!isSamePathnameRedirect(pathname, targetPath)) {
         const redirectResponse = NextResponse.redirect(new URL(targetPath, request.url));
         copySupabaseCookies(supabaseResponse, redirectResponse, isSecure);
-        return redirectResponse;
+        return withTwaCookie(redirectResponse);
       }
     }
 
-    return supabaseResponse;
+    return withTwaCookie(supabaseResponse);
   }
 
   // Public non-entry pages (`/live`, `/register`, `/news`, etc.):
@@ -222,7 +245,7 @@ export async function updateSession(request: NextRequest) {
         clearInvalidSupabaseAuthCookies(request, supabaseResponse, isSecure);
       }
     }
-    return supabaseResponse;
+    return withTwaCookie(supabaseResponse);
   }
 
   // Protected routes (`/clubs`, `/clubs/:path*`, `/feed`, `/dashboard`, `/tournaments`, etc.):
@@ -234,7 +257,7 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   if (user) {
-    return supabaseResponse;
+    return withTwaCookie(supabaseResponse);
   }
 
   // Transient network / upstream AuthRetryableFetchError resilience:

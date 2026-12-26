@@ -6,6 +6,7 @@ import {
   ensureBrowserSessionPersisted,
 } from '@/lib/supabase/client';
 import { getPublicAppUrl } from '@/lib/app-url';
+import Link from 'next/link';
 import { Mail, Lock, Loader2, ShieldCheck, RotateCcw } from 'lucide-react';
 import { getClientBrowserEnvironment } from '@/lib/in-app-browser';
 import { InAppBrowserGuard, InAppOAuthModal } from '@/components/pwa/in-app-browser-guard';
@@ -46,6 +47,7 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [oauthModalOpen, setOauthModalOpen] = useState(false);
   const [deviceOs, setDeviceOs] = useState<'ios' | 'android' | 'other'>('other');
+  const [isReviewerMode, setIsReviewerMode] = useState(false);
 
   const emailInputRef = useRef<HTMLInputElement | null>(null);
   const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
@@ -67,6 +69,10 @@ export default function LoginPage() {
     }
 
     const params = new URLSearchParams(window.location.search);
+    if (params.get('reviewer') === '1') {
+      setIsReviewerMode(true);
+      setAuthMode('password');
+    }
     if (params.get('error') === 'auth_callback_failed') {
       setError('Không thể hoàn tất đăng nhập. Vui lòng thử lại hoặc dùng mã 6 số qua Email.');
     }
@@ -423,6 +429,14 @@ export default function LoginPage() {
             )
           ) : (
             <form onSubmit={handlePasswordLogin} className="space-y-3">
+              {isReviewerMode && (
+                <div
+                  data-testid="reviewer-mode-badge"
+                  className="rounded-xl border border-[#C9A227]/45 bg-[#FEF3C7]/60 px-3 py-2 text-center text-[11px] font-bold text-[#0F3D2E]"
+                >
+                  Chế độ đăng nhập tài khoản kiểm thử
+                </div>
+              )}
               <div className="relative">
                 <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-slate-400" />
                 <input
@@ -506,6 +520,16 @@ export default function LoginPage() {
                   Quay lại đăng nhập bằng mã OTP 6 số
                 </button>
               )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-500 text-center">
+              <Link href="/terms" className="underline hover:text-[#0F3D2E]">
+                Điều khoản sử dụng
+              </Link>
+              <span>•</span>
+              <Link href="/privacy" className="underline hover:text-[#0F3D2E]">
+                Chính sách bảo mật
+              </Link>
             </div>
           </div>
           </div>

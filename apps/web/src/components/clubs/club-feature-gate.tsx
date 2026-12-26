@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { Crown, Eye, Lock, ShieldCheck, Sparkles } from 'lucide-react';
 import { useClubEntitlements } from '@/hooks/use-club-entitlements';
+import { useIsAndroidPlayApp } from '@/lib/platform/app-shell-mode';
 import {
   CLUB_FEATURE_META_MAP,
   type ClubEffectiveEntitlements,
@@ -39,6 +40,7 @@ export function ClubFeatureGate({
     clubId,
     initialEntitlements,
   );
+  const isAndroidApp = useIsAndroidPlayApp();
   const [viewingHistory, setViewingHistory] = useState(false);
   const [upgradeOpen, setUpgradeOpen] = useState(false);
 
@@ -96,14 +98,23 @@ export function ClubFeatureGate({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setUpgradeOpen(true)}
-              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 text-xs sm:text-sm font-bold text-white hover:bg-[#165B43] transition-colors"
-            >
-              <Sparkles className="h-4 w-4 text-[#C9A227]" />
-              <span>💎 Nâng cấp CLB Pro</span>
-            </button>
+            {isAndroidApp ? (
+              <p
+                data-testid="android-play-billing-notice"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700"
+              >
+                Gói hiện tại: <strong>CLB Miễn phí</strong> — Tính năng này thuộc gói <strong>CLB Pro</strong>. Quản lý gói CLB trên trình duyệt web.
+              </p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setUpgradeOpen(true)}
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] px-4 text-xs sm:text-sm font-bold text-white hover:bg-[#165B43] transition-colors"
+              >
+                <Sparkles className="h-4 w-4 text-[#C9A227]" />
+                <span>💎 Nâng cấp CLB Pro</span>
+              </button>
+            )}
 
             {allowReadOnlyHistory && (
               <button
@@ -133,7 +144,7 @@ export function ClubFeatureGate({
         </div>
       )}
 
-      {upgradeOpen && (
+      {!isAndroidApp && upgradeOpen && (
         <ClubUpgradeModal
           open={upgradeOpen}
           onClose={() => setUpgradeOpen(false)}

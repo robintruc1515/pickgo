@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useIsAndroidPlayApp } from '@/lib/platform/app-shell-mode';
 import {
   Check,
   CheckCircle2,
@@ -95,6 +96,7 @@ export function ClubUpgradeModal({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any;
 
+  const isAndroidApp = useIsAndroidPlayApp();
   const [loading, setLoading] = useState(true);
   const [planConfigs, setPlanConfigs] = useState<ClubPlanConfigRow[]>([]);
   const [billing, setBilling] = useState<BillingSettings | null>(null);
@@ -169,6 +171,34 @@ export function ClubUpgradeModal({
   }, [proofPreview]);
 
   if (!open) return null;
+
+  if (isAndroidApp) {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+        onClick={onClose}
+      >
+        <div
+          className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl space-y-3 text-center"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <p className="text-sm font-extrabold text-[#0F3D2E]">
+            Gói hiện tại của CLB
+          </p>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Để tuân thủ chính sách Google Play, việc nâng cấp gói CLB Pro và Tournament Pass được quản lý trực tiếp trên trình duyệt web tại pickgo.live.
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] w-full rounded-xl bg-[#0F3D2E] text-xs font-bold text-white"
+          >
+            Đã hiểu
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const freePlan = planConfigs.find((p) => p.plan_code === 'free');
   const proPlan = planConfigs.find((p) => p.plan_code === 'pro');

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Download, Smartphone, X, Share, PlusSquare, CheckCircle2, MoreVertical } from 'lucide-react';
 import { getClientBrowserEnvironment, type BrowserEnvironment } from '@/lib/in-app-browser';
+import { useIsAndroidPlayApp } from '@/lib/platform/app-shell-mode';
 import { Button } from '@/components/ui/button';
 
 const SNOOZE_KEY = 'tournamentos_pwa_snooze_until';
@@ -22,6 +23,7 @@ export function PwaInstallGuide({
   hideFloatingBanner?: boolean;
   offsetForBottomNav?: boolean;
 }) {
+  const isAndroidApp = useIsAndroidPlayApp();
   const [env, setEnv] = useState<BrowserEnvironment | null>(null);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showBanner, setShowBanner] = useState(false);
@@ -75,7 +77,7 @@ export function PwaInstallGuide({
     }
   };
 
-  if (!env || env.isStandalonePwa || env.isInAppBrowser) return null;
+  if (!env || env.isStandalonePwa || env.isInAppBrowser || isAndroidApp) return null;
 
   return (
     <>
@@ -239,6 +241,7 @@ export function PwaInstallTriggerButton({
   onClick: () => void;
   className?: string;
 }) {
+  const isAndroidApp = useIsAndroidPlayApp();
   const [hidden, setHidden] = useState(true);
 
   useEffect(() => {
@@ -246,7 +249,7 @@ export function PwaInstallTriggerButton({
     setHidden(env.isStandalonePwa);
   }, []);
 
-  if (hidden) return null;
+  if (hidden || isAndroidApp) return null;
 
   return (
     <button

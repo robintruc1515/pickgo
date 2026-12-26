@@ -17,7 +17,7 @@ describe('Edge-to-Edge Full-Bleed Mobile PWA Configuration', () => {
 
     expect(manifest.display).toBe('standalone');
     expect(manifest.display_override).toEqual(['standalone', 'minimal-ui']);
-    expect(manifest.background_color).toBe('#FFFFFF');
+    expect(manifest.background_color).toBe('#F8FAFC');
     expect(manifest.theme_color).toBe('#0F3D2E');
   });
 

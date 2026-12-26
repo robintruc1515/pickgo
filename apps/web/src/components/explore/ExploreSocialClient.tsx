@@ -8,6 +8,7 @@ import {
   Calendar,
   Check,
   Clock,
+  Flag,
   Flame,
   Loader2,
   MapPin,
@@ -29,6 +30,10 @@ import { cn } from '@/lib/utils';
 
 const CreateSosSheet = dynamic(
   () => import('@/components/explore/CreateSosSheet').then((m) => m.CreateSosSheet),
+  { ssr: false },
+);
+const UgcReportBlockModal = dynamic(
+  () => import('@/components/social/UgcReportBlockModal').then((m) => m.UgcReportBlockModal),
   { ssr: false },
 );
 
@@ -178,6 +183,7 @@ export function ExploreSocialClient({
   const [sosBusyId, setSosBusyId] = useState<string | null>(null);
   const [sosFeedback, setSosFeedback] = useState<string | null>(null);
   const [createSosOpen, setCreateSosOpen] = useState(false);
+  const [reportSosTarget, setReportSosTarget] = useState<{ id: string; creatorName: string } | null>(null);
 
   const fetchSos = useCallback(
     async (opts?: { lat?: number | null; lng?: number | null; province?: string; tier?: number | null }) => {
@@ -761,7 +767,22 @@ export function ExploreSocialClient({
 
                   {/* Non-creator actions */}
                   {!item.is_mine && (
-                    <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5">
+                      {isLoggedIn ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReportSosTarget({ id: item.id, creatorName: item.creator_name })
+                          }
+                          className="inline-flex min-h-[40px] items-center gap-1 rounded-xl px-2.5 text-[11px] font-bold text-slate-500 hover:bg-rose-50 hover:text-[#9F1239]"
+                        >
+                          <Flag className="h-3.5 w-3.5" />
+                          Báo cáo
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+                      <div className="flex items-center gap-2">
                       {!isLoggedIn ? (
                         <Link
                           href="/login?next=%2Fexplore%3Ftab%3Dsos"
@@ -792,6 +813,7 @@ export function ExploreSocialClient({
                           Xin vào slot ngay
                         </button>
                       )}
+                      </div>
                     </div>
                   )}
                 </article>
@@ -961,6 +983,16 @@ export function ExploreSocialClient({
           }}
           defaultGps={gps}
           defaultProvince={provinceInput}
+        />
+      )}
+
+      {reportSosTarget && (
+        <UgcReportBlockModal
+          open={Boolean(reportSosTarget)}
+          onClose={() => setReportSosTarget(null)}
+          targetType="court_sos_request"
+          targetId={reportSosTarget.id}
+          reportedUserName={reportSosTarget.creatorName}
         />
       )}
     </div>

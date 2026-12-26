@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { UserProfileLink } from '@/components/UserProfileLink';
 import { AvatarWithFrame, type AvatarFrameInfo } from '@/components/ui/avatar-with-frame';
@@ -16,6 +17,10 @@ import {
   EditPostModal,
   type EditedPostSavedPatch,
 } from '@/components/social/edit-post-modal';
+const UgcReportBlockModal = dynamic(
+  () => import('@/components/social/UgcReportBlockModal').then((m) => m.UgcReportBlockModal),
+  { ssr: false },
+);
 import { buildPublicAppUrl } from '@/lib/app-url';
 import {
   ThumbsUp,
@@ -26,6 +31,7 @@ import {
   Pin,
   Pencil,
   Trash2,
+  Flag,
   Globe,
   Lock,
   User,
@@ -184,6 +190,7 @@ export function FeedPostCard({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [reactPickerOpen, setReactPickerOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -663,6 +670,20 @@ export function FeedPostCard({
                 >
                   <Trash2 className="w-4 h-4" />
                   Xóa bài viết
+                </button>
+              )}
+              {post.author_user_id !== currentUserId && (
+                <button
+                  type="button"
+                  data-testid="feed-post-report-btn"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setReportOpen(true);
+                  }}
+                  className="w-full px-3.5 min-h-[44px] flex items-center gap-2 hover:bg-rose-50 text-[#9F1239]"
+                >
+                  <Flag className="w-4 h-4" />
+                  Báo cáo / Chặn
                 </button>
               )}
             </div>
@@ -1473,6 +1494,17 @@ export function FeedPostCard({
             setTimeout(() => setToastMsg(null), 2600);
             void onReload();
           }}
+        />
+      )}
+
+      {reportOpen && (
+        <UgcReportBlockModal
+          open={reportOpen}
+          onClose={() => setReportOpen(false)}
+          targetType="club_post"
+          targetId={post.id}
+          reportedUserId={post.author_user_id}
+          reportedUserName={post.author_name}
         />
       )}
 

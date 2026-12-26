@@ -20,6 +20,7 @@ import {
   BRAND_TAGLINE,
 } from '@/lib/brand';
 import { getPublicAppUrl } from '@/lib/app-url';
+import { TwaModeDetector } from '@/components/platform/TwaModeDetector';
 
 export const preferredRegion = 'sin1';
 
@@ -33,7 +34,7 @@ export const metadata: Metadata = {
   },
   description: BRAND_DESCRIPTION,
   applicationName: BRAND_NAME,
-  manifest: '/manifest.json',
+  manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
     title: BRAND_NAME,
@@ -77,6 +78,7 @@ export default function RootLayout({
   return (
     <html lang="vi" className={`${inter.variable} ${beVietnamPro.variable}`}>
       <body className="min-h-[100dvh] m-0 p-0 bg-[#F8FAFC] antialiased font-sans">
+        <TwaModeDetector />
         {children}
       </body>
     </html>

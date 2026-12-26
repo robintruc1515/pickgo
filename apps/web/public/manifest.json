@@ -1,25 +1,40 @@
 {
-  "name": "PickGo — Cộng đồng & Giải đấu Pickleball",
+  "id": "/",
+  "name": "PickGo - Quản lý CLB & Giải Pickleball",
   "short_name": "PickGo",
-  "description": "Ứng dụng sinh hoạt CLB Pickleball: Chat nhóm, Khoảnh khắc, Lịch sân, Quỹ nhóm & Điều hành giải đấu.",
-  "start_url": "/clubs",
+  "description": "Nền tảng quản lý CLB, giải đấu, xé vé và cộng đồng Pickleball Việt Nam.",
+  "start_url": "/?source=twa",
+  "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
-  "background_color": "#FFFFFF",
+  "background_color": "#F8FAFC",
   "theme_color": "#0F3D2E",
-  "orientation": "portrait-primary",
+  "orientation": "portrait",
+  "lang": "vi",
   "icons": [
     {
       "src": "/icons/icon-192x192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/icons/icon-512x512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/icon.svg",
