@@ -17,6 +17,7 @@ import { getClubRoleLabel } from '@/lib/prestige-labels';
 import { pickAuthoritativeSkillBadge } from '@/lib/skill-tier';
 import { resolveClubMediaDisplayUrlsBatch, resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { HubPageFrame } from '@/components/layout/hub-template';
+import { WrappedEntryBanner } from '@/components/wrapped/WrappedEntryBanner';
 
 export const dynamic = 'force-dynamic';
 export const preferredRegion = 'sin1';
@@ -528,6 +529,10 @@ export default async function MyProfilePage({
         featuredTitle={resolvedFeaturedTitle}
         equippedFrame={resolvedEquippedFrame}
       />
+
+      <div className="px-3 pb-3 md:px-0">
+        <WrappedEntryBanner dismissible={false} />
+      </div>
 
       <ProfileInstagramTabs
         currentUserId={user.id}

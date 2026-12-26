@@ -21,6 +21,7 @@ import { StoriesBar } from '@/components/social/stories-bar';
 import { ZaloFeedPanel } from '@/components/social/zalo-feed-panel';
 import { HeaderSnowfall } from '@/components/layout/header-snowfall';
 import { FestiveGreetingStrip } from '@/components/festive/christmas-decorations';
+import { WrappedEntryBanner } from '@/components/wrapped/WrappedEntryBanner';
 import { cn } from '@/lib/utils';
 
 function UnifiedFeedInner({
@@ -156,6 +157,10 @@ function UnifiedFeedInner({
   return (
     <div className="w-full md:max-w-2xl md:mx-auto space-y-0 pb-6 md:pb-10">
       <FestiveGreetingStrip />
+
+      <div className="px-3 pt-2.5 md:px-0">
+        <WrappedEntryBanner dismissible />
+      </div>
 
       {/* 1-Tap Quick Filter Chip Strip (>= 2 clubs) */}
       {clubs.length >= 2 && (

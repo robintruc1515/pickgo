@@ -735,3 +735,12 @@ export {
   sanitizeCsvCell,
   buildUtf8BomCsv,
 } from './reports/csv-export.js';
+export {
+  computeWrappedPersona,
+  formatWrappedShareCaption,
+  formatWrappedWeekdayVi,
+  formatWrappedTimeSlotVi,
+  type PickGoWrappedStats,
+  type WrappedPersonaKey,
+  type WrappedPersonaResult,
+} from './wrapped/pickgo-wrapped.js';
