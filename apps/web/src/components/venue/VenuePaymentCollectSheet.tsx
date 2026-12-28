@@ -1,9 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Loader2, Undo2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, Undo2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatVnd, type VenuePaymentMethod } from './venue-types';
+
+export interface ActiveVenueRentalAlertItem {
+  id: string;
+  asset_code: string;
+  asset_name: string;
+  collateral_type: string;
+  deposit_amount_vnd: number;
+  estimated_fee_vnd: number;
+}
 
 const QUICK_NOTE_CHIPS = [
   'VietQR',
@@ -24,6 +33,12 @@ export interface VenuePaymentCollectSheetProps {
   mode?: 'collect' | 'edit';
   confirmLabel?: string;
   busy?: boolean;
+  activeRentals?: ActiveVenueRentalAlertItem[];
+  onSettleRental?: (
+    rentals: ActiveVenueRentalAlertItem[],
+    paymentMethod: 'cash' | 'bank_transfer',
+    paymentNote: string,
+  ) => Promise<void> | void;
   onConfirm: (payload: { paymentMethod: 'cash' | 'bank_transfer'; paymentNote: string }) => Promise<void> | void;
   onUndoUnpaid?: (() => Promise<void> | void) | null;
 }
@@ -39,6 +54,8 @@ export function VenuePaymentCollectSheet({
   mode = 'collect',
   confirmLabel,
   busy = false,
+  activeRentals = [],
+  onSettleRental,
   onConfirm,
   onUndoUnpaid,
 }: VenuePaymentCollectSheetProps) {
@@ -46,14 +63,25 @@ export function VenuePaymentCollectSheet({
     initialMethod === 'cash' ? 'cash' : 'bank_transfer',
   );
   const [note, setNote] = useState<string>(initialNote ?? '');
+  const [rentalOverride, setRentalOverride] = useState(false);
+  const [settlingRentals, setSettlingRentals] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setMethod(initialMethod === 'cash' ? 'cash' : 'bank_transfer');
     setNote(initialNote ?? '');
+    setRentalOverride(false);
   }, [open, initialMethod, initialNote]);
 
   if (!open) return null;
+
+  const hasUnreturnedAlert = mode === 'collect' && activeRentals.length > 0;
+  const blockedByRental = hasUnreturnedAlert && !rentalOverride;
+  const rentalCodesLabel = activeRentals.map((r) => r.asset_code).join(', ');
+  const rentalFeeTotal = activeRentals.reduce(
+    (sum, r) => sum + Math.max(0, Number(r.estimated_fee_vnd) || 0),
+    0,
+  );
 
   const appendChip = (chip: string) => {
     setNote((prev) => {
@@ -104,6 +132,69 @@ export function VenuePaymentCollectSheet({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Hard-stop Rental Return Alert */}
+        {hasUnreturnedAlert && (
+          <div
+            data-testid="rental-hard-stop-banner"
+            className="rounded-2xl border-2 border-[#C81E3A] bg-rose-50 p-3.5 space-y-2.5"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="h-5 w-5 text-[#C81E3A] shrink-0 mt-0.5" />
+              <div className="min-w-0 text-xs leading-snug text-rose-950">
+                <p className="font-black text-[#C81E3A]">
+                  ⚠️ CẢNH BÁO: Khách đang thuê {activeRentals.length} đồ ({rentalCodesLabel}) — Đã thu lại chưa?
+                </p>
+                {rentalFeeTotal > 0 && (
+                  <p className="mt-0.5 font-bold tabular-nums">
+                    Phí thuê tạm tính: {formatVnd(rentalFeeTotal)}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              {onSettleRental && (
+                <button
+                  type="button"
+                  disabled={busy || settlingRentals}
+                  data-testid="settle-rentals-one-tap-btn"
+                  onClick={async () => {
+                    setSettlingRentals(true);
+                    try {
+                      await onSettleRental(activeRentals, method, note.trim());
+                    } finally {
+                      setSettlingRentals(false);
+                    }
+                  }}
+                  className="w-full min-h-[44px] rounded-xl bg-[#C81E3A] hover:brightness-105 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  {settlingRentals ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4" />
+                  )}
+                  <span>✓ Đã thu lại &amp; Hoàn cọc (+{formatVnd(rentalFeeTotal)})</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy || settlingRentals}
+                data-testid="override-rental-alert-btn"
+                onClick={() => setRentalOverride((v) => !v)}
+                className={cn(
+                  'w-full min-h-[40px] rounded-xl border text-[11px] font-bold transition',
+                  rentalOverride
+                    ? 'border-[#0F3D2E] bg-[#ECFDF5] text-[#0F3D2E]'
+                    : 'border-rose-300 bg-white text-rose-900',
+                )}
+              >
+                {rentalOverride
+                  ? '✓ Đã xác nhận bỏ qua — cho phép thu vé trước'
+                  : 'Vẫn thu vé (Khách đánh tiếp chưa trả đồ)'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Amount Highlight */}
         <div className="rounded-2xl bg-[#0F3D2E] px-4 py-3 text-white flex items-center justify-between gap-2">
@@ -187,12 +278,12 @@ export function VenuePaymentCollectSheet({
           <button
             type="button"
             data-testid="pay-confirm-btn"
-            disabled={busy}
+            disabled={busy || settlingRentals || blockedByRental}
             onClick={() => void onConfirm({ paymentMethod: method, paymentNote: note.trim() })}
-            className="w-full min-h-[48px] rounded-2xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-sm font-extrabold flex items-center justify-center gap-2 disabled:opacity-60 shadow-sm"
+            className="w-full min-h-[48px] rounded-2xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-sm font-extrabold flex items-center justify-center gap-2 disabled:opacity-50 shadow-sm"
           >
             {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>{buttonText}</span>
+            <span>{blockedByRental ? 'Vui lòng thu lại đồ hoặc bấm xác nhận bỏ qua' : buttonText}</span>
           </button>
 
           {onUndoUnpaid && (

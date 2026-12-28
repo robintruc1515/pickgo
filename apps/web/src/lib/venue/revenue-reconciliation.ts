@@ -1,7 +1,7 @@
 import { buildUtf8BomCsv } from '@tournament-os/engine';
 
 export type VenuePaymentMethod = 'cash' | 'bank_transfer' | 'unspecified';
-export type VenueRevenueSourceType = 'social_ticket' | 'canteen_order' | 'court_booking';
+export type VenueRevenueSourceType = 'social_ticket' | 'canteen_order' | 'asset_rental' | 'court_booking';
 
 export interface VenuePaymentBreakdown {
   cash_total_vnd: number;
@@ -80,6 +80,11 @@ export interface VenueRevenueSummaryPayload {
     inventory_shrinkage_vnd?: number;
     low_stock_items_count?: number;
     negative_stock_items_count?: number;
+    rental_total?: number;
+    rental_cash?: number;
+    rental_transfer?: number;
+    active_rentals_count?: number;
+    active_cash_deposits_held_vnd?: number;
     court_bookings_revenue_vnd: number;
     total_unpaid_vnd: number;
   };
@@ -121,6 +126,7 @@ export const PAYMENT_METHOD_META: Record<
 export const VENUE_SOURCE_LABELS: Record<VenueRevenueSourceType, string> = {
   social_ticket: 'Vé xé Social',
   canteen_order: 'Quầy nước',
+  asset_rental: 'Cho thuê đồ',
   court_booking: 'Đặt sân giờ',
 };
 

@@ -55,6 +55,7 @@ const VenuePaymentCollectSheet = dynamic(
   () => import('./VenuePaymentCollectSheet').then((m) => m.VenuePaymentCollectSheet),
   { ssr: false },
 );
+import type { ActiveVenueRentalAlertItem } from './VenuePaymentCollectSheet';
 
 export interface SocialDrinkOrderFull {
   id: string;
@@ -206,6 +207,30 @@ export function SocialCourtBoardClient({
   const [guestTier, setGuestTier] = useState<SkillTierNumber>(2);
   const [memberSearch, setMemberSearch] = useState('');
   const [qrOpen, setQrOpen] = useState(false);
+
+  // Active asset rentals per check-in entry for orange badge + hard checkout alert
+  const [activeRentalsCountByEntry, setActiveRentalsCountByEntry] = useState<Record<string, number>>({});
+  const [collectActiveRentals, setCollectActiveRentals] = useState<ActiveVenueRentalAlertItem[]>([]);
+
+  const loadActiveRentalCounts = useCallback(async () => {
+    if (!isHost) return;
+    const { data } = await db
+      .from('venue_asset_rentals')
+      .select('entry_id')
+      .eq('club_id', clubId)
+      .eq('status', 'rented')
+      .not('entry_id', 'is', null);
+    if (!Array.isArray(data)) return;
+    const map: Record<string, number> = {};
+    for (const row of data as Array<{ entry_id: string | null }>) {
+      if (row.entry_id) map[row.entry_id] = (map[row.entry_id] ?? 0) + 1;
+    }
+    setActiveRentalsCountByEntry(map);
+  }, [clubId, db, isHost]);
+
+  useEffect(() => {
+    void loadActiveRentalCounts();
+  }, [loadActiveRentalCounts]);
 
   useEffect(() => {
     setSession(initialSession);
@@ -1372,6 +1397,14 @@ export function SocialCourtBoardClient({
                             🥤 +{formatVnd(bill.drinksTotalVnd)} ({bill.totalItemCount} món)
                           </span>
                         )}
+                        {(activeRentalsCountByEntry[entry.id] ?? 0) > 0 && (
+                          <span
+                            data-testid={`entry-active-rental-badge-${entry.id}`}
+                            className="px-2 py-0.5 rounded-full bg-orange-100 border border-orange-300 text-orange-950 text-[10px] font-extrabold tabular-nums"
+                          >
+                            🎾 Đang thuê {activeRentalsCountByEntry[entry.id]}
+                          </span>
+                        )}
                         {entry.payment_status === 'paid' && (
                           <span
                             className={cn(
@@ -1458,6 +1491,14 @@ export function SocialCourtBoardClient({
                               });
                               return;
                             }
+                            setCollectActiveRentals([]);
+                            void db
+                              .rpc('list_active_venue_rentals_for_entry', {
+                                p_entry_id: entry.id,
+                              })
+                              .then((res: { data: ActiveVenueRentalAlertItem[] | null }) => {
+                                if (Array.isArray(res.data)) setCollectActiveRentals(res.data);
+                              });
                             setCollectTarget({
                               kind: 'entry_settle',
                               entry,
@@ -2101,6 +2142,37 @@ export function SocialCourtBoardClient({
             : 'collect'
         }
         busy={Boolean(busyKey)}
+        activeRentals={
+          collectTarget?.kind === 'entry_settle' ? collectActiveRentals : []
+        }
+        onSettleRental={
+          collectTarget?.kind === 'entry_settle'
+            ? async (rentals, method, note) => {
+                for (const r of rentals) {
+                  const { error } = await db.rpc('return_and_settle_venue_asset_rental', {
+                    p_rental_id: r.id,
+                    p_return_status: 'returned',
+                    p_damage_fee_vnd: 0,
+                    p_collect_payment: true,
+                    p_payment_method: method,
+                    p_payment_note: note || 'Thu hồi lúc chốt vé xé',
+                    p_refund_deposit: r.deposit_amount_vnd > 0,
+                    p_return_note: 'Thu hồi nhanh tại hộp thu tiền',
+                  });
+                  if (error) {
+                    setNotice({ type: 'err', text: error.message });
+                    return;
+                  }
+                }
+                setCollectActiveRentals([]);
+                await loadActiveRentalCounts();
+                setNotice({
+                  type: 'ok',
+                  text: `Đã thu hồi & hoàn cọc ${rentals.length} thiết bị cho ${collectTarget.entry.display_name}!`,
+                });
+              }
+            : undefined
+        }
         onUndoUnpaid={
           collectTarget?.kind === 'entry_edit'
             ? async () => {

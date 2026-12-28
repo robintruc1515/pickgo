@@ -90,6 +90,19 @@ const ClubCourtsManager = dynamic(
   { ssr: false },
 );
 
+const VenueAssetRentalsTab = dynamic(
+  () => import('./VenueAssetRentalsTab').then((m) => m.VenueAssetRentalsTab),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        <Loader2 className="h-5 w-5 animate-spin mx-auto mb-1 text-[#0F3D2E]" />
+        Đang tải quản lý cho thuê vợt &amp; thiết bị...
+      </div>
+    ),
+  },
+);
+
 const ClubCanteenMenuManager = dynamic(
   () => import('./ClubCanteenMenuManager').then((m) => m.ClubCanteenMenuManager),
   { ssr: false },
@@ -302,6 +315,7 @@ export function VenueHostClubWorkspace({
     'feed' | 'memories' | 'tournaments' | 'fund' | 'members'
   >('feed');
   const [canteenSubTab, setCanteenSubTab] = useState<'orders' | 'menu' | 'inventory'>('orders');
+  const [courtsSubTab, setCourtsSubTab] = useState<'courts' | 'rentals'>('courts');
 
   const [courts, setCourts] = useState<ClubCourtRow[]>(initialCourts);
   const [sessions, setSessions] = useState<SocialSessionRow[]>(initialSessions);
@@ -890,57 +904,104 @@ export function VenueHostClubWorkspace({
           isStaff && canManageCourts ? (
             !hasVenueFeature && !hasHistoricalData ? null : (
               <div className="space-y-3">
-                {effectiveIsHost &&
-                  courts.length === 0 &&
-                  (club.planned_court_count ?? 0) > 0 && (
-                    <div className="rounded-2xl border border-[#C9A227]/50 bg-[#FFFBEB] p-4 flex flex-wrap items-center justify-between gap-3">
-                      <div className="text-xs font-semibold text-amber-950">
-                        Hồ sơ đã khai báo dự kiến{' '}
-                        <strong className="tabular-nums">{club.planned_court_count} sân</strong>.
-                        Tạo ngay toàn bộ sân Sân 1 → Sân {club.planned_court_count} chỉ với 1 chạm!
-                      </div>
-                      <button
-                        type="button"
-                        disabled={quickSeeding}
-                        data-testid="quick-seed-planned-courts-btn"
-                        onClick={() => void handleQuickSeedPlannedCourts()}
-                        className="min-h-[44px] px-4 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60"
-                      >
-                        {quickSeeding ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Zap className="w-4 h-4 text-[#C9A227]" />
-                        )}
-                        <span>⚡ Tạo nhanh {club.planned_court_count} sân</span>
-                      </button>
-                    </div>
-                  )}
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setCourtsSubTab('courts')}
+                    className={cn(
+                      'min-h-[38px] px-4 rounded-full text-xs font-bold border whitespace-nowrap shrink-0',
+                      courtsSubTab === 'courts'
+                        ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                        : 'bg-white text-slate-700 border-slate-200',
+                    )}
+                  >
+                    🏟️ Danh sách sân ({courts.length})
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="courts-rentals-subtab-btn"
+                    onClick={() => setCourtsSubTab('rentals')}
+                    className={cn(
+                      'min-h-[38px] px-4 rounded-full text-xs font-bold border whitespace-nowrap shrink-0',
+                      courtsSubTab === 'rentals'
+                        ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                        : 'bg-white text-slate-700 border-slate-200',
+                    )}
+                  >
+                    🎾 Cho thuê đồ
+                  </button>
+                </div>
 
-                <ClubCourtsManager
-                  clubId={club.id}
-                  courts={courts}
-                  isHost={effectiveIsHost}
-                  activeSessionSlug={selectedSession?.public_slug ?? null}
-                  divisionMode={divisionMode}
-                  ratingSystem={ratingSystem}
-                  customRatingPresets={club.custom_rating_presets}
-                  onDivisionSettingsChange={(mode, sys) => {
-                    setDivisionMode(mode);
-                    setRatingSystem(sys);
-                  }}
-                  onChanged={() => {
-                    void db
-                      .from('club_courts')
-                      .select('*')
-                      .eq('club_id', club.id)
-                      .order('sort_order', { ascending: true })
-                      .order('court_number', { ascending: true })
-                      .then((res: { data: ClubCourtRow[] | null }) => {
-                        if (Array.isArray(res.data)) setCourts(res.data);
-                      });
-                    router.refresh();
-                  }}
-                />
+                {courtsSubTab === 'rentals' ? (
+                  <VenueAssetRentalsTab
+                    clubId={club.id}
+                    courts={courts}
+                    sessionEntries={
+                      selectedSession
+                        ? initialEntries.filter((e) => e.session_id === selectedSession.id)
+                        : []
+                    }
+                    activeSessionId={selectedSessionId}
+                    canManageAssets={isTopAdmin || canManageCourts}
+                    canCollectPayments={isTopAdmin || canCollectPayments}
+                    hasVenueFeature={hasVenueFeature}
+                    onRentalsChanged={() => router.refresh()}
+                  />
+                ) : (
+                  <>
+                    {effectiveIsHost &&
+                      courts.length === 0 &&
+                      (club.planned_court_count ?? 0) > 0 && (
+                        <div className="rounded-2xl border border-[#C9A227]/50 bg-[#FFFBEB] p-4 flex flex-wrap items-center justify-between gap-3">
+                          <div className="text-xs font-semibold text-amber-950">
+                            Hồ sơ đã khai báo dự kiến{' '}
+                            <strong className="tabular-nums">{club.planned_court_count} sân</strong>.
+                            Tạo ngay toàn bộ sân Sân 1 → Sân {club.planned_court_count} chỉ với 1 chạm!
+                          </div>
+                          <button
+                            type="button"
+                            disabled={quickSeeding}
+                            data-testid="quick-seed-planned-courts-btn"
+                            onClick={() => void handleQuickSeedPlannedCourts()}
+                            className="min-h-[44px] px-4 rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-extrabold inline-flex items-center gap-1.5 disabled:opacity-60"
+                          >
+                            {quickSeeding ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Zap className="w-4 h-4 text-[#C9A227]" />
+                            )}
+                            <span>⚡ Tạo nhanh {club.planned_court_count} sân</span>
+                          </button>
+                        </div>
+                      )}
+
+                    <ClubCourtsManager
+                      clubId={club.id}
+                      courts={courts}
+                      isHost={effectiveIsHost}
+                      activeSessionSlug={selectedSession?.public_slug ?? null}
+                      divisionMode={divisionMode}
+                      ratingSystem={ratingSystem}
+                      customRatingPresets={club.custom_rating_presets}
+                      onDivisionSettingsChange={(mode, sys) => {
+                        setDivisionMode(mode);
+                        setRatingSystem(sys);
+                      }}
+                      onChanged={() => {
+                        void db
+                          .from('club_courts')
+                          .select('*')
+                          .eq('club_id', club.id)
+                          .order('sort_order', { ascending: true })
+                          .order('court_number', { ascending: true })
+                          .then((res: { data: ClubCourtRow[] | null }) => {
+                            if (Array.isArray(res.data)) setCourts(res.data);
+                          });
+                        router.refresh();
+                      }}
+                    />
+                  </>
+                )}
               </div>
             )
           ) : (

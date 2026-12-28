@@ -312,7 +312,12 @@ export function VenueRevenueReportTab({
               <p className="text-lg sm:text-xl font-extrabold tabular-nums">
                 {fmtVnd(totals.total_collected_vnd)}
               </p>
-              <p className="text-[10px] text-emerald-100/80">Vé xé + Quầy nước</p>
+              <p className="text-[10px] text-emerald-100/80 tabular-nums">
+                Vé xé + Quầy nước
+                {(totals.rental_total ?? 0) > 0
+                  ? ` + Thuê đồ ${fmtVnd(totals.rental_total ?? 0)}`
+                  : ''}
+              </p>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs space-y-1">
@@ -655,6 +660,7 @@ export function VenueRevenueReportTab({
                     { key: 'all', label: 'Mọi nguồn' },
                     { key: 'social_ticket', label: 'Vé xé' },
                     { key: 'canteen_order', label: 'Quầy nước' },
+                    { key: 'asset_rental', label: 'Cho thuê đồ' },
                     { key: 'court_booking', label: 'Đặt sân giờ' },
                   ] as const
                 ).map((opt) => (
