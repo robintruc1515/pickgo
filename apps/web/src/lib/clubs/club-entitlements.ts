@@ -197,6 +197,10 @@ export interface ClubEffectiveEntitlements {
   starts_at: string;
   expires_at: string | null;
   is_expired: boolean;
+  is_trial?: boolean;
+  trial_started_at?: string | null;
+  trial_days_remaining?: number;
+  trial_expired?: boolean;
   features: Partial<Record<ClubFeatureKey, boolean>>;
   limits: Partial<Record<ClubLimitKey, number>>;
   allowed_tournament_formats?: Partial<Record<TournamentFormatKey, boolean>>;
@@ -224,6 +228,7 @@ export interface AdminClubEntitlementItem {
   club_name: string;
   club_slug: string;
   logo_url: string | null;
+  club_type?: 'community' | 'venue_host';
   created_at: string;
   active_members_count: number;
   plan_code: ClubPlanCode;
@@ -231,6 +236,9 @@ export interface AdminClubEntitlementItem {
   status: ClubEntitlementStatus;
   expires_at: string | null;
   is_expired: boolean;
+  is_trial?: boolean;
+  trial_days_remaining?: number;
+  trial_expired?: boolean;
   is_expiring_or_expired: boolean;
   overrides_count: number;
   feature_overrides: Partial<Record<ClubFeatureKey, boolean>>;

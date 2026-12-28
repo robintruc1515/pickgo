@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { CheckCircle2, Crown, Loader2 } from 'lucide-react';
@@ -70,6 +70,30 @@ function NewClubFormContent() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [trialEligibility, setTrialEligibility] = useState<{
+    eligible: boolean;
+    already_used_at: string | null;
+    trial_days: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase as any)
+      .rpc('get_my_venue_trial_eligibility')
+      .then((res: { data?: { eligible?: boolean; already_used_at?: string | null; trial_days?: number } | null }) => {
+        if (!active || !res?.data) return;
+        setTrialEligibility({
+          eligible: Boolean(res.data.eligible),
+          already_used_at: res.data.already_used_at ?? null,
+          trial_days: Number(res.data.trial_days ?? 7),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [supabase]);
 
   const handleNameChange = (val: string) => {
     setName(val);
@@ -226,9 +250,23 @@ function NewClubFormContent() {
               )}
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#C9A227]/60 bg-[#FEF3C7] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#8A6D0B]">
-                  <Crown className="h-3 w-3" />
-                  💎 Chuyên nghiệp • Gói Pro
+                <span
+                  data-testid="venue-host-trial-badge"
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-extrabold',
+                    trialEligibility?.eligible
+                      ? 'border-emerald-300 bg-[#ECFDF5] text-[#0F3D2E]'
+                      : 'border-[#C9A227]/60 bg-[#FEF3C7] text-[#8A6D0B]',
+                  )}
+                >
+                  {trialEligibility?.eligible ? (
+                    <>🎁 Tặng 7 ngày Pro miễn phí</>
+                  ) : (
+                    <>
+                      <Crown className="h-3 w-3" />
+                      💎 Yêu cầu gói Pro
+                    </>
+                  )}
                 </span>
                 {clubType === 'venue_host' && (
                   <CheckCircle2 className="h-5 w-5 shrink-0 text-[#8A6D0B]" />
@@ -437,10 +475,34 @@ function NewClubFormContent() {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-amber-300/70 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-950 leading-relaxed">
-                Hồ sơ Cụm Sân sẽ được tạo ngay với giao diện vận hành chuyên biệt. Để mở khóa tạo
-                sân &amp; vận hành ca xé vé, kích hoạt gói <strong>CLB Pro</strong> sau khi tạo.
-              </div>
+              {trialEligibility?.eligible ? (
+                <div
+                  data-testid="trial-eligible-notice"
+                  className="rounded-xl border border-emerald-300 bg-[#ECFDF5] px-3.5 py-2.5 text-xs font-semibold text-[#0F3D2E] leading-relaxed space-y-0.5"
+                >
+                  <p>
+                    ✨ Tài khoản của bạn đủ điều kiện dùng thử miễn phí{' '}
+                    <strong>7 ngày gói CLB Pro</strong> — tạo xong mở ca xé vé &amp; xếp sân được
+                    ngay!
+                  </p>
+                  <p className="text-[11px] font-normal text-emerald-900/80">
+                    Mỗi tài khoản áp dụng 1 lần. Tự động tạo sẵn sân mẫu theo số lượng bạn khai báo.
+                  </p>
+                </div>
+              ) : trialEligibility ? (
+                <div
+                  data-testid="trial-used-notice"
+                  className="rounded-xl border border-amber-300/70 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-950 leading-relaxed"
+                >
+                  Tài khoản đã sử dụng lượt dùng thử 7 ngày trước đó. Bạn vẫn tạo được hồ sơ Cụm
+                  Sân và kích hoạt gói <strong>CLB Pro</strong> sau khi tạo.
+                </div>
+              ) : (
+                <div className="rounded-xl border border-amber-300/70 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-950 leading-relaxed">
+                  Hồ sơ Cụm Sân sẽ được tạo ngay với giao diện vận hành chuyên biệt. Để mở khóa tạo
+                  sân &amp; vận hành ca xé vé, kích hoạt gói <strong>CLB Pro</strong> sau khi tạo.
+                </div>
+              )}
             </CardContent>
           </Card>
         )}

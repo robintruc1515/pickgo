@@ -37,7 +37,10 @@ import { createClient } from '@/lib/supabase/client';
 import { useRealtimeResync } from '@/hooks/use-realtime-resync';
 import { useClubEntitlements } from '@/hooks/use-club-entitlements';
 import { useIsAndroidPlayApp } from '@/lib/platform/app-shell-mode';
-import type { ClubEffectiveEntitlements } from '@/lib/clubs/club-entitlements';
+import {
+  formatClubExpiryDateVN,
+  type ClubEffectiveEntitlements,
+} from '@/lib/clubs/club-entitlements';
 import {
   canShowWebProUpgradeCta,
   formatClubCourtCountLabel,
@@ -430,18 +433,30 @@ export function VenueHostClubWorkspace({
               <span
                 className={cn(
                   'rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold border',
-                  hasVenueFeature
-                    ? 'bg-[#ECFDF5]/20 text-[#A7F3D0] border-emerald-300/40'
-                    : entitlements?.is_expired
-                      ? 'bg-rose-500/20 text-rose-100 border-rose-300/40'
-                      : 'bg-amber-400/20 text-[#FDE68A] border-[#C9A227]/50',
+                  entitlements?.is_trial &&
+                    (entitlements.trial_days_remaining ?? 0) > 0 &&
+                    !entitlements.is_expired
+                    ? 'bg-[#C9A227]/30 text-[#FEF3C7] border-[#C9A227]/60'
+                    : hasVenueFeature
+                      ? 'bg-[#ECFDF5]/20 text-[#A7F3D0] border-emerald-300/40'
+                      : entitlements?.trial_expired
+                        ? 'bg-rose-500/20 text-rose-100 border-rose-300/40'
+                        : entitlements?.is_expired
+                          ? 'bg-rose-500/20 text-rose-100 border-rose-300/40'
+                          : 'bg-amber-400/20 text-[#FDE68A] border-[#C9A227]/50',
                 )}
               >
-                {hasVenueFeature
-                  ? '💎 Pro'
-                  : entitlements?.is_expired
-                    ? '⏳ Hết hạn Pro'
-                    : '⏳ Chưa kích hoạt vận hành'}
+                {entitlements?.is_trial &&
+                (entitlements.trial_days_remaining ?? 0) > 0 &&
+                !entitlements.is_expired
+                  ? `🎁 Dùng thử • ${entitlements.trial_days_remaining} ngày`
+                  : hasVenueFeature
+                    ? '💎 Pro'
+                    : entitlements?.trial_expired
+                      ? '🔒 Hết dùng thử'
+                      : entitlements?.is_expired
+                        ? '⏳ Hết hạn Pro'
+                        : '⏳ Chưa kích hoạt vận hành'}
               </span>
             </div>
 
@@ -482,8 +497,49 @@ export function VenueHostClubWorkspace({
         </div>
       </section>
 
-      {/* Expired Pro Read-Only Banner */}
-      {isStaff && !hasVenueFeature && hasHistoricalData && (
+      {/* Smart 7-Day Trial Countdown Banner (Staff Only) */}
+      {isStaff &&
+        entitlements?.is_trial &&
+        (entitlements.trial_days_remaining ?? 0) > 0 &&
+        !entitlements.is_expired && (
+          <div
+            data-testid="venue-trial-countdown-banner"
+            className={cn(
+              'mx-3 md:mx-0 rounded-2xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs',
+              (entitlements.trial_days_remaining ?? 0) <= 2
+                ? 'border-amber-300 bg-amber-50 text-amber-950'
+                : 'border-emerald-200 bg-[#ECFDF5] text-[#0F3D2E]',
+            )}
+          >
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <p className="text-xs font-extrabold leading-snug">
+                {(entitlements.trial_days_remaining ?? 0) <= 2
+                  ? `⏳ Sắp hết hạn dùng thử • Còn ${entitlements.trial_days_remaining} ngày`
+                  : `🎁 Đang dùng thử CLB Pro • Còn ${entitlements.trial_days_remaining} ngày (đến ${formatClubExpiryDateVN(entitlements.expires_at).slice(0, 5)})`}
+              </p>
+              {showWebUpgradeCta ? (
+                <p className="text-[10.5px] opacity-80">
+                  Cộng dồn số ngày dùng thử còn lại khi nâng cấp gói Pro.
+                </p>
+              ) : (
+                <p className="text-[10.5px] opacity-80">Quản lý gói trên web pickgo.live</p>
+              )}
+            </div>
+            {showWebUpgradeCta && (
+              <button
+                type="button"
+                data-testid="trial-banner-upgrade-btn"
+                onClick={() => setUpgradeOpen(true)}
+                className="min-h-[40px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] px-3.5 text-xs font-extrabold text-white shrink-0"
+              >
+                Nâng cấp Pro
+              </button>
+            )}
+          </div>
+        )}
+
+      {/* Expired Trial / Expired Pro Read-Only Banner */}
+      {isStaff && !hasVenueFeature && (hasHistoricalData || entitlements?.trial_expired) && (
         <div
           data-testid="venue-expired-readonly-banner"
           className="mx-3 md:mx-0 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-950 flex flex-wrap items-center justify-between gap-2.5 shadow-xs"
@@ -491,18 +547,21 @@ export function VenueHostClubWorkspace({
           <div className="flex items-start gap-2 min-w-0 flex-1">
             <Lock className="h-4 w-4 shrink-0 text-[#D97706] mt-0.5" />
             <span>
-              Gói CLB Pro đã hết hạn — Dữ liệu Cụm Sân, ca Xé vé &amp; đối soát Doanh thu đang ở chế
-              độ Chỉ xem.
+              {entitlements?.trial_expired
+                ? '🔒 Gói dùng thử 7 ngày đã kết thúc — Dữ liệu sân, ca xé vé và đối soát doanh thu vẫn được lưu an toàn ở chế độ Chỉ xem.'
+                : 'Gói CLB Pro đã hết hạn — Dữ liệu Cụm Sân, ca Xé vé & đối soát Doanh thu đang ở chế độ Chỉ xem.'}
             </span>
           </div>
-          {showWebUpgradeCta && (
+          {showWebUpgradeCta ? (
             <button
               type="button"
               onClick={() => setUpgradeOpen(true)}
               className="min-h-[40px] rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-extrabold text-white hover:bg-[#165B43] shrink-0"
             >
-              Gia hạn ngay
+              {entitlements?.trial_expired ? 'Nâng cấp Pro' : 'Gia hạn ngay'}
             </button>
+          ) : (
+            <span className="text-[11px] font-semibold text-amber-900">Quản lý gói trên web</span>
           )}
         </div>
       )}

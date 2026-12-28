@@ -112,6 +112,45 @@ export function AdminClubEntitlementsPanel({
   const [editNote, setEditNote] = useState<string>('');
   const [savingClub, setSavingClub] = useState(false);
 
+  // Extra Trial modal state
+  const [trialTargetClub, setTrialTargetClub] = useState<AdminClubEntitlementItem | null>(null);
+  const [extraTrialDays, setExtraTrialDays] = useState<string>('7');
+  const [extraTrialReason, setExtraTrialReason] = useState<string>('');
+  const [grantingTrial, setGrantingTrial] = useState(false);
+
+  const handleGrantExtraTrial = async () => {
+    if (!trialTargetClub || grantingTrial) return;
+    const days = Math.round(Number(extraTrialDays));
+    if (!Number.isFinite(days) || days < 1 || days > 60) {
+      onToast('error', 'Số ngày dùng thử tặng thêm phải từ 1 đến 60.');
+      return;
+    }
+    if (extraTrialReason.trim().length < 3) {
+      onToast('error', 'Vui lòng nhập lý do cấp thêm ngày dùng thử (tối thiểu 3 ký tự).');
+      return;
+    }
+    setGrantingTrial(true);
+    const { error } = await callRpc('admin_grant_extra_club_trial', {
+      p_club_id: trialTargetClub.club_id,
+      p_extra_days: days,
+      p_reason: extraTrialReason.trim(),
+    });
+    setGrantingTrial(false);
+    if (error) {
+      onToast('error', `Không tặng thêm được ngày dùng thử: ${error.message}`);
+      return;
+    }
+    onToast(
+      'success',
+      `Đã tặng thêm ${days} ngày dùng thử CLB Pro cho "${trialTargetClub.club_name}".`,
+    );
+    setTrialTargetClub(null);
+    setExtraTrialReason('');
+    setExtraTrialDays('7');
+    await fetchData(planFilter, clubSearch);
+    await onChanged?.();
+  };
+
   const syncDraftFromConfig = useCallback((cfg: ClubPlanConfigRow | undefined) => {
     if (!cfg) return;
     setDraftFeatures({ ...cfg.features });
@@ -664,20 +703,28 @@ export function AdminClubEntitlementsPanel({
                           <span
                             className={cn(
                               'rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shrink-0 border whitespace-nowrap',
-                              item.is_expired
+                              item.trial_expired
                                 ? 'bg-rose-50 text-[#C81E3A] border-rose-200'
-                                : isPro
-                                  ? 'bg-[#C9A227]/15 text-[#8A6D0B] border-[#C9A227]/40'
-                                  : 'bg-slate-100 text-slate-600 border-slate-200',
+                                : item.is_expired
+                                  ? 'bg-rose-50 text-[#C81E3A] border-rose-200'
+                                  : item.is_trial && isPro
+                                    ? 'bg-violet-50 text-violet-800 border-violet-200'
+                                    : isPro
+                                      ? 'bg-[#C9A227]/15 text-[#8A6D0B] border-[#C9A227]/40'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200',
                             )}
                           >
-                            {item.is_expired
-                              ? '⚠️ Pro hết hạn'
-                              : isPro
-                                ? item.expires_at && remaining !== null
-                                  ? `💎 PRO • Còn ${Math.max(0, remaining)} ngày`
-                                  : '💎 PRO'
-                                : '🆓 FREE'}
+                            {item.trial_expired
+                              ? '⚠️ Hết dùng thử'
+                              : item.is_expired
+                                ? '⚠️ Pro hết hạn'
+                                : item.is_trial && isPro
+                                  ? `🎁 Dùng thử (còn ${item.trial_days_remaining ?? Math.max(0, remaining ?? 0)} ngày)`
+                                  : isPro
+                                    ? item.expires_at && remaining !== null
+                                      ? `💎 PRO • Còn ${Math.max(0, remaining)} ngày`
+                                      : '💎 PRO'
+                                    : '🆓 FREE'}
                           </span>
                         </div>
 
@@ -702,15 +749,31 @@ export function AdminClubEntitlementsPanel({
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => openClubEditor(item)}
-                      data-testid={`edit-club-entitlement-${item.club_id}`}
-                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] text-white text-xs sm:text-sm font-bold hover:bg-[#165B43] transition"
-                    >
-                      <Settings2 className="w-4 h-4 text-[#C9A227]" />
-                      <span>Chỉnh gói &amp; Quyền</span>
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openClubEditor(item)}
+                        data-testid={`edit-club-entitlement-${item.club_id}`}
+                        className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0F3D2E] text-white text-xs sm:text-sm font-bold hover:bg-[#165B43] transition"
+                      >
+                        <Settings2 className="w-4 h-4 text-[#C9A227]" />
+                        <span>Chỉnh gói &amp; Quyền</span>
+                      </button>
+                      {(item.club_type === 'venue_host' || item.is_trial) && (
+                        <button
+                          type="button"
+                          data-testid={`grant-extra-trial-${item.club_id}`}
+                          onClick={() => {
+                            setTrialTargetClub(item);
+                            setExtraTrialDays('7');
+                            setExtraTrialReason('');
+                          }}
+                          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1 rounded-xl border border-[#C9A227]/60 bg-[#FFFBEB] px-3 text-xs font-extrabold text-[#8A6D0B] hover:bg-[#FEF3C7] transition"
+                        >
+                          <span>🎁 + Ngày thử</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -1045,6 +1108,92 @@ export function AdminClubEntitlementsPanel({
                   <Check className="h-4 w-4 text-[#C9A227]" />
                 )}
                 <span>Lưu phân quyền CLB</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {trialTargetClub && (
+        <div
+          className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-black/60 sm:p-4"
+          onClick={() => {
+            if (!grantingTrial) setTrialTargetClub(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase text-[#8A6D0B]">
+                  🎁 Cấp ngoại lệ dùng thử Pro
+                </p>
+                <h3 className="text-base font-extrabold text-[#0F3D2E] truncate">
+                  {trialTargetClub.club_name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={grantingTrial}
+                onClick={() => setTrialTargetClub(null)}
+                aria-label="Đóng"
+                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full bg-slate-100 text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700" htmlFor="extra-trial-days">
+                Số ngày tặng thêm (1–60)
+              </label>
+              <input
+                id="extra-trial-days"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={60}
+                value={extraTrialDays}
+                onChange={(e) => setExtraTrialDays(e.target.value)}
+                className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base font-bold tabular-nums"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700" htmlFor="extra-trial-reason">
+                Lý do cấp thêm *
+              </label>
+              <input
+                id="extra-trial-reason"
+                type="text"
+                maxLength={300}
+                value={extraTrialReason}
+                onChange={(e) => setExtraTrialReason(e.target.value)}
+                placeholder="VD: Hỗ trợ chủ sân chạy thử giải mở rộng"
+                className="w-full min-h-[46px] rounded-xl border border-slate-300 bg-white px-3 text-base"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                disabled={grantingTrial}
+                onClick={() => setTrialTargetClub(null)}
+                className="min-h-[46px] rounded-xl border border-slate-200 text-xs font-bold text-slate-700"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={grantingTrial}
+                onClick={() => void handleGrantExtraTrial()}
+                className="min-h-[46px] rounded-xl bg-[#0F3D2E] hover:bg-[#165B43] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+              >
+                {grantingTrial && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>Xác nhận tặng</span>
               </button>
             </div>
           </div>
