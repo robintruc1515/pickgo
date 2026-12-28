@@ -244,7 +244,7 @@ export function SocialCourtBoardClient({
       db.rpc('get_social_session_canteen_summary', { p_session_id: session.id }),
       db
         .from('club_canteen_items')
-        .select('id, name, category, price_vnd, unit_label, image_url, is_available')
+        .select('id, name, category, price_vnd, unit_label, image_url, is_available, track_inventory, case_size, stock_qty, low_stock_threshold')
         .eq('club_id', clubId)
         .eq('is_active', true)
         .order('sort_order', { ascending: true }),

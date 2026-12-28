@@ -122,6 +122,33 @@ export function VenueStaffManager({
 
   // Shift verify busy
   const [verifyingShiftId, setVerifyingShiftId] = useState<string | null>(null);
+  const [approvingInvShiftId, setApprovingInvShiftId] = useState<string | null>(null);
+
+  const handleApproveShiftInventory = async (sh: VenueShiftRecordRow) => {
+    const inv = sh.inventory_counts;
+    if (!inv || inv.counts.length === 0 || approvingInvShiftId) return;
+    setApprovingInvShiftId(sh.id);
+    setNotice(null);
+    const { data, error } = await db.rpc('submit_shift_inventory_count', {
+      p_shift_id: sh.id,
+      p_count_stage: 'close',
+      p_counts: inv.counts.map((c) => ({ item_id: c.item_id, actual_qty: c.actual_qty })),
+      p_apply_adjustment: true,
+    });
+    setApprovingInvShiftId(null);
+    if (error) {
+      setNotice({
+        type: 'err',
+        text: translateVenueStaffError(error.message) ?? error.message,
+      });
+      return;
+    }
+    setNotice({
+      type: 'ok',
+      text: `Đã duyệt & cập nhật tồn kho cho ${data?.adjusted_count ?? 0} món bị lệch!`,
+    });
+    await loadData();
+  };
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -704,6 +731,65 @@ export function VenueStaffManager({
                       <p className="rounded-lg bg-[#FFFBEB] border border-[#C9A227]/40 px-2.5 py-1.5 text-xs text-amber-950">
                         📝 {sh.handover_note}
                       </p>
+                    )}
+
+                    {sh.inventory_counts && sh.inventory_counts.items_counted > 0 && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold">
+                          <span className="text-[#0F3D2E]">
+                            🧊 Kiểm tủ cuối ca ({sh.inventory_counts.items_counted} món)
+                          </span>
+                          {sh.inventory_counts.variance_items_count > 0 ? (
+                            <span className="text-[#C81E3A] tabular-nums">
+                              Lệch {sh.inventory_counts.variance_items_count} món
+                              {sh.inventory_counts.total_variance_value_vnd !== null &&
+                                ` • ${formatVnd(sh.inventory_counts.total_variance_value_vnd)}`}
+                            </span>
+                          ) : (
+                            <span className="text-[#165B43]">Khớp 100%</span>
+                          )}
+                        </div>
+                        <div className="space-y-1">
+                          {sh.inventory_counts.counts
+                            .filter((c) => c.variance_qty !== 0)
+                            .map((c) => (
+                              <div
+                                key={c.item_id}
+                                className="flex items-center justify-between gap-2 text-[11px] tabular-nums"
+                              >
+                                <span className="text-slate-700 truncate">
+                                  {c.item_name} ({c.system_qty} → <strong>{c.actual_qty}</strong>{' '}
+                                  {c.unit_label})
+                                </span>
+                                <span
+                                  className={cn(
+                                    'font-extrabold shrink-0',
+                                    c.variance_qty < 0 ? 'text-[#C81E3A]' : 'text-amber-800',
+                                  )}
+                                >
+                                  {c.variance_qty > 0 ? `+${c.variance_qty}` : c.variance_qty}
+                                  {c.variance_value_vnd !== null &&
+                                    ` (${formatVnd(c.variance_value_vnd)})`}
+                                  {c.adjusted && ' ✓'}
+                                </span>
+                              </div>
+                            ))}
+                        </div>
+                        {sh.inventory_counts.unadjusted_count > 0 && hasVenueFeature && (
+                          <button
+                            type="button"
+                            disabled={approvingInvShiftId === sh.id}
+                            data-testid={`approve-shift-inv-btn-${sh.id}`}
+                            onClick={() => void handleApproveShiftInventory(sh)}
+                            className="w-full min-h-[40px] rounded-lg border border-[#0F3D2E]/30 bg-white hover:bg-[#ECFDF5] text-[#0F3D2E] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                          >
+                            {approvingInvShiftId === sh.id && (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            )}
+                            <span>✓ Duyệt &amp; Cập nhật tồn ({sh.inventory_counts.unadjusted_count} món lệch)</span>
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     {sh.status === 'closed' && hasVenueFeature && (

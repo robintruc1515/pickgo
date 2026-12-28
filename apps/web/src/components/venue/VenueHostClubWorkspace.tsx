@@ -95,6 +95,19 @@ const ClubCanteenMenuManager = dynamic(
   { ssr: false },
 );
 
+const VenueCanteenInventoryTab = dynamic(
+  () => import('./VenueCanteenInventoryTab').then((m) => m.VenueCanteenInventoryTab),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        <Loader2 className="h-5 w-5 animate-spin mx-auto mb-1 text-[#0F3D2E]" />
+        Đang tải tồn kho quầy nước...
+      </div>
+    ),
+  },
+);
+
 const VenueRevenueReportTab = dynamic(
   () => import('./VenueRevenueReportTab').then((m) => m.VenueRevenueReportTab),
   { ssr: false },
@@ -288,7 +301,7 @@ export function VenueHostClubWorkspace({
   const [communitySubTab, setCommunitySubTab] = useState<
     'feed' | 'memories' | 'tournaments' | 'fund' | 'members'
   >('feed');
-  const [canteenSubTab, setCanteenSubTab] = useState<'orders' | 'menu'>('orders');
+  const [canteenSubTab, setCanteenSubTab] = useState<'orders' | 'menu' | 'inventory'>('orders');
 
   const [courts, setCourts] = useState<ClubCourtRow[]>(initialCourts);
   const [sessions, setSessions] = useState<SocialSessionRow[]>(initialSessions);
@@ -1017,25 +1030,25 @@ export function VenueHostClubWorkspace({
         {activeTab === 'canteen' && isStaff && (canServeOrders || canCollectPayments || canManageMenu) && (
           !hasVenueFeature && !hasHistoricalData ? null : (
             <div className="space-y-3">
-              {canManageMenu && (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setCanteenSubTab('orders')}
-                    className={cn(
-                      'min-h-[38px] px-4 rounded-full text-xs font-bold border',
-                      canteenSubTab === 'orders'
-                        ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
-                        : 'bg-white text-slate-700 border-slate-200',
-                    )}
-                  >
-                    Đơn trực tiếp ({pendingOrdersCount})
-                  </button>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setCanteenSubTab('orders')}
+                  className={cn(
+                    'min-h-[38px] px-4 rounded-full text-xs font-bold border whitespace-nowrap shrink-0',
+                    canteenSubTab === 'orders'
+                      ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                      : 'bg-white text-slate-700 border-slate-200',
+                  )}
+                >
+                  Đơn trực tiếp ({pendingOrdersCount})
+                </button>
+                {canManageMenu && (
                   <button
                     type="button"
                     onClick={() => setCanteenSubTab('menu')}
                     className={cn(
-                      'min-h-[38px] px-4 rounded-full text-xs font-bold border',
+                      'min-h-[38px] px-4 rounded-full text-xs font-bold border whitespace-nowrap shrink-0',
                       canteenSubTab === 'menu'
                         ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
                         : 'bg-white text-slate-700 border-slate-200',
@@ -1043,15 +1056,36 @@ export function VenueHostClubWorkspace({
                   >
                     Menu quầy ({canteenItems.length})
                   </button>
-                </div>
-              )}
+                )}
+                <button
+                  type="button"
+                  data-testid="canteen-inventory-subtab-btn"
+                  onClick={() => setCanteenSubTab('inventory')}
+                  className={cn(
+                    'min-h-[38px] px-4 rounded-full text-xs font-bold border whitespace-nowrap shrink-0',
+                    canteenSubTab === 'inventory'
+                      ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                      : 'bg-white text-slate-700 border-slate-200',
+                  )}
+                >
+                  📦 Tồn kho
+                </button>
+              </div>
 
               {canManageMenu && canteenSubTab === 'menu' ? (
                 <ClubCanteenMenuManager
                   clubId={club.id}
                   initialItems={canteenItems}
                   isHost={effectiveIsHost && canManageMenu}
+                  canSeeCost={isTopAdmin || canViewRevenue}
                   onChanged={() => router.refresh()}
+                />
+              ) : canteenSubTab === 'inventory' ? (
+                <VenueCanteenInventoryTab
+                  clubId={club.id}
+                  canRestock={isTopAdmin || canManageMenu}
+                  hasVenueFeature={hasVenueFeature}
+                  onInventoryChanged={() => router.refresh()}
                 />
               ) : (
                 <ServerOrderBoard

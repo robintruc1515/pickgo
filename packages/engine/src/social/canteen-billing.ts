@@ -25,6 +25,11 @@ export interface CanteenItemLite {
   unit_label: string;
   image_url?: string | null;
   is_available: boolean;
+  track_inventory?: boolean;
+  case_size?: number;
+  stock_qty?: number;
+  low_stock_threshold?: number;
+  cost_price_vnd?: number | null;
 }
 
 export interface SocialDrinkOrderItemLite {

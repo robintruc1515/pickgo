@@ -75,6 +75,11 @@ export interface VenueRevenueSummaryPayload {
     canteen_paid_vnd: number;
     canteen_unpaid_vnd: number;
     canteen_orders_count: number;
+    canteen_cogs_vnd?: number;
+    canteen_gross_profit_vnd?: number;
+    inventory_shrinkage_vnd?: number;
+    low_stock_items_count?: number;
+    negative_stock_items_count?: number;
     court_bookings_revenue_vnd: number;
     total_unpaid_vnd: number;
   };

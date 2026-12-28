@@ -109,6 +109,23 @@ export interface VenueShiftRecordRow {
   verified_by_name: string | null;
   verified_at: string | null;
   verify_note: string | null;
+  inventory_counts?: {
+    items_counted: number;
+    variance_items_count: number;
+    unadjusted_count: number;
+    total_variance_value_vnd: number | null;
+    counts: Array<{
+      item_id: string;
+      item_name: string;
+      unit_label: string;
+      count_stage: 'open' | 'close';
+      system_qty: number;
+      actual_qty: number;
+      variance_qty: number;
+      adjusted: boolean;
+      variance_value_vnd: number | null;
+    }>;
+  } | null;
 }
 
 export interface VenueShiftLiveSummary {

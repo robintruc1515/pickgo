@@ -71,6 +71,43 @@ export function StaffShiftPanel({
   const [handoverNote, setHandoverNote] = useState('');
   const [clockingOut, setClockingOut] = useState(false);
 
+  // Tracked canteen inventory items for end-of-shift stocktake (no cost prices exposed)
+  const [trackedItems, setTrackedItems] = useState<
+    Array<{ id: string; name: string; unit_label: string; stock_qty: number }>
+  >([]);
+  const [actualCounts, setActualCounts] = useState<Record<string, string>>({});
+
+  const loadTrackedInventoryForCount = useCallback(async () => {
+    if (!hasVenueFeature) return;
+    const { data } = await db.rpc('get_club_canteen_inventory_overview', {
+      p_club_id: clubId,
+    });
+    const list = Array.isArray(data?.items)
+      ? (data.items as Array<{
+          id: string;
+          name: string;
+          unit_label: string;
+          stock_qty: number;
+          track_inventory: boolean;
+        }>)
+          .filter((x) => x.track_inventory)
+          .map((x) => ({
+            id: x.id,
+            name: x.name,
+            unit_label: x.unit_label,
+            stock_qty: Number(x.stock_qty ?? 0),
+          }))
+      : [];
+    setTrackedItems(list);
+    setActualCounts((prev) => {
+      const next = { ...prev };
+      for (const it of list) {
+        if (next[it.id] === undefined) next[it.id] = String(Math.max(0, it.stock_qty));
+      }
+      return next;
+    });
+  }, [clubId, db, hasVenueFeature]);
+
   // Personal monthly timesheet summary (strictly self-only)
   const [myMonthly, setMyMonthly] = useState<{
     year: number;
@@ -193,6 +230,32 @@ export function StaffShiftPanel({
     const counted = Math.max(0, Number(countedCashInput.replace(/\D/g, '')) || 0);
     setClockingOut(true);
     setNotice(null);
+
+    if (trackedItems.length > 0) {
+      const countsPayload = trackedItems
+        .filter((it) => actualCounts[it.id] !== undefined && actualCounts[it.id] !== '')
+        .map((it) => ({
+          item_id: it.id,
+          actual_qty: Math.max(0, Number(actualCounts[it.id].replace(/\D/g, '')) || 0),
+        }));
+      if (countsPayload.length > 0) {
+        const { error: invErr } = await db.rpc('submit_shift_inventory_count', {
+          p_shift_id: activeShift.id,
+          p_count_stage: 'close',
+          p_counts: countsPayload,
+          p_apply_adjustment: false,
+        });
+        if (invErr) {
+          setClockingOut(false);
+          setNotice({
+            type: 'err',
+            text: translateVenueStaffError(invErr.message) ?? invErr.message,
+          });
+          return;
+        }
+      }
+    }
+
     const { data, error } = await db.rpc('clock_out_venue_shift', {
       p_shift_id: activeShift.id,
       p_counted_cash_vnd: counted,
@@ -391,6 +454,7 @@ export function StaffShiftPanel({
               data-testid="open-clock-out-btn"
               onClick={() => {
                 setCountedCashInput(String(expectedCash));
+                void loadTrackedInventoryForCount();
                 setClockOutOpen(true);
               }}
               className="min-h-[48px] rounded-2xl bg-[#C81E3A] hover:brightness-105 text-white text-xs font-black inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
@@ -608,6 +672,60 @@ export function StaffShiftPanel({
                 className="w-full min-h-[50px] rounded-2xl border-2 border-[#0F3D2E]/40 px-4 text-lg font-black text-[#0F172A] tabular-nums"
               />
             </label>
+
+            {trackedItems.length > 0 && (
+              <div
+                data-testid="shift-close-inventory-section"
+                className="rounded-2xl border border-emerald-200 bg-[#ECFDF5]/60 p-3 space-y-2 max-h-48 overflow-y-auto"
+              >
+                <p className="text-xs font-extrabold text-[#0F3D2E]">
+                  🧊 Kiểm tủ nước cuối ca ({trackedItems.length} món)
+                </p>
+                {trackedItems.map((it) => {
+                  const valStr = actualCounts[it.id] ?? '';
+                  const actual = valStr === '' ? it.stock_qty : Number(valStr.replace(/\D/g, '')) || 0;
+                  const diff = actual - it.stock_qty;
+                  return (
+                    <div
+                      key={it.id}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-white border border-slate-200 px-2.5 py-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-slate-900 truncate">{it.name}</p>
+                        <p className="text-[10.5px] text-slate-500 tabular-nums">
+                          Máy ghi: {it.stock_qty} {it.unit_label} •{' '}
+                          <span
+                            className={cn(
+                              'font-extrabold',
+                              diff === 0
+                                ? 'text-[#165B43]'
+                                : diff < 0
+                                  ? 'text-[#C81E3A]'
+                                  : 'text-amber-800',
+                            )}
+                          >
+                            {diff === 0 ? 'Khớp' : diff < 0 ? `Thiếu ${diff}` : `Thừa +${diff}`}
+                          </span>
+                        </p>
+                      </div>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        aria-label={`Thực đếm ${it.name}`}
+                        value={valStr}
+                        onChange={(e) =>
+                          setActualCounts((prev) => ({
+                            ...prev,
+                            [it.id]: e.target.value.replace(/\D/g, ''),
+                          }))
+                        }
+                        className="w-20 min-h-[42px] rounded-xl border border-slate-300 px-2.5 text-center text-base font-extrabold tabular-nums"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {previewVarianceMeta && (
               <div

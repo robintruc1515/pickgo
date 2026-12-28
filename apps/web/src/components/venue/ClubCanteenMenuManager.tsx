@@ -15,6 +15,7 @@ interface ClubCanteenMenuManagerProps {
   clubId: string;
   initialItems: CanteenItemLite[];
   isHost: boolean;
+  canSeeCost?: boolean;
   onChanged?: () => void;
 }
 
@@ -22,6 +23,7 @@ export function ClubCanteenMenuManager({
   clubId,
   initialItems,
   isHost,
+  canSeeCost = false,
   onChanged,
 }: ClubCanteenMenuManagerProps) {
   const supabase = useMemo(() => createClient(), []);
@@ -36,6 +38,10 @@ export function ClubCanteenMenuManager({
   const [category, setCategory] = useState<CanteenCategory>('drink');
   const [priceVnd, setPriceVnd] = useState('15000');
   const [unitLabel, setUnitLabel] = useState('chai');
+  const [trackInventory, setTrackInventory] = useState(false);
+  const [caseSize, setCaseSize] = useState('24');
+  const [lowStockThreshold, setLowStockThreshold] = useState('6');
+  const [costPriceVnd, setCostPriceVnd] = useState('');
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -96,6 +102,10 @@ export function ClubCanteenMenuManager({
     setCategory('drink');
     setPriceVnd('15000');
     setUnitLabel('chai');
+    setTrackInventory(false);
+    setCaseSize('24');
+    setLowStockThreshold('6');
+    setCostPriceVnd('');
     setModalOpen(true);
   };
 
@@ -105,6 +115,14 @@ export function ClubCanteenMenuManager({
     setCategory(item.category);
     setPriceVnd(String(item.price_vnd));
     setUnitLabel(item.unit_label);
+    setTrackInventory(Boolean(item.track_inventory));
+    setCaseSize(String(item.case_size ?? 24));
+    setLowStockThreshold(String(item.low_stock_threshold ?? 6));
+    setCostPriceVnd(
+      canSeeCost && item.cost_price_vnd !== undefined && item.cost_price_vnd !== null
+        ? String(item.cost_price_vnd)
+        : '',
+    );
     setModalOpen(true);
   };
 
@@ -114,7 +132,7 @@ export function ClubCanteenMenuManager({
     setSaving(true);
     setNotice(null);
     try {
-      const { data, error } = await db.rpc('upsert_club_canteen_item', {
+      const payload: Record<string, unknown> = {
         p_club_id: clubId,
         p_item_id: editing?.id ?? null,
         p_name: name.trim(),
@@ -123,7 +141,14 @@ export function ClubCanteenMenuManager({
         p_unit_label: unitLabel.trim() || 'chai',
         p_is_available: editing ? editing.is_available : true,
         p_is_active: true,
-      });
+        p_track_inventory: trackInventory,
+        p_case_size: Math.min(200, Math.max(1, Number(caseSize) || 1)),
+        p_low_stock_threshold: Math.max(0, Number(lowStockThreshold) || 0),
+      };
+      if (canSeeCost && costPriceVnd.trim() !== '') {
+        payload.p_cost_price_vnd = Math.max(0, Number(costPriceVnd.replace(/\D/g, '')) || 0);
+      }
+      const { data, error } = await db.rpc('upsert_club_canteen_item', payload);
       if (error) {
         setNotice({ type: 'err', text: error.message });
         return;
@@ -325,6 +350,75 @@ export function ClubCanteenMenuManager({
                   className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 text-base"
                 />
               </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <div>
+                  <span className="text-xs font-extrabold text-[#0F3D2E] block">
+                    Theo dõi tồn kho
+                  </span>
+                  <span className="text-[10.5px] text-slate-500">
+                    Bật cho nước đóng chai/lon, bóng, quấn cán
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={trackInventory}
+                  onChange={(e) => setTrackInventory(e.target.checked)}
+                  className="h-5 w-5 accent-[#0F3D2E]"
+                />
+              </label>
+
+              {trackInventory && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-600">
+                      Quy cách thùng
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="200"
+                      inputMode="numeric"
+                      value={caseSize}
+                      onChange={(e) => setCaseSize(e.target.value)}
+                      placeholder="24"
+                      className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base font-bold tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-600">
+                      Cảnh báo khi dưới
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      inputMode="numeric"
+                      value={lowStockThreshold}
+                      onChange={(e) => setLowStockThreshold(e.target.value)}
+                      placeholder="6"
+                      className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-base font-bold tabular-nums"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {canSeeCost && (
+                <div className="space-y-1 pt-1">
+                  <label className="text-[11px] font-bold text-[#0F3D2E]">
+                    Giá vốn / {unitLabel || 'đơn vị'} (đ — ẩn với phục vụ)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={costPriceVnd}
+                    onChange={(e) => setCostPriceVnd(e.target.value.replace(/\D/g, ''))}
+                    placeholder="VD: 10000"
+                    className="w-full min-h-[44px] rounded-xl border border-emerald-200 bg-white px-3 text-base font-bold tabular-nums"
+                  />
+                </div>
+              )}
             </div>
 
             <button

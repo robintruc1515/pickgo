@@ -339,6 +339,20 @@ export function VenueRevenueReportTab({
               <p className="text-[10px] text-slate-500 tabular-nums">
                 {totals.canteen_orders_count} đơn trong kỳ
               </p>
+              {(totals.canteen_cogs_vnd ?? 0) > 0 && (
+                <p
+                  data-testid="canteen-gross-profit-line"
+                  className="text-[10.5px] font-extrabold text-[#165B43] tabular-nums pt-0.5 border-t border-slate-100"
+                >
+                  Lãi gộp: {fmtVnd(totals.canteen_gross_profit_vnd ?? 0)} (Giá vốn:{' '}
+                  {fmtVnd(totals.canteen_cogs_vnd ?? 0)})
+                </p>
+              )}
+              {(totals.inventory_shrinkage_vnd ?? 0) > 0 && (
+                <p className="text-[10px] font-bold text-[#C81E3A] tabular-nums">
+                  ⚠️ Hao hụt / lệch tủ: -{fmtVnd(totals.inventory_shrinkage_vnd ?? 0)}
+                </p>
+              )}
             </div>
 
             <div

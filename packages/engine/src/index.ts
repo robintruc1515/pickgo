@@ -783,3 +783,23 @@ export {
   type MonthlyStaffPayrollRow,
   type MonthlyPayrollSummaryResult,
 } from './venue/timesheet-payroll.js';
+export {
+  computeRestockConversion,
+  computeCanteenCogsAndGrossProfit,
+  applyIdempotentStockDelta,
+  classifyStockStatus,
+  computeAssetRentalFee,
+  isValidShiftChecklistPhotoPath,
+  type StockRestockInputMode,
+  type StockStatusKind,
+  type StockMovementType,
+  type RestockConversionInput,
+  type RestockConversionResult,
+  type CanteenOrderLineCogsInput,
+  type CanteenCogsSummaryResult,
+  type IdempotentStockDeltaInput,
+  type IdempotentStockDeltaResult,
+  type AssetRentalPricingMode,
+  type AssetRentalFeeInput,
+  type AssetRentalFeeResult,
+} from './venue/anti-loss.js';
