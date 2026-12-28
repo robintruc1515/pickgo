@@ -51,6 +51,10 @@ const ZaloPollSyncSheet = dynamic(
   () => import('./ZaloPollSyncSheet').then((m) => m.ZaloPollSyncSheet),
   { ssr: false },
 );
+const VenuePaymentCollectSheet = dynamic(
+  () => import('./VenuePaymentCollectSheet').then((m) => m.VenuePaymentCollectSheet),
+  { ssr: false },
+);
 
 export interface SocialDrinkOrderFull {
   id: string;
@@ -68,6 +72,8 @@ export interface SocialDrinkOrderFull {
   status: 'pending' | 'preparing' | 'delivering' | 'delivered' | 'cancelled';
   payment_mode: 'add_to_tab' | 'transfer_now' | 'cash_on_delivery';
   payment_status: 'unpaid' | 'paid' | 'waived';
+  payment_method?: VenuePaymentMethod;
+  payment_note?: string | null;
   cancel_reason: string | null;
   created_at: string;
   items: SocialDrinkOrderItemLite[];
@@ -84,7 +90,9 @@ import {
   type SocialCourtMatchRow,
   type SocialSessionEntryRow,
   type SocialSessionRow,
+  type VenuePaymentMethod,
 } from './venue-types';
+import { PAYMENT_METHOD_META } from '@/lib/venue/revenue-reconciliation';
 import { cn } from '@/lib/utils';
 
 interface SocialCourtBoardClientProps {
@@ -143,6 +151,28 @@ export function SocialCourtBoardClient({
     drinksUnpaid: number;
     totalUnpaid: number;
   } | null>(null);
+  const [collectTarget, setCollectTarget] = useState<
+    | {
+        kind: 'entry_settle';
+        entry: SocialSessionEntryRow;
+        amountVnd: number;
+        drinksUnpaidVnd: number;
+      }
+    | {
+        kind: 'entry_edit';
+        entry: SocialSessionEntryRow;
+        amountVnd: number;
+      }
+    | {
+        kind: 'drink_collect';
+        order: SocialDrinkOrderFull;
+      }
+    | {
+        kind: 'drink_edit';
+        order: SocialDrinkOrderFull;
+      }
+    | null
+  >(null);
   const [tierFilter, setTierFilter] = useState<'all' | SkillTierNumber>('all');
   const [ratingBandFilter, setRatingBandFilter] = useState<string>('all');
   const [ratingEditTarget, setRatingEditTarget] = useState<SocialSessionEntryRow | null>(null);
@@ -1340,12 +1370,28 @@ export function SocialCourtBoardClient({
                             🥤 +{formatVnd(bill.drinksTotalVnd)} ({bill.totalItemCount} món)
                           </span>
                         )}
+                        {entry.payment_status === 'paid' && (
+                          <span
+                            className={cn(
+                              'px-2 py-0.5 rounded-full border text-[10px] font-bold',
+                              PAYMENT_METHOD_META[entry.payment_method ?? 'unspecified'].badgeClass,
+                            )}
+                          >
+                            {PAYMENT_METHOD_META[entry.payment_method ?? 'unspecified'].emoji}{' '}
+                            {PAYMENT_METHOD_META[entry.payment_method ?? 'unspecified'].shortLabel}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-slate-500 tabular-nums mt-0.5">
                         Vé: {formatVnd(entry.fee_amount)}
                         {bill.drinksUnpaidVnd > 0 ? ` • Nợ nước: ${formatVnd(bill.drinksUnpaidVnd)}` : ''}
                         {!allSettled ? ` • Tổng còn thu: ${formatVnd(bill.grandUnpaidVnd)}` : ' • Đã thanh toán đủ'}
                       </p>
+                      {isHost && entry.payment_status === 'paid' && entry.payment_note && (
+                        <p className="text-[11px] font-medium text-slate-600 mt-0.5">
+                          📝 {entry.payment_note}
+                        </p>
+                      )}
                     </div>
 
                     {isHost && (
@@ -1401,30 +1447,21 @@ export function SocialCourtBoardClient({
                           type="button"
                           data-testid={`mark-paid-btn-${entry.id}`}
                           disabled={busyKey === `settle:${entry.id}`}
-                          onClick={async () => {
+                          onClick={() => {
                             if (allSettled) {
-                              await handleUpdateEntry(entry.id, { payment_status: 'unpaid' });
+                              setCollectTarget({
+                                kind: 'entry_edit',
+                                entry,
+                                amountVnd: entry.fee_amount + bill.drinksTotalVnd,
+                              });
                               return;
                             }
-                            setBusyKey(`settle:${entry.id}`);
-                            try {
-                              const { error } = await db.rpc('settle_social_entry_combined_bill', {
-                                p_entry_id: entry.id,
-                                p_mark_entry_paid: true,
-                                p_mark_drinks_paid: true,
-                              });
-                              if (error) {
-                                setNotice({ type: 'err', text: error.message });
-                                return;
-                              }
-                              await reloadSessionData();
-                              setNotice({
-                                type: 'ok',
-                                text: `Đã thu đủ ${formatVnd(bill.grandUnpaidVnd)} cho ${entry.display_name}!`,
-                              });
-                            } finally {
-                              setBusyKey(null);
-                            }
+                            setCollectTarget({
+                              kind: 'entry_settle',
+                              entry,
+                              amountVnd: bill.grandUnpaidVnd,
+                              drinksUnpaidVnd: bill.drinksUnpaidVnd,
+                            });
                           }}
                           className={cn(
                             'min-h-[42px] px-3 rounded-xl border text-xs font-bold tabular-nums transition',
@@ -1433,7 +1470,9 @@ export function SocialCourtBoardClient({
                               : 'bg-amber-50 text-amber-900 border-[#C9A227]/60',
                           )}
                         >
-                          {allSettled ? '💰 Đã thu đủ' : `💰 Thu đủ (${formatVnd(bill.grandUnpaidVnd)})`}
+                          {allSettled
+                            ? `${PAYMENT_METHOD_META[entry.payment_method ?? 'unspecified'].emoji} Đã thu đủ`
+                            : `💰 Thu đủ (${formatVnd(bill.grandUnpaidVnd)})`}
                         </button>
                       </div>
                     )}
@@ -1510,13 +1549,24 @@ export function SocialCourtBoardClient({
                           {order.customer_name}
                         </div>
                       </div>
-                      <div className="text-right">
+                      <div className="text-right space-y-0.5">
                         <span className="inline-block px-2 py-0.5 rounded-full bg-slate-100 text-[10.5px] font-bold text-slate-700">
                           {statusLabel}
                         </span>
-                        <div className="text-sm font-extrabold tabular-nums text-[#0F3D2E] mt-0.5">
+                        <div className="text-sm font-extrabold tabular-nums text-[#0F3D2E]">
                           {formatVnd(order.total_amount_vnd)}
                         </div>
+                        {order.payment_status === 'paid' && (
+                          <span
+                            className={cn(
+                              'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold',
+                              PAYMENT_METHOD_META[order.payment_method ?? 'unspecified'].badgeClass,
+                            )}
+                          >
+                            {PAYMENT_METHOD_META[order.payment_method ?? 'unspecified'].emoji}{' '}
+                            {PAYMENT_METHOD_META[order.payment_method ?? 'unspecified'].shortLabel}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -1536,11 +1586,16 @@ export function SocialCourtBoardClient({
                           Ghi chú: {order.note}
                         </p>
                       )}
+                      {isHost && order.payment_status === 'paid' && order.payment_note && (
+                        <p className="text-[11px] font-semibold text-[#0F3D2E] pt-1 border-t border-slate-200/70">
+                          📝 Thu ngân: {order.payment_note}
+                        </p>
+                      )}
                     </div>
 
-                    {isHost && order.status !== 'cancelled' && order.status !== 'delivered' && (
-                      <div className="flex items-center gap-2">
-                        {order.status === 'pending' && (
+                    {isHost && order.status !== 'cancelled' && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {order.status !== 'delivered' && order.status === 'pending' && (
                           <button
                             type="button"
                             onClick={async () => {
@@ -1555,51 +1610,72 @@ export function SocialCourtBoardClient({
                             🏃 Đang mang ra
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const { data, error } = await db.rpc('update_social_drink_order_status', {
-                              p_order_id: order.id,
-                              p_status: 'delivered',
-                            });
-                            if (error) {
-                              setNotice({ type: 'err', text: error.message });
-                              return;
-                            }
-                            if (data?.water_match_auto_settled) {
-                              setNotice({
-                                type: 'ok',
-                                text: '✓ Đã giao nước & tự động chốt sổ Kèo Nước!',
+                        {order.status !== 'delivered' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const { data, error } = await db.rpc('update_social_drink_order_status', {
+                                p_order_id: order.id,
+                                p_status: 'delivered',
                               });
-                              void fetch(`/api/clubs/${clubId}/social/drink-order-notify`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                  orderId: order.id,
-                                  mode: 'water_match_delivered',
-                                }),
-                              }).catch(() => {});
-                            }
-                            await reloadSessionData();
-                          }}
-                          className="flex-1 min-h-[42px] rounded-xl bg-[#0F3D2E] text-white text-xs font-bold"
-                        >
-                          ✓ Đã giao
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await db.rpc('update_social_drink_order_status', {
-                              p_order_id: order.id,
-                              p_status: 'cancelled',
-                              p_cancel_reason: 'Hết món tại quầy',
-                            });
-                            await reloadSessionData();
-                          }}
-                          className="min-h-[42px] px-3 rounded-xl border border-rose-200 bg-rose-50 text-[#C81E3A] text-xs font-bold"
-                        >
-                          Hủy
-                        </button>
+                              if (error) {
+                                setNotice({ type: 'err', text: error.message });
+                                return;
+                              }
+                              if (data?.water_match_auto_settled) {
+                                setNotice({
+                                  type: 'ok',
+                                  text: '✓ Đã giao nước & tự động chốt sổ Kèo Nước!',
+                                });
+                                void fetch(`/api/clubs/${clubId}/social/drink-order-notify`, {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    orderId: order.id,
+                                    mode: 'water_match_delivered',
+                                  }),
+                                }).catch(() => {});
+                              }
+                              await reloadSessionData();
+                            }}
+                            className="flex-1 min-h-[42px] rounded-xl bg-[#0F3D2E] text-white text-xs font-bold"
+                          >
+                            ✓ Đã giao
+                          </button>
+                        )}
+                        {order.payment_status === 'paid' ? (
+                          <button
+                            type="button"
+                            onClick={() => setCollectTarget({ kind: 'drink_edit', order })}
+                            className="min-h-[42px] px-3 rounded-xl border border-emerald-300 bg-[#ECFDF5] text-[#0F3D2E] text-xs font-bold"
+                          >
+                            ✏️ Sửa PT
+                          </button>
+                        ) : order.payment_status === 'unpaid' ? (
+                          <button
+                            type="button"
+                            onClick={() => setCollectTarget({ kind: 'drink_collect', order })}
+                            className="min-h-[42px] px-3 rounded-xl border border-[#C9A227]/70 bg-amber-50 text-amber-950 text-xs font-extrabold"
+                          >
+                            💰 Thu tiền
+                          </button>
+                        ) : null}
+                        {order.status !== 'delivered' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await db.rpc('update_social_drink_order_status', {
+                                p_order_id: order.id,
+                                p_status: 'cancelled',
+                                p_cancel_reason: 'Hết món tại quầy',
+                              });
+                              await reloadSessionData();
+                            }}
+                            className="min-h-[42px] px-3 rounded-xl border border-rose-200 bg-rose-50 text-[#C81E3A] text-xs font-bold"
+                          >
+                            Hủy
+                          </button>
+                        )}
                       </div>
                     )}
                   </article>
@@ -1963,6 +2039,211 @@ export function SocialCourtBoardClient({
           }}
         />
       )}
+
+      {/* Payment Method & Cashier Note Sheet */}
+      <VenuePaymentCollectSheet
+        open={Boolean(collectTarget)}
+        onClose={() => {
+          if (!busyKey) setCollectTarget(null);
+        }}
+        title={
+          collectTarget?.kind === 'entry_settle'
+            ? `Thu tiền — ${collectTarget.entry.display_name}`
+            : collectTarget?.kind === 'entry_edit'
+              ? `Sửa PT / Ghi chú — ${collectTarget.entry.display_name}`
+              : collectTarget?.kind === 'drink_collect'
+                ? `Thu đơn nước — ${collectTarget.order.customer_name}`
+                : collectTarget?.kind === 'drink_edit'
+                  ? `Sửa PT đơn nước — ${collectTarget.order.customer_name}`
+                  : ''
+        }
+        subtitle={
+          collectTarget?.kind === 'entry_settle'
+            ? collectTarget.drinksUnpaidVnd > 0
+              ? `Gộp vé xé + ${formatVnd(collectTarget.drinksUnpaidVnd)} tiền nước chưa trả`
+              : 'Xác nhận đã thu vé xé Social'
+            : collectTarget?.kind === 'entry_edit'
+              ? 'Cập nhật phương thức hoặc ghi chú thu ngân'
+              : collectTarget?.kind === 'drink_collect' || collectTarget?.kind === 'drink_edit'
+                ? `${collectTarget.order.delivery_location_label} • ${(collectTarget.order.items ?? []).map((i) => `${i.quantity}× ${i.item_name_snapshot}`).join(', ')}`
+                : undefined
+        }
+        amountVnd={
+          collectTarget?.kind === 'entry_settle' || collectTarget?.kind === 'entry_edit'
+            ? collectTarget.amountVnd
+            : collectTarget?.kind === 'drink_collect' || collectTarget?.kind === 'drink_edit'
+              ? collectTarget.order.total_amount_vnd
+              : 0
+        }
+        initialMethod={
+          collectTarget?.kind === 'entry_edit'
+            ? (collectTarget.entry.payment_method ?? 'bank_transfer')
+            : collectTarget?.kind === 'drink_collect'
+              ? collectTarget.order.payment_mode === 'cash_on_delivery'
+                ? 'cash'
+                : 'bank_transfer'
+              : collectTarget?.kind === 'drink_edit'
+                ? (collectTarget.order.payment_method ?? 'bank_transfer')
+                : 'bank_transfer'
+        }
+        initialNote={
+          collectTarget?.kind === 'entry_edit'
+            ? (collectTarget.entry.payment_note ?? '')
+            : collectTarget?.kind === 'drink_edit'
+              ? (collectTarget.order.payment_note ?? '')
+              : ''
+        }
+        mode={
+          collectTarget?.kind === 'entry_edit' || collectTarget?.kind === 'drink_edit'
+            ? 'edit'
+            : 'collect'
+        }
+        busy={Boolean(busyKey)}
+        onUndoUnpaid={
+          collectTarget?.kind === 'entry_edit'
+            ? async () => {
+                setBusyKey(`entry:${collectTarget.entry.id}`);
+                try {
+                  const { error } = await db.rpc('update_social_entry_status', {
+                    p_entry_id: collectTarget.entry.id,
+                    p_payment_status: 'unpaid',
+                  });
+                  if (error) {
+                    setNotice({ type: 'err', text: error.message });
+                    return;
+                  }
+                  setCollectTarget(null);
+                  await reloadSessionData();
+                  setNotice({
+                    type: 'ok',
+                    text: `Đã đặt lại Chưa thu cho ${collectTarget.entry.display_name}.`,
+                  });
+                } finally {
+                  setBusyKey(null);
+                }
+              }
+            : collectTarget?.kind === 'drink_edit'
+              ? async () => {
+                  setBusyKey(`drink:${collectTarget.order.id}`);
+                  try {
+                    const { error } = await db.rpc('update_social_drink_order_status', {
+                      p_order_id: collectTarget.order.id,
+                      p_status: collectTarget.order.status,
+                      p_payment_status: 'unpaid',
+                    });
+                    if (error) {
+                      setNotice({ type: 'err', text: error.message });
+                      return;
+                    }
+                    setCollectTarget(null);
+                    await reloadSessionData();
+                    setNotice({
+                      type: 'ok',
+                      text: `Đã đặt lại Chưa thu đơn của ${collectTarget.order.customer_name}.`,
+                    });
+                  } finally {
+                    setBusyKey(null);
+                  }
+                }
+              : null
+        }
+        onConfirm={async ({ paymentMethod, paymentNote }) => {
+          if (!collectTarget) return;
+          if (collectTarget.kind === 'entry_settle') {
+            setBusyKey(`settle:${collectTarget.entry.id}`);
+            try {
+              const { error } = await db.rpc('settle_social_entry_combined_bill', {
+                p_entry_id: collectTarget.entry.id,
+                p_mark_entry_paid: true,
+                p_mark_drinks_paid: true,
+                p_payment_method: paymentMethod,
+                p_payment_note: paymentNote || null,
+              });
+              if (error) {
+                setNotice({ type: 'err', text: error.message });
+                return;
+              }
+              setCollectTarget(null);
+              await reloadSessionData();
+              setNotice({
+                type: 'ok',
+                text: `Đã thu đủ ${formatVnd(collectTarget.amountVnd)} (${PAYMENT_METHOD_META[paymentMethod].label}) cho ${collectTarget.entry.display_name}!`,
+              });
+            } finally {
+              setBusyKey(null);
+            }
+          } else if (collectTarget.kind === 'entry_edit') {
+            setBusyKey(`edit:${collectTarget.entry.id}`);
+            try {
+              const { error } = await db.rpc('update_venue_transaction_payment', {
+                p_club_id: clubId,
+                p_source_type: 'social_ticket',
+                p_record_id: collectTarget.entry.id,
+                p_payment_method: paymentMethod,
+                p_payment_note: paymentNote || null,
+              });
+              if (error) {
+                setNotice({ type: 'err', text: error.message });
+                return;
+              }
+              setCollectTarget(null);
+              await reloadSessionData();
+              setNotice({
+                type: 'ok',
+                text: `Đã cập nhật ${collectTarget.entry.display_name} → ${PAYMENT_METHOD_META[paymentMethod].label}!`,
+              });
+            } finally {
+              setBusyKey(null);
+            }
+          } else if (collectTarget.kind === 'drink_collect') {
+            setBusyKey(`drink:${collectTarget.order.id}`);
+            try {
+              const { error } = await db.rpc('update_social_drink_order_status', {
+                p_order_id: collectTarget.order.id,
+                p_status: collectTarget.order.status,
+                p_payment_status: 'paid',
+                p_payment_method: paymentMethod,
+                p_payment_note: paymentNote || null,
+              });
+              if (error) {
+                setNotice({ type: 'err', text: error.message });
+                return;
+              }
+              setCollectTarget(null);
+              await reloadSessionData();
+              setNotice({
+                type: 'ok',
+                text: `Đã thu ${formatVnd(collectTarget.order.total_amount_vnd)} (${PAYMENT_METHOD_META[paymentMethod].label}) đơn của ${collectTarget.order.customer_name}!`,
+              });
+            } finally {
+              setBusyKey(null);
+            }
+          } else if (collectTarget.kind === 'drink_edit') {
+            setBusyKey(`drink:${collectTarget.order.id}`);
+            try {
+              const { error } = await db.rpc('update_venue_transaction_payment', {
+                p_club_id: clubId,
+                p_source_type: 'canteen_order',
+                p_record_id: collectTarget.order.id,
+                p_payment_method: paymentMethod,
+                p_payment_note: paymentNote || null,
+              });
+              if (error) {
+                setNotice({ type: 'err', text: error.message });
+                return;
+              }
+              setCollectTarget(null);
+              await reloadSessionData();
+              setNotice({
+                type: 'ok',
+                text: `Đã cập nhật đơn ${collectTarget.order.customer_name} → ${PAYMENT_METHOD_META[paymentMethod].label}!`,
+              });
+            } finally {
+              setBusyKey(null);
+            }
+          }
+        }}
+      />
 
       {/* Combined VietQR Modal */}
       {combinedQrTarget && (

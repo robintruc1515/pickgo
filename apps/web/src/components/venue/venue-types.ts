@@ -11,6 +11,7 @@ import type {
 } from '@tournament-os/engine';
 
 export type CourtSurfaceType = 'indoor' | 'outdoor_covered' | 'outdoor_open';
+export type VenuePaymentMethod = 'cash' | 'bank_transfer' | 'unspecified';
 
 export interface ClubCourtRow {
   id: string;
@@ -78,6 +79,10 @@ export interface SocialSessionEntryRow {
   rating_source?: SocialRatingSource;
   checkin_status: SocialEntryCheckinStatus;
   payment_status: 'unpaid' | 'pending_review' | 'paid' | 'waived';
+  payment_method?: VenuePaymentMethod;
+  payment_note?: string | null;
+  paid_at?: string | null;
+  paid_recorded_by?: string | null;
   fee_amount: number;
   games_played: number;
   consecutive_wins: number;
