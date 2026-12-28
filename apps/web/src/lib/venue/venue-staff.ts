@@ -126,6 +126,20 @@ export interface VenueShiftRecordRow {
       variance_value_vnd: number | null;
     }>;
   } | null;
+  checklist_summary?: {
+    open_done: number;
+    close_done: number;
+    close_total: number;
+    close_required_missing: number;
+    photos_count: number;
+    items: Array<{
+      stage: 'open' | 'close';
+      title: string;
+      is_checked: boolean;
+      photo_path: string | null;
+      note: string | null;
+    }>;
+  } | null;
 }
 
 export interface VenueShiftLiveSummary {

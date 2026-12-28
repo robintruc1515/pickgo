@@ -64,6 +64,16 @@ const VenueMonthlyTimesheetTab = dynamic(
   },
 );
 
+const VenueShiftChecklistLightbox = dynamic(
+  () => import('./VenueShiftChecklistLightbox').then((m) => m.VenueShiftChecklistLightbox),
+  { ssr: false },
+);
+
+const VenueShiftChecklistTemplateModal = dynamic(
+  () => import('./VenueShiftChecklistTemplateModal').then((m) => m.VenueShiftChecklistTemplateModal),
+  { ssr: false },
+);
+
 function formatVnDateShort(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -123,6 +133,8 @@ export function VenueStaffManager({
   // Shift verify busy
   const [verifyingShiftId, setVerifyingShiftId] = useState<string | null>(null);
   const [approvingInvShiftId, setApprovingInvShiftId] = useState<string | null>(null);
+  const [lightboxShift, setLightboxShift] = useState<VenueShiftRecordRow | null>(null);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
 
   const handleApproveShiftInventory = async (sh: VenueShiftRecordRow) => {
     const inv = sh.inventory_counts;
@@ -632,28 +644,38 @@ export function VenueStaffManager({
         )
       ) : subTab === 'shifts' ? (
         <div className="space-y-3">
-          <div className="flex items-center gap-1.5">
-            {(
-              [
-                { key: 'closed', label: `Chờ duyệt (${pendingVerifyCount})` },
-                { key: 'open', label: 'Đang trực' },
-                { key: 'verified', label: 'Đã duyệt' },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                onClick={() => setShiftFilter(f.key)}
-                className={cn(
-                  'min-h-[38px] px-3.5 rounded-full border text-xs font-bold',
-                  shiftFilter === f.key
-                    ? 'bg-[#C9A227]/20 text-[#0F3D2E] border-[#C9A227]'
-                    : 'bg-white text-slate-600 border-slate-200',
-                )}
-              >
-                {f.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  { key: 'closed', label: `Chờ duyệt (${pendingVerifyCount})` },
+                  { key: 'open', label: 'Đang trực' },
+                  { key: 'verified', label: 'Đã duyệt' },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setShiftFilter(f.key)}
+                  className={cn(
+                    'min-h-[38px] px-3.5 rounded-full border text-xs font-bold',
+                    shiftFilter === f.key
+                      ? 'bg-[#C9A227]/20 text-[#0F3D2E] border-[#C9A227]'
+                      : 'bg-white text-slate-600 border-slate-200',
+                  )}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              data-testid="edit-checklist-templates-btn"
+              onClick={() => setTemplateModalOpen(true)}
+              className="min-h-[38px] px-3 rounded-full border border-slate-200 bg-white text-[11px] font-bold text-[#0F3D2E] hover:bg-emerald-50"
+            >
+              ⚙️ Sửa mẫu Checklist ca
+            </button>
           </div>
 
           {filteredShifts.length === 0 ? (
@@ -732,6 +754,31 @@ export function VenueStaffManager({
                         📝 {sh.handover_note}
                       </p>
                     )}
+
+                    {sh.checklist_summary &&
+                      (sh.checklist_summary.close_total > 0 ||
+                        sh.checklist_summary.items.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={() => setLightboxShift(sh)}
+                          data-testid={`shift-checklist-badge-${sh.id}`}
+                          className={cn(
+                            'w-full min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-extrabold flex items-center justify-between gap-2 transition',
+                            sh.checklist_summary.close_required_missing > 0
+                              ? 'border-amber-300 bg-amber-50 text-amber-950'
+                              : 'border-emerald-200 bg-[#ECFDF5] text-[#0F3D2E]',
+                          )}
+                        >
+                          <span>
+                            {sh.checklist_summary.close_required_missing > 0
+                              ? `⚠️ Thiếu ${sh.checklist_summary.close_required_missing} mục đóng ca`
+                              : `✅ Đóng ca ${sh.checklist_summary.close_done}/${sh.checklist_summary.close_total}`}
+                            {sh.checklist_summary.photos_count > 0 &&
+                              ` • 📷 ${sh.checklist_summary.photos_count} ảnh`}
+                          </span>
+                          <span className="text-[11px] underline">Xem ảnh</span>
+                        </button>
+                      )}
 
                     {sh.inventory_counts && sh.inventory_counts.items_counted > 0 && (
                       <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-2.5 space-y-1.5">
@@ -1241,6 +1288,20 @@ export function VenueStaffManager({
           </div>
         </div>
       )}
+
+      <VenueShiftChecklistLightbox
+        open={Boolean(lightboxShift)}
+        staffName={lightboxShift?.staff_name ?? ''}
+        items={lightboxShift?.checklist_summary?.items ?? []}
+        onClose={() => setLightboxShift(null)}
+      />
+
+      <VenueShiftChecklistTemplateModal
+        open={templateModalOpen}
+        clubId={clubId}
+        hasVenueFeature={hasVenueFeature}
+        onClose={() => setTemplateModalOpen(false)}
+      />
     </div>
   );
 }
