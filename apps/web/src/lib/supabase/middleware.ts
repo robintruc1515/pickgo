@@ -82,6 +82,7 @@ export async function updateSession(request: NextRequest) {
     pathname,
   );
   const isPublicSocialTvPath = /^\/clubs\/[^/]+\/social\/[^/]+\/tv\/?$/.test(pathname);
+  const isPublicStaffJoinPath = /^\/clubs\/[^/]+\/staff-join\/[^/]+\/?$/.test(pathname);
   const skipMiddlewareAuthPaths = [
     '/.well-known',
     '/manifest.webmanifest',
@@ -149,6 +150,7 @@ export async function updateSession(request: NextRequest) {
   ];
   const isPublic =
     isPublicAutoStartEndpoint ||
+    isPublicStaffJoinPath ||
     publicPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
   const isEntryAuthRoute = pathname === '/' || pathname === '/login';
 

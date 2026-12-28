@@ -5,6 +5,7 @@ import { evaluateClubEntryAccess, isClubUuid } from '@/lib/clubs/club-access';
 import type { ClubEffectiveEntitlements } from '@/lib/clubs/club-entitlements';
 import { resolveClubType } from '@/lib/clubs/club-type';
 import { loadVenueWorkspaceData } from '@/lib/venue/load-venue-workspace-data';
+import { hasAccessPermission, normalizeVenueAccess } from '@/lib/venue/venue-staff';
 import { VenueCourtsHubClient } from '@/components/venue/VenueCourtsHubClient';
 import type {
   RatingPresetBand,
@@ -48,17 +49,18 @@ export default async function ClubVenueCourtsPage({
     redirect(`/clubs/${club.slug || club.id}`);
   }
 
-  const [{ data: membership }, { data: isHostRpc }, { data: rawEntitlements }] = await Promise.all([
+  const [{ data: membership }, { data: venueAccessRaw }, { data: rawEntitlements }] = await Promise.all([
     supabase
       .from('club_members')
       .select('role, status')
       .eq('club_id', club.id)
       .eq('user_id', user.id)
       .maybeSingle(),
-    db.rpc('is_club_venue_host', { p_club_id: club.id }),
+    db.rpc('get_my_venue_access', { p_club_id: club.id }),
     db.rpc('get_club_effective_entitlements', { p_club_id: club.id }),
   ]);
   const clubEntitlements = (rawEntitlements ?? null) as ClubEffectiveEntitlements | null;
+  const venueAccess = normalizeVenueAccess(venueAccessRaw);
 
   const access = evaluateClubEntryAccess({
     membershipRole: membership?.role,
@@ -67,12 +69,27 @@ export default async function ClubVenueCourtsPage({
     superAdminClubBypassEnabled,
   });
 
-  if (!access.canEnterClub) {
+  if (!access.canEnterClub && !venueAccess.is_venue_staff) {
     redirect(`/clubs/${club.slug}`);
   }
 
-  const isHost = Boolean(isHostRpc === true || isPlatformAdmin);
-  const venueData = await loadVenueWorkspaceData(supabase, club.id, { isHost });
+  const isHost = Boolean(
+    isPlatformAdmin || venueAccess.is_owner_or_admin || venueAccess.is_venue_staff,
+  );
+  const canReadOrders =
+    isPlatformAdmin ||
+    hasAccessPermission(venueAccess, 'serve_orders') ||
+    hasAccessPermission(venueAccess, 'collect_payments') ||
+    hasAccessPermission(venueAccess, 'view_revenue_reports');
+  const canSeeCashierNotes =
+    isPlatformAdmin ||
+    hasAccessPermission(venueAccess, 'collect_payments') ||
+    hasAccessPermission(venueAccess, 'view_revenue_reports');
+  const venueData = await loadVenueWorkspaceData(supabase, club.id, {
+    isHost,
+    canReadOrders,
+    canSeeCashierNotes,
+  });
 
   return (
     <VenueCourtsHubClient

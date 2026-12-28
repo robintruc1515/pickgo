@@ -44,11 +44,19 @@ import {
 import {
   canShowWebProUpgradeCta,
   formatClubCourtCountLabel,
-  getVenuePrimaryTabs,
-  type VenuePrimaryTabKey,
 } from '@/lib/clubs/club-type';
+import {
+  getDefaultVenueTab,
+  hasAccessPermission,
+  isAnyVenueOperator,
+  normalizeVenueAccess,
+  resolveVenueWorkspaceTabs,
+  VENUE_STAFF_ROLE_META,
+  type VenueAccessContext,
+  type VenueActiveShiftLite,
+  type VenueWorkspaceTabKey,
+} from '@/lib/venue/venue-staff';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
-import { PAYMENT_METHOD_META } from '@/lib/venue/revenue-reconciliation';
 import {
   COURT_STATUS_META,
   formatVnd,
@@ -122,6 +130,45 @@ const ClubFundPanel = dynamic(
   { ssr: false },
 );
 
+const VenueStaffManager = dynamic(
+  () => import('./VenueStaffManager').then((m) => m.VenueStaffManager),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        <Loader2 className="h-5 w-5 animate-spin mx-auto mb-1 text-[#0F3D2E]" />
+        Đang tải quản lý nhân sự...
+      </div>
+    ),
+  },
+);
+
+const ServerOrderBoard = dynamic(
+  () => import('./ServerOrderBoard').then((m) => m.ServerOrderBoard),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        <Loader2 className="h-5 w-5 animate-spin mx-auto mb-1 text-[#0F3D2E]" />
+        Đang tải bảng đơn nước...
+      </div>
+    ),
+  },
+);
+
+const StaffShiftPanel = dynamic(
+  () => import('./StaffShiftPanel').then((m) => m.StaffShiftPanel),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        <Loader2 className="h-5 w-5 animate-spin mx-auto mb-1 text-[#0F3D2E]" />
+        Đang tải ca trực &amp; kiểm két...
+      </div>
+    ),
+  },
+);
+
 export interface VenueHostClubInfo {
   id: string;
   name: string;
@@ -149,6 +196,7 @@ export interface VenueHostClubWorkspaceProps {
   myRole: 'owner' | 'admin' | 'member';
   isPlatformAdmin: boolean;
   isHost: boolean;
+  initialVenueAccess?: VenueAccessContext | null;
   initialEntitlements: ClubEffectiveEntitlements | null;
   initialCourts: ClubCourtRow[];
   initialSessions: SocialSessionRow[];
@@ -169,6 +217,7 @@ export function VenueHostClubWorkspace({
   myRole,
   isPlatformAdmin,
   isHost,
+  initialVenueAccess,
   initialEntitlements,
   initialCourts,
   initialSessions,
@@ -189,13 +238,53 @@ export function VenueHostClubWorkspace({
   const isAndroidApp = useIsAndroidPlayApp();
   const showWebUpgradeCta = canShowWebProUpgradeCta(isAndroidApp);
 
-  const isStaff = isHost || myRole === 'owner' || myRole === 'admin' || isPlatformAdmin;
+  const venueAccess = useMemo<VenueAccessContext>(() => {
+    if (initialVenueAccess) return initialVenueAccess;
+    const isTop = myRole === 'owner' || myRole === 'admin' || isPlatformAdmin;
+    return normalizeVenueAccess({
+      is_venue_host_club: true,
+      is_venue_staff: false,
+      is_owner_or_admin: isTop,
+      permissions: isTop
+        ? [
+            'manage_courts',
+            'manage_social_sessions',
+            'manage_checkin',
+            'collect_payments',
+            'serve_orders',
+            'manage_canteen_menu',
+            'manage_bookings',
+            'view_revenue_reports',
+            'manage_staff',
+          ]
+        : [],
+    });
+  }, [initialVenueAccess, isPlatformAdmin, myRole]);
+
+  const isTopAdmin =
+    venueAccess.is_owner_or_admin || myRole === 'owner' || myRole === 'admin' || isPlatformAdmin;
+  const isStaff = isHost || isAnyVenueOperator(venueAccess) || isTopAdmin;
   const { entitlements, hasFeature } = useClubEntitlements(club.id, initialEntitlements);
   const hasVenueFeature = hasFeature('venue_court_management');
   const effectiveIsHost = isStaff && hasVenueFeature;
 
-  const primaryTabs = useMemo(() => getVenuePrimaryTabs(isStaff), [isStaff]);
-  const [activeTab, setActiveTab] = useState<VenuePrimaryTabKey>('social');
+  const canManageCourts = isTopAdmin || hasAccessPermission(venueAccess, 'manage_courts');
+  const canManageSocial = isTopAdmin || hasAccessPermission(venueAccess, 'manage_social_sessions');
+  const canCheckin = isTopAdmin || hasAccessPermission(venueAccess, 'manage_checkin');
+  const canCollectPayments = isTopAdmin || hasAccessPermission(venueAccess, 'collect_payments');
+  const canServeOrders = isTopAdmin || hasAccessPermission(venueAccess, 'serve_orders');
+  const canManageMenu = isTopAdmin || hasAccessPermission(venueAccess, 'manage_canteen_menu');
+  const canViewRevenue = isTopAdmin || hasAccessPermission(venueAccess, 'view_revenue_reports');
+  const canManageStaff = isTopAdmin || hasAccessPermission(venueAccess, 'manage_staff');
+
+  const primaryTabs = useMemo(() => resolveVenueWorkspaceTabs(venueAccess), [venueAccess]);
+  const [activeTab, setActiveTab] = useState<VenueWorkspaceTabKey>(() =>
+    getDefaultVenueTab(venueAccess),
+  );
+  const [activeShift, setActiveShift] = useState<VenueActiveShiftLite | null>(
+    venueAccess.active_shift,
+  );
+  const [pendingVerifyShiftsCount, setPendingVerifyShiftsCount] = useState(0);
   const [communitySubTab, setCommunitySubTab] = useState<
     'feed' | 'memories' | 'tournaments' | 'fund' | 'members'
   >('feed');
@@ -212,7 +301,7 @@ export function VenueHostClubWorkspace({
     club.default_court_division_mode,
   );
   const [ratingSystem, setRatingSystem] = useState<SocialRatingSystem>(club.default_rating_system);
-  const [canteenItems] = useState<CanteenItemLite[]>(initialCanteenItems);
+  const [canteenItems, setCanteenItems] = useState<CanteenItemLite[]>(initialCanteenItems);
   const [clubOrders, setClubOrders] = useState<SocialDrinkOrderFull[]>(initialDrinkOrders);
 
   const [composerOpen, setComposerOpen] = useState(false);
@@ -241,8 +330,11 @@ export function VenueHostClubWorkspace({
     [clubOrders],
   );
 
+  const canSubscribeOrders =
+    hasVenueFeature && (canServeOrders || canCollectPayments || canViewRevenue);
+
   const reloadClubOrders = useCallback(async () => {
-    if (!effectiveIsHost) return;
+    if (!canSubscribeOrders) return;
     const { data } = await db.rpc('list_club_live_canteen_orders', {
       p_club_id: club.id,
       p_session_id: selectedSessionId,
@@ -250,12 +342,12 @@ export function VenueHostClubWorkspace({
     if (Array.isArray(data?.orders)) {
       setClubOrders(data.orders as SocialDrinkOrderFull[]);
     }
-  }, [club.id, db, effectiveIsHost, selectedSessionId]);
+  }, [canSubscribeOrders, club.id, db, selectedSessionId]);
 
   useRealtimeResync(
     `venue-workspace-orders-${club.id}`,
     reloadClubOrders,
-    effectiveIsHost
+    canSubscribeOrders
       ? [
           { event: '*', table: 'social_drink_orders', filter: `club_id=eq.${club.id}` },
           { event: '*', table: 'social_drink_order_items' },
@@ -398,7 +490,7 @@ export function VenueHostClubWorkspace({
               <Sparkles className="w-3 h-3" />
               🏟️ CỤM SÂN CHÍNH THỨC
             </span>
-            {isStaff && (
+            {isTopAdmin && (
               <Link
                 href={`/clubs/${club.id}/settings`}
                 aria-label="Cài đặt Cụm Sân"
@@ -481,7 +573,7 @@ export function VenueHostClubWorkspace({
                   <ExternalLink className="w-3 h-3" />
                 </a>
               )}
-              {effectiveIsHost && (
+              {effectiveIsHost && canManageSocial && (
                 <button
                   type="button"
                   data-testid="venue-workspace-create-session-btn"
@@ -492,13 +584,23 @@ export function VenueHostClubWorkspace({
                   <span>Mở ca Xé vé mới</span>
                 </button>
               )}
+              {venueAccess.is_venue_staff && !isTopAdmin && venueAccess.staff_role && (
+                <span
+                  data-testid="venue-staff-role-badge"
+                  className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-white/15 border border-white/25 px-3 text-[11px] font-extrabold text-[#FDE68A]"
+                >
+                  {VENUE_STAFF_ROLE_META[venueAccess.staff_role].emoji}{' '}
+                  {venueAccess.display_title || VENUE_STAFF_ROLE_META[venueAccess.staff_role].label}
+                  {activeShift ? ' • 🟢 Đang trực' : ''}
+                </span>
+              )}
             </div>
           </div>
         </div>
       </section>
 
-      {/* Smart 7-Day Trial Countdown Banner (Staff Only) */}
-      {isStaff &&
+      {/* Smart 7-Day Trial Countdown Banner (Top Admin Only) */}
+      {isTopAdmin &&
         entitlements?.is_trial &&
         (entitlements.trial_days_remaining ?? 0) > 0 &&
         !entitlements.is_expired && (
@@ -552,7 +654,7 @@ export function VenueHostClubWorkspace({
                 : 'Gói CLB Pro đã hết hạn — Dữ liệu Cụm Sân, ca Xé vé & đối soát Doanh thu đang ở chế độ Chỉ xem.'}
             </span>
           </div>
-          {showWebUpgradeCta ? (
+          {isTopAdmin && showWebUpgradeCta ? (
             <button
               type="button"
               onClick={() => setUpgradeOpen(true)}
@@ -592,6 +694,11 @@ export function VenueHostClubWorkspace({
                   {pendingOrdersCount}
                 </span>
               )}
+              {t.key === 'staff' && canManageStaff && pendingVerifyShiftsCount > 0 && (
+                <span className="rounded-full bg-[#C81E3A] text-white px-1.5 py-0.5 text-[10px] leading-none font-extrabold tabular-nums">
+                  {pendingVerifyShiftsCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -616,15 +723,15 @@ export function VenueHostClubWorkspace({
 
       {/* Content Area */}
       <div className="px-3 md:px-0 space-y-3">
-        {/* New Free venue_host activation banner on operational tabs */}
-        {isStaff && !hasVenueFeature && !hasHistoricalData && activeTab !== 'community' && (
+        {/* New Free venue_host activation banner on operational tabs (top admin only) */}
+        {isTopAdmin && !hasVenueFeature && !hasHistoricalData && activeTab !== 'community' && (
           renderProActivationCard(
             'Hồ sơ Cụm Sân đã sẵn sàng! Kích hoạt gói CLB Pro để tạo sân vật lý, mở ca Xé vé Social, xếp sân tự động, vận hành Quầy nước & đối soát Doanh thu Tiền mặt / Chuyển khoản.',
           )
         )}
 
-        {/* TAB 1: SOCIAL */}
-        {activeTab === 'social' && (
+        {/* TAB 1: SOCIAL / CHECKIN (CASHIER) */}
+        {(activeTab === 'social' || activeTab === 'checkin') && (
           isStaff ? (
             !hasVenueFeature && !hasHistoricalData ? null : sessions.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-3">
@@ -633,7 +740,7 @@ export function VenueHostClubWorkspace({
                   Mở ca đầu tiên để check-in, xếp sân tự động theo 4 Bậc Vợt / PVNA và thu tiền Mặt
                   hoặc Chuyển khoản.
                 </p>
-                {effectiveIsHost && (
+                {effectiveIsHost && canManageSocial && (
                   <button
                     type="button"
                     onClick={() => setComposerOpen(true)}
@@ -674,6 +781,7 @@ export function VenueHostClubWorkspace({
 
                 {selectedSession && (
                   <SocialCourtBoardClient
+                    key={`${selectedSession.id}-${activeTab}`}
                     clubId={club.id}
                     clubSlug={club.slug}
                     clubName={club.name}
@@ -691,7 +799,8 @@ export function VenueHostClubWorkspace({
                     )}
                     clubMembers={clubMembers}
                     paymentChannel={paymentChannel}
-                    isHost={effectiveIsHost}
+                    isHost={effectiveIsHost && (canManageSocial || canCheckin || canCollectPayments)}
+                    initialSubTab={activeTab === 'checkin' ? 'checkin' : 'board'}
                     onCourtsChanged={() => router.refresh()}
                   />
                 )}
@@ -765,7 +874,7 @@ export function VenueHostClubWorkspace({
 
         {/* TAB 2: COURTS */}
         {activeTab === 'courts' && (
-          isStaff ? (
+          isStaff && canManageCourts ? (
             !hasVenueFeature && !hasHistoricalData ? null : (
               <div className="space-y-3">
                 {effectiveIsHost &&
@@ -892,165 +1001,109 @@ export function VenueHostClubWorkspace({
           )
         )}
 
-        {/* TAB 3: CANTEEN (STAFF ONLY) */}
-        {activeTab === 'canteen' && isStaff && (
+        {/* TAB: BOOKINGS (CASHIER) */}
+        {activeTab === 'bookings' && isStaff && (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-2">
+            <Calendar className="h-7 w-7 mx-auto text-slate-300" />
+            <p className="text-sm font-extrabold text-[#0F172A]">Lịch đặt sân theo giờ</p>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Phân hệ đặt sân theo giờ đang sẵn sàng kết nối. Hiện tại bạn có thể thu vé Xé vé &amp;
+              xử lý đơn nước tại tab <strong>Thu vé</strong> và <strong>Đơn nước</strong>.
+            </p>
+          </div>
+        )}
+
+        {/* TAB 3: CANTEEN (STAFF WITH serve_orders / collect_payments) */}
+        {activeTab === 'canteen' && isStaff && (canServeOrders || canCollectPayments || canManageMenu) && (
           !hasVenueFeature && !hasHistoricalData ? null : (
             <div className="space-y-3">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setCanteenSubTab('orders')}
-                  className={cn(
-                    'min-h-[38px] px-4 rounded-full text-xs font-bold border',
-                    canteenSubTab === 'orders'
-                      ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
-                      : 'bg-white text-slate-700 border-slate-200',
-                  )}
-                >
-                  Đơn trực tiếp ({pendingOrdersCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCanteenSubTab('menu')}
-                  className={cn(
-                    'min-h-[38px] px-4 rounded-full text-xs font-bold border',
-                    canteenSubTab === 'menu'
-                      ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
-                      : 'bg-white text-slate-700 border-slate-200',
-                  )}
-                >
-                  Menu quầy ({canteenItems.length})
-                </button>
-              </div>
+              {canManageMenu && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCanteenSubTab('orders')}
+                    className={cn(
+                      'min-h-[38px] px-4 rounded-full text-xs font-bold border',
+                      canteenSubTab === 'orders'
+                        ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                        : 'bg-white text-slate-700 border-slate-200',
+                    )}
+                  >
+                    Đơn trực tiếp ({pendingOrdersCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCanteenSubTab('menu')}
+                    className={cn(
+                      'min-h-[38px] px-4 rounded-full text-xs font-bold border',
+                      canteenSubTab === 'menu'
+                        ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                        : 'bg-white text-slate-700 border-slate-200',
+                    )}
+                  >
+                    Menu quầy ({canteenItems.length})
+                  </button>
+                </div>
+              )}
 
-              {canteenSubTab === 'menu' ? (
+              {canManageMenu && canteenSubTab === 'menu' ? (
                 <ClubCanteenMenuManager
                   clubId={club.id}
                   initialItems={canteenItems}
-                  isHost={effectiveIsHost}
+                  isHost={effectiveIsHost && canManageMenu}
                   onChanged={() => router.refresh()}
                 />
-              ) : clubOrders.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center text-xs text-slate-500">
-                  Chưa có đơn gọi nước nào hôm nay.
-                </div>
               ) : (
-                <div className="space-y-2.5">
-                  {clubOrders.map((order) => (
-                    <article
-                      key={order.id}
-                      className={cn(
-                        'rounded-2xl bg-white border-2 p-3.5 space-y-2.5',
-                        order.status === 'pending'
-                          ? 'border-[#C81E3A]/60'
-                          : order.status === 'delivering'
-                            ? 'border-[#C9A227]'
-                            : 'border-slate-200',
-                      )}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-sm font-extrabold text-[#C81E3A]">
-                            📍 {order.delivery_location_label.toUpperCase()}
-                          </div>
-                          <div className="text-xs font-bold text-slate-900 mt-0.5">
-                            {order.customer_name}
-                          </div>
-                        </div>
-                        <div className="text-right space-y-0.5">
-                          <div className="text-sm font-extrabold text-[#0F3D2E] tabular-nums">
-                            {formatVnd(order.total_amount_vnd)}
-                          </div>
-                          {order.payment_status === 'paid' && (
-                            <span
-                              className={cn(
-                                'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold',
-                                PAYMENT_METHOD_META[order.payment_method ?? 'unspecified']
-                                  .badgeClass,
-                              )}
-                            >
-                              {PAYMENT_METHOD_META[order.payment_method ?? 'unspecified'].emoji}{' '}
-                              {PAYMENT_METHOD_META[order.payment_method ?? 'unspecified'].shortLabel}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="rounded-xl bg-slate-50 p-2.5 space-y-1">
-                        {(order.items ?? []).map((it, idx) => (
-                          <div key={idx} className="text-xs font-bold text-slate-900 flex justify-between">
-                            <span>
-                              {it.quantity}× {it.item_name_snapshot}
-                            </span>
-                            <span className="tabular-nums text-slate-600">
-                              {formatVnd(it.line_total_vnd)}
-                            </span>
-                          </div>
-                        ))}
-                        {order.payment_status === 'paid' && order.payment_note && (
-                          <p className="text-[11px] font-semibold text-[#0F3D2E] pt-1 border-t border-slate-200/70">
-                            📝 Thu ngân: {order.payment_note}
-                          </p>
-                        )}
-                      </div>
-
-                      {effectiveIsHost && order.status !== 'cancelled' && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          {order.status !== 'delivered' && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const { error } = await db.rpc('update_social_drink_order_status', {
-                                  p_order_id: order.id,
-                                  p_status: 'delivered',
-                                });
-                                if (error) {
-                                  setNotice({ type: 'err', text: error.message });
-                                  return;
-                                }
-                                await reloadClubOrders();
-                              }}
-                              className="flex-1 min-h-[42px] rounded-xl bg-[#0F3D2E] text-white text-xs font-bold"
-                            >
-                              ✓ Đã giao
-                            </button>
-                          )}
-                          {order.payment_status === 'paid' ? (
-                            <button
-                              type="button"
-                              onClick={() => setHubPayTarget({ mode: 'edit', order })}
-                              className="min-h-[42px] px-3 rounded-xl border border-emerald-300 bg-[#ECFDF5] text-[#0F3D2E] text-xs font-bold"
-                            >
-                              ✏️ Sửa PT
-                            </button>
-                          ) : order.payment_status === 'unpaid' ? (
-                            <button
-                              type="button"
-                              onClick={() => setHubPayTarget({ mode: 'collect', order })}
-                              className="min-h-[42px] px-3 rounded-xl border border-[#C9A227]/70 bg-amber-50 text-amber-950 text-xs font-extrabold"
-                            >
-                              💰 Thu tiền
-                            </button>
-                          ) : null}
-                        </div>
-                      )}
-                    </article>
-                  ))}
-                </div>
+                <ServerOrderBoard
+                  clubId={club.id}
+                  sessionId={selectedSessionId}
+                  orders={clubOrders}
+                  courts={courts}
+                  canteenItems={canteenItems}
+                  canServeOrders={effectiveIsHost && canServeOrders}
+                  canCollectPayments={effectiveIsHost && canCollectPayments}
+                  canManageMenu={effectiveIsHost && canManageMenu}
+                  onOrdersChanged={reloadClubOrders}
+                  onItemsChanged={(next) => setCanteenItems(next)}
+                  onCollectOrder={(order, mode) => setHubPayTarget({ mode, order })}
+                />
               )}
             </div>
           )
         )}
 
-        {/* TAB 4: REVENUE (STAFF ONLY) */}
-        {activeTab === 'revenue' && isStaff && (
+        {/* TAB 4: REVENUE (OWNER / ADMIN / VENUE_MANAGER ONLY) */}
+        {activeTab === 'revenue' && isStaff && canViewRevenue && (
           !hasVenueFeature && !hasHistoricalData ? null : (
             <VenueRevenueReportTab
               clubId={club.id}
               clubName={club.name}
-              canSyncLedger={effectiveIsHost}
+              canSyncLedger={effectiveIsHost && canCollectPayments}
             />
           )
+        )}
+
+        {/* TAB: STAFF MANAGEMENT (OWNER / ADMIN / VENUE_MANAGER ONLY) */}
+        {activeTab === 'staff' && isStaff && canManageStaff && (
+          <VenueStaffManager
+            clubId={club.id}
+            clubSlug={club.slug}
+            clubName={club.name}
+            clubMembers={clubMembers}
+            isTopAdmin={isTopAdmin}
+            hasVenueFeature={hasVenueFeature}
+            onPendingVerifyCountChange={setPendingVerifyShiftsCount}
+          />
+        )}
+
+        {/* TAB: PERSONAL SHIFT & CASH-DRAWER HANDOVER */}
+        {activeTab === 'shifts' && isStaff && (
+          <StaffShiftPanel
+            clubId={club.id}
+            initialActiveShift={activeShift}
+            hasVenueFeature={hasVenueFeature}
+            onShiftChanged={setActiveShift}
+          />
         )}
 
         {/* TAB 5: COMMUNITY (ALWAYS AVAILABLE, EVEN ON FREE PLAN) */}
@@ -1062,7 +1115,7 @@ export function VenueHostClubWorkspace({
                   { key: 'feed', label: '📰 Bảng tin' },
                   { key: 'memories', label: '📸 Bảo tàng ảnh' },
                   { key: 'tournaments', label: `🏆 Giải đấu (${tournaments.length})` },
-                  ...(isStaff
+                  ...(isTopAdmin
                     ? ([
                         { key: 'fund', label: '💰 Quỹ CLB' },
                         { key: 'members', label: `👥 Thành viên (${activeMembers.length})` },
@@ -1164,11 +1217,11 @@ export function VenueHostClubWorkspace({
               </div>
             )}
 
-            {communitySubTab === 'fund' && isStaff && (
-              <ClubFundPanel clubId={club.id} isAdmin={isStaff} />
+            {communitySubTab === 'fund' && isTopAdmin && (
+              <ClubFundPanel clubId={club.id} isAdmin={isTopAdmin} />
             )}
 
-            {communitySubTab === 'members' && isStaff && (
+            {communitySubTab === 'members' && isTopAdmin && (
               <div className="space-y-2.5">
                 <Link
                   href={`/clubs/${club.id}/members`}
@@ -1203,7 +1256,7 @@ export function VenueHostClubWorkspace({
         />
       )}
 
-      {effectiveIsHost && composerOpen && (
+      {effectiveIsHost && canManageSocial && composerOpen && (
         <SocialSessionComposerModal
           clubId={club.id}
           courts={courts}

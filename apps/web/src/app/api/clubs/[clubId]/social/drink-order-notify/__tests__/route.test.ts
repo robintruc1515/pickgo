@@ -28,6 +28,9 @@ vi.mock('@/lib/server/web-push', () => {
       if (fn === 'has_club_feature') {
         return { data: mockState.hasVenueFeature, error: null };
       }
+      if (fn === 'get_venue_staff_alert_recipients') {
+        return { data: mockState.staffRows.map((s) => s.user_id), error: null };
+      }
       return { data: null, error: null };
     }),
     from: vi.fn((table: string) => {

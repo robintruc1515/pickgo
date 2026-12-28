@@ -108,6 +108,7 @@ interface SocialCourtBoardClientProps {
   clubMembers: ClubMemberOption[];
   paymentChannel: PaymentChannelInfo | null;
   isHost: boolean;
+  initialSubTab?: 'board' | 'checkin' | 'drinks' | 'tv';
   onCourtsChanged?: () => void;
 }
 
@@ -130,6 +131,7 @@ export function SocialCourtBoardClient({
   clubMembers,
   paymentChannel,
   isHost,
+  initialSubTab = 'board',
   onCourtsChanged,
 }: SocialCourtBoardClientProps) {
   const supabase = useMemo(() => createClient(), []);
@@ -142,7 +144,7 @@ export function SocialCourtBoardClient({
   const [matches, setMatches] = useState<SocialCourtMatchRow[]>(initialMatches);
   const [drinkOrders, setDrinkOrders] = useState<SocialDrinkOrderFull[]>(initialDrinkOrders);
   const [canteenItems, setCanteenItems] = useState<CanteenItemLite[]>(initialCanteenItems);
-  const [subTab, setSubTab] = useState<'board' | 'checkin' | 'drinks' | 'tv'>('board');
+  const [subTab, setSubTab] = useState<'board' | 'checkin' | 'drinks' | 'tv'>(initialSubTab);
   const [counterOrderOpen, setCounterOrderOpen] = useState(false);
   const [zaloSyncOpen, setZaloSyncOpen] = useState(false);
   const [combinedQrTarget, setCombinedQrTarget] = useState<{

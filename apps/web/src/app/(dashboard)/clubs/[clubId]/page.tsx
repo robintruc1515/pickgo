@@ -5,6 +5,7 @@ import { evaluateClubEntryAccess, isClubUuid } from '@/lib/clubs/club-access';
 import type { ClubEffectiveEntitlements } from '@/lib/clubs/club-entitlements';
 import { resolveClubType } from '@/lib/clubs/club-type';
 import { loadVenueWorkspaceData } from '@/lib/venue/load-venue-workspace-data';
+import { hasAccessPermission, normalizeVenueAccess } from '@/lib/venue/venue-staff';
 import { VenueHostClubShell } from '@/components/venue/VenueHostClubShell';
 import { ClubDetailClient } from '@/components/clubs/club-detail-client';
 import { ClubLiveBanner } from '@/components/club-live/club-live-banner';
@@ -96,8 +97,8 @@ export default async function ClubDetailPage({
   const [
     { data: myMembership },
     { data: tournaments },
-    { data: members },
     { data: rawEntitlements },
+    venueAccessRes,
   ] = await Promise.all([
     supabase
       .from('club_members')
@@ -111,18 +112,16 @@ export default async function ClubDetailPage({
       .eq('club_id', resolvedClubId)
       .is('deleted_at', null)
       .order('start_date', { ascending: false }),
-    supabase
-      .from('club_members')
-      .select(
-        'id, user_id, role, status, blocked_reason, joined_at, profiles!club_members_user_id_fkey(display_name, name, avatar_url, gender)',
-      )
-      .eq('club_id', resolvedClubId)
-      .in('status', ['active', 'pending', 'blocked'])
-      .order('joined_at', { ascending: true }),
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (supabase as any).rpc('get_club_effective_entitlements', {
       p_club_id: resolvedClubId,
     }),
+    clubType === 'venue_host'
+      ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase as any).rpc('get_my_venue_access', {
+          p_club_id: resolvedClubId,
+        })
+      : Promise.resolve({ data: null }),
   ]);
 
   const access = evaluateClubEntryAccess({
@@ -132,12 +131,29 @@ export default async function ClubDetailPage({
     superAdminClubBypassEnabled,
   });
 
-  if (!access.canEnterClub) {
+  const venueAccess =
+    clubType === 'venue_host' ? normalizeVenueAccess(venueAccessRes?.data) : null;
+  const isExternalVenueStaff =
+    clubType === 'venue_host' && Boolean(venueAccess?.is_venue_staff) && !access.isActualActiveMember;
+
+  if (!access.canEnterClub && !(clubType === 'venue_host' && venueAccess?.is_venue_staff)) {
     if (isPlatformAdmin) {
       return renderSuperAdminGuestPreview();
     }
     redirect('/dashboard');
   }
+
+  // Only query club_members list when caller is actual club member or platform admin (external venue_staff never read club_members)
+  const { data: members } = !isExternalVenueStaff
+    ? await supabase
+        .from('club_members')
+        .select(
+          'id, user_id, role, status, blocked_reason, joined_at, profiles!club_members_user_id_fkey(display_name, name, avatar_url, gender)',
+        )
+        .eq('club_id', resolvedClubId)
+        .in('status', ['active', 'pending', 'blocked'])
+        .order('joined_at', { ascending: true })
+    : { data: [] };
 
   const isStaff = access.isActualClubStaff;
   const clubEntitlements = (rawEntitlements ?? null) as ClubEffectiveEntitlements | null;
@@ -165,12 +181,26 @@ export default async function ClubDetailPage({
 
   // Dedicated first-class Venue-Host Club workspace
   if (clubType === 'venue_host') {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: isHostRpc } = await (supabase as any).rpc('is_club_venue_host', {
-      p_club_id: resolvedClubId,
+    const resolvedVenueAccess = venueAccess ?? normalizeVenueAccess(null);
+    const isAnyOperator =
+      isPlatformAdmin || isStaff || resolvedVenueAccess.is_owner_or_admin || resolvedVenueAccess.is_venue_staff;
+    const canReadOrders =
+      isPlatformAdmin ||
+      isStaff ||
+      hasAccessPermission(resolvedVenueAccess, 'serve_orders') ||
+      hasAccessPermission(resolvedVenueAccess, 'collect_payments') ||
+      hasAccessPermission(resolvedVenueAccess, 'view_revenue_reports');
+    const canSeeCashierNotes =
+      isPlatformAdmin ||
+      isStaff ||
+      hasAccessPermission(resolvedVenueAccess, 'collect_payments') ||
+      hasAccessPermission(resolvedVenueAccess, 'view_revenue_reports');
+
+    const venueData = await loadVenueWorkspaceData(supabase, resolvedClubId, {
+      isHost: isAnyOperator,
+      canReadOrders,
+      canSeeCashierNotes,
     });
-    const isHost = Boolean(isHostRpc === true || isPlatformAdmin || isStaff);
-    const venueData = await loadVenueWorkspaceData(supabase, resolvedClubId, { isHost });
 
     return (
       <div className="space-y-0 md:space-y-4">
@@ -203,7 +233,8 @@ export default async function ClubDetailPage({
           myUserId={user.id}
           myRole={access.effectiveRole}
           isPlatformAdmin={isPlatformAdmin}
-          isHost={isHost}
+          isHost={isAnyOperator}
+          initialVenueAccess={resolvedVenueAccess}
           initialEntitlements={clubEntitlements}
           initialCourts={venueData.courts}
           initialSessions={venueData.sessions}

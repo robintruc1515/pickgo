@@ -29,9 +29,15 @@ export async function loadVenueWorkspaceData(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabase: any,
   clubId: string,
-  options: { isHost: boolean },
+  options: {
+    isHost: boolean;
+    canReadOrders?: boolean;
+    canSeeCashierNotes?: boolean;
+  },
 ): Promise<VenueWorkspaceData> {
   const db = supabase;
+  const shouldReadOrders = options.canReadOrders ?? options.isHost;
+  const shouldSeeNotes = options.canSeeCashierNotes ?? options.isHost;
   const startOfTodayVn = new Date();
   startOfTodayVn.setUTCHours(startOfTodayVn.getUTCHours() - 24);
 
@@ -102,7 +108,7 @@ export async function loadVenueWorkspaceData(
           .order('started_at', { ascending: false })
           .limit(120)
       : Promise.resolve({ data: [] }),
-    options.isHost
+    shouldReadOrders
       ? db
           .from('social_drink_orders')
           .select(
@@ -125,13 +131,13 @@ export async function loadVenueWorkspaceData(
     }
   }
 
-  // Zero PII: redact cashier notes when caller is not staff/host
-  const safeEntries = options.isHost
+  // Zero PII: redact cashier notes when caller lacks collect_payments / view_revenue_reports
+  const safeEntries = shouldSeeNotes
     ? entries
     : entries.map((e) => ({ ...e, payment_note: null }));
 
   const safeDrinkOrders = ((drinkOrdersRes.data ?? []) as SocialDrinkOrderFull[]).map((o) =>
-    options.isHost ? o : { ...o, payment_note: null },
+    shouldSeeNotes ? o : { ...o, payment_note: null },
   );
 
   const playerByProfile = new Map<

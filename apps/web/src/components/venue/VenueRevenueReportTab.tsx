@@ -474,6 +474,41 @@ export function VenueRevenueReportTab({
             </div>
           )}
 
+          {/* Compact Staff Performance Card */}
+          {(data.by_staff?.length ?? 0) > 0 && (
+            <div
+              data-testid="venue-staff-performance-card"
+              className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5 shadow-xs"
+            >
+              <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#0F3D2E]">
+                👷 Hiệu suất nhân sự trong kỳ
+              </h3>
+              <div className="divide-y divide-slate-100">
+                {(data.by_staff ?? []).map((st) => (
+                  <div
+                    key={st.user_id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-extrabold text-slate-900 truncate">{st.staff_name}</p>
+                      <p className="text-[11px] text-slate-500 tabular-nums">
+                        {st.transactions_count} GD thu • {st.orders_served_count} đơn đã giao
+                      </p>
+                    </div>
+                    <div className="text-right tabular-nums shrink-0">
+                      <p className="font-extrabold text-[#0F3D2E]">
+                        {fmtVnd(st.total_collected_vnd)}
+                      </p>
+                      <p className="text-[10.5px] text-slate-500">
+                        TM {fmtVnd(st.cash_collected_vnd)} • CK {fmtVnd(st.bank_transfer_collected_vnd)}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Per-session ledger sync list */}
           <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-xs">
             <h3 className="text-xs font-extrabold uppercase tracking-wide text-[#0F3D2E]">
@@ -681,6 +716,11 @@ export function VenueRevenueReportTab({
                           )}
                         </div>
 
+                        {tx.recorded_by_name && (
+                          <p className="text-[10.5px] font-semibold text-slate-500">
+                            Thu bởi: <span className="text-[#0F3D2E]">{tx.recorded_by_name}</span>
+                          </p>
+                        )}
                         {tx.payment_note && (
                           <p className="rounded-lg bg-white border border-slate-200/80 px-2.5 py-1.5 text-[11px] text-slate-700">
                             📝 {tx.payment_note}
@@ -733,6 +773,11 @@ export function VenueRevenueReportTab({
                               >
                                 {meta.emoji} {meta.label}
                               </span>
+                              {tx.recorded_by_name && (
+                                <p className="text-[10.5px] font-semibold text-slate-500 mt-0.5">
+                                  Thu bởi: <span className="text-[#0F3D2E]">{tx.recorded_by_name}</span>
+                                </p>
+                              )}
                               {tx.payment_note && (
                                 <p className="text-[11px] text-slate-600 mt-1 max-w-[220px]">
                                   📝 {tx.payment_note}

@@ -48,7 +48,18 @@ export interface VenueRevenueTransactionRow {
   amount_vnd: number;
   payment_method: VenuePaymentMethod;
   payment_note: string | null;
+  recorded_by_name?: string | null;
   occurred_at: string;
+}
+
+export interface VenueRevenueStaffRow {
+  user_id: string;
+  staff_name: string;
+  transactions_count: number;
+  cash_collected_vnd: number;
+  bank_transfer_collected_vnd: number;
+  total_collected_vnd: number;
+  orders_served_count: number;
 }
 
 export interface VenueRevenueSummaryPayload {
@@ -75,6 +86,7 @@ export interface VenueRevenueSummaryPayload {
   }>;
   sessions: VenueRevenueSessionRow[];
   transactions?: VenueRevenueTransactionRow[];
+  by_staff?: VenueRevenueStaffRow[];
 }
 
 export const PAYMENT_METHOD_META: Record<
@@ -230,6 +242,7 @@ export function buildVenueRevenueCsv(data: VenueRevenueSummaryPayload, clubName:
     'Nội dung',
     'Số tiền (VND)',
     'Phương thức',
+    'Thu bởi',
     'Ghi chú thu ngân',
   ];
 
@@ -241,6 +254,7 @@ export function buildVenueRevenueCsv(data: VenueRevenueSummaryPayload, clubName:
     tx.description,
     tx.amount_vnd,
     getPaymentMethodLabelVi(tx.payment_method),
+    tx.recorded_by_name ?? '',
     tx.payment_note ?? '',
   ]);
 

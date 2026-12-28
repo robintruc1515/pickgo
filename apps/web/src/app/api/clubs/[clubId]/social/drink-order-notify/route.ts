@@ -22,22 +22,34 @@ export async function POST(
 
     const body = (await request.json().catch(() => ({}))) as {
       orderId?: string;
-      mode?: 'new_order' | 'water_match_delivered';
+      shiftId?: string;
+      mode?: 'new_order' | 'water_match_delivered' | 'shift_handover';
     };
+    const mode =
+      body.mode === 'water_match_delivered'
+        ? 'water_match_delivered'
+        : body.mode === 'shift_handover'
+          ? 'shift_handover'
+          : 'new_order';
     const orderId = String(body.orderId ?? '').trim();
-    const mode = body.mode === 'water_match_delivered' ? 'water_match_delivered' : 'new_order';
-    if (!UUID_RE.test(orderId)) {
+    const shiftId = String(body.shiftId ?? '').trim();
+    if (mode === 'shift_handover') {
+      if (!UUID_RE.test(shiftId)) {
+        return NextResponse.json({ error: 'INVALID_SHIFT_ID' }, { status: 400 });
+      }
+    } else if (!UUID_RE.test(orderId)) {
       return NextResponse.json({ error: 'INVALID_ORDER_ID' }, { status: 400 });
     }
 
-    // Anti-spam rate limiting (IP + club, and order + mode)
+    // Anti-spam rate limiting (IP + club, and target + mode)
     const clientIp =
       request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
     const ipLimit = checkRateLimit(`drink-notify-ip:${clubId}:${clientIp}`, 20, 60_000);
     if (!ipLimit.allowed) {
       return rateLimitExceededResponse(ipLimit.retryAfterSec);
     }
-    const orderLimit = checkRateLimit(`drink-notify-order:${orderId}:${mode}`, 3, 60_000);
+    const targetKey = mode === 'shift_handover' ? shiftId : orderId;
+    const orderLimit = checkRateLimit(`drink-notify-target:${targetKey}:${mode}`, 3, 60_000);
     if (!orderLimit.allowed) {
       return rateLimitExceededResponse(orderLimit.retryAfterSec);
     }
@@ -62,6 +74,87 @@ export async function POST(
         },
         { status: 403 },
       );
+    }
+
+    if (mode === 'shift_handover') {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: shift } = await (admin as any)
+        .from('venue_staff_shifts')
+        .select('id, club_id, user_id, status, clock_out_at, counted_cash_vnd, cash_variance_vnd')
+        .eq('id', shiftId)
+        .eq('club_id', clubId)
+        .maybeSingle();
+
+      if (!shift || shift.status !== 'closed') {
+        return NextResponse.json({ ok: true, skipped: 'SHIFT_NOT_CLOSED' });
+      }
+      const closedAgeMs = Date.now() - Date.parse(String(shift.clock_out_at ?? ''));
+      if (Number.isFinite(closedAgeMs) && closedAgeMs > 5 * 60_000) {
+        return NextResponse.json({ ok: true, skipped: 'SHIFT_TOO_OLD' });
+      }
+
+      const [{ data: staffProf }, { data: ownerRows }, { data: mgrRows }] = await Promise.all([
+        admin
+          .from('profiles')
+          .select('display_name, name')
+          .eq('id', shift.user_id)
+          .maybeSingle(),
+        admin
+          .from('club_members')
+          .select('user_id')
+          .eq('club_id', clubId)
+          .eq('status', 'active')
+          .in('role', ['owner', 'admin']),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (admin as any)
+          .from('venue_staff')
+          .select('user_id')
+          .eq('club_id', clubId)
+          .eq('status', 'active')
+          .eq('staff_role', 'venue_manager'),
+      ]);
+
+      const managerIds = Array.from(
+        new Set(
+          [
+            ...((ownerRows ?? []) as Array<{ user_id: string }>).map((r) => r.user_id),
+            ...((mgrRows ?? []) as Array<{ user_id: string }>).map((r) => r.user_id),
+          ].filter((uid) => uid && uid !== shift.user_id),
+        ),
+      );
+      if (managerIds.length === 0) {
+        return NextResponse.json({ ok: true, sentCount: 0, total: 0 });
+      }
+
+      const staffName = staffProf?.display_name || staffProf?.name || 'Nhân viên';
+      const variance = Math.round(Number(shift.cash_variance_vnd ?? 0));
+      const varianceText =
+        variance === 0
+          ? 'Khớp két 0đ'
+          : variance < 0
+            ? `Thiếu ${formatVnd(Math.abs(variance))}`
+            : `Thừa +${formatVnd(variance)}`;
+
+      const pushRes = await sendPushToUsers(
+        managerIds,
+        {
+          title: `💰 Bàn giao ca chờ duyệt — ${staffName}`,
+          body: `Thực đếm: ${formatVnd(Number(shift.counted_cash_vnd ?? 0))} • ${varianceText}`,
+          url: `/clubs/${clubId}`,
+          tag: `shift-handover-${shift.id}`,
+          priority: 'urgent',
+          renotify: true,
+        },
+        { adminClient: admin },
+      );
+
+      return NextResponse.json({
+        ok: true,
+        mode,
+        sentCount: pushRes.sentCount,
+        deactivatedCount: pushRes.deactivatedCount,
+        total: pushRes.total,
+      });
     }
 
     const { data: order, error: orderErr } = await admin
@@ -179,24 +272,24 @@ export async function POST(
       return NextResponse.json({ ok: true, skipped: 'ALREADY_NOTIFIED' });
     }
 
-    const [{ data: items }, { data: staffRows }] = await Promise.all([
+    const [{ data: items }, { data: recipientIdsRaw }] = await Promise.all([
       admin
         .from('social_drink_order_items')
         .select('item_name_snapshot, quantity')
         .eq('order_id', orderId),
-      admin
-        .from('club_members')
-        .select('user_id, role')
-        .eq('club_id', clubId)
-        .eq('status', 'active')
-        .in('role', ['owner', 'admin', 'coordinator']),
+      // Prioritize on-shift venue_staff with serve_orders, fallback to all serve_orders staff + owner/admin
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (admin as any).rpc('get_venue_staff_alert_recipients', {
+        p_club_id: clubId,
+        p_permission: 'serve_orders',
+      }),
     ]);
 
     const staffUserIds = Array.from(
       new Set(
-        ((staffRows ?? []) as Array<{ user_id: string }>)
-          .map((s) => s.user_id)
-          .filter((uid) => uid && uid !== order.ordered_by_user_id),
+        ((Array.isArray(recipientIdsRaw) ? recipientIdsRaw : []) as string[]).filter(
+          (uid) => typeof uid === 'string' && uid.length > 0 && uid !== order.ordered_by_user_id,
+        ),
       ),
     );
 
