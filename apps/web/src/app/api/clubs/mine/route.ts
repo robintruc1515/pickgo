@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   const { data: rows, error, count } = await supabase
     .from('club_members')
     .select(
-      'id, club_id, role, status, joined_at, clubs!inner(id, name, slug, logo_url, location_label, deleted_at, status), club_membership_roles(role_key, revoked_at)',
+      'id, club_id, role, status, joined_at, clubs!inner(id, name, slug, logo_url, location_label, club_type, is_venue_owner, planned_court_count, deleted_at, status), club_membership_roles(role_key, revoked_at)',
       { count: 'exact' },
     )
     .eq('user_id', user.id)
@@ -41,6 +41,9 @@ export async function GET(req: NextRequest) {
       slug: string;
       logo_url: string | null;
       location_label: string | null;
+      club_type?: string | null;
+      is_venue_owner?: boolean | null;
+      planned_court_count?: number | null;
     } | null;
     const roleRows = (r.club_membership_roles as unknown as Array<{
       role_key: string;

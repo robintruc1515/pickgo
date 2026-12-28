@@ -56,6 +56,10 @@ export interface MyClubItem {
   slug: string;
   logo_url: string | null;
   role: string;
+  club_type?: 'community' | 'venue_host';
+  planned_court_count?: number | null;
+  active_courts_count?: number;
+  open_social_sessions_count?: number;
   planBadge?: 'free' | 'pro' | 'enterprise' | 'expired' | null;
 }
 
@@ -65,6 +69,11 @@ export interface RecruitingClubItem {
   slug: string;
   logo_url: string | null;
   description: string | null;
+  club_type?: 'community' | 'venue_host';
+  planned_court_count?: number | null;
+  venue_address?: string | null;
+  active_courts_count?: number;
+  open_social_sessions_count?: number;
   location_label: string | null;
   region_city?: string | null;
   region_district?: string | null;
@@ -102,12 +111,19 @@ interface DashboardClientProps {
 }
 
 type ClubFilterKey = 'all' | 'mine' | 'open' | 'approval';
+type ClubTypeFilterKey = 'all' | 'venue_host' | 'community';
 
 const CLUB_FILTER_PILLS: Array<{ key: ClubFilterKey; label: string }> = [
   { key: 'all', label: 'Tất cả' },
   { key: 'mine', label: 'Của tôi' },
   { key: 'open', label: 'Vào tự do' },
   { key: 'approval', label: 'Cần duyệt' },
+];
+
+const CLUB_TYPE_FILTER_PILLS: Array<{ key: ClubTypeFilterKey; label: string }> = [
+  { key: 'all', label: 'Tất cả loại hình' },
+  { key: 'venue_host', label: '🏟️ Cụm Sân' },
+  { key: 'community', label: '🏓 CLB Cộng đồng' },
 ];
 
 type UnifiedClubCard = RecruitingClubItem & {
@@ -330,6 +346,7 @@ export function DashboardClient({
   }, [geoValue]);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<ClubFilterKey>('all');
+  const [clubTypeFilter, setClubTypeFilter] = useState<ClubTypeFilterKey>('all');
   const [busyClubId, setBusyClubId] = useState<string | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<ArchiveClubTarget | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -399,6 +416,10 @@ export function DashboardClient({
           member_count: 0,
           my_status: 'active',
           my_role: c.role,
+          club_type: c.club_type ?? 'community',
+          planned_court_count: c.planned_court_count ?? null,
+          active_courts_count: c.active_courts_count ?? 0,
+          open_social_sessions_count: c.open_social_sessions_count ?? 0,
           planBadge: c.planBadge ?? null,
           isPrivateOnly: true,
         });
@@ -410,6 +431,8 @@ export function DashboardClient({
   const filteredClubs = useMemo(() => {
     const q = search.trim().toLowerCase();
     return mergedClubs.filter((c) => {
+      const cType = c.club_type === 'venue_host' ? 'venue_host' : 'community';
+      if (clubTypeFilter !== 'all' && cType !== clubTypeFilter) return false;
       if (filter === 'mine' && c.my_status !== 'active') return false;
       if (filter === 'open' && (c.isPrivateOnly || c.require_member_approval)) return false;
       if (filter === 'approval' && (c.isPrivateOnly || !c.require_member_approval)) return false;
@@ -419,6 +442,7 @@ export function DashboardClient({
           c.name,
           c.slug,
           c.location_label ?? '',
+          c.venue_address ?? '',
           c.recruiting_note ?? '',
           c.description ?? '',
         ]
@@ -428,7 +452,7 @@ export function DashboardClient({
       }
       return true;
     });
-  }, [mergedClubs, filter, search]);
+  }, [mergedClubs, filter, clubTypeFilter, search]);
 
   const handleJoinClub = async (club: RecruitingClubItem) => {
     setBusyClubId(club.id);
@@ -611,14 +635,39 @@ export function DashboardClient({
 
       {/* Unified Search + Horizontal Filter Pills */}
       {!(geoLocationRequired && geoIsNewUser && filter !== 'mine') && (
-        <HubSearchAndFilterBar<ClubFilterKey>
-          search={search}
-          onSearchChange={setSearch}
-          placeholder="Tìm tên CLB, khu vực..."
-          pills={CLUB_FILTER_PILLS}
-          activeFilter={filter}
-          onFilterChange={setFilter}
-        />
+        <div className="space-y-1.5">
+          <HubSearchAndFilterBar<ClubFilterKey>
+            search={search}
+            onSearchChange={setSearch}
+            placeholder="Tìm tên CLB, khu vực..."
+            pills={CLUB_FILTER_PILLS}
+            activeFilter={filter}
+            onFilterChange={setFilter}
+          />
+          <div
+            data-testid="clubs-type-filter-pills"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3 md:px-0 pb-1"
+          >
+            {CLUB_TYPE_FILTER_PILLS.map((pill) => (
+              <button
+                key={pill.key}
+                type="button"
+                data-testid={`clubs-type-filter-${pill.key}`}
+                onClick={() => setClubTypeFilter(pill.key)}
+                className={cn(
+                  'min-h-[36px] shrink-0 whitespace-nowrap rounded-full border px-3.5 text-xs font-bold transition',
+                  clubTypeFilter === pill.key
+                    ? pill.key === 'venue_host'
+                      ? 'bg-[#C9A227] text-[#0F3D2E] border-[#C9A227]'
+                      : 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                )}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* Club Cards List (+ Toast & Pending Action Center when present) */}
@@ -796,6 +845,22 @@ export function DashboardClient({
                       </div>
 
                       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-slate-600">
+                        {club.club_type === 'venue_host' && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#C9A227]/60 bg-[#FEF3C7] px-2 py-0.5 text-[10.5px] font-extrabold text-[#8A6D0B]">
+                            🏟️ Cụm Sân
+                            {(club.active_courts_count ?? 0) > 0
+                              ? ` · ${club.active_courts_count} sân`
+                              : (club.planned_court_count ?? 0) > 0
+                                ? ` · ${club.planned_court_count} sân`
+                                : ''}
+                          </span>
+                        )}
+                        {club.club_type === 'venue_host' &&
+                          (club.open_social_sessions_count ?? 0) > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-[#ECFDF5] px-2 py-0.5 text-[10.5px] font-extrabold text-[#0F3D2E]">
+                              🔥 Đang mở {club.open_social_sessions_count} ca xé vé
+                            </span>
+                          )}
                         {!club.isPrivateOnly ? (
                           <span className="inline-flex items-center gap-1 tabular-nums">
                             <Users className="h-3.5 w-3.5 shrink-0 text-[#0F3D2E]" />

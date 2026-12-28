@@ -2,10 +2,10 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { getCachedUserContext } from '@/lib/supabase/server-cache';
 import { evaluateClubEntryAccess, isClubUuid } from '@/lib/clubs/club-access';
-import {
-  isClubFeatureEnabled,
-  type ClubEffectiveEntitlements,
-} from '@/lib/clubs/club-entitlements';
+import type { ClubEffectiveEntitlements } from '@/lib/clubs/club-entitlements';
+import { resolveClubType } from '@/lib/clubs/club-type';
+import { loadVenueWorkspaceData } from '@/lib/venue/load-venue-workspace-data';
+import { VenueHostClubShell } from '@/components/venue/VenueHostClubShell';
 import { ClubDetailClient } from '@/components/clubs/club-detail-client';
 import { ClubLiveBanner } from '@/components/club-live/club-live-banner';
 import {
@@ -19,6 +19,7 @@ import {
 } from '@/components/skill/club-skill-showcase';
 import type { PublicSkillTierCode } from '@/components/skill/skill-badges';
 import type { ClubPermissions } from '@/components/clubs/club-options-panel';
+import type { RatingPresetBand, SocialDivisionMode, SocialRatingSystem } from '@tournament-os/engine';
 
 const DEFAULT_PERMS: ClubPermissions = {
   edit_club_info: 'staff_only',
@@ -36,10 +37,7 @@ export default async function ClubDetailPage({
   params: Promise<{ clubId: string }>;
 }) {
   const { clubId: clubParam } = await params;
-  const [supabase, ctx] = await Promise.all([
-    createClient(),
-    getCachedUserContext(),
-  ]);
+  const [supabase, ctx] = await Promise.all([createClient(), getCachedUserContext()]);
 
   if (!ctx) redirect('/login?reauth=1');
   const { user, isPlatformAdmin, superAdminClubBypassEnabled } = ctx;
@@ -48,7 +46,7 @@ export default async function ClubDetailPage({
   const baseClubQuery = (supabase as any)
     .from('clubs')
     .select(
-      'id, name, slug, logo_url, description, invite_code, invite_link_enabled, require_member_approval, chat_wallpaper_url, permissions, is_recruiting, location_label, recruiting_note, region_city, region_district, home_venue_id, home_venue_name, home_maps_url, lat, lng, location_source, is_venue_owner, venue_operating_hours, default_social_fee',
+      'id, name, slug, logo_url, description, invite_code, invite_link_enabled, require_member_approval, chat_wallpaper_url, permissions, is_recruiting, location_label, recruiting_note, region_city, region_district, home_venue_id, home_venue_name, home_maps_url, lat, lng, location_source, club_type, is_venue_owner, venue_address, planned_court_count, venue_operating_hours, default_social_fee, default_court_division_mode, default_rating_system, custom_rating_presets',
     )
     .is('deleted_at', null)
     .neq('status', 'archived');
@@ -93,12 +91,13 @@ export default async function ClubDetailPage({
   }
 
   const resolvedClubId = club.id;
+  const clubType = resolveClubType(club);
 
   const [
     { data: myMembership },
     { data: tournaments },
     { data: members },
-    { data: guests },
+    { data: rawEntitlements },
   ] = await Promise.all([
     supabase
       .from('club_members')
@@ -120,13 +119,10 @@ export default async function ClubDetailPage({
       .eq('club_id', resolvedClubId)
       .in('status', ['active', 'pending', 'blocked'])
       .order('joined_at', { ascending: true }),
-    supabase
-      .from('players')
-      .select('id, name, gender, skill_tier, created_at')
-      .eq('club_id', resolvedClubId)
-      .is('profile_id', null)
-      .eq('is_archived', false)
-      .order('created_at', { ascending: false }),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (supabase as any).rpc('get_club_effective_entitlements', {
+      p_club_id: resolvedClubId,
+    }),
   ]);
 
   const access = evaluateClubEntryAccess({
@@ -144,15 +140,7 @@ export default async function ClubDetailPage({
   }
 
   const isStaff = access.isActualClubStaff;
-  const privatePhoneMap = new Map<string, string>();
-  if (isStaff) {
-    const { data: contacts } = await supabase.rpc('get_club_member_private_contacts', {
-      p_club_id: resolvedClubId,
-    });
-    for (const c of contacts ?? []) {
-      if (c.phone_number) privatePhoneMap.set(c.user_id, c.phone_number);
-    }
-  }
+  const clubEntitlements = (rawEntitlements ?? null) as ClubEffectiveEntitlements | null;
 
   const formattedMembers = (members ?? []).map((m) => {
     const p = m.profiles as unknown as {
@@ -171,37 +159,106 @@ export default async function ClubDetailPage({
       name: p?.display_name || p?.name || 'Thành viên PickGo',
       avatarUrl: p?.avatar_url ?? null,
       gender: p?.gender ?? null,
-      phoneNumber: isStaff ? (privatePhoneMap.get(m.user_id) ?? null) : null,
+      phoneNumber: null as string | null,
     };
   });
 
-  const [{ data: clubTopRows }, { data: clubBadgeRows }, { data: activeSocialSession }, { data: rawEntitlements }] = await Promise.all([
-    supabase
-      .from('club_top_tier_honors')
-      .select('top_rank, title_label, tier_code, tier_name, player_id, profile_id, players(name)')
-      .eq('club_id', resolvedClubId)
-      .order('top_rank', { ascending: true }),
-    supabase
-      .from('player_skill_badges')
-      .select('player_id, profile_id, tier_code, tier_name, tier_order, players(name)')
-      .eq('club_id', resolvedClubId)
-      .not('player_id', 'is', null),
+  // Dedicated first-class Venue-Host Club workspace
+  if (clubType === 'venue_host') {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (supabase as any)
-      .from('social_sessions')
-      .select('id, title, session_date, start_time, end_time, max_players, member_fee, guest_fee, public_slug, status, matching_mode')
-      .eq('club_id', resolvedClubId)
-      .in('status', ['open', 'in_progress'])
-      .order('session_date', { ascending: true })
-      .limit(1)
-      .maybeSingle(),
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (supabase as any).rpc('get_club_effective_entitlements', {
+    const { data: isHostRpc } = await (supabase as any).rpc('is_club_venue_host', {
       p_club_id: resolvedClubId,
-    }),
-  ]);
-  const clubEntitlements = (rawEntitlements ?? null) as ClubEffectiveEntitlements | null;
-  const hasVenueFeature = isClubFeatureEnabled(clubEntitlements, 'venue_court_management');
+    });
+    const isHost = Boolean(isHostRpc === true || isPlatformAdmin || isStaff);
+    const venueData = await loadVenueWorkspaceData(supabase, resolvedClubId, { isHost });
+
+    return (
+      <div className="space-y-0 md:space-y-4">
+        <ClubLiveBanner clubId={club.id} clubPathSegment={club.slug || club.id} />
+        <VenueHostClubShell
+          club={{
+            id: club.id,
+            name: club.name,
+            slug: club.slug,
+            logo_url: club.logo_url ?? null,
+            venue_address: club.venue_address ?? null,
+            location_label: club.location_label ?? null,
+            region_city: club.region_city ?? null,
+            region_district: club.region_district ?? null,
+            home_venue_name: club.home_venue_name ?? null,
+            home_maps_url: club.home_maps_url ?? null,
+            lat: typeof club.lat === 'number' ? club.lat : null,
+            lng: typeof club.lng === 'number' ? club.lng : null,
+            planned_court_count:
+              typeof club.planned_court_count === 'number' ? club.planned_court_count : null,
+            venue_operating_hours: club.venue_operating_hours ?? null,
+            default_social_fee: Number(club.default_social_fee ?? 50000),
+            default_court_division_mode: (club.default_court_division_mode ??
+              'paddle_tier') as SocialDivisionMode,
+            default_rating_system: (club.default_rating_system ?? 'pvna') as SocialRatingSystem,
+            custom_rating_presets: (Array.isArray(club.custom_rating_presets)
+              ? club.custom_rating_presets
+              : []) as RatingPresetBand[],
+          }}
+          myUserId={user.id}
+          myRole={access.effectiveRole}
+          isPlatformAdmin={isPlatformAdmin}
+          isHost={isHost}
+          initialEntitlements={clubEntitlements}
+          initialCourts={venueData.courts}
+          initialSessions={venueData.sessions}
+          initialEntries={venueData.entries}
+          initialMatches={venueData.matches}
+          initialCanteenItems={venueData.canteenItems}
+          initialDrinkOrders={venueData.drinkOrders}
+          clubMembers={venueData.clubMembers}
+          paymentChannel={venueData.paymentChannel}
+          sessionEntryCounts={venueData.sessionEntryCounts}
+          tournaments={tournaments ?? []}
+          memberRows={formattedMembers}
+        />
+      </div>
+    );
+  }
+
+  // Community Club path — zero venue queries, zero venue UI
+  const [{ data: guests }, { data: clubTopRows }, { data: clubBadgeRows }, contactsRes] =
+    await Promise.all([
+      supabase
+        .from('players')
+        .select('id, name, gender, skill_tier, created_at')
+        .eq('club_id', resolvedClubId)
+        .is('profile_id', null)
+        .eq('is_archived', false)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('club_top_tier_honors')
+        .select('top_rank, title_label, tier_code, tier_name, player_id, profile_id, players(name)')
+        .eq('club_id', resolvedClubId)
+        .order('top_rank', { ascending: true }),
+      supabase
+        .from('player_skill_badges')
+        .select('player_id, profile_id, tier_code, tier_name, tier_order, players(name)')
+        .eq('club_id', resolvedClubId)
+        .not('player_id', 'is', null),
+      isStaff
+        ? supabase.rpc('get_club_member_private_contacts', {
+            p_club_id: resolvedClubId,
+          })
+        : Promise.resolve({ data: null }),
+    ]);
+
+  const privatePhoneMap = new Map<string, string>();
+  for (const c of contactsRes.data ?? []) {
+    if (c.phone_number) privatePhoneMap.set(c.user_id, c.phone_number);
+  }
+
+  const membersWithPhones = isStaff
+    ? formattedMembers.map((m) => ({
+        ...m,
+        phoneNumber: privatePhoneMap.get(m.userId) ?? null,
+      }))
+    : formattedMembers;
 
   const topHonors: ClubTopHonorItem[] = (clubTopRows ?? []).map((row) => ({
     top_rank: row.top_rank as 1 | 2 | 3,
@@ -229,28 +286,6 @@ export default async function ClubDetailPage({
   return (
     <div className="space-y-0 md:space-y-4">
       <ClubLiveBanner clubId={club.id} clubPathSegment={club.slug || club.id} />
-      {hasVenueFeature && activeSocialSession && (
-        <div className="mx-3 mt-3 md:mx-0 rounded-2xl bg-gradient-to-r from-[#0F3D2E] to-[#165B43] text-white p-3.5 shadow-sm flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#FDE68A]">
-              🏓 Ca Xé Vé hôm nay
-            </div>
-            <div className="text-sm font-extrabold truncate">{activeSocialSession.title}</div>
-            <div className="text-[11px] text-emerald-100 tabular-nums">
-              {String(activeSocialSession.session_date)} ·{' '}
-              {String(activeSocialSession.start_time ?? '').slice(0, 5)}–
-              {String(activeSocialSession.end_time ?? '').slice(0, 5)} · Vé{' '}
-              {Math.round(Number(activeSocialSession.member_fee ?? 0)).toLocaleString('vi-VN')}đ
-            </div>
-          </div>
-          <a
-            href={`/social/${activeSocialSession.public_slug}`}
-            className="min-h-[42px] px-4 rounded-xl bg-[#C9A227] hover:bg-[#b8921f] text-[#0F172A] text-xs font-extrabold inline-flex items-center justify-center shrink-0 transition"
-          >
-            Đăng ký 1 chạm
-          </a>
-        </div>
-      )}
       <ClubDetailClient
         club={{
           id: club.id,
@@ -263,24 +298,19 @@ export default async function ClubDetailPage({
           require_member_approval: club.require_member_approval ?? true,
           is_recruiting: club.is_recruiting ?? true,
           location_label: club.location_label ?? null,
-          region_city: (club as { region_city?: string | null }).region_city ?? null,
-          region_district: (club as { region_district?: string | null }).region_district ?? null,
-          home_venue_id: (club as { home_venue_id?: string | null }).home_venue_id ?? null,
-          home_venue_name: (club as { home_venue_name?: string | null }).home_venue_name ?? null,
-          home_maps_url: (club as { home_maps_url?: string | null }).home_maps_url ?? null,
-          lat: (club as { lat?: number | null }).lat ?? null,
-          lng: (club as { lng?: number | null }).lng ?? null,
-          location_source: (club as { location_source?: string | null }).location_source ?? null,
+          region_city: club.region_city ?? null,
+          region_district: club.region_district ?? null,
+          home_venue_id: club.home_venue_id ?? null,
+          home_venue_name: club.home_venue_name ?? null,
+          home_maps_url: club.home_maps_url ?? null,
+          lat: club.lat ?? null,
+          lng: club.lng ?? null,
+          location_source: club.location_source ?? null,
           recruiting_note: club.recruiting_note ?? null,
           chat_wallpaper_url: club.chat_wallpaper_url ?? null,
           permissions: (club.permissions as ClubPermissions | null) ?? DEFAULT_PERMS,
-          is_venue_owner: Boolean((club as { is_venue_owner?: boolean }).is_venue_owner),
-          venue_operating_hours:
-            (club as { venue_operating_hours?: { open?: string; close?: string } | null })
-              .venue_operating_hours ?? null,
-          default_social_fee: Number(
-            (club as { default_social_fee?: number | null }).default_social_fee ?? 50000,
-          ),
+          club_type: 'community',
+          is_venue_owner: false,
         }}
         myUserId={user.id}
         myRole={access.effectiveRole}
@@ -288,7 +318,7 @@ export default async function ClubDetailPage({
         superAdminClubBypassEnabled={superAdminClubBypassEnabled}
         isSystemSuperAdminMode={access.isSystemSuperAdminMode}
         tournaments={tournaments ?? []}
-        initialMembers={formattedMembers}
+        initialMembers={membersWithPhones}
         initialGuests={guests ?? []}
         initialEntitlements={clubEntitlements}
       />

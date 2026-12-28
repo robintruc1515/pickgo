@@ -8,6 +8,7 @@ export interface CachedClubSummary {
   slug: string;
   logo_url: string | null;
   role: string;
+  club_type?: 'community' | 'venue_host';
 }
 
 export interface CachedUserContext {
@@ -59,7 +60,7 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
         () =>
           supabase
             .from('club_members')
-            .select('role, clubs!inner(id, name, slug, logo_url, deleted_at, status)')
+            .select('role, clubs!inner(id, name, slug, logo_url, club_type, is_venue_owner, deleted_at, status)')
             .eq('user_id', user.id)
             .eq('status', 'active')
             .is('clubs.deleted_at', null)
@@ -94,6 +95,8 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
         name: string;
         slug: string;
         logo_url: string | null;
+        club_type?: string | null;
+        is_venue_owner?: boolean | null;
         deleted_at?: string | null;
         status?: string | null;
       } | null;
@@ -104,6 +107,9 @@ export const getCachedUserContext = cache(async (): Promise<CachedUserContext | 
         slug: club.slug,
         logo_url: club.logo_url ?? null,
         role: m.role,
+        club_type: (club.club_type === 'venue_host' || club.is_venue_owner === true
+          ? 'venue_host'
+          : 'community') as 'community' | 'venue_host',
       };
     })
     .filter((c): c is NonNullable<typeof c> => c !== null);

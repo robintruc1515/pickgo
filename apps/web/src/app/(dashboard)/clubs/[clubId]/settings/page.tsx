@@ -6,7 +6,9 @@ import { ClubOptionsPanel, type ClubPermissions } from '@/components/clubs/club-
 import { ClubHonorsAdminPanel } from '@/components/clubs/club-honors-admin-panel';
 import { SuperAdminSystemBanner } from '@/components/clubs/super-admin-system-banner';
 import { ClubPlanStatusCard } from '@/components/clubs/club-plan-status-card';
+import { ClubTypeConversionCard } from '@/components/clubs/ClubTypeConversionCard';
 import { VenueOwnerSettingsCard } from '@/components/venue/VenueOwnerSettingsCard';
+import { resolveClubType } from '@/lib/clubs/club-type';
 import { loadClubEffectiveEntitlements } from '@/lib/clubs/load-club-entitlements';
 
 const DEFAULT_PERMS: ClubPermissions = {
@@ -40,7 +42,7 @@ export default async function ClubSettingsPage({
     (supabase as any)
       .from('clubs')
       .select(
-        'id, name, description, motto, logo_url, chat_wallpaper_url, invite_code, invite_link_enabled, require_member_approval, permissions, location_label, region_city, region_district, home_venue_id, home_venue_name, home_maps_url, lat, lng, location_source, is_venue_owner, venue_operating_hours, default_social_fee',
+        'id, name, description, motto, logo_url, chat_wallpaper_url, invite_code, invite_link_enabled, require_member_approval, permissions, location_label, region_city, region_district, home_venue_id, home_venue_name, home_maps_url, lat, lng, location_source, club_type, is_venue_owner, venue_address, planned_court_count, venue_operating_hours, default_social_fee',
       )
       .eq('id', clubId)
       .single(),
@@ -158,14 +160,17 @@ export default async function ClubSettingsPage({
         clubName={club.name}
         canManagePlan={isStaff}
       />
-      <VenueOwnerSettingsCard
-        clubId={clubId}
-        initialIsVenueOwner={Boolean(club.is_venue_owner)}
-        initialOperatingHours={club.venue_operating_hours ?? null}
-        initialDefaultSocialFee={Number(club.default_social_fee ?? 50000)}
-        initialEntitlements={clubEntitlements}
-        canToggle={access.effectiveRole === 'owner' || isPlatformAdmin}
-      />
+      {resolveClubType(club) === 'venue_host' && (
+        <VenueOwnerSettingsCard
+          clubId={clubId}
+          initialVenueAddress={club.venue_address ?? null}
+          initialPlannedCourtCount={club.planned_court_count ?? null}
+          initialOperatingHours={club.venue_operating_hours ?? null}
+          initialDefaultSocialFee={Number(club.default_social_fee ?? 50000)}
+          initialEntitlements={clubEntitlements}
+          canEdit={isStaff || isPlatformAdmin}
+        />
+      )}
       <ClubOptionsPanel
         club={{
           ...club,
@@ -187,6 +192,14 @@ export default async function ClubSettingsPage({
           recentAwards={recentAwards}
           completedTournaments={tourRes.data ?? []}
           initialEntitlements={clubEntitlements}
+        />
+      )}
+      {(access.effectiveRole === 'owner' || isPlatformAdmin) && (
+        <ClubTypeConversionCard
+          clubId={clubId}
+          clubName={club.name}
+          currentType={resolveClubType(club)}
+          canConvert={access.effectiveRole === 'owner' || isPlatformAdmin}
         />
       )}
     </div>

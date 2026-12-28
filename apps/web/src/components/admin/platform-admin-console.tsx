@@ -247,6 +247,12 @@ export interface AdminClubItem {
   deleted_at?: string | null;
   archived_at?: string | null;
   club_status?: string | null;
+  club_type?: 'community' | 'venue_host';
+  is_venue_owner?: boolean;
+  planned_court_count?: number | null;
+  venue_address?: string | null;
+  active_courts_count?: number;
+  open_social_sessions_count?: number;
   location_label?: string | null;
   region_city?: string | null;
   region_district?: string | null;
@@ -488,7 +494,9 @@ export function PlatformAdminConsole({
   // Clubs filters
   const [clubSearch, setClubSearch] = useState('');
   const [clubPlan, setClubPlan] = useState<ClubPlanFilter>('all');
+  const [clubTypeFilter, setClubTypeFilter] = useState<'all' | 'venue_host' | 'community'>('all');
   const [clubRegionCity, setClubRegionCity] = useState<string>('all');
+  const [convertingClubId, setConvertingClubId] = useState<string | null>(null);
   const [clubOffset, setClubOffset] = useState(0);
   const [clubsLoading, setClubsLoading] = useState(false);
   const [cleanupLoading, setCleanupLoading] = useState(false);
@@ -672,7 +680,13 @@ export function PlatformAdminConsole({
   }, [callRpc, showToast]);
 
   const fetchClubs = useCallback(
-    async (search: string, plan: ClubPlanFilter, offset: number, regionCity = 'all') => {
+    async (
+      search: string,
+      plan: ClubPlanFilter,
+      offset: number,
+      regionCity = 'all',
+      clubType: 'all' | 'venue_host' | 'community' = 'all',
+    ) => {
       if (plan === 'archived') {
         await fetchArchivedClubs();
         return;
@@ -684,6 +698,7 @@ export function PlatformAdminConsole({
         p_limit: PAGE_SIZE,
         p_offset: offset,
         p_region_city: regionCity === 'all' ? null : regionCity,
+        p_club_type: clubType,
       });
       setClubsLoading(false);
       if (error) {
@@ -693,6 +708,35 @@ export function PlatformAdminConsole({
       if (data) setClubsPage(data as AdminClubsPage);
     },
     [callRpc, fetchArchivedClubs, showToast],
+  );
+
+  const handleToggleClubType = useCallback(
+    async (c: AdminClubItem) => {
+      const current = c.club_type === 'venue_host' ? 'venue_host' : 'community';
+      const next = current === 'venue_host' ? 'community' : 'venue_host';
+      setConvertingClubId(c.id);
+      const { error } = await callRpc('convert_club_type', {
+        p_club_id: c.id,
+        p_target_type: next,
+        p_reason: 'Chuyển đổi từ Super Admin Console',
+      });
+      setConvertingClubId(null);
+      if (error) {
+        showToast(
+          'error',
+          error.message.includes('ACTIVE_SOCIAL_SESSION_EXISTS')
+            ? `Không thể chuyển "${c.name}" về CLB Thường khi còn ca Xé vé đang mở.`
+            : `Không đổi được loại hình CLB: ${error.message}`,
+        );
+        return;
+      }
+      showToast(
+        'success',
+        `Đã chuyển "${c.name}" sang ${next === 'venue_host' ? '🏟️ CLB Chủ Sân' : '🏓 CLB Thường'}.`,
+      );
+      await fetchClubs(clubSearch, clubPlan, clubOffset, clubRegionCity, clubTypeFilter);
+    },
+    [callRpc, clubOffset, clubPlan, clubRegionCity, clubSearch, clubTypeFilter, fetchClubs, showToast],
   );
 
   const handleConfirmRestoreClub = useCallback(async () => {
@@ -780,10 +824,10 @@ export function PlatformAdminConsole({
       return;
     }
     const timer = setTimeout(() => {
-      void fetchClubs(clubSearch, clubPlan, clubOffset, clubRegionCity);
+      void fetchClubs(clubSearch, clubPlan, clubOffset, clubRegionCity, clubTypeFilter);
     }, 250);
     return () => clearTimeout(timer);
-  }, [clubSearch, clubPlan, clubRegionCity, clubOffset, fetchClubs]);
+  }, [clubSearch, clubPlan, clubRegionCity, clubTypeFilter, clubOffset, fetchClubs]);
 
   // Debounced ghost search
   const ghostMountRef = useRef(true);
@@ -2055,7 +2099,7 @@ export function PlatformAdminConsole({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <MapPin className="w-3.5 h-3.5 text-[#0F3D2E] shrink-0" />
                 <select
                   value={clubRegionCity}
@@ -2075,6 +2119,34 @@ export function PlatformAdminConsole({
                     </option>
                   ))}
                 </select>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { id: 'all', label: 'Mọi loại hình' },
+                      { id: 'venue_host', label: '🏟️ Chủ Sân' },
+                      { id: 'community', label: '🏓 CLB Thường' },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setClubTypeFilter(t.id);
+                        setClubOffset(0);
+                      }}
+                      className={cn(
+                        'min-h-[34px] px-2.5 rounded-full text-[11px] font-bold whitespace-nowrap transition border',
+                        clubTypeFilter === t.id
+                          ? t.id === 'venue_host'
+                            ? 'bg-[#C9A227] text-[#0F3D2E] border-[#C9A227]'
+                            : 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50',
+                      )}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <button
                 type="button"
@@ -2205,6 +2277,16 @@ export function PlatformAdminConsole({
                           )}
                           <span
                             className={cn(
+                              'rounded-full px-2 py-0.5 text-[10px] font-extrabold border whitespace-nowrap',
+                              c.club_type === 'venue_host'
+                                ? 'bg-[#FEF3C7] text-[#8A6D0B] border-[#C9A227]/60'
+                                : 'bg-emerald-50 text-[#0F3D2E] border-emerald-200',
+                            )}
+                          >
+                            {c.club_type === 'venue_host' ? '🏟️ Chủ Sân' : '🏓 CLB Thường'}
+                          </span>
+                          <span
+                            className={cn(
                               'rounded-full px-2.5 py-0.5 text-[10px] font-extrabold border',
                               c.plan === 'club_pro'
                                 ? 'bg-[#C9A227]/15 text-[#8A6D0B] border-[#C9A227]/40'
@@ -2319,6 +2401,19 @@ export function PlatformAdminConsole({
                       <Crown className="w-3.5 h-3.5 text-[#C9A227]" />
                       <span>Gói Pro</span>
                     </Link>
+                    <button
+                      type="button"
+                      disabled={convertingClubId === c.id}
+                      onClick={() => void handleToggleClubType(c)}
+                      title={
+                        c.club_type === 'venue_host'
+                          ? 'Chuyển về CLB Thường'
+                          : 'Chuyển sang CLB Chủ Sân'
+                      }
+                      className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 transition whitespace-nowrap"
+                    >
+                      <span>{convertingClubId === c.id ? '...' : 'Đổi loại hình'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() =>

@@ -25,6 +25,11 @@ interface NearbyClubsRpcPayload {
     slug: string;
     logo_url: string | null;
     description: string | null;
+    club_type?: 'community' | 'venue_host';
+    planned_court_count?: number | null;
+    venue_address?: string | null;
+    active_courts_count?: number;
+    open_social_sessions_count?: number;
     location_label: string | null;
     region_city: string | null;
     region_district: string | null;
@@ -127,6 +132,7 @@ export default async function ClubsHubPage() {
     slug: c.slug,
     logo_url: c.logo_url,
     role: c.role,
+    club_type: c.club_type ?? 'community',
     planBadge: planBadgeMap.get(c.id) ?? null,
   }));
 
@@ -162,6 +168,11 @@ export default async function ClubsHubPage() {
           slug: r.slug,
           logo_url: r.logo_url ?? null,
           description: r.description ?? null,
+          club_type: (r.club_type === 'venue_host' ? 'venue_host' : 'community') as 'community' | 'venue_host',
+          planned_court_count: r.planned_court_count ?? null,
+          venue_address: r.venue_address ?? null,
+          active_courts_count: Number(r.active_courts_count ?? 0),
+          open_social_sessions_count: Number(r.open_social_sessions_count ?? 0),
           location_label: r.location_label ?? null,
           region_city: r.region_city ?? null,
           region_district: r.region_district ?? null,
