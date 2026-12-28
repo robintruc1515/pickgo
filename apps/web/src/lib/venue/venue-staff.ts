@@ -53,6 +53,7 @@ export interface VenueStaffMemberRow {
   permissions_override: Partial<Record<VenuePermissionKey, boolean>>;
   status: 'active' | 'inactive';
   hired_note: string | null;
+  hourly_rate_vnd?: number | null;
   created_at: string;
   deactivated_at: string | null;
   active_shift: {
@@ -102,6 +103,8 @@ export interface VenueShiftRecordRow {
   cash_in_vnd: number;
   cash_out_vnd: number;
   handover_note: string | null;
+  adjusted_at?: string | null;
+  adjust_reason?: string | null;
   verified_by: string | null;
   verified_by_name: string | null;
   verified_at: string | null;
@@ -505,6 +508,18 @@ export function translateVenueStaffError(message: string | null | undefined): st
   }
   if (message.includes('ITEM_UNAVAILABLE')) {
     return 'Một số món vừa hết hàng. Vui lòng chọn món khác.';
+  }
+  if (message.includes('REASON_REQUIRED')) {
+    return 'Vui lòng nhập lý do chỉnh sửa giờ ca.';
+  }
+  if (message.includes('INVALID_SHIFT_TIME_RANGE')) {
+    return 'Giờ ra phải sau giờ vào và tổng thời lượng ca không vượt quá 24 giờ.';
+  }
+  if (message.includes('FORBIDDEN_OWNER_OR_ADMIN_ONLY')) {
+    return 'Chỉ Chủ CLB hoặc Admin mới có quyền xem bảng lương, sửa đơn giá hoặc chỉnh giờ ca.';
+  }
+  if (message.includes('INVALID_HOURLY_RATE')) {
+    return 'Đơn giá lương/giờ phải lớn hơn hoặc bằng 0.';
   }
   return null;
 }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import QRCode from 'qrcode';
 import {
   CheckCircle2,
@@ -48,6 +49,20 @@ interface VenueStaffManagerProps {
 }
 
 const ASSIGNABLE_ROLES: VenueStaffRole[] = ['venue_manager', 'court_host', 'cashier', 'server'];
+const HOURLY_RATE_PRESETS = [20_000, 25_000, 30_000, 35_000, 40_000] as const;
+
+const VenueMonthlyTimesheetTab = dynamic(
+  () => import('./VenueMonthlyTimesheetTab').then((m) => m.VenueMonthlyTimesheetTab),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+        <Loader2 className="h-5 w-5 animate-spin mx-auto mb-1 text-[#0F3D2E]" />
+        Đang tải bảng chấm công &amp; tính lương...
+      </div>
+    ),
+  },
+);
 
 function formatVnDateShort(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -75,7 +90,7 @@ export function VenueStaffManager({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db = supabase as any;
 
-  const [subTab, setSubTab] = useState<'staff' | 'shifts' | 'invites'>('staff');
+  const [subTab, setSubTab] = useState<'staff' | 'shifts' | 'invites' | 'timesheet'>('staff');
   const [shiftFilter, setShiftFilter] = useState<'closed' | 'open' | 'verified'>('closed');
   const [loading, setLoading] = useState(true);
   const [staff, setStaff] = useState<VenueStaffMemberRow[]>([]);
@@ -91,6 +106,7 @@ export function VenueStaffManager({
   const [inviteTitle, setInviteTitle] = useState('');
   const [inviteOverrides, setInviteOverrides] = useState<Partial<Record<VenuePermissionKey, boolean>>>({});
   const [inviteMaxUses, setInviteMaxUses] = useState(1);
+  const [inviteHourlyRate, setInviteHourlyRate] = useState('');
   const [selectedMemberUserId, setSelectedMemberUserId] = useState('');
   const [creatingInvite, setCreatingInvite] = useState(false);
   const [createdInviteUrl, setCreatedInviteUrl] = useState<string | null>(null);
@@ -100,6 +116,7 @@ export function VenueStaffManager({
   const [editTarget, setEditTarget] = useState<VenueStaffMemberRow | null>(null);
   const [editRole, setEditRole] = useState<VenueStaffRole>('server');
   const [editTitle, setEditTitle] = useState('');
+  const [editHourlyRate, setEditHourlyRate] = useState('');
   const [editOverrides, setEditOverrides] = useState<Partial<Record<VenuePermissionKey, boolean>>>({});
   const [editBusy, setEditBusy] = useState(false);
 
@@ -159,6 +176,7 @@ export function VenueStaffManager({
   const resetInviteSheet = () => {
     setInviteRole('server');
     setInviteTitle('');
+    setInviteHourlyRate('');
     setInviteOverrides({});
     setInviteMaxUses(1);
     setSelectedMemberUserId('');
@@ -204,6 +222,10 @@ export function VenueStaffManager({
         setNotice({ type: 'err', text: 'Vui lòng chọn một thành viên CLB.' });
         return;
       }
+      const rateVal =
+        isTopAdmin && inviteHourlyRate.trim() !== ''
+          ? Math.max(0, Number(inviteHourlyRate.replace(/\D/g, '')) || 0)
+          : null;
       const { error } = await db.rpc('upsert_venue_staff', {
         p_club_id: clubId,
         p_target_user_id: selectedMemberUserId,
@@ -211,6 +233,7 @@ export function VenueStaffManager({
         p_display_title: inviteTitle.trim() || null,
         p_permissions_override: inviteOverrides,
         p_status: 'active',
+        p_hourly_rate_vnd: rateVal,
       });
       setCreatingInvite(false);
       if (error) {
@@ -240,6 +263,10 @@ export function VenueStaffManager({
     if (!editTarget || editBusy) return;
     setEditBusy(true);
     setNotice(null);
+    const rateVal =
+      isTopAdmin && editHourlyRate.trim() !== ''
+        ? Math.max(0, Number(editHourlyRate.replace(/\D/g, '')) || 0)
+        : null;
     const { error } = await db.rpc('upsert_venue_staff', {
       p_club_id: clubId,
       p_target_user_id: editTarget.user_id,
@@ -247,6 +274,7 @@ export function VenueStaffManager({
       p_display_title: editTitle.trim() || null,
       p_permissions_override: editOverrides,
       p_status: editTarget.status,
+      p_hourly_rate_vnd: rateVal,
     });
     setEditBusy(false);
     if (error) {
@@ -414,6 +442,21 @@ export function VenueStaffManager({
         >
           Link mời đang chờ ({invites.length})
         </button>
+        {isTopAdmin && (
+          <button
+            type="button"
+            data-testid="staff-subtab-timesheet"
+            onClick={() => setSubTab('timesheet')}
+            className={cn(
+              'min-h-[40px] px-3.5 rounded-full text-xs font-bold border whitespace-nowrap shrink-0',
+              subTab === 'timesheet'
+                ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                : 'bg-white text-slate-700 border-slate-200',
+            )}
+          >
+            📅 Chấm công &amp; Lương
+          </button>
+        )}
       </div>
 
       {notice && (
@@ -432,7 +475,14 @@ export function VenueStaffManager({
         </div>
       )}
 
-      {loading ? (
+      {subTab === 'timesheet' && isTopAdmin ? (
+        <VenueMonthlyTimesheetTab
+          clubId={clubId}
+          clubSlug={clubSlug}
+          clubName={clubName}
+          hasVenueFeature={hasVenueFeature}
+        />
+      ) : loading ? (
         <div className="py-10 text-center text-xs text-slate-500">
           <Loader2 className="h-5 w-5 animate-spin mx-auto mb-1 text-[#0F3D2E]" />
           Đang tải danh sách nhân sự...
@@ -496,6 +546,11 @@ export function VenueStaffManager({
                               ? `🟢 Đang trực từ ${formatShiftClockTimeVi(m.active_shift.clock_in_at)}`
                               : '⚪ Đang nghỉ'}
                           {overrideCount > 0 && ` • ${overrideCount} quyền lẻ`}
+                          {isTopAdmin && m.hourly_rate_vnd != null && m.hourly_rate_vnd > 0 && (
+                            <span className="ml-1.5 font-extrabold text-[#0F3D2E] tabular-nums">
+                              • {formatVnd(m.hourly_rate_vnd)}/giờ
+                            </span>
+                          )}
                         </p>
                       </div>
                     </div>
@@ -509,6 +564,9 @@ export function VenueStaffManager({
                           setEditTarget(m);
                           setEditRole(m.staff_role);
                           setEditTitle(m.display_title ?? '');
+                          setEditHourlyRate(
+                            m.hourly_rate_vnd != null ? String(m.hourly_rate_vnd) : '',
+                          );
                           setEditOverrides({ ...(m.permissions_override ?? {}) });
                         }}
                         className="flex-1 min-h-[42px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-[#0F3D2E] inline-flex items-center justify-center gap-1.5"
@@ -886,6 +944,39 @@ export function VenueStaffManager({
                   />
                 </label>
 
+                {isTopAdmin && inviteMode === 'club_member' && (
+                  <div className="space-y-1.5">
+                    <label className="block space-y-1 text-xs font-bold text-slate-700">
+                      <span>Đơn giá lương / giờ (đ)</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={inviteHourlyRate}
+                        onChange={(e) => setInviteHourlyRate(e.target.value.replace(/\D/g, ''))}
+                        placeholder="VD: 25000"
+                        className="w-full min-h-[46px] rounded-xl border border-slate-300 px-3 text-base font-bold text-slate-900 tabular-nums"
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {HOURLY_RATE_PRESETS.map((rate) => (
+                        <button
+                          key={rate}
+                          type="button"
+                          onClick={() => setInviteHourlyRate(String(rate))}
+                          className={cn(
+                            'min-h-[34px] rounded-lg border px-2.5 text-[11px] font-bold tabular-nums',
+                            Number(inviteHourlyRate || 0) === rate
+                              ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                              : 'bg-slate-50 text-slate-700 border-slate-200',
+                          )}
+                        >
+                          {formatVnd(rate)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Granular Permission Override Toggles */}
                 <div className="space-y-1.5">
                   <p className="text-xs font-bold text-slate-700">Ghi đè quyền lẻ (tùy chọn)</p>
@@ -990,6 +1081,39 @@ export function VenueStaffManager({
                 className="w-full min-h-[46px] rounded-xl border border-slate-300 px-3 text-base text-slate-900"
               />
             </label>
+
+            {isTopAdmin && (
+              <div className="space-y-1.5">
+                <label className="block space-y-1 text-xs font-bold text-slate-700">
+                  <span>Đơn giá lương / giờ (đ)</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={editHourlyRate}
+                    onChange={(e) => setEditHourlyRate(e.target.value.replace(/\D/g, ''))}
+                    placeholder="VD: 25000"
+                    className="w-full min-h-[46px] rounded-xl border border-slate-300 px-3 text-base font-bold text-slate-900 tabular-nums"
+                  />
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {HOURLY_RATE_PRESETS.map((rate) => (
+                    <button
+                      key={rate}
+                      type="button"
+                      onClick={() => setEditHourlyRate(String(rate))}
+                      className={cn(
+                        'min-h-[34px] rounded-lg border px-2.5 text-[11px] font-bold tabular-nums',
+                        Number(editHourlyRate || 0) === rate
+                          ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                          : 'bg-slate-50 text-slate-700 border-slate-200',
+                      )}
+                    >
+                      {formatVnd(rate)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
               {ALL_VENUE_PERMISSIONS.filter((p) => isTopAdmin || p !== 'manage_staff').map((perm) => {

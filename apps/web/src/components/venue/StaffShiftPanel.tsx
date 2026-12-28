@@ -71,6 +71,38 @@ export function StaffShiftPanel({
   const [handoverNote, setHandoverNote] = useState('');
   const [clockingOut, setClockingOut] = useState(false);
 
+  // Personal monthly timesheet summary (strictly self-only)
+  const [myMonthly, setMyMonthly] = useState<{
+    year: number;
+    month: number;
+    shifts_count: number;
+    total_hours: number;
+    current_hourly_rate_vnd: number;
+    estimated_pay_vnd: number;
+  } | null>(null);
+
+  const loadMyMonthlySummary = useCallback(async () => {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+    }).formatToParts(new Date());
+    const year = Number(parts.find((p) => p.type === 'year')?.value ?? 2026);
+    const month = Number(parts.find((p) => p.type === 'month')?.value ?? 12);
+    const { data } = await db.rpc('get_my_monthly_timesheet_summary', {
+      p_club_id: clubId,
+      p_year: year,
+      p_month: month,
+    });
+    if (data && typeof data === 'object') {
+      setMyMonthly(data);
+    }
+  }, [clubId, db]);
+
+  useEffect(() => {
+    void loadMyMonthlySummary();
+  }, [loadMyMonthlySummary]);
+
   const loadSummary = useCallback(
     async (shiftId: string) => {
       setLoading(true);
@@ -188,6 +220,7 @@ export function StaffShiftPanel({
     setCountedCashInput('');
     setHandoverNote('');
     onShiftChanged?.(null);
+    void loadMyMonthlySummary();
     setNotice({
       type: 'ok',
       text: `Đã gửi bàn giao ca! Chênh lệch: ${varianceInfo.label}. Quản lý đã nhận thông báo chờ duyệt.`,
@@ -403,6 +436,27 @@ export function StaffShiftPanel({
                 ))}
               </div>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* Personal Monthly Timesheet Card (Self-only — zero cross-staff leak) */}
+      {myMonthly && (
+        <div
+          data-testid="my-monthly-timesheet-card"
+          className="rounded-2xl border border-emerald-200 bg-[#ECFDF5] px-4 py-3 text-xs font-bold text-[#0F3D2E] tabular-nums"
+        >
+          📅 Công tháng {String(myMonthly.month).padStart(2, '0')}/{myMonthly.year} của bạn:{' '}
+          <strong>{myMonthly.shifts_count} ca</strong> •{' '}
+          <strong>{Number(myMonthly.total_hours).toLocaleString('vi-VN')} giờ</strong>
+          {(myMonthly.current_hourly_rate_vnd > 0 || myMonthly.estimated_pay_vnd > 0) && (
+            <>
+              {' '}
+              • Tạm tính{' '}
+              <strong className="text-[#165B43]">
+                {formatVnd(myMonthly.estimated_pay_vnd)}
+              </strong>
+            </>
           )}
         </div>
       )}
