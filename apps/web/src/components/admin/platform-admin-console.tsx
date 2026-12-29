@@ -266,6 +266,12 @@ export interface AdminClubItem {
   owner_name: string;
   owner_email: string | null;
   plan: 'free' | 'club_pro';
+  plan_code?: string;
+  effective_plan?: string;
+  is_expired?: boolean;
+  is_trial?: boolean;
+  trial_days_remaining?: number;
+  trial_expired?: boolean;
   subscription_status: string;
   expires_at: string | null;
   member_count: number;
@@ -2287,13 +2293,23 @@ export function PlatformAdminConsole({
                           </span>
                           <span
                             className={cn(
-                              'rounded-full px-2.5 py-0.5 text-[10px] font-extrabold border',
-                              c.plan === 'club_pro'
-                                ? 'bg-[#C9A227]/15 text-[#8A6D0B] border-[#C9A227]/40'
-                                : 'bg-slate-100 text-slate-600 border-slate-200',
+                              'rounded-full px-2.5 py-0.5 text-[10px] font-extrabold border whitespace-nowrap',
+                              c.is_trial && !c.is_expired
+                                ? 'bg-emerald-50 text-[#0F3D2E] border-emerald-200'
+                                : c.plan === 'club_pro'
+                                  ? 'bg-[#C9A227]/15 text-[#8A6D0B] border-[#C9A227]/40'
+                                  : c.is_expired || c.trial_expired
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200',
                             )}
                           >
-                            {c.plan === 'club_pro' ? 'CLUB PRO' : 'FREE'}
+                            {c.is_trial && !c.is_expired
+                              ? 'DÙNG THỬ'
+                              : c.plan === 'club_pro'
+                                ? 'CLUB PRO'
+                                : c.is_expired || c.trial_expired
+                                  ? 'PRO • HẾT HẠN'
+                                  : 'FREE'}
                           </span>
                         </div>
                       </div>

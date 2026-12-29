@@ -50,29 +50,69 @@ export default async function SuperAdminSaasPage() {
     );
   }
 
-  const [{ data: clubs }, { data: subs }, { data: tours }, { data: passes }] = await Promise.all([
+  const [{ data: clubs }, { data: ents }, { data: tours }, { data: passes }] = await Promise.all([
     supabase
       .from('clubs')
       .select('id, name, slug')
       .is('deleted_at', null)
       .neq('status', 'archived')
       .order('created_at', { ascending: false }),
-    supabase.from('club_subscriptions').select('club_id, plan, status'),
-    supabase.from('tournaments').select('id, name, club_id, clubs!tournaments_club_id_fkey(name)').order('created_at', { ascending: false }),
+    (
+      supabase as unknown as {
+        from: (table: string) => {
+          select: (cols: string) => Promise<{
+            data: Array<{
+              club_id: string;
+              plan_code: string | null;
+              status: string | null;
+              is_trial: boolean | null;
+              expires_at: string | null;
+            }> | null;
+          }>;
+        };
+      }
+    )
+      .from('club_entitlements')
+      .select('club_id, plan_code, status, is_trial, expires_at'),
+    supabase
+      .from('tournaments')
+      .select('id, name, club_id, clubs!tournaments_club_id_fkey(name)')
+      .order('created_at', { ascending: false }),
     supabase.from('tournament_passes').select('tournament_id, is_active'),
   ]);
 
-  const subMap = new Map((subs ?? []).map((s) => [s.club_id, s]));
+  const nowMs = Date.now();
+  const entMap = new Map((ents ?? []).map((e) => [e.club_id, e]));
   const passSet = new Set((passes ?? []).filter((p) => p.is_active).map((p) => p.tournament_id));
 
   const clubItems = (clubs ?? []).map((c) => {
-    const sub = subMap.get(c.id);
+    const ent = entMap.get(c.id);
+    const rawPlan = (ent?.plan_code ?? 'free').trim().toLowerCase();
+    const planCode = rawPlan === 'club_pro' ? 'pro' : rawPlan;
+    const status = (ent?.status ?? 'active').trim().toLowerCase();
+    const isTrial = Boolean(ent?.is_trial);
+    const expiresAt = ent?.expires_at ?? null;
+    const isExpired =
+      planCode !== 'free' &&
+      (status === 'expired' ||
+        status === 'suspended' ||
+        (expiresAt !== null && new Date(expiresAt).getTime() <= nowMs));
+    const trialExpired = isTrial && isExpired;
+    const effectivePlan = status === 'suspended' || isExpired ? 'free' : planCode;
     return {
       id: c.id,
       name: c.name,
       slug: c.slug,
-      plan: (sub?.plan === 'club_pro' && sub?.status === 'active' ? 'club_pro' : 'free') as 'free' | 'club_pro',
-      status: sub?.status ?? 'active',
+      plan: (effectivePlan === 'pro' || effectivePlan === 'enterprise' ? 'club_pro' : 'free') as
+        | 'free'
+        | 'club_pro',
+      plan_code: planCode,
+      effective_plan: effectivePlan,
+      is_expired: isExpired,
+      is_trial: isTrial,
+      trial_expired: trialExpired,
+      expires_at: expiresAt,
+      status,
     };
   });
 

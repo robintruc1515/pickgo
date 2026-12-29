@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Crown, Ticket, CheckCircle2, Loader2, ShieldCheck } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { invalidateClubEntitlements } from '@/hooks/use-club-entitlements';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -13,6 +14,12 @@ interface ClubSubItem {
   name: string;
   slug: string;
   plan: 'free' | 'club_pro';
+  plan_code?: string;
+  effective_plan?: string;
+  is_expired?: boolean;
+  is_trial?: boolean;
+  trial_expired?: boolean;
+  expires_at?: string | null;
   status: string;
 }
 
@@ -41,19 +48,26 @@ export function SaasAdminClient({
     setMsg('');
     const nextPlan = club.plan === 'club_pro' ? 'free' : 'club_pro';
 
-    const { error } = await supabase.from('club_subscriptions').upsert(
-      {
-        club_id: club.id,
-        plan: nextPlan,
-        status: 'active',
-      },
-      { onConflict: 'club_id' },
-    );
+    const { error } = await (
+      supabase as unknown as {
+        rpc: (
+          fn: string,
+          args: Record<string, unknown>,
+        ) => Promise<{ data: unknown; error: { message: string } | null }>;
+      }
+    ).rpc('admin_set_club_entitlement', {
+      p_club_id: club.id,
+      p_plan_code: nextPlan === 'club_pro' ? 'pro' : 'free',
+      p_status: 'active',
+      p_expires_at: null,
+      p_feature_overrides: {},
+    });
 
     setBusyId(null);
     if (error) {
       setMsg(`Lỗi: ${error.message}`);
     } else {
+      invalidateClubEntitlements(club.id);
       setMsg(`Đã cập nhật ${club.name} sang gói ${nextPlan === 'club_pro' ? 'Club Pro' : 'Free'}.`);
       router.refresh();
     }
@@ -124,8 +138,22 @@ export function SaasAdminClient({
                 <div className="text-xs text-gray-500">/{club.slug}</div>
               </div>
               <div className="flex items-center gap-3">
-                <Badge variant={club.plan === 'club_pro' ? 'success' : 'default'}>
-                  {club.plan === 'club_pro' ? 'Club Pro' : 'Free (≤16 VĐV)'}
+                <Badge
+                  variant={
+                    club.plan === 'club_pro'
+                      ? 'success'
+                      : club.is_expired || club.trial_expired
+                        ? 'danger'
+                        : 'default'
+                  }
+                >
+                  {club.is_trial && !club.is_expired
+                    ? 'DÙNG THỬ'
+                    : club.plan === 'club_pro'
+                      ? 'CLUB PRO'
+                      : club.is_expired || club.trial_expired
+                        ? 'PRO • HẾT HẠN'
+                        : 'FREE (≤16 VĐV)'}
                 </Badge>
                 <Button
                   type="button"

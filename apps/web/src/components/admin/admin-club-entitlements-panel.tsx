@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { invalidateClubEntitlements } from '@/hooks/use-club-entitlements';
 import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import { cn } from '@/lib/utils';
 
@@ -290,7 +291,9 @@ export function AdminClubEntitlementsPanel({
       return;
     }
     const clubName = editingClub.club_name;
+    const updatedClubId = editingClub.club_id;
     setEditingClub(null);
+    invalidateClubEntitlements(updatedClubId);
     onToast('success', `Đã lưu gói & quyền tính năng cho CLB ${clubName}.`);
     await Promise.all([fetchData(planFilter, clubSearch), onChanged?.()]);
   };

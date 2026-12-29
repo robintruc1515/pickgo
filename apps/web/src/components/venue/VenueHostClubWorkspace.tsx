@@ -568,9 +568,9 @@ export function VenueHostClubWorkspace({
                 {entitlements?.is_trial &&
                 (entitlements.trial_days_remaining ?? 0) > 0 &&
                 !entitlements.is_expired
-                  ? `🎁 Dùng thử • ${entitlements.trial_days_remaining} ngày`
+                  ? `🎁 Dùng thử • Còn ${entitlements.trial_days_remaining} ngày`
                   : hasVenueFeature
-                    ? '💎 Pro'
+                    ? '✓ Đang vận hành • CLB Pro'
                     : entitlements?.trial_expired
                       ? '🔒 Hết dùng thử'
                       : entitlements?.is_expired
@@ -667,33 +667,37 @@ export function VenueHostClubWorkspace({
           </div>
         )}
 
-      {/* Expired Trial / Expired Pro Read-Only Banner */}
-      {isStaff && !hasVenueFeature && (hasHistoricalData || entitlements?.trial_expired) && (
-        <div
-          data-testid="venue-expired-readonly-banner"
-          className="mx-3 md:mx-0 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-950 flex flex-wrap items-center justify-between gap-2.5 shadow-xs"
-        >
-          <div className="flex items-start gap-2 min-w-0 flex-1">
-            <Lock className="h-4 w-4 shrink-0 text-[#D97706] mt-0.5" />
-            <span>
-              {entitlements?.trial_expired
-                ? '🔒 Gói dùng thử 7 ngày đã kết thúc — Dữ liệu sân, ca xé vé và đối soát doanh thu vẫn được lưu an toàn ở chế độ Chỉ xem.'
-                : 'Gói CLB Pro đã hết hạn — Dữ liệu Cụm Sân, ca Xé vé & đối soát Doanh thu đang ở chế độ Chỉ xem.'}
-            </span>
+      {/* Expired Trial / Expired Pro / Free Historical Read-Only Banner */}
+      {isStaff &&
+        !hasVenueFeature &&
+        (hasHistoricalData || Boolean(entitlements?.trial_expired) || Boolean(entitlements?.is_expired)) && (
+          <div
+            data-testid="venue-expired-readonly-banner"
+            className="mx-3 md:mx-0 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-bold text-amber-950 flex flex-wrap items-center justify-between gap-2.5 shadow-xs"
+          >
+            <div className="flex items-start gap-2 min-w-0 flex-1">
+              <Lock className="h-4 w-4 shrink-0 text-[#D97706] mt-0.5" />
+              <span>
+                {entitlements?.trial_expired
+                  ? '🔒 Gói dùng thử 7 ngày đã kết thúc — Dữ liệu sân, ca xé vé và đối soát doanh thu vẫn được lưu an toàn ở chế độ Chỉ xem.'
+                  : entitlements?.is_expired
+                    ? 'Gói CLB Pro đã hết hạn — Dữ liệu Cụm Sân, ca Xé vé & đối soát Doanh thu đang ở chế độ Chỉ xem.'
+                    : 'CLB đang dùng gói Free — Dữ liệu Cụm Sân lịch sử đang ở chế độ Chỉ xem.'}
+              </span>
+            </div>
+            {isTopAdmin && showWebUpgradeCta ? (
+              <button
+                type="button"
+                onClick={() => setUpgradeOpen(true)}
+                className="min-h-[40px] rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-extrabold text-white hover:bg-[#165B43] shrink-0"
+              >
+                {entitlements?.is_expired && !entitlements?.trial_expired ? 'Gia hạn ngay' : 'Nâng cấp Pro'}
+              </button>
+            ) : (
+              <span className="text-[11px] font-semibold text-amber-900">Quản lý gói trên web</span>
+            )}
           </div>
-          {isTopAdmin && showWebUpgradeCta ? (
-            <button
-              type="button"
-              onClick={() => setUpgradeOpen(true)}
-              className="min-h-[40px] rounded-xl bg-[#0F3D2E] px-3.5 text-xs font-extrabold text-white hover:bg-[#165B43] shrink-0"
-            >
-              {entitlements?.trial_expired ? 'Nâng cấp Pro' : 'Gia hạn ngay'}
-            </button>
-          ) : (
-            <span className="text-[11px] font-semibold text-amber-900">Quản lý gói trên web</span>
-          )}
-        </div>
-      )}
+        )}
 
       {/* Primary Tabs Bar */}
       <nav
