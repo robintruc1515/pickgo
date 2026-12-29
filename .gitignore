@@ -17,3 +17,15 @@ apps/web/public/sw.js.map
 .env*
 !.env.example
 tmp/
+
+# Android TWA secrets & build artifacts (TUYỆT ĐỐI KHÔNG COMMIT)
+*.keystore
+*.jks
+*.aab
+*.apk
+android-twa/app/build/
+android-twa/build/
+android-twa/.gradle/
+android-twa/KEYSTORE_BACKUP_DO_NOT_COMMIT.txt
+android-twa/keystore.properties
+android-twa/local.properties

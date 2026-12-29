@@ -1,0 +1,51 @@
+{
+  "packageId": "live.pickgo.app",
+  "host": "pickgo.live",
+  "name": "PickGo - Quản lý CLB & Giải Pickleball",
+  "launcherName": "PickGo",
+  "display": "standalone",
+  "themeColor": "#0F3D2E",
+  "themeColorDark": "#0F3D2E",
+  "navigationColor": "#FFFFFF",
+  "navigationColorDark": "#0F3D2E",
+  "navigationDividerColor": "#000000",
+  "navigationDividerColorDark": "#000000",
+  "backgroundColor": "#0F3D2E",
+  "enableNotifications": true,
+  "startUrl": "/?source=twa",
+  "iconUrl": "https://pickgo.live/icons/icon-512x512.png",
+  "maskableIconUrl": "https://pickgo.live/icons/icon-512x512.png",
+  "monochromeIconUrl": "",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "android"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://pickgo.live/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {
+    "locationDelegation": {
+      "enabled": true
+    },
+    "playBilling": {
+      "enabled": false
+    }
+  },
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://pickgo.live/",
+  "minSdkVersion": 24,
+  "orientation": "portrait",
+  "fingerprints": [],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "appVersion": "1.0.0"
+}
