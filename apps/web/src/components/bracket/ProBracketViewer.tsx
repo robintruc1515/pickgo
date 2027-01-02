@@ -4,18 +4,11 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import dynamic from 'next/dynamic';
 import {
   AlertTriangle,
-  ArrowRight,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Image as ImageIcon,
+  Download,
   Maximize2,
   Minimize2,
-  Moon,
   RefreshCw,
-  Sun,
-  Trophy,
-  Users,
   WifiOff,
   X,
   ZoomIn,
@@ -28,7 +21,6 @@ import {
   type TeamBattleSubMatchInput,
 } from '@tournament-os/engine';
 import { createClient } from '@/lib/supabase/client';
-import { resolveMediaUrl } from '@/lib/media/storage-adapter';
 import type {
   BracketMatchItem,
   BracketTeamItem,
@@ -39,21 +31,13 @@ import type { TeamBattleSubMatchRow } from '@/components/tournaments/team-battle
 import {
   buildBracketWingColumns,
   computeBracketConnectors,
-  formatBracketParticipantBadge,
-  isFestiveBracketTournament,
+  computeLinearBracketConnectors,
+  formatBracketMatchMetaLine,
   resolveBracketCardTier,
   sanitizeBracketSlotLabel,
-  type BracketArenaTheme,
   type BracketCardRect,
-  type BracketCardTier,
+  type BracketWingColumn,
 } from '@/lib/bracket/premium-bracket';
-import {
-  ArenaBackdropDecor,
-  BronzeMedal3Svg,
-  ChampionshipTrophySvg,
-  LaurelWreathSvg,
-  TeamShieldSvg,
-} from '@/components/bracket/BracketVisuals';
 import { BracketConnectorsSvg } from '@/components/bracket/BracketConnectorsSvg';
 
 const BracketExportModal = dynamic(
@@ -61,7 +45,11 @@ const BracketExportModal = dynamic(
   { ssr: false },
 );
 
-const BRACKET_THEME_STORAGE_KEY = 'pickgo_bracket_theme_v1';
+export interface BracketCategoryOption {
+  id: string;
+  name: string;
+  teamCount?: number;
+}
 
 export interface ProBracketViewerProps {
   state: PublicBracketAndDrawState;
@@ -72,6 +60,10 @@ export interface ProBracketViewerProps {
   tournamentLogoUrl?: string | null;
   clubLogoUrl?: string | null;
   teamSubMatches?: TeamBattleSubMatchRow[];
+  categoryOptions?: BracketCategoryOption[];
+  selectedCategoryId?: string;
+  onSelectCategory?: (categoryId: string) => void;
+  matchTimeById?: Map<string, string | null>;
   onRefresh?: () => Promise<unknown> | void;
 }
 
@@ -85,7 +77,7 @@ interface GroupStandingRow {
 }
 
 function getScoreSummary(m: BracketMatchItem): { s1: string; s2: string } {
-  if (!m.game_scores || m.game_scores.length === 0) return { s1: '—', s2: '—' };
+  if (!m.game_scores || m.game_scores.length === 0) return { s1: '–', s2: '–' };
   if (m.game_scores.length === 1) {
     return {
       s1: String(m.game_scores[0]!.team1_score),
@@ -97,6 +89,20 @@ function getScoreSummary(m: BracketMatchItem): { s1: string; s2: string } {
   return { s1: String(w1), s2: String(w2) };
 }
 
+function getRoundDisplayLabel(
+  round: number,
+  finalRound: number,
+  hasThirdPlace: boolean,
+  matches: BracketMatchItem[],
+): string {
+  if (round === finalRound) {
+    return hasThirdPlace ? 'Chung kết & Hạng 3' : 'Chung kết';
+  }
+  if (round === finalRound - 1) return 'Bán kết';
+  const metaName = matches[0]?.bracket_meta?.round_name?.trim();
+  return metaName || `Vòng ${round}`;
+}
+
 export function ProBracketViewer({
   state,
   isAdmin = false,
@@ -106,16 +112,18 @@ export function ProBracketViewer({
   tournamentLogoUrl = null,
   clubLogoUrl = null,
   teamSubMatches = [],
+  categoryOptions,
+  selectedCategoryId,
+  onSelectCategory,
+  matchTimeById,
   onRefresh,
 }: ProBracketViewerProps) {
   const supabase = createClient();
   const [highlightedTeamId, setHighlightedTeamId] = useState<string | null>(null);
+  const [showGroupsTab, setShowGroupsTab] = useState<boolean>(false);
   const [activeRound, setActiveRound] = useState<number>(1);
   const [fullTreeMobile, setFullTreeMobile] = useState<boolean>(false);
   const [zoom, setZoom] = useState<number>(1);
-  const [theme, setTheme] = useState<BracketArenaTheme>('arena');
-  const [groupsExpanded, setGroupsExpanded] = useState<boolean>(false);
-  const [logoImgError, setLogoImgError] = useState<boolean>(false);
   const [exportOpen, setExportOpen] = useState<boolean>(false);
   const [syncBusy, setSyncBusy] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -128,55 +136,35 @@ export function ProBracketViewer({
   const [editBusy, setEditBusy] = useState<boolean>(false);
   const [editErr, setEditErr] = useState<string | null>(null);
 
-  // Refs & layout state for SVG connector lines
+  // Desktop / Full-Tree SVG connector refs & layout
   const bracketCanvasRef = useRef<HTMLDivElement | null>(null);
   const cardElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const [connectorLayout, setConnectorLayout] = useState<{
     width: number;
     height: number;
     rects: Map<string, BracketCardRect>;
-  }>({
-    width: 0,
-    height: 0,
-    rects: new Map(),
-  });
+  }>({ width: 0, height: 0, rects: new Map() });
 
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(BRACKET_THEME_STORAGE_KEY);
-      if (saved === 'light' || saved === 'arena') {
-        setTheme(saved);
-      }
-    } catch {
-      // ignore storage errors
-    }
-
-    const onThemeEvent = (ev: Event) => {
-      const detail = (ev as CustomEvent<BracketArenaTheme>).detail;
-      if (detail === 'arena' || detail === 'light') {
-        setTheme(detail);
-      }
-    };
-    window.addEventListener('pickgo-arena-theme-change', onThemeEvent);
-    return () => window.removeEventListener('pickgo-arena-theme-change', onThemeEvent);
-  }, []);
-
-  const toggleTheme = () => {
-    const next: BracketArenaTheme = theme === 'arena' ? 'light' : 'arena';
-    setTheme(next);
-    try {
-      window.localStorage.setItem(BRACKET_THEME_STORAGE_KEY, next);
-    } catch {
-      // ignore storage errors
-    }
-    window.dispatchEvent(new CustomEvent('pickgo-arena-theme-change', { detail: next }));
-  };
+  // Mobile Round-by-Round Peek SVG connector refs & layout
+  const mobileScrollRef = useRef<HTMLDivElement | null>(null);
+  const mobileCanvasRef = useRef<HTMLDivElement | null>(null);
+  const mobileColRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const mobileCardElMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const [mobileConnectorLayout, setMobileConnectorLayout] = useState<{
+    width: number;
+    height: number;
+    rects: Map<string, BracketCardRect>;
+  }>({ width: 0, height: 0, rects: new Map() });
 
   const safeTeams = useMemo(() => safeArray(state?.teams), [state?.teams]);
   const safeMatches = useMemo(() => safeArray(state?.matches), [state?.matches]);
   const safeGroups = useMemo(() => safeArray(state?.groups), [state?.groups]);
 
   const teamMap = useMemo(() => new Map(safeTeams.map((t) => [t.id, t])), [safeTeams]);
+  const activeTeamCount = useMemo(
+    () => safeTeams.filter((t) => !t.withdrawn).length,
+    [safeTeams],
+  );
 
   const groupMatches = useMemo(
     () => safeMatches.filter((m) => m.group_id !== null),
@@ -197,11 +185,19 @@ export function ProBracketViewer({
     thirdPlaceMatch,
   } = useMemo(() => buildBracketWingColumns(koMatches), [koMatches]);
 
-  useEffect(() => {
-    if (roundNumbers.length > 0 && !roundNumbers.includes(activeRound)) {
-      setActiveRound(roundNumbers[0]!);
-    }
-  }, [activeRound, roundNumbers]);
+  const mobileRoundColumns = useMemo<BracketWingColumn[]>(() => {
+    return roundNumbers.map((r) => {
+      const roundItems = koMatches
+        .filter((m) => (m.bracket_round ?? m.round) === r)
+        .sort((a, b) => {
+          const aThird = a.bracket_meta?.is_third_place ? 1 : 0;
+          const bThird = b.bracket_meta?.is_third_place ? 1 : 0;
+          if (aThird !== bThird) return aThird - bThird;
+          return (a.bracket_position ?? a.match_index) - (b.bracket_position ?? b.match_index);
+        });
+      return { round: r, matches: roundItems };
+    });
+  }, [koMatches, roundNumbers]);
 
   const isTeamBattleEvent = Boolean(
     state.event.team_battle_config &&
@@ -209,29 +205,21 @@ export function ProBracketViewer({
       (state.event.team_battle_config as Record<string, unknown>).enabled === true,
   );
 
-  const isFestive = useMemo(
-    () => isFestiveBracketTournament(state.event.tournament_name, state.event.start_date),
-    [state.event.start_date, state.event.tournament_name],
-  );
+  const hasGroupStage =
+    !hideGroupStage &&
+    (state.event.format === 'rr_to_ko' || state.event.format === 'round_robin_knockout') &&
+    safeGroups.length > 0;
 
-  const resolvedLogoUrl = useMemo(
-    () =>
-      resolveMediaUrl(tournamentLogoUrl) ||
-      resolveMediaUrl(clubLogoUrl) ||
-      resolveMediaUrl(state.event.club_logo_url) ||
-      null,
-    [clubLogoUrl, state.event.club_logo_url, tournamentLogoUrl],
-  );
-
-  const participantBadgeText = useMemo(
-    () =>
-      formatBracketParticipantBadge(safeTeams, {
-        teamSize: state.event.team_size,
-        isTeamBattle: isTeamBattleEvent,
-        categoryType: state.event.category_type,
-      }),
-    [isTeamBattleEvent, safeTeams, state.event.category_type, state.event.team_size],
-  );
+  useEffect(() => {
+    if (roundNumbers.length > 0 && !roundNumbers.includes(activeRound)) {
+      setActiveRound(roundNumbers[0]!);
+    }
+    if (koMatches.length === 0 && hasGroupStage) {
+      setShowGroupsTab(true);
+    } else if (koMatches.length > 0 && showGroupsTab && !hasGroupStage) {
+      setShowGroupsTab(false);
+    }
+  }, [activeRound, hasGroupStage, koMatches.length, roundNumbers, showGroupsTab]);
 
   // Live Group Standings
   const groupStandings = useMemo(() => {
@@ -263,12 +251,13 @@ export function ProBracketViewer({
         return { team, played, wins, losses, diff, points: wins * 2 };
       });
 
-      rows.sort((a, b) => b.wins - a.wins || b.diff - a.diff || a.team.name.localeCompare(b.team.name));
+      rows.sort(
+        (a, b) => b.wins - a.wins || b.diff - a.diff || a.team.name.localeCompare(b.team.name),
+      );
       return { group: g, rows };
     });
   }, [groupMatches, safeGroups, teamMap]);
 
-  // Path Highlighting helper
   const highlightedMatchIds = useMemo(() => {
     if (!highlightedTeamId) return new Set<string>();
     const set = new Set<string>();
@@ -280,7 +269,6 @@ export function ProBracketViewer({
     return set;
   }, [highlightedTeamId, koMatches]);
 
-  // Group sub-matches by parent match for Team Battle live hints (2-1 -> Game 4)
   const subMatchesByParent = useMemo(() => {
     const map = new Map<string, TeamBattleSubMatchRow[]>();
     for (const sm of teamSubMatches) {
@@ -291,6 +279,7 @@ export function ProBracketViewer({
     return map;
   }, [teamSubMatches]);
 
+  // Measure desktop / full-tree connectors
   const measureConnectors = useCallback(() => {
     const container = bracketCanvasRef.current;
     if (!container) return;
@@ -319,14 +308,62 @@ export function ProBracketViewer({
     });
   }, [fullTreeMobile, zoom]);
 
+  // Measure mobile peek connectors
+  const measureMobileConnectors = useCallback(() => {
+    const container = mobileCanvasRef.current;
+    if (!container) return;
+    const cRect = container.getBoundingClientRect();
+    if (cRect.width === 0 || cRect.height === 0) return;
+
+    const rects = new Map<string, BracketCardRect>();
+    mobileCardElMapRef.current.forEach((el, matchId) => {
+      if (!el || !el.isConnected) return;
+      const eRect = el.getBoundingClientRect();
+      if (eRect.width === 0 || eRect.height === 0) return;
+      rects.set(matchId, {
+        left: eRect.left - cRect.left,
+        top: eRect.top - cRect.top,
+        width: eRect.width,
+        height: eRect.height,
+      });
+    });
+
+    setMobileConnectorLayout({
+      width: container.scrollWidth || container.offsetWidth,
+      height: container.scrollHeight || container.offsetHeight,
+      rects,
+    });
+  }, []);
+
   useLayoutEffect(() => {
     measureConnectors();
-    const container = bracketCanvasRef.current;
-    if (!container || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => measureConnectors());
-    ro.observe(container);
-    return () => ro.disconnect();
-  }, [measureConnectors, koMatches, theme, tvMode, fullTreeMobile, groupsExpanded, highlightedTeamId]);
+    measureMobileConnectors();
+    const cleanups: Array<() => void> = [];
+    if (typeof ResizeObserver !== 'undefined') {
+      if (bracketCanvasRef.current) {
+        const ro = new ResizeObserver(() => measureConnectors());
+        ro.observe(bracketCanvasRef.current);
+        cleanups.push(() => ro.disconnect());
+      }
+      if (mobileCanvasRef.current) {
+        const ro = new ResizeObserver(() => measureMobileConnectors());
+        ro.observe(mobileCanvasRef.current);
+        cleanups.push(() => ro.disconnect());
+      }
+    }
+    return () => {
+      for (const fn of cleanups) fn();
+    };
+  }, [
+    measureConnectors,
+    measureMobileConnectors,
+    koMatches,
+    tvMode,
+    fullTreeMobile,
+    showGroupsTab,
+    highlightedTeamId,
+    activeRound,
+  ]);
 
   const svgConnectors = useMemo(
     () =>
@@ -347,6 +384,45 @@ export function ProBracketViewer({
       thirdPlaceMatch,
     ],
   );
+
+  const mobileSvgConnectors = useMemo(
+    () =>
+      computeLinearBracketConnectors(
+        mobileRoundColumns,
+        mobileConnectorLayout.rects,
+        highlightedMatchIds,
+      ),
+    [highlightedMatchIds, mobileConnectorLayout.rects, mobileRoundColumns],
+  );
+
+  const handleSelectRoundPill = (round: number) => {
+    setShowGroupsTab(false);
+    setActiveRound(round);
+    if (!fullTreeMobile && !tvMode) {
+      window.requestAnimationFrame(() => {
+        const colEl = mobileColRefs.current.get(round);
+        colEl?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+      });
+    }
+  };
+
+  const handleMobileScroll = () => {
+    const scroller = mobileScrollRef.current;
+    if (!scroller) return;
+    const scrollLeft = scroller.scrollLeft;
+    let closestRound = roundNumbers[0] ?? 1;
+    let minDist = Number.POSITIVE_INFINITY;
+    mobileColRefs.current.forEach((el, r) => {
+      const dist = Math.abs(el.offsetLeft - scrollLeft);
+      if (dist < minDist) {
+        minDist = dist;
+        closestRound = r;
+      }
+    });
+    if (closestRound !== activeRound) {
+      setActiveRound(closestRound);
+    }
+  };
 
   const safetyCheck = useMemo(() => {
     if (!editingMatch) return null;
@@ -436,69 +512,10 @@ export function ProBracketViewer({
     await onRefresh?.();
   };
 
-  const renderTierBanner = (tier: BracketCardTier, label: string) => {
-    if (tier === 'final') {
-      return (
-        <div className="mb-2 flex flex-col items-center">
-          <ChampionshipTrophySvg className="w-9 h-9 drop-shadow-[0_0_16px_rgba(245,197,66,0.75)] -mb-1" />
-          <div className="relative inline-flex items-center justify-center">
-            <span
-              aria-hidden="true"
-              className="hidden sm:block h-3.5 w-3 -mr-1.5 bg-[#9F1239] border-y border-l border-[#F5C542]/70 skew-y-12 rounded-l-xs"
-            />
-            <span className="relative z-10 rounded-full bg-gradient-to-b from-[#C81E3A] to-[#7F0E22] border border-[#F5C542] px-5 py-1 text-[11px] font-black uppercase tracking-wider text-white shadow-[0_0_18px_rgba(200,30,58,0.65)]">
-              {label}
-            </span>
-            <span
-              aria-hidden="true"
-              className="hidden sm:block h-3.5 w-3 -ml-1.5 bg-[#9F1239] border-y border-r border-[#F5C542]/70 -skew-y-12 rounded-r-xs"
-            />
-          </div>
-        </div>
-      );
-    }
-
-    if (tier === 'third_place') {
-      return (
-        <div className="mb-2 flex items-center justify-center gap-1.5">
-          <LaurelWreathSvg className="w-4 h-4 text-[#D4934A]" />
-          <BronzeMedal3Svg className="w-6 h-6 shrink-0" />
-          <span className="rounded-full bg-gradient-to-b from-[#7C2D12] to-[#431407] border border-[#D4934A]/80 px-3 py-0.5 text-[10.5px] font-black uppercase tracking-wider text-[#FDE68A] shadow-[0_0_14px_rgba(212,147,74,0.4)]">
-            {label}
-          </span>
-          <LaurelWreathSvg mirror className="w-4 h-4 text-[#D4934A]" />
-        </div>
-      );
-    }
-
-    if (tier === 'semifinal') {
-      return (
-        <div className="mb-2 flex items-center justify-center gap-1">
-          <LaurelWreathSvg className="w-4 h-4 text-[#F5C542]" />
-          <span className="rounded-full bg-gradient-to-b from-[#1E88E5] to-[#0D47A1] border border-sky-300/80 px-4 py-1 text-[11px] font-black uppercase tracking-wider text-white shadow-[0_0_16px_rgba(56,189,248,0.5)]">
-            {label}
-          </span>
-          <LaurelWreathSvg mirror className="w-4 h-4 text-[#F5C542]" />
-        </div>
-      );
-    }
-
-    return (
-      <div className="mb-2 flex items-center justify-center">
-        <span
-          className={`rounded-full px-3.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider ${
-            theme === 'arena'
-              ? 'border border-sky-300/40 bg-sky-950/60 text-sky-200'
-              : 'border border-slate-300 bg-slate-100 text-[#0F3D2E]'
-          }`}
-        >
-          {label}
-        </span>
-      </div>
-    );
-  };
-
-  const renderMatchCard = (m: BracketMatchItem, registerRef = false) => {
+  const renderMatchCard = (
+    m: BracketMatchItem,
+    registerMode: 'desktop' | 'mobile' | 'none' = 'none',
+  ) => {
     const t1 = m.team1_id ? teamMap.get(m.team1_id) : null;
     const t2 = m.team2_id ? teamMap.get(m.team2_id) : null;
     const labelA = sanitizeBracketSlotLabel(
@@ -515,6 +532,7 @@ export function ProBracketViewer({
     const isHighlighted = highlightedTeamId !== null && highlightedMatchIds.has(m.id);
     const isDimmed = highlightedTeamId !== null && !highlightedMatchIds.has(m.id);
     const tier = resolveBracketCardTier(m, finalRound);
+    const metaLine = formatBracketMatchMetaLine(m, matchTimeById?.get(m.id) ?? null);
     const resolutionText =
       (m.resolution_note ?? m.bracket_meta?.resolution_note ?? '').trim() || null;
 
@@ -524,7 +542,6 @@ export function ProBracketViewer({
     const isPointDiffWin = m.bracket_meta?.resolution_method === 'total_point_diff' && hasTotalPts;
     const needsZeroDiffDecision = Boolean(m.bracket_meta?.needs_playoff_or_draw);
 
-    // Optional live Game 4 hint when 2-1 in Team Battle KO
     const childSubs = subMatchesByParent.get(m.id) ?? [];
     let game4HintText: string | null = null;
     if (isTeamBattleEvent && !isCompleted && childSubs.length > 0) {
@@ -556,43 +573,25 @@ export function ProBracketViewer({
       game4HintText = hint?.text ?? null;
     }
 
-    const isArena = theme === 'arena';
-
-    const cardSurfaceClass = isArena
-      ? tier === 'final'
-        ? 'bg-gradient-to-b from-[#541118]/95 via-[#300B12]/95 to-[#1E080D]/95 border-2 border-[#F5C542] shadow-lg md:shadow-[0_0_38px_rgba(245,197,66,0.42),inset_0_0_20px_rgba(245,197,66,0.15)]'
-        : tier === 'semifinal'
-          ? 'bg-gradient-to-b from-[#0E2A56]/95 to-[#071836]/95 border-2 border-sky-400/80 shadow-md md:shadow-[0_0_24px_rgba(56,189,248,0.32)]'
-          : tier === 'third_place'
-            ? 'bg-gradient-to-b from-[#2E1E16]/95 to-[#1A120E]/95 border-2 border-[#D4934A]/80 shadow-md md:shadow-[0_0_22px_rgba(212,147,74,0.28)]'
-            : 'bg-[#0B1C38]/95 md:bg-[#0B1C38]/85 md:backdrop-blur-md border border-sky-400/35 shadow-sm md:shadow-md'
-      : tier === 'final'
-        ? 'bg-[#FFFDF5] border-2 border-[#C9A227] shadow-lg'
-        : tier === 'semifinal'
-          ? 'bg-white border-2 border-sky-500 shadow-md'
-          : tier === 'third_place'
-            ? 'bg-[#FFFBF2] border-2 border-amber-500 shadow-md'
-            : 'bg-white border border-slate-300 shadow-xs';
-
-    const statusBadgeClass = isArena
-      ? isLive
-        ? 'bg-emerald-500/20 border border-emerald-400/60 text-emerald-300 animate-pulse'
-        : isCompleted
-          ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
-          : 'bg-white/10 border border-white/15 text-slate-300'
-      : isLive
-        ? 'bg-red-100 text-[#C81E3A] animate-pulse'
-        : isCompleted
-          ? 'bg-emerald-100 text-[#0F3D2E]'
-          : 'bg-slate-100 text-slate-600';
-
     const winnerName =
       isCompleted && m.winner_id
         ? sanitizeBracketSlotLabel(teamMap.get(m.winner_id)?.name, 'Đội vô địch')
         : null;
 
+    const refFn =
+      registerMode === 'desktop'
+        ? (el: HTMLDivElement | null) => {
+            if (el) cardElMapRef.current.set(m.id, el);
+            else cardElMapRef.current.delete(m.id);
+          }
+        : registerMode === 'mobile'
+          ? (el: HTMLDivElement | null) => {
+              if (el) mobileCardElMapRef.current.set(m.id, el);
+              else mobileCardElMapRef.current.delete(m.id);
+            }
+          : undefined;
+
     const renderTeamRow = (
-      side: 1 | 2,
       teamObj: BracketTeamItem | null | undefined,
       teamId: string | null,
       label: string,
@@ -600,14 +599,7 @@ export function ProBracketViewer({
     ) => {
       const isWinner = isCompleted && Boolean(teamId) && m.winner_id === teamId;
       const isLoser = isCompleted && Boolean(m.winner_id) && m.winner_id !== teamId;
-      const shieldVariant =
-        tier === 'final'
-          ? 'crown'
-          : tier === 'semifinal'
-            ? side === 1
-              ? 'gold'
-              : 'silver'
-            : 'seed';
+      const isUndecided = !teamObj;
 
       return (
         <button
@@ -617,43 +609,34 @@ export function ProBracketViewer({
               setHighlightedTeamId((prev) => (prev === teamId ? null : teamId));
             }
           }}
-          className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition ${
-            isArena
-              ? isWinner
-                ? 'border-l-4 border-[#F5C542] bg-[#F5C542]/15 text-white font-extrabold'
-                : isLoser
-                  ? 'text-slate-400/70 bg-white/[0.03]'
-                  : 'text-white hover:bg-white/10 bg-white/[0.05]'
-              : isWinner
-                ? 'border-l-4 border-[#0F3D2E] bg-[#F2FAF6] font-extrabold text-[#0F172A]'
-                : isLoser
-                  ? 'text-slate-400 bg-slate-50/70'
-                  : 'text-[#0F172A] hover:bg-slate-50 bg-slate-50/60'
+          className={`w-full min-h-[34px] flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition ${
+            isWinner
+              ? 'border-l-[3px] border-[#0F3D2E] bg-[#F2FAF6] font-bold text-[#0F172A]'
+              : isLoser
+                ? 'border-l-[3px] border-transparent text-slate-400 bg-slate-50/50'
+                : 'border-l-[3px] border-transparent text-[#0F172A] hover:bg-slate-50 bg-slate-50/60'
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
-            <TeamShieldSvg variant={shieldVariant} />
-            <span
-              className={`leading-tight line-clamp-2 ${
-                tier === 'final' ? 'text-sm sm:text-[15px] font-bold' : 'text-xs sm:text-[13px] font-bold'
-              } ${!teamObj ? (isArena ? 'italic text-slate-300/80 font-medium' : 'italic text-slate-500 font-medium') : ''}`}
-            >
-              {label}
-            </span>
-          </div>
           <span
-            className={`shrink-0 min-w-[36px] rounded-lg px-2 py-1 text-center font-extrabold tabular-nums ${
-              tier === 'final' ? 'text-sm' : 'text-xs'
-            } ${
-              isArena
-                ? isWinner
-                  ? 'bg-[#F5C542] text-[#050D1E]'
-                  : tier === 'final'
-                    ? 'bg-[#061126]/90 border border-[#F5C542]/45 text-[#FDE68A]'
-                    : 'bg-[#061126] border border-white/15 text-white'
-                : isWinner
-                  ? 'bg-[#0F3D2E] text-white'
-                  : 'bg-white border border-slate-200 text-slate-800'
+            className={`text-[13.5px] leading-snug truncate ${
+              isWinner
+                ? 'font-bold text-[#0F172A]'
+                : isLoser
+                  ? 'font-medium text-slate-400'
+                  : isUndecided
+                    ? 'font-medium text-slate-500'
+                    : 'font-semibold text-[#0F172A]'
+            }`}
+          >
+            {label}
+          </span>
+          <span
+            className={`shrink-0 min-w-[28px] rounded-md px-1.5 py-0.5 text-center text-[13px] font-bold tabular-nums ${
+              isWinner
+                ? 'bg-[#0F3D2E] text-white'
+                : isLoser
+                  ? 'text-slate-400'
+                  : 'text-slate-700'
             }`}
           >
             {scoreStr}
@@ -667,122 +650,89 @@ export function ProBracketViewer({
         key={m.id}
         data-testid={`bracket-card-${m.bracket_meta?.match_code ?? m.id}`}
         data-bracket-tier={tier}
-        ref={
-          registerRef
-            ? (el) => {
-                if (el) cardElMapRef.current.set(m.id, el);
-                else cardElMapRef.current.delete(m.id);
-              }
-            : undefined
-        }
-        className={`relative z-10 rounded-2xl transition-all ${tier === 'final' ? 'p-3.5' : 'p-3'} ${cardSurfaceClass} ${
-          isHighlighted ? 'ring-2 ring-[#F5C542] shadow-[0_0_28px_rgba(245,197,66,0.75)]' : ''
-        } ${isDimmed ? 'opacity-30' : 'opacity-100'}`}
+        ref={refFn}
+        className={`relative z-10 rounded-2xl bg-white p-3 shadow-xs transition ${
+          tier === 'final'
+            ? 'border-2 border-[#C9A227]'
+            : 'border border-slate-200/90'
+        } ${
+          isHighlighted ? 'ring-2 ring-[#0F3D2E]/35 border-[#0F3D2E]' : ''
+        } ${isDimmed ? 'opacity-35' : 'opacity-100'}`}
       >
-        {isArena && tier === 'final' && (
-          <div
-            aria-hidden="true"
-            className="bracket-hero-halo pointer-events-none absolute -inset-3 -z-10 rounded-3xl blur-xl"
-            style={{
-              background:
-                'radial-gradient(circle, rgba(245,197,66,0.32) 0%, rgba(200,30,58,0.16) 55%, transparent 80%)',
-            }}
-          />
+        {(tier === 'final' || tier === 'third_place') && (
+          <div className="mb-1.5">
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-extrabold tracking-wide ${
+                tier === 'final'
+                  ? 'bg-[#FEF3C7] text-[#92400E] border border-[#C9A227]/50'
+                  : 'bg-slate-100 text-slate-700 border border-slate-200'
+              }`}
+            >
+              {tier === 'final' ? '🏆 CHUNG KẾT' : '🥉 TRANH HẠNG 3'}
+            </span>
+          </div>
         )}
 
-        <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
+        <div className="mb-2 flex items-center justify-between gap-2 text-[12px]">
+          <span className="text-[#0F3D2E] font-bold tabular-nums truncate">
+            {metaLine}
+          </span>
           <span
-            className={`font-extrabold flex items-center gap-1 ${
-              isArena
-                ? tier === 'final'
-                  ? 'text-[#FDE68A]'
-                  : tier === 'third_place'
-                    ? 'text-[#FDBA74]'
-                    : 'text-sky-200'
-                : 'text-[#0F3D2E]'
+            className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold whitespace-nowrap ${
+              isLive
+                ? 'bg-emerald-100 text-[#0F3D2E]'
+                : isCompleted
+                  ? 'bg-[#ECFDF5] text-[#0F3D2E]'
+                  : 'bg-slate-100 text-slate-600'
             }`}
           >
-            {m.bracket_meta?.match_code ?? `T${m.match_index}`}
-            {m.court_name ? ` · ${m.court_name}` : ''}
-          </span>
-          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${statusBadgeClass}`}>
             {isLive
               ? '● Đang đấu'
               : m.bracket_meta?.is_bye
-                ? 'Miễn đấu (BYE)'
+                ? 'Miễn đấu'
                 : isCompleted
-                  ? '✓ Xong'
+                  ? '✓ Đã xong'
                   : 'Chờ đấu'}
           </span>
         </div>
 
-        <div className="space-y-1.5">
-          {renderTeamRow(1, t1, m.team1_id, labelA, s1)}
-          {renderTeamRow(2, t2, m.team2_id, labelB, s2)}
+        <div className="space-y-1">
+          {renderTeamRow(t1, m.team1_id, labelA, s1)}
+          {renderTeamRow(t2, m.team2_id, labelB, s2)}
         </div>
 
-        {/* Team Battle Point Diff / Game 4 Hint / BTC Golden Point badges */}
         {isTeamBattleEvent && isPointDiffWin ? (
-          <div
-            className={`mt-2 rounded-lg px-2 py-1 text-[10.5px] font-extrabold tabular-nums ${
-              isArena
-                ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
-                : 'border border-emerald-300 bg-emerald-50 text-[#0F3D2E]'
-            }`}
-          >
+          <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[10.5px] font-bold text-[#0F3D2E] tabular-nums">
             ✓ Thắng hiệu số {Math.max(totalPtsA, totalPtsB)}–{Math.min(totalPtsA, totalPtsB)} (+
             {Math.abs(totalPtsA - totalPtsB)})
           </div>
         ) : isTeamBattleEvent && needsZeroDiffDecision ? (
-          <div
-            className={`mt-2 rounded-lg px-2 py-1 text-[10.5px] font-bold tabular-nums ${
-              isArena
-                ? 'border border-amber-400/60 bg-amber-500/20 text-[#FDE68A]'
-                : 'border border-amber-300 bg-amber-50 text-amber-950'
-            }`}
-          >
+          <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[10.5px] font-bold text-amber-950 tabular-nums">
             ⚖️ Hòa 2–2 (HS 0{hasTotalPts ? `, ${totalPtsA}–${totalPtsB}` : ''}) — Chờ BTC xác nhận Điểm Vàng
           </div>
         ) : game4HintText ? (
-          <div
-            className={`mt-2 rounded-lg px-2 py-1 text-[10px] font-bold leading-snug ${
-              isArena
-                ? 'border border-[#F5C542]/45 bg-[#F5C542]/15 text-[#FDE68A]'
-                : 'border border-amber-300 bg-amber-50 text-amber-900'
-            }`}
-          >
-            💡 {game4HintText}
+          <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-900 leading-snug">
+            {game4HintText}
           </div>
         ) : resolutionText ? (
-          <div
-            className={`mt-2 rounded-lg px-2 py-1 text-[10px] font-bold leading-snug ${
-              isArena
-                ? 'border border-[#F5C542]/40 bg-white/10 text-[#FDE68A]'
-                : 'border border-[#C9A227]/60 bg-[#FFFDF2] text-[#92400E]'
-            }`}
-          >
+          <div className="mt-2 rounded-lg border border-[#C9A227]/45 bg-[#FFFDF2] px-2 py-1 text-[10px] font-semibold text-[#92400E] leading-snug">
             {resolutionText}
           </div>
         ) : null}
 
         {isTeamBattleEvent && hasTotalPts && !isPointDiffWin && (
-          <div
-            className={`mt-1 text-[10px] font-semibold tabular-nums ${
-              isArena ? 'text-slate-300/80' : 'text-slate-500'
-            }`}
-          >
+          <div className="mt-1 text-[10px] font-medium text-slate-500 tabular-nums">
             Tổng điểm 4 game: {totalPtsA}–{totalPtsB} (HS{' '}
             {totalPtsA - totalPtsB > 0 ? `+${totalPtsA - totalPtsB}` : totalPtsA - totalPtsB})
           </div>
         )}
 
-        {/* Champion Spotlight Strip on Completed Championship Match */}
         {tier === 'final' && winnerName && (
           <div
             data-testid="bracket-champion-banner"
-            className="mt-2.5 rounded-xl bg-gradient-to-r from-[#F5C542] via-[#FDE68A] to-[#D99B16] px-2.5 py-1.5 text-center text-[11px] font-black text-[#050D1E] shadow-[0_0_16px_rgba(245,197,66,0.55)]"
+            className="mt-2 rounded-xl bg-[#FEF3C7] border border-[#C9A227]/60 px-2.5 py-1.5 text-center text-[11px] font-extrabold text-[#0F3D2E]"
           >
-            🏆 NHÀ VÔ ĐỊCH: {winnerName}
+            🏆 VÔ ĐỊCH: {winnerName}
           </div>
         )}
 
@@ -795,11 +745,7 @@ export function ProBracketViewer({
               setEditS2(m.game_scores?.[0] ? String(m.game_scores[0].team2_score) : '7');
               setEditErr(null);
             }}
-            className={`mt-2 w-full min-h-[34px] rounded-xl py-1 text-[11px] font-extrabold transition ${
-              isArena
-                ? 'border border-white/20 bg-white/10 text-white hover:bg-white/20'
-                : 'border border-slate-200 bg-slate-50 text-[#0F3D2E] hover:bg-slate-100'
-            }`}
+            className="mt-2 w-full min-h-[34px] rounded-xl border border-slate-200 bg-slate-50 py-1 text-[11px] font-bold text-[#0F3D2E] hover:bg-slate-100 transition"
           >
             {isCompleted ? 'Sửa tỷ số' : 'Nhập tỷ số'}
           </button>
@@ -808,106 +754,61 @@ export function ProBracketViewer({
     );
   };
 
-  const isArena = theme === 'arena';
+  const singleLineTitle = `${state.event.name}${activeTeamCount > 0 ? ` • ${activeTeamCount} đội` : ''}`;
 
   return (
     <div
       data-testid="pro-bracket-stage"
-      data-bracket-theme={theme}
-      className={`relative overflow-hidden rounded-3xl transition-colors ${
-        isArena
-          ? 'border border-sky-400/25 bg-gradient-to-b from-[#050D1E] via-[#0A1A3A] to-[#071329] text-white shadow-2xl'
-          : 'border border-slate-200 bg-[#F8FAFC] text-[#0F172A] shadow-sm'
-      } ${tvMode ? 'p-4 sm:p-6' : 'p-3 sm:p-5'} space-y-4`}
+      data-bracket-theme="light"
+      className="rounded-2xl border border-slate-200/80 bg-[#F8FAFC] text-[#0F172A] shadow-2xs overflow-hidden"
     >
-      <ArenaBackdropDecor isFestive={isFestive} theme={theme} />
-
-      {/* Broadcast / Arena Header */}
-      <div className="relative z-10 grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-3 pb-3 border-b border-white/10">
-        {/* Left: Broadcast Title + Knock-out Ribbon */}
-        <div className="flex flex-col items-start gap-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2
-              className={`text-lg sm:text-xl md:text-2xl font-black italic uppercase tracking-wide ${
-                isArena ? 'text-white drop-shadow-[0_2px_10px_rgba(56,189,248,0.35)]' : 'text-[#0F3D2E]'
-              }`}
+      {/* 1. Compact 44px Toolbar */}
+      <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-2 min-h-[44px] bg-white border-b border-slate-200/80">
+        <div className="min-w-0 flex-1">
+          {categoryOptions && categoryOptions.length >= 2 && onSelectCategory ? (
+            <select
+              aria-label="Chọn nội dung sơ đồ đấu"
+              data-testid="bracket-category-select"
+              value={selectedCategoryId ?? state.event.id}
+              onChange={(e) => onSelectCategory(e.target.value)}
+              className="h-9 max-w-full rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 text-[13px] font-bold text-[#0F3D2E] focus:outline-none focus:border-[#0F3D2E] truncate"
             >
-              SƠ ĐỒ THI ĐẤU
-            </h2>
-            <span className="-skew-x-12 rounded-md bg-gradient-to-r from-[#F5C542] to-[#D99B16] px-2.5 py-0.5 text-[10.5px] font-black uppercase tracking-wider text-[#0A1628] shadow-sm">
-              <span className="inline-block skew-x-12">VÒNG KNOCK-OUT</span>
-            </span>
-          </div>
-          <p className={`text-xs font-semibold truncate max-w-full ${isArena ? 'text-sky-200/85' : 'text-slate-600'}`}>
-            {state.event.name}
-          </p>
-        </div>
-
-        {/* Center: Dynamic Tournament Logo */}
-        <div className="flex flex-col items-center justify-center text-center order-first md:order-none">
-          {resolvedLogoUrl && !logoImgError ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={resolvedLogoUrl}
-              alt={state.event.tournament_name}
-              onError={() => setLogoImgError(true)}
-              className="h-14 sm:h-16 md:h-20 w-auto object-contain drop-shadow-[0_0_20px_rgba(245,197,66,0.45)]"
-            />
+              {categoryOptions.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.name}
+                  {typeof opt.teamCount === 'number' && opt.teamCount > 0
+                    ? ` • ${opt.teamCount} đội`
+                    : ''}
+                </option>
+              ))}
+            </select>
           ) : (
-            <div className="h-14 w-14 rounded-2xl border border-[#F5C542]/50 bg-[#0E2A56]/70 flex items-center justify-center shadow-[0_0_20px_rgba(245,197,66,0.3)]">
-              <ChampionshipTrophySvg className="w-9 h-9" />
-            </div>
+            <h2 className="text-[14px] font-extrabold text-[#0F3D2E] truncate">
+              {singleLineTitle}
+            </h2>
           )}
-          <span
-            className={`mt-1 text-[11px] font-extrabold tracking-wide uppercase max-w-[260px] truncate ${
-              isArena ? 'text-[#FDE68A]' : 'text-[#0F3D2E]'
-            }`}
-          >
-            {state.event.tournament_name}
-          </span>
         </div>
 
-        {/* Right: Participant Glass Badge + Arena Actions */}
-        <div className="flex flex-wrap items-center justify-start md:justify-end gap-2">
-          <div
-            data-testid="bracket-participant-badge"
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-black tracking-wide ${
-              isArena
-                ? 'border border-[#F5C542]/55 bg-[#0B1C38]/95 md:bg-white/10 md:backdrop-blur-md text-[#FDE68A]'
-                : 'border border-[#C9A227]/60 bg-amber-50 text-[#0F3D2E]'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5 text-[#F5C542]" />
-            <span>{participantBadgeText}</span>
-          </div>
-
-          <button
-            type="button"
-            data-testid="bracket-theme-toggle"
-            aria-pressed={isArena}
-            onClick={toggleTheme}
-            className={`min-h-[36px] inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
-              isArena
-                ? 'border border-white/20 bg-white/10 text-slate-100 hover:bg-white/20'
-                : 'border border-slate-300 bg-white text-[#0F3D2E] hover:bg-slate-100'
-            }`}
-          >
-            {isArena ? <Sun className="h-3.5 w-3.5 text-[#F5C542]" /> : <Moon className="h-3.5 w-3.5 text-[#0F3D2E]" />}
-            <span>{isArena ? 'Nền sáng' : 'Sân khấu Pro'}</span>
-          </button>
-
+        <div className="flex items-center gap-1.5 shrink-0">
           {!tvMode && koMatches.length > 0 && (
             <button
               type="button"
               data-testid="bracket-full-tree-toggle"
-              onClick={() => setFullTreeMobile((v) => !v)}
-              className={`md:hidden min-h-[36px] inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
-                isArena
-                  ? 'border border-sky-400/40 bg-sky-500/15 text-sky-100'
-                  : 'border border-slate-300 bg-white text-[#0F3D2E]'
+              onClick={() => {
+                setShowGroupsTab(false);
+                setFullTreeMobile((v) => !v);
+              }}
+              className={`md:hidden h-9 inline-flex items-center gap-1 rounded-xl border px-2.5 text-[13px] font-semibold whitespace-nowrap transition ${
+                fullTreeMobile
+                  ? 'border-[#0F3D2E] bg-[#0F3D2E] text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
-              {fullTreeMobile ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              {fullTreeMobile ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
               <span>{fullTreeMobile ? 'Từng vòng' : 'Toàn cảnh'}</span>
             </button>
           )}
@@ -917,278 +818,250 @@ export function ProBracketViewer({
               type="button"
               data-testid="bracket-export-open-btn"
               onClick={() => setExportOpen(true)}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#F5C542] to-[#D99B16] px-3 py-1.5 text-xs font-black text-[#050D1E] shadow-[0_0_14px_rgba(245,197,66,0.35)] hover:brightness-105"
+              className="h-9 inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 text-[13px] font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap transition"
             >
-              <ImageIcon className="h-3.5 w-3.5" />
-              <span>Xuất ảnh HD</span>
+              <Download className="h-3.5 w-3.5 text-[#0F3D2E]" />
+              <span>Ảnh HD</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Offline & Action Feedback */}
-      <div className="relative z-10 space-y-2">
-        {isOfflineCache && (
-          <div className="flex items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200">
-            <WifiOff className="h-4 w-4 shrink-0" />
-            Đang xem bản lưu ngoại tuyến — tự cập nhật khi có mạng
-          </div>
-        )}
+      {/* 2. Unified Single Horizontal Pill Strip */}
+      {(hasGroupStage || roundNumbers.length > 0) && (
+        <div
+          data-testid="bracket-round-pills"
+          className="flex items-center gap-2 overflow-x-auto no-scrollbar px-3 sm:px-4 pt-3 pb-1"
+        >
+          {hasGroupStage && (
+            <button
+              type="button"
+              data-testid="bracket-pill-groups"
+              onClick={() => {
+                setShowGroupsTab(true);
+                setFullTreeMobile(false);
+              }}
+              className={`shrink-0 min-h-[34px] rounded-full px-3.5 text-[12.5px] font-bold border whitespace-nowrap transition ${
+                showGroupsTab
+                  ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              Vòng bảng
+            </button>
+          )}
 
-        {toastMsg && (
-          <div className="rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200">
-            {toastMsg}
-          </div>
-        )}
+          {roundNumbers.map((r) => {
+            const rMatches = koMatches.filter((m) => (m.bracket_round ?? m.round) === r);
+            const label = getRoundDisplayLabel(r, finalRound, Boolean(thirdPlaceMatch), rMatches);
+            const active = !showGroupsTab && activeRound === r;
+            return (
+              <button
+                key={r}
+                type="button"
+                data-testid={`bracket-pill-round-${r}`}
+                onClick={() => handleSelectRoundPill(r)}
+                className={`shrink-0 min-h-[34px] rounded-full px-3.5 text-[12.5px] font-bold border whitespace-nowrap transition ${
+                  active
+                    ? 'bg-[#0F3D2E] text-white border-[#0F3D2E]'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-        {highlightedTeamId && (
-          <div className="flex items-center justify-between">
+      {/* Alerts / Active Highlight */}
+      {(isOfflineCache || toastMsg || highlightedTeamId) && (
+        <div className="px-3 sm:px-4 pt-2 space-y-2">
+          {isOfflineCache && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+              <WifiOff className="h-4 w-4 shrink-0" />
+              Đang xem bản lưu ngoại tuyến — tự cập nhật khi có mạng
+            </div>
+          )}
+
+          {toastMsg && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-[#0F3D2E]">
+              {toastMsg}
+            </div>
+          )}
+
+          {highlightedTeamId && (
             <button
               type="button"
               data-testid="bracket-clear-highlight-btn"
               onClick={() => setHighlightedTeamId(null)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#F5C542] to-[#D99B16] px-3.5 py-1.5 text-xs font-black text-[#050D1E] shadow-[0_0_14px_rgba(245,197,66,0.55)]"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#0F3D2E] px-3 py-1 text-xs font-bold text-white"
             >
-              <span>🔍 Đang theo dõi: {teamMap.get(highlightedTeamId)?.name}</span>
+              <span>Đang lọc nhánh: {teamMap.get(highlightedTeamId)?.name}</span>
               <X className="h-3.5 w-3.5" />
             </button>
-          </div>
-        )}
-      </div>
-
-      {/* Layer 1: Collapsible Group Stage Tables (only for rr_to_ko / round_robin_knockout when not hidden) */}
-      {!hideGroupStage &&
-        (state.event.format === 'rr_to_ko' || state.event.format === 'round_robin_knockout') &&
-        groupStandings.length > 0 && (
-        <div
-          className={`relative z-10 rounded-2xl border md:backdrop-blur-md p-3 space-y-3 ${
-            isArena ? 'bg-[#0B1C38]/95 md:bg-white/5 border-white/10' : 'bg-white border-slate-200'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setGroupsExpanded((v) => !v)}
-              className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold ${
-                isArena ? 'text-white' : 'text-[#0F3D2E]'
-              }`}
-            >
-              <span>
-                Vòng Bảng ({groupStandings.length} bảng · Top {state.event.advancing_per_group || 2} đi tiếp)
-              </span>
-              {groupsExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
-
-            {isAdmin && koMatches.length > 0 && (
-              <button
-                type="button"
-                disabled={syncBusy}
-                onClick={() => void handleSyncGroupToKnockout()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F3D2E] border border-[#F5C542]/45 px-3 py-1.5 text-xs font-bold text-white hover:bg-[#165B43]"
-              >
-                {syncBusy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5 text-[#F5C542]" />}
-                Chốt Vòng bảng → Đẩy đội vào Cây Knockout
-              </button>
-            )}
-          </div>
-
-          {groupsExpanded && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {groupStandings.map(({ group, rows }) => (
-                <div
-                  key={group.id}
-                  className={`rounded-2xl border overflow-hidden ${
-                    isArena ? 'border-white/15 bg-[#071329]/80' : 'border-slate-200 bg-white'
-                  }`}
-                >
-                  <div
-                    className={`px-3.5 py-2 flex items-center justify-between ${
-                      isArena ? 'bg-[#0E2A56]' : 'bg-[#0F3D2E]'
-                    }`}
-                  >
-                    <span className="text-xs font-extrabold text-white">{group.name}</span>
-                    <span className="text-[11px] font-semibold text-[#FDE68A]">
-                      Top {state.event.advancing_per_group || 2} vào Knockout
-                    </span>
-                  </div>
-                  <div className={`divide-y ${isArena ? 'divide-white/10' : 'divide-slate-100'}`}>
-                    {rows.map((r, idx) => {
-                      const qualifies = idx < (state.event.advancing_per_group || 2);
-                      const isSelected = highlightedTeamId === r.team.id;
-                      return (
-                        <button
-                          key={r.team.id}
-                          type="button"
-                          onClick={() =>
-                            setHighlightedTeamId((prev) => (prev === r.team.id ? null : r.team.id))
-                          }
-                          className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-left transition ${
-                            qualifies ? 'border-l-4 border-[#F5C542]' : ''
-                          } ${
-                            isSelected
-                              ? 'bg-[#F5C542]/20'
-                              : isArena
-                                ? 'hover:bg-white/5 text-white'
-                                : 'hover:bg-slate-50 text-[#0F172A]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="w-5 text-center font-bold text-slate-400 tabular-nums">
-                              {idx + 1}
-                            </span>
-                            <span className="font-bold truncate">{r.team.name}</span>
-                            {qualifies && (
-                              <span
-                                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                                  isArena
-                                    ? 'bg-emerald-500/20 text-emerald-200'
-                                    : 'bg-[#ECFDF5] text-[#0F3D2E]'
-                                }`}
-                              >
-                                Vé KO
-                              </span>
-                            )}
-                          </div>
-                          <div
-                            className={`flex items-center gap-3 shrink-0 text-[11px] font-semibold tabular-nums ${
-                              isArena ? 'text-slate-300' : 'text-slate-600'
-                            }`}
-                          >
-                            <span>{r.wins}T–{r.losses}B</span>
-                            <span>{r.diff >= 0 ? `+${r.diff}` : r.diff}</span>
-                            <span className={`font-extrabold ${isArena ? 'text-[#F5C542]' : 'text-[#0F3D2E]'}`}>
-                              {r.points}đ
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
           )}
         </div>
       )}
 
-      {/* Layer 2: Knockout Bracket */}
-      {koMatches.length > 0 && (
-        <div className="relative z-10 space-y-3">
-          {/* Mobile Round-by-Round Peek (< 768px when not fullTreeMobile & not tvMode) */}
-          {!tvMode && !fullTreeMobile && (
-            <div className="md:hidden space-y-3">
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                {roundNumbers.map((r) => {
-                  const firstM = koMatches.find((m) => (m.bracket_round ?? m.round) === r);
-                  const isFinTab = r === finalRound;
-                  const label =
-                    isFinTab && thirdPlaceMatch
-                      ? '🏆 Chung kết & Hạng 3'
-                      : isFinTab
-                        ? '🏆 Chung kết'
-                        : firstM?.bracket_meta?.round_name ?? `Vòng ${r}`;
-                  const active = activeRound === r;
-                  return (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => setActiveRound(r)}
-                      className={`shrink-0 rounded-xl px-3 py-2 text-xs font-extrabold transition ${
-                        active
-                          ? isFinTab
-                            ? 'bg-gradient-to-r from-[#C81E3A] to-[#7F0E22] border border-[#F5C542] text-white shadow-[0_0_12px_rgba(245,197,66,0.4)]'
-                            : isArena
-                              ? 'bg-[#1E88E5] border border-sky-300/70 text-white shadow-[0_0_12px_rgba(56,189,248,0.4)]'
-                              : 'bg-[#0F3D2E] text-white'
-                          : isFinTab
-                            ? isArena
-                              ? 'bg-white/10 border border-[#F5C542]/50 text-[#FDE68A]'
-                              : 'bg-amber-50 border border-[#C9A227] text-[#0F3D2E]'
-                            : isArena
-                              ? 'bg-white/10 border border-white/15 text-slate-200'
-                              : 'bg-white border border-slate-200 text-slate-700'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
+      {/* 3A. Group Stage View (when "Vòng bảng" pill is selected) */}
+      {showGroupsTab && hasGroupStage && (
+        <div className="p-3 sm:p-4 space-y-3">
+          {isAdmin && koMatches.length > 0 && (
+            <button
+              type="button"
+              disabled={syncBusy}
+              onClick={() => void handleSyncGroupToKnockout()}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#0F3D2E] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#165B43]"
+            >
+              {syncBusy ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#C9A227]" />
+              )}
+              <span>Chốt Vòng bảng → Đẩy đội vào Cây Knockout</span>
+            </button>
+          )}
 
-              {/* Active round (88%) + Next round peek */}
-              <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-2">
-                {roundNumbers
-                  .filter((r) => r >= activeRound)
-                  .slice(0, 2)
-                  .map((r, idx) => {
-                    const rMatches = koMatches
-                      .filter((m) => (m.bracket_round ?? m.round) === r)
-                      .sort((a, b) => (a.bracket_position ?? a.match_index) - (b.bracket_position ?? b.match_index));
-                    const roundLabel =
-                      r === finalRound && thirdPlaceMatch
-                        ? 'CHUNG KẾT & TRANH HẠNG 3'
-                        : rMatches[0]?.bracket_meta?.round_name ?? `Vòng ${r}`;
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {groupStandings.map(({ group, rows }) => (
+              <div
+                key={group.id}
+                className="rounded-2xl border border-slate-200/90 bg-white overflow-hidden shadow-2xs"
+              >
+                <div className="px-3.5 py-2 bg-[#0F3D2E] flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-white">{group.name}</span>
+                  <span className="text-[11px] font-semibold text-[#FDE68A]">
+                    Top {state.event.advancing_per_group || 2} đi tiếp
+                  </span>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {rows.map((r, idx) => {
+                    const qualifies = idx < (state.event.advancing_per_group || 2);
+                    const isSelected = highlightedTeamId === r.team.id;
+                    return (
+                      <button
+                        key={r.team.id}
+                        type="button"
+                        onClick={() =>
+                          setHighlightedTeamId((prev) => (prev === r.team.id ? null : r.team.id))
+                        }
+                        className={`w-full min-h-[40px] flex items-center justify-between gap-2 px-3 py-2 text-xs text-left transition ${
+                          qualifies ? 'border-l-[3px] border-[#0F3D2E]' : 'border-l-[3px] border-transparent'
+                        } ${isSelected ? 'bg-[#ECFDF5]' : 'hover:bg-slate-50'}`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-4 text-center font-bold text-slate-400 tabular-nums">
+                            {idx + 1}
+                          </span>
+                          <span className="font-semibold text-[#0F172A] truncate">
+                            {r.team.name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2.5 shrink-0 text-[11px] font-semibold text-slate-500 tabular-nums">
+                          <span>
+                            {r.wins}T–{r.losses}B
+                          </span>
+                          <span>{r.diff >= 0 ? `+${r.diff}` : r.diff}</span>
+                          <span className="font-extrabold text-[#0F3D2E]">{r.points}đ</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 3B. Knockout Bracket Views */}
+      {!showGroupsTab && koMatches.length > 0 && (
+        <div className="p-3 sm:p-4">
+          {/* Mobile Round-by-Round Peek (82% active column + 18% next-column peek with SVG connectors) */}
+          {!tvMode && !fullTreeMobile && (
+            <div className="md:hidden">
+              <div
+                ref={mobileScrollRef}
+                onScroll={handleMobileScroll}
+                className="overflow-x-auto no-scrollbar snap-x snap-mandatory -mx-3 px-3 pb-2"
+              >
+                <div
+                  ref={mobileCanvasRef}
+                  className="relative flex items-start gap-6 min-w-max"
+                >
+                  <BracketConnectorsSvg
+                    width={mobileConnectorLayout.width}
+                    height={mobileConnectorLayout.height}
+                    connectors={mobileSvgConnectors}
+                    theme="light"
+                    hideDashed={true}
+                  />
+
+                  {mobileRoundColumns.map((col) => {
+                    const isFinalCol = col.round === finalRound;
+                    const winnerMatches = col.matches.filter((m) => !m.bracket_meta?.is_third_place);
+                    const thirdMatches = col.matches.filter((m) => Boolean(m.bracket_meta?.is_third_place));
+                    const colLabel = getRoundDisplayLabel(
+                      col.round,
+                      finalRound,
+                      Boolean(thirdPlaceMatch),
+                      col.matches,
+                    );
+
                     return (
                       <div
-                        key={r}
-                        className={`shrink-0 snap-start space-y-2.5 ${
-                          idx === 0 ? 'w-[88%]' : 'w-[78%] opacity-75'
-                        }`}
+                        key={`mob-${col.round}`}
+                        ref={(el) => {
+                          if (el) mobileColRefs.current.set(col.round, el);
+                          else mobileColRefs.current.delete(col.round);
+                        }}
+                        style={{ width: 'calc(min(82vw, 316px))' }}
+                        className="relative z-10 shrink-0 snap-start space-y-2.5"
                       >
-                        <div className="flex items-center justify-between text-xs font-extrabold">
-                          <span className={isArena ? 'text-sky-200' : 'text-[#0F3D2E]'}>{roundLabel}</span>
-                          {idx === 0 && roundNumbers.includes(r + 1) && (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-[#F5C542]">
-                              <span>Tiếp theo</span>
-                              <ArrowRight className="h-3.5 w-3.5" />
-                            </span>
-                          )}
+                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 px-0.5">
+                          {colLabel}
                         </div>
-                        {rMatches.map((m) => {
-                          const t = resolveBracketCardTier(m, finalRound);
-                          return (
-                            <div key={m.id}>
-                              {(t === 'final' || t === 'third_place') &&
-                                renderTierBanner(t, t === 'final' ? 'CHUNG KẾT' : 'TRANH HẠNG 3')}
-                              {renderMatchCard(m, false)}
-                            </div>
-                          );
-                        })}
+
+                        <div className={`space-y-3 ${isFinalCol ? 'pt-0' : ''}`}>
+                          {winnerMatches.map((m) => renderMatchCard(m, 'mobile'))}
+                        </div>
+
+                        {thirdMatches.length > 0 && (
+                          <div className="pt-3 mt-3 border-t border-dashed border-slate-200 space-y-2.5">
+                            {thirdMatches.map((m) => renderMatchCard(m, 'none'))}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
+                </div>
               </div>
             </div>
           )}
 
-          {/* Desktop / TV / Mobile Full-Tree Zoomable Symmetric 2-Wing Tree + Luminous SVG Connectors */}
+          {/* Desktop / TV / Mobile Full-Tree Symmetric 2-Wing Tree */}
           <div className={`${!tvMode && !fullTreeMobile ? 'hidden md:block' : 'block'}`}>
             {fullTreeMobile && (
               <div className="mb-2 flex items-center justify-end gap-1.5 md:hidden">
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.max(0.55, Number((z - 0.15).toFixed(2))))}
-                  className={`rounded-lg border p-1.5 ${
-                    isArena ? 'border-white/20 bg-white/10 text-white' : 'border-slate-200 bg-white text-slate-800'
-                  }`}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700"
                 >
                   <ZoomOut className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => setZoom(1)}
-                  className={`rounded-lg border px-2.5 py-1 text-xs font-bold ${
-                    isArena ? 'border-white/20 bg-white/10 text-white' : 'border-slate-200 bg-white text-slate-800'
-                  }`}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700"
                 >
-                  Khớp màn hình
+                  Khớp
                 </button>
                 <button
                   type="button"
                   onClick={() => setZoom((z) => Math.min(1.4, Number((z + 0.15).toFixed(2))))}
-                  className={`rounded-lg border p-1.5 ${
-                    isArena ? 'border-white/20 bg-white/10 text-white' : 'border-slate-200 bg-white text-slate-800'
-                  }`}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700"
                 >
                   <ZoomIn className="h-4 w-4" />
                 </button>
@@ -1198,67 +1071,62 @@ export function ProBracketViewer({
             <div className="overflow-x-auto pb-2">
               <div
                 ref={bracketCanvasRef}
-                className="relative flex items-center justify-center gap-8 md:gap-12 min-w-max mx-auto px-3 py-4 origin-top-left transition-transform"
+                className="relative flex items-center justify-center gap-8 md:gap-10 min-w-max mx-auto px-2 py-2 origin-top-left transition-transform"
                 style={fullTreeMobile ? { transform: `scale(${zoom})` } : undefined}
               >
                 <BracketConnectorsSvg
                   width={connectorLayout.width}
                   height={connectorLayout.height}
                   connectors={svgConnectors}
-                  theme={theme}
+                  theme="light"
+                  hideDashed={true}
                 />
 
                 {/* Left Wing */}
                 {leftWingRounds.map((col) => {
-                  const firstMatch = col.matches[0];
-                  const colTier = firstMatch ? resolveBracketCardTier(firstMatch, finalRound) : 'early';
-                  const colTitle =
-                    colTier === 'semifinal'
-                      ? 'BÁN KẾT'
-                      : firstMatch?.bracket_meta?.round_name ?? `Vòng ${col.round}`;
+                  const colTitle = getRoundDisplayLabel(
+                    col.round,
+                    finalRound,
+                    Boolean(thirdPlaceMatch),
+                    col.matches,
+                  );
                   return (
-                    <div key={`left-${col.round}`} className="relative z-10 w-[256px] space-y-3">
-                      {renderTierBanner(colTier, colTitle)}
-                      <div className="space-y-5">
-                        {col.matches.map((m) => renderMatchCard(m, true))}
+                    <div key={`left-${col.round}`} className="relative z-10 w-[256px] space-y-2.5">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 text-center">
+                        {colTitle}
+                      </div>
+                      <div className="space-y-4">
+                        {col.matches.map((m) => renderMatchCard(m, 'desktop'))}
                       </div>
                     </div>
                   );
                 })}
 
-                {/* Center: Championship Hero + 3rd Place below */}
-                <div className="relative z-10 w-[292px] md:w-[306px] space-y-5">
-                  {finalMatch && (
-                    <div>
-                      {renderTierBanner('final', 'CHUNG KẾT')}
-                      {renderMatchCard(finalMatch, true)}
-                    </div>
-                  )}
+                {/* Center: Final + Detached 3rd Place */}
+                <div className="relative z-10 w-[276px] md:w-[292px] space-y-4">
+                  {finalMatch && renderMatchCard(finalMatch, 'desktop')}
                   {thirdPlaceMatch && (
-                    <div
-                      className={`pt-4 border-t border-dashed ${
-                        isArena ? 'border-[#F5C542]/40' : 'border-amber-400'
-                      }`}
-                    >
-                      {renderTierBanner('third_place', 'TRANH HẠNG 3')}
-                      {renderMatchCard(thirdPlaceMatch, true)}
+                    <div className="pt-3 border-t border-dashed border-slate-200">
+                      {renderMatchCard(thirdPlaceMatch, 'none')}
                     </div>
                   )}
                 </div>
 
                 {/* Right Wing */}
                 {rightWingRounds.map((col) => {
-                  const firstMatch = col.matches[0];
-                  const colTier = firstMatch ? resolveBracketCardTier(firstMatch, finalRound) : 'early';
-                  const colTitle =
-                    colTier === 'semifinal'
-                      ? 'BÁN KẾT'
-                      : firstMatch?.bracket_meta?.round_name ?? `Vòng ${col.round}`;
+                  const colTitle = getRoundDisplayLabel(
+                    col.round,
+                    finalRound,
+                    Boolean(thirdPlaceMatch),
+                    col.matches,
+                  );
                   return (
-                    <div key={`right-${col.round}`} className="relative z-10 w-[256px] space-y-3">
-                      {renderTierBanner(colTier, colTitle)}
-                      <div className="space-y-5">
-                        {col.matches.map((m) => renderMatchCard(m, true))}
+                    <div key={`right-${col.round}`} className="relative z-10 w-[256px] space-y-2.5">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 text-center">
+                        {colTitle}
+                      </div>
+                      <div className="space-y-4">
+                        {col.matches.map((m) => renderMatchCard(m, 'desktop'))}
                       </div>
                     </div>
                   );
@@ -1274,7 +1142,7 @@ export function ProBracketViewer({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
           onClick={() => setEditingMatch(null)}
         >
           <div
@@ -1358,7 +1226,7 @@ export function ProBracketViewer({
         </div>
       )}
 
-      {/* HD PNG Export Modal */}
+      {/* HD PNG Export Modal (keeps full logo + tournament name on exported poster) */}
       <BracketExportModal
         open={exportOpen}
         onClose={() => setExportOpen(false)}

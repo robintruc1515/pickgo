@@ -3,6 +3,8 @@ import type { BracketMatchItem, BracketTeamItem } from '../../draw/group-draw-ty
 import {
   buildBracketWingColumns,
   computeBracketConnectors,
+  computeLinearBracketConnectors,
+  formatBracketMatchMetaLine,
   formatBracketParticipantBadge,
   isFestiveBracketTournament,
   resolveBracketCardTier,
@@ -215,5 +217,84 @@ describe('Premium Sports Bracket helpers', () => {
     expect(rightConn.gradientId).toBe('gold-to-cyan');
 
     expect(thirdConn.isDashed).toBe(true);
+  });
+
+  it('formatBracketMatchMetaLine formats match code, court and Vietnam HH:mm time cleanly', () => {
+    const m = makeMatch({
+      id: 'bk1',
+      court_name: 'Sân 1',
+      scheduled_time: '2027-01-03T14:42:00+07:00',
+      bracket_meta: { match_code: 'BK1' },
+    });
+    expect(formatBracketMatchMetaLine(m)).toBe('BK1 • Sân 1 • 14:42');
+
+    const withFallback = makeMatch({
+      id: 'bk2',
+      court_name: 'Sân 2',
+      scheduled_time: null,
+      bracket_meta: { match_code: 'BK2', slot_label: 'L7 • 14:42' },
+    });
+    expect(formatBracketMatchMetaLine(withFallback)).toBe('BK2 • Sân 2 • 14:42');
+
+    const withUtcFallback = makeMatch({
+      id: 'fin',
+      court_name: 'Sân 1',
+      scheduled_time: null,
+      bracket_meta: { match_code: 'KO-FINAL' },
+    });
+    expect(formatBracketMatchMetaLine(withUtcFallback, '2027-01-03T07:54:00Z')).toBe(
+      'KO-FINAL • Sân 1 • 14:54',
+    );
+  });
+
+  it('computeLinearBracketConnectors wires SF winners into Final while detaching 3rd place', () => {
+    const bk1 = makeMatch({
+      id: 'bk1',
+      bracket_round: 1,
+      status: 'completed',
+      winner_id: 't1',
+      bracket_meta: { match_code: 'BK1', winner_next_match_code: 'KO-FINAL' },
+    });
+    const bk2 = makeMatch({
+      id: 'bk2',
+      bracket_round: 1,
+      status: 'scheduled',
+      bracket_meta: { match_code: 'BK2', winner_next_match_code: 'KO-FINAL' },
+    });
+    const fin = makeMatch({
+      id: 'fin',
+      bracket_round: 2,
+      feeder_match1_id: 'bk1',
+      feeder_match2_id: 'bk2',
+      bracket_meta: { match_code: 'KO-FINAL' },
+    });
+    const third = makeMatch({
+      id: 'third',
+      bracket_round: 2,
+      feeder_match1_id: 'bk1',
+      feeder_match2_id: 'bk2',
+      bracket_meta: { match_code: 'KO-3RD', is_third_place: true },
+    });
+
+    const rects = new Map([
+      ['bk1', { left: 0, top: 0, width: 280, height: 112 }],
+      ['bk2', { left: 0, top: 128, width: 280, height: 112 }],
+      ['fin', { left: 320, top: 32, width: 280, height: 116 }],
+      ['third', { left: 320, top: 180, width: 280, height: 112 }],
+    ]);
+
+    const conns = computeLinearBracketConnectors(
+      [
+        { round: 1, matches: [bk1, bk2] },
+        { round: 2, matches: [fin, third] },
+      ],
+      rects,
+      new Set(),
+    );
+
+    expect(conns).toHaveLength(2);
+    expect(conns.some((c) => c.id.includes('third'))).toBe(false);
+    expect(conns.find((c) => c.id === 'LIN-bk1-fin')?.isActive).toBe(true);
+    expect(conns.find((c) => c.id === 'LIN-bk2-fin')?.isActive).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import type { BracketMatchItem, BracketTeamItem } from '@/lib/draw/group-draw-types';
+import { formatVietnamTimeHm } from '../tournaments/schedule-timeline';
 
 export type BracketCardTier = 'early' | 'semifinal' | 'final' | 'third_place';
 export type BracketArenaTheme = 'arena' | 'light';
@@ -403,6 +404,87 @@ export function computeBracketConnectors({
         isDashed: true,
       });
     }
+  }
+
+  return connectors;
+}
+
+/**
+ * Formats a compact bracket card metadata line: "BK1 • Sân 1 • 14:42".
+ * Uses Vietnam timezone (Asia/Ho_Chi_Minh) with fallback to HH:mm inside slot_label.
+ */
+export function formatBracketMatchMetaLine(
+  match: Pick<BracketMatchItem, 'match_index' | 'court_name' | 'scheduled_time' | 'bracket_meta'>,
+  fallbackTimeIso?: string | null,
+): string {
+  const code =
+    typeof match.bracket_meta?.match_code === 'string' && match.bracket_meta.match_code.trim()
+      ? match.bracket_meta.match_code.trim()
+      : `T${match.match_index}`;
+  const parts: string[] = [code];
+
+  const court = match.court_name?.trim();
+  if (court) parts.push(court);
+
+  const iso = match.scheduled_time ?? fallbackTimeIso ?? null;
+  let timeHm = formatVietnamTimeHm(iso);
+  if (!timeHm && typeof match.bracket_meta?.slot_label === 'string') {
+    const matched = match.bracket_meta.slot_label.match(/\b(\d{1,2}:\d{2})\b/);
+    if (matched?.[1]) timeHm = matched[1];
+  }
+  if (timeHm) parts.push(timeHm);
+
+  return parts.join(' • ');
+}
+
+/**
+ * Computes left-to-right orthogonal SVG connectors across linear round columns
+ * (used by the mobile Round-by-Round Peek track).
+ * 3rd-place matches are intentionally excluded so they remain detached from the winner tree.
+ */
+export function computeLinearBracketConnectors(
+  roundColumns: BracketWingColumn[],
+  rects: Map<string, BracketCardRect>,
+  highlightedMatchIds: Set<string>,
+): BracketSvgConnector[] {
+  const connectors: BracketSvgConnector[] = [];
+  const hasHighlight = highlightedMatchIds.size > 0;
+
+  for (let i = 0; i < roundColumns.length - 1; i++) {
+    const currCol = roundColumns[i]!;
+    const nextCol = roundColumns[i + 1]!;
+    const winnerTargets = nextCol.matches.filter((m) => !m.bracket_meta?.is_third_place);
+    if (winnerTargets.length === 0) continue;
+
+    currCol.matches
+      .filter((m) => !m.bracket_meta?.is_third_place)
+      .forEach((src, idx) => {
+        const dst = resolveDownstreamMatch(src, winnerTargets, idx);
+        if (!dst) return;
+        const r1 = rects.get(src.id);
+        const r2 = rects.get(dst.id);
+        if (!r1 || !r2) return;
+
+        const isHighlighted =
+          hasHighlight && highlightedMatchIds.has(src.id) && highlightedMatchIds.has(dst.id);
+        const isActive =
+          src.status === 'completed' || src.status === 'walkover' || Boolean(src.winner_id);
+
+        connectors.push({
+          id: `LIN-${src.id}-${dst.id}`,
+          path: buildRoundedOrthogonalPath(
+            r1.left + r1.width,
+            r1.top + r1.height / 2,
+            r2.left,
+            r2.top + r2.height / 2,
+            10,
+          ),
+          gradientId: isHighlighted ? 'gold-highlight' : isActive ? 'cyan-to-gold' : 'cyan-solid',
+          isHighlighted,
+          isActive,
+          isDimmed: hasHighlight && !isHighlighted,
+        });
+      });
   }
 
   return connectors;

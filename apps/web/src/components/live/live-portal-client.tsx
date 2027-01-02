@@ -2513,7 +2513,7 @@ export function LivePortalClient({
         )}
 
         {tab === 'bracket' && isGroupOrKoCategory && (
-          <div className="space-y-4">
+          <div className="space-y-3">
             {groupDrawState ? (
               <ProBracketViewer
                 state={groupDrawState}
@@ -2523,6 +2523,21 @@ export function LivePortalClient({
                 tournamentLogoUrl={tournament.logoUrl}
                 clubLogoUrl={tournament.clubLogoUrl}
                 teamSubMatches={subMatches}
+                categoryOptions={categories
+                  .filter(
+                    (c) =>
+                      c.format === 'rr_to_ko' ||
+                      c.format === 'round_robin_knockout' ||
+                      c.format === 'knockout',
+                  )
+                  .map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                    teamCount: teams.filter((t) => t.category_id === c.id && !t.withdrawn).length,
+                  }))}
+                selectedCategoryId={selectedCatId}
+                onSelectCategory={setSelectedCatId}
+                matchTimeById={new Map(matches.map((m) => [m.id, m.scheduled_time]))}
                 onRefresh={refreshGroupDrawState}
               />
             ) : (

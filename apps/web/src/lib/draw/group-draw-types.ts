@@ -86,6 +86,7 @@ export interface BracketMatchItem {
   walkover: boolean;
   court_id: string | null;
   court_name: string | null;
+  scheduled_time?: string | null;
   feeder_match1_id: string | null;
   feeder_match2_id: string | null;
   feeder_match1_slot: 'winner' | 'loser' | null;
