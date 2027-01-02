@@ -822,6 +822,7 @@ export function LivePortalClient({
         'id, category_id, group_id, round, match_index, team1_id, team2_id, winner_id, status, court_id, scheduled_time, walkover, live_court_state, lineup_state, standings_points_a, standings_points_b, resolved_by_dreambreaker, resolution_note, bracket_meta, team_a_player_ids, team_b_player_ids, team_a_slot_labels, team_b_slot_labels, court_label, draft_score_a, draft_score_b, draft_note, draft_updated_at, queue_priority, promotion_reason, promoted_at, game_scores(game_number, team1_score, team2_score)',
       )
       .eq('tournament_id', tournament.id)
+      .order('scheduled_time', { ascending: true, nullsFirst: false })
       .order('round', { ascending: true })
       .order('match_index', { ascending: true });
 

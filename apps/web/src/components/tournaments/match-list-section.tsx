@@ -29,7 +29,6 @@ import { cn } from '@/lib/utils';
 import { PlayerSelfScoreModal } from '@/components/tournaments/player-self-score-modal';
 import { BtcMatchScoreSheet } from '@/components/tournaments/btc-match-score-sheet';
 import { TournamentLandscapeRefereeModal } from '@/components/tournaments/tournament-landscape-referee-modal';
-import { TeamPlayersStack } from '@/components/tournaments/team-players-stack';
 import { ShareToClubFeedModal } from '@/components/social/share-to-club-feed-modal';
 import { CourtReassignSheet } from '@/components/tournaments/court-reassign-sheet';
 import { isCourtOperational, type DynamicCourtItem } from '@/lib/tournaments/dynamic-courts';
@@ -41,6 +40,16 @@ import {
   type MatchCourtFilter,
   type MatchStatusFilter,
 } from '@/lib/tournaments/match-filter';
+import {
+  buildCourtOrderMap,
+  formatVietnamTimeHm,
+  getMatchRefereeLabel,
+  groupMatchesIntoTimelineSlots,
+  isMatchLiveStatus,
+  resolveMatchCategoryBadge,
+  resolveTeamDisplayLabel,
+  sortMatchesChronologically,
+} from '@/lib/tournaments/schedule-timeline';
 import {
   TournamentPlayerProfileSheet,
   type PlayerMatchSummary,
@@ -66,9 +75,11 @@ export interface MatchListItem {
   winner_id: string | null;
   status: string;
   court_id: string | null;
+  court_label?: string | null;
   scheduled_time: string | null;
   walkover?: boolean;
   live_court_state?: unknown;
+  bracket_meta?: Record<string, unknown> | null;
   version?: number;
   scores: Array<{
     game_number: number;
@@ -158,10 +169,7 @@ export function getMatchStatusMetaVi(status: string): {
 }
 
 function formatTimeHm(iso: string | null): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  return formatVietnamTimeHm(iso);
 }
 
 export function MatchListSection({
@@ -197,6 +205,7 @@ export function MatchListSection({
   const [onlyMine, setOnlyMine] = useState(initialOnlyMine);
   const [copiedZalo, setCopiedZalo] = useState(false);
   const filterBoxRef = useRef<HTMLDivElement | null>(null);
+  const slotRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   // Detail / Admin Quick Edit Sheet state
   const [activeMatch, setActiveMatch] = useState<MatchListItem | null>(null);
@@ -219,17 +228,11 @@ export function MatchListSection({
     return Array.from(set).sort((a, b) => a - b);
   }, [safeMatches]);
 
+  const courtOrderMap = useMemo(() => buildCourtOrderMap(courts), [courts]);
+
   const orderedMatches = useMemo(
-    () =>
-      [...safeMatches].sort((a, b) => {
-        const ra = Number.isFinite(a.round) ? a.round : 0;
-        const rb = Number.isFinite(b.round) ? b.round : 0;
-        if (ra !== rb) return ra - rb;
-        const ia = Number.isFinite(a.match_index) ? a.match_index : 0;
-        const ib = Number.isFinite(b.match_index) ? b.match_index : 0;
-        return ia - ib;
-      }),
-    [safeMatches],
+    () => sortMatchesChronologically(safeMatches, courtOrderMap, courtMap),
+    [safeMatches, courtOrderMap, courtMap],
   );
 
   // Sequential match number map (#01, #02...) + Lượt sân map + per-match back-to-back team IDs
@@ -299,31 +302,44 @@ export function MatchListSection({
       courtMap,
       categoryMap,
     });
-    if (!onlyMine) return filtered;
-    return [...filtered].sort((a, b) => {
-      const ta = a.scheduled_time ? Date.parse(a.scheduled_time) : Number.POSITIVE_INFINITY;
-      const tb = b.scheduled_time ? Date.parse(b.scheduled_time) : Number.POSITIVE_INFINITY;
-      const normA = Number.isFinite(ta) ? ta : Number.POSITIVE_INFINITY;
-      const normB = Number.isFinite(tb) ? tb : Number.POSITIVE_INFINITY;
-      if (normA !== normB) return normA - normB;
-      if (a.round !== b.round) return a.round - b.round;
-      return a.match_index - b.match_index;
-    });
+    return sortMatchesChronologically(filtered, courtOrderMap, courtMap);
   }, [
-      orderedMatches,
-      roundFilter,
-      statusFilter,
-      courtFilter,
-      search,
-      onlyMine,
-      myTeamIds,
-      teamMap,
-      rosterByTeam,
-      teamMembersByTeam,
-      courtMap,
-      categoryMap,
-    ],
+    orderedMatches,
+    roundFilter,
+    statusFilter,
+    courtFilter,
+    search,
+    onlyMine,
+    myTeamIds,
+    teamMap,
+    rosterByTeam,
+    teamMembersByTeam,
+    courtMap,
+    categoryMap,
+    courtOrderMap,
+  ]);
+
+  const timelineSlots = useMemo(
+    () =>
+      groupMatchesIntoTimelineSlots(
+        filteredMatches,
+        courtOrderMap,
+        courtMap,
+        slotNumberMap,
+      ),
+    [filteredMatches, courtOrderMap, courtMap, slotNumberMap],
   );
+
+  const liveSlotKey = useMemo(
+    () => timelineSlots.find((s) => s.hasLive)?.key ?? null,
+    [timelineSlots],
+  );
+
+  const scrollToLiveSlot = () => {
+    if (!liveSlotKey) return;
+    const node = slotRefs.current.get(liveSlotKey);
+    node?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const hasActiveFilters =
     Boolean(search.trim()) ||
@@ -341,14 +357,6 @@ export function MatchListSection({
   };
 
   const handleCopyZalo = async () => {
-    const byRound = new Map<number, MatchListItem[]>();
-    for (const m of filteredMatches) {
-      const rKey = Number.isFinite(m.round) ? m.round : 0;
-      const arr = byRound.get(rKey) ?? [];
-      arr.push(m);
-      byRound.set(rKey, arr);
-    }
-
     const activeCourtLabel =
       courtFilter === 'all'
         ? null
@@ -364,21 +372,51 @@ export function MatchListSection({
         onlyMine,
       }),
     ];
-    for (const r of Array.from(byRound.keys()).sort((a, b) => a - b)) {
-      lines.push(`\n📌 VÒNG ${r}`);
-      for (const m of byRound.get(r) ?? []) {
-        const num = String(matchNumberMap.get(m.id) ?? 0).padStart(2, '0');
-        const t1 = m.team1_id ? (teamMap.get(m.team1_id) ?? 'TBD') : 'Chờ KQ';
-        const t2 = m.team2_id ? (teamMap.get(m.team2_id) ?? 'TBD') : 'Chờ KQ';
-        const court = m.court_id ? (courtMap.get(m.court_id) ?? '') : '';
-        const tm = formatTimeHm(m.scheduled_time);
-        const loc = court ? ` (${court}${tm ? ` • ${tm}` : ''})` : '';
-        const scoresList = Array.isArray(m.scores) ? m.scores : [];
-        const scoreStr =
-          scoresList.length > 0
-            ? ` [${scoresList.map((s) => `${s.team1_score}-${s.team2_score}`).join(', ')}]`
-            : '';
-        lines.push(`#${num}${loc}: ${t1} vs ${t2}${scoreStr}`);
+
+    const hasAnyScheduled = timelineSlots.some((s) => !s.isUnscheduled);
+    if (hasAnyScheduled) {
+      for (const slot of timelineSlots) {
+        const heading = slot.isUnscheduled
+          ? `📌 ${slot.timeLabel}`
+          : `🕒 ${slot.timeLabel}${slot.turnLabel ? ` • ${slot.turnLabel}` : ''}`;
+        lines.push(`\n${heading}`);
+        for (const m of slot.matches) {
+          const court = m.court_id ? (courtMap.get(m.court_id) ?? '') : (m.court_label ?? '');
+          const catBadge = resolveMatchCategoryBadge(m, categoryMap);
+          const t1 = resolveTeamDisplayLabel(m, 'a', teamMap, rosterByTeam);
+          const t2 = resolveTeamDisplayLabel(m, 'b', teamMap, rosterByTeam);
+          const scoresList = Array.isArray(m.scores) ? m.scores : [];
+          const scoreStr =
+            scoresList.length > 0
+              ? ` [${scoresList.map((s) => `${s.team1_score}-${s.team2_score}`).join(', ')}]`
+              : '';
+          const metaPrefix = [court, catBadge].filter(Boolean).join(' • ');
+          lines.push(`${metaPrefix ? `${metaPrefix}: ` : ''}${t1} vs ${t2}${scoreStr}`);
+        }
+      }
+    } else {
+      const byRound = new Map<number, MatchListItem[]>();
+      for (const m of filteredMatches) {
+        const rKey = Number.isFinite(m.round) ? m.round : 0;
+        const arr = byRound.get(rKey) ?? [];
+        arr.push(m);
+        byRound.set(rKey, arr);
+      }
+      for (const r of Array.from(byRound.keys()).sort((a, b) => a - b)) {
+        lines.push(`\n📌 VÒNG ${r}`);
+        for (const m of byRound.get(r) ?? []) {
+          const num = String(matchNumberMap.get(m.id) ?? 0).padStart(2, '0');
+          const t1 = resolveTeamDisplayLabel(m, 'a', teamMap, rosterByTeam);
+          const t2 = resolveTeamDisplayLabel(m, 'b', teamMap, rosterByTeam);
+          const court = m.court_id ? (courtMap.get(m.court_id) ?? '') : (m.court_label ?? '');
+          const loc = court ? ` (${court})` : '';
+          const scoresList = Array.isArray(m.scores) ? m.scores : [];
+          const scoreStr =
+            scoresList.length > 0
+              ? ` [${scoresList.map((s) => `${s.team1_score}-${s.team2_score}`).join(', ')}]`
+              : '';
+          lines.push(`#${num}${loc}: ${t1} vs ${t2}${scoreStr}`);
+        }
       }
     }
 
@@ -580,6 +618,17 @@ export function MatchListSection({
                     {st.label}
                   </button>
                 ))}
+                {liveSlotKey && (
+                  <button
+                    type="button"
+                    onClick={scrollToLiveSlot}
+                    data-testid="jump-to-live-slot-btn"
+                    className="min-h-[32px] px-3 rounded-full text-xs font-bold transition-colors shrink-0 inline-flex items-center gap-1.5 bg-emerald-50 text-[#0F3D2E] border border-emerald-300 hover:bg-emerald-100"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                    <span>⏱ Đang diễn ra</span>
+                  </button>
+                )}
                 {myTeamIds && myTeamIds.size > 0 && (
                   <button
                     type="button"
@@ -742,249 +791,275 @@ export function MatchListSection({
                 )}
               </div>
             ) : (
-              <div className="space-y-2.5">
-                {filteredMatches.map((m) => {
-                  const matchNum = matchNumberMap.get(m.id) ?? 1;
-                  const slotNum = m.scheduled_time ? (slotNumberMap.get(m.scheduled_time) ?? null) : null;
-                  const b2bTeamIds = backToBackTeamsByMatchId.get(m.id) ?? [];
-                  const b2bTeamNames = b2bTeamIds
-                    .map((tid) => teamMap.get(tid))
-                    .filter((nm): nm is string => Boolean(nm));
-                  const isConsec = b2bTeamNames.length > 0;
-                  const meta = getMatchStatusMetaVi(m.status);
-                  const courtName = m.court_id ? (courtMap.get(m.court_id) ?? '') : '';
-                  const timeStr = formatTimeHm(m.scheduled_time);
-                  const t1Name = m.team1_id ? (teamMap.get(m.team1_id) ?? 'TBD') : 'Chờ kết quả';
-                  const t2Name = m.team2_id ? (teamMap.get(m.team2_id) ?? 'TBD') : 'Chờ kết quả';
-                  const catName = categoryMap?.get(m.category_id);
-
-                  const t1Won = meta.isFinished && m.winner_id === m.team1_id;
-                  const t2Won = meta.isFinished && m.winner_id === m.team2_id;
-                  const t1Lost = meta.isFinished && Boolean(m.winner_id) && !t1Won;
-                  const t2Lost = meta.isFinished && Boolean(m.winner_id) && !t2Won;
-
-                  const safeScores = Array.isArray(m.scores) ? m.scores : [];
-                  const t1ScoreText =
-                    safeScores.length > 0
-                      ? safeScores.map((s) => s.team1_score).join(' · ')
-                      : '–';
-                  const t2ScoreText =
-                    safeScores.length > 0
-                      ? safeScores.map((s) => s.team2_score).join(' · ')
-                      : '–';
-
-                  const isMyMatch = Boolean(
-                    myTeamIds &&
-                      myTeamIds.size > 0 &&
-                      ((m.team1_id && myTeamIds.has(m.team1_id)) ||
-                        (m.team2_id && myTeamIds.has(m.team2_id))),
-                  );
-
+              <div
+                data-testid="schedule-timeline"
+                className="relative pl-1"
+              >
+                {timelineSlots.map((slot, slotIdx) => {
+                  const isLastSlot = slotIdx === timelineSlots.length - 1;
                   return (
-                  <div
-                    key={m.id}
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => openMatchSheet(m)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        openMatchSheet(m);
-                      }
-                    }}
-                    data-testid={`match-card-${m.id}`}
-                    className={cn(
-                      'w-full text-left bg-white border border-slate-200/90 rounded-2xl p-3.5 shadow-xs active:scale-[0.99] transition cursor-pointer hover:border-[#0F3D2E]/35',
-                      meta.isFinished && 'border-l-4 border-l-[#0F3D2E]',
-                      isMyMatch && 'border-[#C9A227] ring-1 ring-[#C9A227]/35',
-                    )}
-                  >
-                    {/* Top metadata row — never truncate time */}
-                    <div className="mb-2.5 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <span className="font-semibold text-slate-600 whitespace-nowrap tabular-nums">
-                            V{m.round} •{' '}
-                            {slotNum ? `Lượt ${slotNum}` : `Trận #${String(matchNum).padStart(2, '0')}`}
+                    <div
+                      key={slot.key}
+                      ref={(el) => {
+                        if (el) slotRefs.current.set(slot.key, el);
+                        else slotRefs.current.delete(slot.key);
+                      }}
+                      data-testid={`timeline-slot-${slot.key}`}
+                      className={cn(
+                        'relative border-l-2 border-slate-200 pl-3.5 ml-1.5 scroll-mt-24',
+                        isLastSlot ? 'pb-1 border-l-transparent' : 'pb-4',
+                      )}
+                    >
+                      {/* Vertical rail extender for final slot header alignment */}
+                      {isLastSlot && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -left-[2px] top-0 h-2.5 w-[2px] bg-slate-200"
+                        />
+                      )}
+
+                      {/* Axis dot */}
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'absolute -left-[7px] top-1 w-3 h-3 rounded-full ring-2 ring-white',
+                          slot.hasLive
+                            ? 'bg-emerald-500 animate-pulse'
+                            : slot.isUnscheduled
+                              ? 'bg-slate-400'
+                              : 'bg-[#0F3D2E]',
+                        )}
+                      />
+
+                      {/* Slot Header */}
+                      <div className="flex items-center justify-between gap-2 pb-2">
+                        <div className="flex items-baseline gap-1.5 min-w-0">
+                          <span
+                            className={cn(
+                              'tabular-nums text-[15px] font-bold leading-none',
+                              slot.isUnscheduled ? 'text-slate-600' : 'text-[#0F3D2E]',
+                            )}
+                          >
+                            {slot.timeLabel}
                           </span>
-                          {courtName ? (
-                            <span className="inline-flex items-center rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold text-[#0F3D2E] whitespace-nowrap">
-                              {courtName}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500 whitespace-nowrap">
-                              Chưa xếp sân
-                            </span>
-                          )}
-                          {timeStr && (
-                            <span
-                              data-testid={`match-time-${m.id}`}
-                              className="font-semibold text-slate-700 tabular-nums whitespace-nowrap"
-                            >
-                              {timeStr}
+                          {slot.turnLabel && (
+                            <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">
+                              • {slot.turnLabel}
                             </span>
                           )}
                         </div>
-
-                        <span
-                          data-testid={`match-status-badge-${m.id}`}
-                          className={cn(
-                            'text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap',
-                            meta.badgeClass,
-                          )}
-                        >
-                          {meta.label}
+                        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-[#0F3D2E] tabular-nums whitespace-nowrap shrink-0">
+                          {slot.badgeText}
                         </span>
                       </div>
 
-                      {(isConsec ||
-                        (catName && categoryMap && categoryMap.size > 1) ||
-                        (isAdmin && !meta.isFinished && courts.length > 0)) && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {isConsec && (
-                            <span
-                              data-testid={`match-consec-badge-${m.id}`}
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 leading-snug break-words"
-                            >
-                              ⚠️ Đánh liền lượt: {b2bTeamNames.join(' & ')}
-                            </span>
-                          )}
-                          {catName && categoryMap && categoryMap.size > 1 && (
-                            <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                              {catName}
-                            </span>
-                          )}
-                          {isAdmin && !meta.isFinished && courts.length > 0 && (
-                            <button
-                              type="button"
-                              data-testid={`match-reassign-btn-${m.id}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setReassignTarget(m);
+                      {/* Slot Match Cards (compact horizontal rows) */}
+                      <div className="space-y-2">
+                        {slot.matches.map((m) => {
+                          const b2bTeamIds = backToBackTeamsByMatchId.get(m.id) ?? [];
+                          const b2bTeamNames = b2bTeamIds
+                            .map((tid) => teamMap.get(tid))
+                            .filter((nm): nm is string => Boolean(nm));
+                          const isConsec = b2bTeamNames.length > 0;
+                          const meta = getMatchStatusMetaVi(m.status);
+                          const isLiveMatch = isMatchLiveStatus(m.status);
+                          const courtName = m.court_id
+                            ? (courtMap.get(m.court_id) ?? m.court_label ?? '')
+                            : (m.court_label ?? '');
+                          const t1Name = resolveTeamDisplayLabel(m, 'a', teamMap, rosterByTeam);
+                          const t2Name = resolveTeamDisplayLabel(m, 'b', teamMap, rosterByTeam);
+                          const catBadge = resolveMatchCategoryBadge(m, categoryMap);
+                          const refereeLabel = getMatchRefereeLabel(m);
+
+                          const t1Won = meta.isFinished && m.winner_id === m.team1_id;
+                          const t2Won = meta.isFinished && m.winner_id === m.team2_id;
+                          const t1Lost = meta.isFinished && Boolean(m.winner_id) && !t1Won;
+                          const t2Lost = meta.isFinished && Boolean(m.winner_id) && !t2Won;
+
+                          const safeScores = Array.isArray(m.scores) ? m.scores : [];
+                          const t1ScoreText =
+                            safeScores.length > 0
+                              ? safeScores.map((s) => s.team1_score).join(' · ')
+                              : '–';
+                          const t2ScoreText =
+                            safeScores.length > 0
+                              ? safeScores.map((s) => s.team2_score).join(' · ')
+                              : '–';
+
+                          const isMyMatch = Boolean(
+                            myTeamIds &&
+                              myTeamIds.size > 0 &&
+                              ((m.team1_id && myTeamIds.has(m.team1_id)) ||
+                                (m.team2_id && myTeamIds.has(m.team2_id))),
+                          );
+
+                          return (
+                            <div
+                              key={m.id}
+                              role="button"
+                              tabIndex={0}
+                              onClick={() => openMatchSheet(m)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  openMatchSheet(m);
+                                }
                               }}
-                              className="min-h-[28px] px-2.5 py-0.5 rounded-full border border-[#0F3D2E]/25 bg-[#ECFDF5] hover:bg-emerald-100 text-[11px] font-extrabold text-[#0F3D2E] inline-flex items-center gap-1"
+                              data-testid={`match-card-${m.id}`}
+                              className={cn(
+                                'w-full text-left bg-white border border-slate-200/90 rounded-xl px-3 py-2.5 shadow-2xs active:scale-[0.99] transition cursor-pointer hover:border-[#0F3D2E]/35',
+                                meta.isFinished && 'border-l-[3px] border-l-[#0F3D2E]',
+                                isLiveMatch && 'border-emerald-300 bg-emerald-50/25',
+                                isMyMatch && 'border-[#C9A227] ring-1 ring-[#C9A227]/35',
+                              )}
                             >
-                              <ArrowLeftRight className="w-3 h-3" />
-                              <span>Đổi sân</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                              {/* Compact Row 1: Court badge + Category/Stage | Status */}
+                              <div className="flex items-center justify-between gap-2 mb-1.5 text-[12px]">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  {courtName ? (
+                                    <span className="inline-flex items-center rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-[#0F3D2E] whitespace-nowrap shrink-0">
+                                      {courtName}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-500 whitespace-nowrap shrink-0">
+                                      Chưa xếp sân
+                                    </span>
+                                  )}
+                                  {catBadge && (
+                                    <span className="text-[12px] font-medium text-slate-600 truncate">
+                                      {catBadge}
+                                    </span>
+                                  )}
+                                </div>
 
-                    {/* Stacked 2-row team layout (2 separate player rows + individual mini avatars for doubles) */}
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 min-w-0 space-y-2">
-                        {/* Team A */}
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-start gap-2 min-w-0 flex-1">
-                            <span
-                              className={cn(
-                                'w-2 h-2 rounded-full shrink-0 mt-2',
-                                t1Won ? 'bg-[#0F3D2E]' : 'bg-[#0F3D2E]/45',
-                              )}
-                            />
-                            <TeamPlayersStack
-                              teamName={t1Name}
-                              players={
-                                m.team1_id
-                                  ? (teamMembersByTeam?.get(m.team1_id) ??
-                                    rosterByTeam?.get(m.team1_id))
-                                  : undefined
-                              }
-                              isWinner={t1Won}
-                              isLoser={t1Lost}
-                              onPlayerClick={
-                                tournamentId && m.team1_id
-                                  ? (pl, idx) => {
-                                      const member = teamMembersByTeam?.get(m.team1_id!)?.[idx];
-                                      setTappedPlayer({
-                                        tournamentId,
-                                        teamId: m.team1_id!,
-                                        teamName: t1Name,
-                                        name: pl.name,
-                                        avatarUrl: member?.avatar_url ?? pl.avatar_url ?? null,
-                                        gender: member?.gender ?? null,
-                                        rosterId: member?.roster_id ?? null,
-                                        playerId: member?.player_id ?? null,
-                                        profileId: member?.profile_id ?? null,
-                                      });
-                                    }
-                                  : undefined
-                              }
-                            />
-                          </div>
-                          <span
-                            className={cn(
-                              'tabular-nums text-[16px] font-bold shrink-0',
-                              t1Won
-                                ? 'text-[#0F3D2E]'
-                                : t1Lost
-                                  ? 'text-slate-400'
-                                  : 'text-slate-700',
-                            )}
-                          >
-                            {t1ScoreText}
-                          </span>
-                        </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {isAdmin && !meta.isFinished && courts.length > 0 && (
+                                    <button
+                                      type="button"
+                                      data-testid={`match-reassign-btn-${m.id}`}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setReassignTarget(m);
+                                      }}
+                                      className="min-h-[24px] px-2 py-0.5 rounded-full border border-[#0F3D2E]/25 bg-[#ECFDF5] hover:bg-emerald-100 text-[10.5px] font-bold text-[#0F3D2E] inline-flex items-center gap-1 whitespace-nowrap"
+                                    >
+                                      <ArrowLeftRight className="w-2.5 h-2.5" />
+                                      <span>Đổi sân</span>
+                                    </button>
+                                  )}
+                                  <span
+                                    data-testid={`match-status-badge-${m.id}`}
+                                    className={cn(
+                                      'text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap',
+                                      meta.badgeClass,
+                                    )}
+                                  >
+                                    {meta.label}
+                                  </span>
+                                </div>
+                              </div>
 
-                        {/* Team B */}
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-start gap-2 min-w-0 flex-1">
-                            <span
-                              className={cn(
-                                'w-2 h-2 rounded-full shrink-0 mt-2',
-                                t2Won ? 'bg-[#0F3D2E]' : 'bg-[#C9A227]/75',
+                              {/* Compact Rows 2 & 3: 1 pair = 1 horizontal line */}
+                              <div className="flex items-center gap-2">
+                                <div className="flex-1 min-w-0 space-y-1">
+                                  <div className="flex items-center justify-between gap-2 min-w-0">
+                                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                      <span
+                                        className={cn(
+                                          'w-1.5 h-1.5 rounded-full shrink-0',
+                                          t1Won ? 'bg-[#0F3D2E]' : 'bg-[#0F3D2E]/40',
+                                        )}
+                                      />
+                                      <span
+                                        className={cn(
+                                          'text-[14px] leading-snug truncate',
+                                          t1Won
+                                            ? 'font-bold text-[#0F3D2E]'
+                                            : t1Lost
+                                              ? 'font-medium text-slate-400'
+                                              : !m.team1_id
+                                                ? 'font-medium text-slate-500 italic'
+                                                : 'font-semibold text-slate-900',
+                                        )}
+                                      >
+                                        {t1Name}
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={cn(
+                                        'tabular-nums text-[15px] font-bold shrink-0 leading-snug',
+                                        t1Won
+                                          ? 'text-[#0F3D2E]'
+                                          : t1Lost
+                                            ? 'text-slate-400'
+                                            : 'text-slate-700',
+                                      )}
+                                    >
+                                      {t1ScoreText}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-2 min-w-0">
+                                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                      <span
+                                        className={cn(
+                                          'w-1.5 h-1.5 rounded-full shrink-0',
+                                          t2Won ? 'bg-[#0F3D2E]' : 'bg-[#C9A227]/80',
+                                        )}
+                                      />
+                                      <span
+                                        className={cn(
+                                          'text-[14px] leading-snug truncate',
+                                          t2Won
+                                            ? 'font-bold text-[#0F3D2E]'
+                                            : t2Lost
+                                              ? 'font-medium text-slate-400'
+                                              : !m.team2_id
+                                                ? 'font-medium text-slate-500 italic'
+                                                : 'font-semibold text-slate-900',
+                                        )}
+                                      >
+                                        {t2Name}
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={cn(
+                                        'tabular-nums text-[15px] font-bold shrink-0 leading-snug',
+                                        t2Won
+                                          ? 'text-[#0F3D2E]'
+                                          : t2Lost
+                                            ? 'text-slate-400'
+                                            : 'text-slate-700',
+                                      )}
+                                    >
+                                      {t2ScoreText}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
+                              </div>
+
+                              {(refereeLabel || isConsec) && (
+                                <div className="mt-1.5 pt-1 border-t border-slate-100 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
+                                  {refereeLabel && (
+                                    <span className="truncate">{refereeLabel}</span>
+                                  )}
+                                  {isConsec && (
+                                    <span
+                                      data-testid={`match-consec-badge-${m.id}`}
+                                      className="font-semibold text-amber-800"
+                                    >
+                                      ⚠️ Đánh liền lượt: {b2bTeamNames.join(' & ')}
+                                    </span>
+                                  )}
+                                </div>
                               )}
-                            />
-                            <TeamPlayersStack
-                              teamName={t2Name}
-                              players={
-                                m.team2_id
-                                  ? (teamMembersByTeam?.get(m.team2_id) ??
-                                    rosterByTeam?.get(m.team2_id))
-                                  : undefined
-                              }
-                              isWinner={t2Won}
-                              isLoser={t2Lost}
-                              onPlayerClick={
-                                tournamentId && m.team2_id
-                                  ? (pl, idx) => {
-                                      const member = teamMembersByTeam?.get(m.team2_id!)?.[idx];
-                                      setTappedPlayer({
-                                        tournamentId,
-                                        teamId: m.team2_id!,
-                                        teamName: t2Name,
-                                        name: pl.name,
-                                        avatarUrl: member?.avatar_url ?? pl.avatar_url ?? null,
-                                        gender: member?.gender ?? null,
-                                        rosterId: member?.roster_id ?? null,
-                                        playerId: member?.player_id ?? null,
-                                        profileId: member?.profile_id ?? null,
-                                      });
-                                    }
-                                  : undefined
-                              }
-                            />
-                          </div>
-                          <span
-                            className={cn(
-                              'tabular-nums text-[16px] font-bold shrink-0',
-                              t2Won
-                                ? 'text-[#0F3D2E]'
-                                : t2Lost
-                                  ? 'text-slate-400'
-                                  : 'text-slate-700',
-                            )}
-                          >
-                            {t2ScoreText}
-                          </span>
-                        </div>
+                            </div>
+                          );
+                        })}
                       </div>
-
-                      <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
                     </div>
-                  </div>
                   );
                 })}
               </div>
@@ -1030,7 +1105,7 @@ export function MatchListSection({
                 <div>
                   <p className="text-[11px] font-semibold uppercase text-slate-400">Đội 1</p>
                   <p className="text-sm font-bold text-[#0F172A]">
-                    {activeMatch.team1_id ? (teamMap.get(activeMatch.team1_id) ?? 'TBD') : 'TBD'}
+                    {resolveTeamDisplayLabel(activeMatch, 'a', teamMap, rosterByTeam)}
                   </p>
                   {activeMatch.team1_id && rosterByTeam?.get(activeMatch.team1_id)?.length ? (
                     <p className="text-xs text-slate-500">
@@ -1041,7 +1116,7 @@ export function MatchListSection({
                 <div className="border-t border-slate-200/70 pt-2">
                   <p className="text-[11px] font-semibold uppercase text-slate-400">Đội 2</p>
                   <p className="text-sm font-bold text-[#0F172A]">
-                    {activeMatch.team2_id ? (teamMap.get(activeMatch.team2_id) ?? 'TBD') : 'TBD'}
+                    {resolveTeamDisplayLabel(activeMatch, 'b', teamMap, rosterByTeam)}
                   </p>
                   {activeMatch.team2_id && rosterByTeam?.get(activeMatch.team2_id)?.length ? (
                     <p className="text-xs text-slate-500">
@@ -1053,9 +1128,12 @@ export function MatchListSection({
                   <span>
                     {activeMatch.court_id
                       ? courtMap.get(activeMatch.court_id) ?? 'Sân'
-                      : 'Chưa xếp sân'}
+                      : (activeMatch.court_label ?? 'Chưa xếp sân')}
                     {activeMatch.scheduled_time
                       ? ` • ${formatTimeHm(activeMatch.scheduled_time)}`
+                      : ''}
+                    {getMatchRefereeLabel(activeMatch)
+                      ? ` • ${getMatchRefereeLabel(activeMatch)}`
                       : ''}
                   </span>
                   <span className={cn('px-2 py-0.5 rounded-full', getMatchStatusMetaVi(activeMatch.status).badgeClass)}>
